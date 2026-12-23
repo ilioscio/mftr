@@ -6,6 +6,7 @@ use crate::agent::{Agent, Ctx};
 use crate::fight;
 use crate::kit::{self, use_of};
 use crate::micro;
+use crate::play;
 use mftr_sim::ability::Effect;
 use mftr_sim::{CommandKind, SimTime, Unit, UnitKind, Vec2};
 
@@ -273,7 +274,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
 /// Where to stand in `lane`: just behind our wave's front, within reach of theirs (ranged a
 /// little farther back), out of their turret's range unless our minions take its shots, and
 /// out of the enemy laner's reach when we're not trading.
-fn spot(c: &Ctx, lane: usize, cautious: bool) -> Vec2 {
+fn spot(a: &Agent, c: &Ctx, lane: usize, cautious: bool) -> Vec2 {
     let me = c.me;
     let team = c.b.team;
     let v = &c.b.lanes[lane];
@@ -291,7 +292,8 @@ fn spot(c: &Ctx, lane: usize, cautious: bool) -> Vec2 {
         (Some((o, _)), _) => o - if ranged { 250.0 } else { 120.0 },
         (None, Some((t, _))) => t - range - 250.0,
         (None, None) => v.our_turret.map_or(c.k.lane_length(lane, team) * 0.3, |(d, _)| d + 250.0),
-    } - back;
+    } - back
+        + play::ground(a, c, cautious);
     let mut d = d.max(0.0);
     // Back off along the lane while their turret would shoot us there.
     for _ in 0..25 {
@@ -334,6 +336,12 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
         return Some(cmd);
     }
     let soon = matches!(lh, LastHit::Wait(_, t) if t < 0.8);
+    if !soon && let Some(p) = play::look_trade(a, c) {
+        a.play = Some(p);
+        if let Some(cmd) = play::run(a, c, p) {
+            return Some(cmd);
+        }
+    }
     if !soon && let Some(cmd) = trade(a, c) {
         return Some(cmd);
     }
@@ -359,9 +367,15 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
     // Pushing: hit the wave (lowest health first), and use spare area abilities on it.
     // Push only on purpose (a recall, a siege, a roam), or with no one there to contest it: a
     // wave shoved into their turret is gold the turret takes.
-    let alone = !c.b.enemies.iter().any(|e| e.state.pos.distance(me.state.pos) < 2500.0)
-        && c.memory.danger(me.state.pos, 2500.0, now) < 0.5;
-    let pushing = push || (alone && a.p.strategy >= 1);
+    let mut near = c.b.enemies.iter().filter(|e| e.state.pos.distance(me.state.pos) < 2500.0).peekable();
+    let alone = near.peek().is_none() && c.memory.danger(me.state.pos, 2500.0, now) < 0.5;
+    // Whoever's there can't contest it: crash the wave while they can't stop it.
+    let v = &c.b.lanes[lane];
+    let theirs_now = near.peek().is_some()
+        && play::share(me) > 0.5
+        && v.our_count >= v.their_count + 2
+        && near.all(|e| play::share(e) < 0.35);
+    let pushing = push || ((alone || theirs_now) && a.p.strategy >= 1);
     if pushing && !leave_cs {
         if let Some(cmd) = wave_spell(a, c) {
             return Some(cmd);
@@ -381,7 +395,7 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
             return Some(cmd);
         }
     }
-    let mut to = spot(c, lane, cautious);
+    let mut to = spot(a, c, lane, cautious);
     // Outmatched: hold back out of their reach.
     for (e, r) in keep_away(a, c) {
         let d = to.distance(e.state.pos);
@@ -390,6 +404,10 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
             let back = (home - to).normalize_or_zero();
             to += back * (r - d + 60.0);
         }
+    }
+    let sway = a.sway(c);
+    if !micro::turret_unsafe(c, to + sway) {
+        to += sway;
     }
     match a.go(c, to) {
         Some(cmd) => Some(cmd),
@@ -446,7 +464,7 @@ pub fn siege_structure(c: &Ctx, lane: usize) -> Option<CommandKind> {
 }
 
 /// An enemy champion we can kill now: our team's burst on it beats its health, it's in our
-/// reach, and not under its turret (unless a dive pays, `micro::turret_unsafe`).
+/// reach, and not under its turret (unless a dive pays, `micro::dive_unsafe`).
 pub fn kill(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let me = c.me;
     let reach = me.attack.map_or(150.0, |s| s.range) + 250.0;
@@ -455,7 +473,7 @@ pub fn kill(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             .iter()
             .copied()
             .filter(|e| e.state.pos.distance(me.state.pos) <= reach)
-            .filter(|e| !micro::turret_unsafe(c, e.state.pos))
+            .filter(|e| !micro::dive_unsafe(c, e))
             .find(|e| micro::team_burst(c, e, 900.0) >= e.state.health * 1.1)?;
     micro::fight(a, c, true, Some(e.id))
 }
@@ -473,7 +491,7 @@ fn trade(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             .filter(|e| e.state.pos.distance(me.state.pos) < 1100.0)
             .min_by(|x, y| x.state.pos.distance(me.state.pos).total_cmp(&y.state.pos.distance(me.state.pos)))
             .copied()?;
-    if micro::turret_unsafe(c, e.state.pos) {
+    if micro::dive_unsafe(c, e) {
         return None;
     }
     let share = |u: &Unit| u.state.health / u.stats.max_health.max(1.0);

@@ -30,9 +30,12 @@ import bpy  # noqa: E402
 from mathutils import Quaternion, Vector  # noqa: E402
 
 from mftr_blender import champion, clips, head, mesh, rig  # noqa: E402
+from mftr_blender.champion import spin  # noqa: E402
 from mftr_blender.clips import at, grip, ik, merge, sym  # noqa: E402
 from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_pair, box_part, path_pair, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.combat import body, hips, plant, via  # noqa: E402
 
 # Palette (concept.md): iron, oxblood and crimson.
 # Neutrals are dark: the arena's sun lights the top faces the gameplay camera sees (10 §2).
@@ -238,23 +241,6 @@ def maul(head_pt, toward, left=0.36, pole=(1.0, -0.4, -1.0)):
     return out
 
 
-def spin(pose, deg):
-    """The pose turned `deg` degrees about the vertical (spins): aims, IK targets and the
-    pelvis turn with it."""
-    q = Quaternion(Vector((0, 0, 1)), math.radians(deg))
-    out = {}
-    for k, v in pose.items():
-        if isinstance(v, dict) and "aim" in v and len(v) == 1:
-            out[k] = {"aim": tuple(q @ Vector(v["aim"]))}
-        elif isinstance(v, dict) and "to" in v:
-            out[k] = dict(v, to=tuple(q @ Vector(v["to"])), aim=None if v.get("aim") is None else tuple(q @ Vector(v["aim"])))
-        else:
-            out[k] = v
-    px, py, pz = out.get("pelvis", (0, 0, 0))
-    out["pelvis"] = (px, py, pz + deg)
-    return out
-
-
 def arm_l(out, fwd, up, f_out, f_fwd, f_up):
     return {"upperarm_l": clips.aim(out, fwd, up), "forearm_l": clips.aim(f_out, f_fwd, f_up)}
 
@@ -267,10 +253,34 @@ SLAM_HEAD = at(0.04, 1.55, 0.19, "r")
 # the haft at his belly, the weight forward onto it.
 LEAN = merge(feet(), maul(REST_HEAD, at(0.05, 0.30, 1.45, "r"), left=-0.17),
              {"spine_01": (7, 0, -4), "spine_02": (4, 0, -4), "chest": (2, 0, 0), "head": (-6, 0, 6)})
-# Two-handed guard: the maul diagonal across his body, head up by his left shoulder.
-GUARD = merge(feet((0.27, 0.18), (0.27, -0.14)), maul(at(0.50, -0.45, 2.15, "r"), at(0.10, 0.45, 1.00, "r"), left=-0.12, pole=(1.0, 0.1, -0.8)),
-              {"spine_01": (12, 0, 12), "spine_02": (4, 0, 8), "head": (-10, 0, -16)})
-GUARD_DOWN = {"pelvis": (0, 0, -0.09)}
+# --- Combat style (24): the bell-ringer. He never lifts the maul with his arms: he drops his
+# weight, lets the head fall back and rides round after it. Every blow starts in the legs, the
+# head is always the last thing to arrive, and what one swing ends with the next one uses.
+# Both hands stay on the haft: the right by the balance, the left at the pommel, pulling.
+LEFT = -0.20
+
+REACH = HEAD_AT - GRIP
+
+def swing(head_pt, hands, pole=(1.0, 0.2, -0.7), r_pole=None):
+    """Both hands on the maul: the right hand's fist at `hands`, the head on the way to
+    `head_pt` (the haft is 1.3 m from there; a head meant to touch the ground does)."""
+    h, p = Vector(hands), Vector(head_pt)
+    d = (p - h).normalized() * REACH
+    if head_pt[2] < 0.25 or h.z + d.z < 0.19:
+        # Down on the ground, as far out as the haft reaches.
+        d.z = 0.19 - h.z
+        flat = Vector((d.x, d.y, 0.0)).normalized() * math.sqrt(max(0.01, REACH * REACH - d.z * d.z))
+        d = Vector((flat.x, flat.y, d.z))
+    out = maul(tuple(h + d.normalized() * REACH), hands, left=LEFT, pole=pole)
+    if r_pole is not None:
+        out["ik_hand_r"] = dict(out["ik_hand_r"], pole=r_pole)
+    return out
+
+
+# Two-handed guard: side on, sunk into his hips, the maul's weight on his right shoulder.
+GUARD = merge(plant((0.24, 0.26, 6), (0.28, -0.22, 42)), body(-34, lean=11, side=-3, hips=0.6),
+              swing(at(0.52, -0.62, 2.02, "r"), at(0.20, 0.34, 1.16, "r"), pole=(1.0, 0.1, -0.9)))
+GUARD_DOWN = hips(0.13, 0.0, -0.03)
 # On the shoulder (runs): the right hand forward of the shoulder, the head behind; FK aims so
 # it rides the body's bob and twist.
 CARRY = {"upperarm_r": clips.aim(0.3, 0.35, -0.88, "r"), "forearm_r": clips.aim(-0.3, 0.8, 0.45, "r"),
@@ -319,14 +329,16 @@ def idle_fidget_2(arm):
 
 
 def idle_ready(arm):
-    keys = [(0, GUARD, GUARD_DOWN), (20, merge(GUARD, {"spine_01": (15, 0, 10)}), {"pelvis": (0, 0, -0.11)})]
-    return _clip(arm, "idle_ready", 40, keys, loop=True)
+    # Breathing in the legs: he sinks and sways under the maul's weight, never still.
+    keys = [(0, GUARD, GUARD_DOWN), (14, merge(GUARD, body(-37, lean=13, side=-5, hips=0.6)), hips(0.155, -0.01, -0.045)),
+            (30, merge(GUARD, body(-32, lean=10, side=-1, hips=0.6), sym("clavicle", 0, -4, 0)), hips(0.12, 0.015, -0.01))]
+    return _clip(arm, "idle_ready", 44, keys, loop=True)
 
 
 def _run_upper(swing):
     def upper(p):
         c = math.cos(2 * math.pi * p)
-        return merge(CARRY, arm_l(0.3, -0.45 * swing * c, -0.85, 0.2, 0.55 - 0.35 * swing * c, -0.45),
+        return merge(CARRY, arm_l(0.30, -0.10 - 0.62 * swing * c, -0.80, -0.10, 0.75, 0.02 - 0.50 * swing * c),
                      {"head": (-12, 0, 0), "neck": (-4, 0, 0)})
     return upper
 
@@ -352,59 +364,93 @@ def run_fast(arm):
 
 
 def attack_1(arm):
-    # The overhead slam (14 §3.1): raise, cock (the maul keeps going back as he coils), a
-    # one-frame strike, contact on `fire` (sim: 12) with the head in the ground, a held impact,
-    # then he hauls it back up.
-    rise = merge(feet((0.22, 0.12), (0.24, -0.12)), overhead(), {"spine_02": (-10, 0, 0), "head": (-8, 0, 0)})
-    cock = merge(feet((0.22, 0.12), (0.24, -0.12)), overhead(hands_up=2.0, back=-0.06, head_back=-1.05, head_up=1.55),
-                 {"spine_01": (-6, 0, 0), "spine_02": (-16, 0, 0), "head": (-4, 0, 0)})
-    mid = merge(feet((0.22, 0.20), (0.24, -0.14)), maul(at(0.06, 1.25, 2.0, "r"), at(0.06, 0.25, 1.75, "r"), left=0.34, pole=(1.0, 0.0, 0.0)),
-                {"spine_01": (10, 0, 0), "spine_02": (6, 0, 0)})
-    hit = merge(feet((0.24, 0.36), (0.26, -0.20)), slam(), {"spine_01": (24, 0, 0), "spine_02": (12, 0, 0), "head": (-14, 0, 0)})
-    keys = [(0, GUARD, GUARD_DOWN), (5, rise, {"pelvis": (0, 0.02, 0.02)}), (9, cock, {"pelvis": (0, 0.03, -0.04)}, "snap"),
-            (11, mid, {"pelvis": (0, -0.04, -0.12)}, "snap"), (12, hit, {"pelvis": (0, -0.08, -0.24)}),
-            (18, merge(hit, {"spine_01": (27, 0, 0)}), {"pelvis": (0, -0.08, -0.26)}, "settle"),
-            (24, merge(feet((0.24, 0.30), (0.26, -0.18)), slam(at(0.10, 1.25, 0.45, "r"), at(0.12, 0.35, 1.0, "r")), {"spine_01": (14, 0, 0)}),
-             {"pelvis": (0, -0.04, -0.16)}),
-            (28, merge(feet((0.27, 0.22), (0.27, -0.15)), maul(at(0.40, 0.10, 2.40, "r"), at(0.14, 0.30, 1.20, "r"), left=-0.10, pole=(1.0, 0.1, -0.8)),
-                       {"spine_01": (12, 0, 8)}), {"pelvis": (0, 0, -0.10)}),
-            (32, GUARD, GUARD_DOWN)]
-    return _clip(arm, "attack_1", 32, keys, markers={"fire": 12})
+    # The bell: he sits back and lets the head fall behind him, drives off the back foot so it
+    # swings up and over by itself, and drops his whole weight under it as it comes down.
+    fall = merge(plant((0.24, 0.24, 6, 0.3), (0.29, -0.24, 45)), body(-52, lean=6, side=-10, hips=0.6),
+                 swing(at(0.62, -0.95, 0.80, "r"), at(0.34, 0.08, 1.12, "r")))
+    over = merge(plant((0.22, 0.46, 4), (0.28, -0.24, 40, 0.35)), body(-14, lean=-9, side=-3, hips=0.8, curl=-8),
+                 swing(at(0.20, -1.00, 2.05, "r"), at(0.12, 0.02, 1.86, "r"), pole=(0.8, 0.9, 0.1), r_pole=(0.9, 0.7, 0.2)), via("r", -0.05, 0.3, 1.0))
+    hit = merge(plant((0.25, 0.48, 4), (0.27, -0.26, 34, 0.85)), body(14, lean=40, hips=0.55, curl=8, nod=-6),
+                swing(at(0.02, 1.58, 0.19, "r"), at(0.02, 0.56, 0.70, "r"), pole=(1.0, 0.0, -0.3)))
+    sunk = merge(hit, body(17, lean=44, hips=0.55, curl=12, nod=-2))
+    haul = merge(plant((0.25, 0.42, 6), (0.28, -0.24, 40, 0.2)), body(-20, lean=26, side=-6, hips=0.6),
+                 swing(at(0.75, 1.30, 0.62, "r"), at(0.26, 0.42, 0.92, "r")))
+    keys = [(0, GUARD, GUARD_DOWN), (4, fall, hips(0.21, -0.10, -0.08)), (8, over, hips(0.05, 0.08, 0.0), "strike"),
+            (12, hit, hips(0.33, 0.20, 0.03)), (16, sunk, hips(0.35, 0.21, 0.03)), (19, sunk, hips(0.345, 0.21, 0.03)),
+            (26, haul, hips(0.20, 0.03, -0.05)), (34, GUARD, GUARD_DOWN)]
+    return _clip(arm, "attack_1", 34, keys, markers={"fire": 12}, jolts=[(12, 1.0)])
 
 
 def attack_2(arm):
-    # The sidelong sweep: wound back to the right and low, cocked further, swept across the
-    # front on `fire` (sim: 12), the follow-through held out to his left.
-    st = feet((0.26, 0.18), (0.26, -0.16))
-    wind = merge(st, maul(at(0.95, -0.55, 0.75, "r"), at(0.30, 0.15, 1.05, "r"), left=0.36),
-                 {"pelvis": (0, 0, -18), "spine_01": (8, 0, -22), "spine_02": (2, 0, -14), "head": (-6, 0, 18)})
-    cock = merge(st, maul(at(0.75, -0.95, 0.8, "r"), at(0.32, 0.0, 1.05, "r"), left=0.36),
-                 {"pelvis": (0, 0, -24), "spine_01": (8, 0, -30), "spine_02": (2, 0, -18), "head": (-6, 0, 26)})
-    mid = merge(st, maul(at(0.1, 1.6, 0.75, "r"), at(0.1, 0.45, 1.0, "r"), left=0.36), {"spine_01": (10, 0, 4)})
-    hit = merge(st, maul(at(1.15, 1.05, 0.72, "l"), at(0.2, 0.45, 1.0, "l"), left=0.36, pole=(1.0, 0.2, -0.6)),
-                {"pelvis": (0, 0, 22), "spine_01": (10, 0, 28), "spine_02": (4, 0, 16), "head": (-6, 0, -20)})
-    keys = [(0, GUARD, GUARD_DOWN), (7, wind, {"pelvis": (0, 0, -0.10)}), (10, cock, {"pelvis": (0, 0, -0.11)}, "snap"),
-            (11, mid, {"pelvis": (0, -0.03, -0.12)}, "snap"), (12, hit, {"pelvis": (0, -0.04, -0.13)}),
-            (18, merge(hit, {"spine_01": (11, 0, 34)}), {"pelvis": (0, -0.04, -0.13)}, "settle"), (30, GUARD, GUARD_DOWN)]
-    return _clip(arm, "attack_2", 30, keys, markers={"fire": 12})
+    # The scythe: hips first, the maul trailing flat a quarter turn behind them, through the mark
+    # at waist height and on round to his left; the arms only steer.
+    wind = merge(plant((0.26, 0.24, 0, 0.5), (0.30, -0.22, 55)), body(-78, lean=14, side=-6, hips=0.55, look=6),
+                 swing(at(0.80, -1.05, 1.02, "r"), at(0.42, 0.00, 1.14, "r")), via("r", 1.0, 0.25, -0.05))
+    hit = merge(plant((0.30, 0.34, 24), (0.28, -0.22, 20, 0.8)), body(26, lean=20, side=5, hips=0.7, look=4),
+                swing(at(0.10, 1.70, 0.88, "l"), at(0.02, 0.58, 1.04, "r"), pole=(1.0, -0.1, -0.5)))
+    through = merge(plant((0.30, 0.34, 30), (0.26, -0.20, 5, 1.0)), body(72, lean=22, side=10, hips=0.6, look=20),
+                    swing(at(1.25, 0.30, 0.80, "l"), at(0.32, 0.42, 1.02, "l"), pole=(1.0, -0.6, -0.4), r_pole=(0.2, 0.6, -1.0)))
+    keys = [(0, GUARD, GUARD_DOWN), (7, wind, hips(0.22, -0.09, -0.10), "strike"), (12, hit, hips(0.25, 0.11, 0.05), "snap"),
+            (15, through, hips(0.24, 0.12, 0.09), "settle"), (21, merge(through, body(80, lean=20, side=8, hips=0.6, look=24)), hips(0.21, 0.10, 0.10)),
+            (28, merge(plant((0.26, 0.28, 10), (0.28, -0.22, 38)), body(4, lean=14, hips=0.6),
+                       swing(at(0.10, 0.70, 1.95, "r"), at(0.10, 0.40, 1.06, "r"))), hips(0.13, 0.03, 0.02)),
+            (35, GUARD, GUARD_DOWN)]
+    return _clip(arm, "attack_2", 35, keys, markers={"fire": 12}, jolts=[(12, 0.35)])
 
 
-# Cleave: the maul held out level in both hands, pointing ahead and to his right.
-OUT = merge(feet((0.28, 0.10), (0.28, -0.10)), maul(at(0.55, 1.62, 0.85, "r"), at(0.18, 0.38, 1.02, "r"), left=0.40, pole=(1.0, 0.1, -0.6)),
-            {"spine_01": (14, 0, 0), "spine_02": (4, 0, 0), "head": (-12, 0, 0)})
+def attack_3(arm):
+    # The return: the head drops off his left shoulder, scoops past his knee and comes up under
+    # the mark's chin, legs driving him tall.
+    wind = merge(plant((0.29, 0.10, 45), (0.26, 0.10, 6, 0.4)), body(66, lean=30, side=10, hips=0.6, look=0),
+                 swing(at(0.80, -0.62, 0.42, "l"), at(0.26, 0.18, 0.86, "l"), pole=(1.0, 0.5, -0.4), r_pole=(0.1, 0.4, -1.0)), via("r", -0.3, 0.5, -1.0))
+    hit = merge(plant((0.28, -0.06, 30, 0.7), (0.27, 0.34, 8)), body(-16, lean=2, side=-4, hips=0.7, nod=-6),
+                swing(at(0.10, 1.45, 1.55, "r"), at(0.08, 0.60, 1.18, "r"), pole=(1.0, 0.0, -0.5)))
+    high = merge(plant((0.27, -0.06, 20, 1.0), (0.27, 0.34, 18)), body(-44, lean=-10, side=-8, hips=0.6, nod=-10),
+                 swing(at(0.55, 0.20, 2.62, "r"), at(0.24, 0.32, 1.66, "r"), pole=(0.9, 0.7, 0.0)))
+    keys = [(0, GUARD, GUARD_DOWN), (7, wind, hips(0.31, -0.02, 0.09), "strike"), (12, hit, hips(0.09, 0.12, -0.04), "snap"),
+            (15, high, hips(0.0, 0.11, -0.08), "settle"), (20, merge(high, body(-50, lean=-12, side=-8, hips=0.6, nod=-10)), hips(0.02, 0.09, -0.09)),
+            (32, GUARD, GUARD_DOWN)]
+    return _clip(arm, "attack_3", 32, keys, markers={"fire": 12}, jolts=[(12, 0.35)])
+
+
+def attack_4(arm):
+    # The full peal: he lets the head take him all the way round and brings it down.
+    a = merge(plant((0.26, 0.20, 10), (0.28, -0.16, 40)), body(-40, lean=18, hips=0.6, look=-10),
+              swing(at(0.90, -0.60, 0.85, "r"), at(0.34, 0.16, 1.05, "r")))
+    b = merge(plant((0.24, 0.10, 0), (0.26, -0.08, 20, 0.6)), body(-46, lean=10, hips=0.5, look=-30),
+              swing(at(1.15, -0.85, 1.35, "r"), at(0.36, 0.05, 1.20, "r")))
+    over = merge(plant((0.24, 0.36, 4), (0.26, -0.20, 34, 0.7)), body(-20, lean=-6, side=-4, hips=0.8, curl=-6),
+                 swing(at(0.30, -0.90, 2.30, "r"), at(0.14, 0.06, 1.90, "r"), pole=(0.8, 0.9, 0.1), r_pole=(0.9, 0.7, 0.2)), via("r", 0.0, 0.3, 1.0))
+    hit = merge(plant((0.28, 0.50, 8), (0.27, -0.30, 30, 0.9)), body(18, lean=43, hips=0.55, curl=12, nod=-6),
+                swing(at(0.0, 1.62, 0.19, "r"), at(0.02, 0.60, 0.66, "r"), pole=(1.0, 0.0, -0.3)))
+    keys = [(0, GUARD, GUARD_DOWN), (2, a, hips(0.22, -0.03, -0.05), "snap"), (5, spin(b, 150), hips(0.17, 0.0, 0.0), "snap"),
+            (8, spin(over, 330), hips(0.02, 0.06, 0.0), "strike"), (12, spin(hit, 360), hips(0.42, 0.22, 0.02)),
+            (17, spin(merge(hit, body(21, lean=47, hips=0.55, curl=15)), 360), hips(0.43, 0.22, 0.02)),
+            (22, spin(merge(hit, body(20, lean=44, hips=0.55, curl=10, nod=-8)), 360), hips(0.41, 0.21, 0.02)),
+            (30, spin(merge(plant((0.25, 0.40, 6), (0.28, -0.24, 40, 0.2)), body(-20, lean=26, side=-6, hips=0.6),
+                            swing(at(0.75, 1.30, 0.62, "r"), at(0.26, 0.42, 0.92, "r"))), 360), hips(0.22, 0.03, -0.05)),
+            (38, spin(GUARD, 360), GUARD_DOWN)]
+    return _clip(arm, "attack_4", 38, keys, markers={"fire": 12}, jolts=[(12, 1.3)])
+
+
+# Cleave: leaning away from the maul, its head pulling out level at the end of long arms.
+OUT = merge(plant((0.28, 0.16, 25), (0.28, -0.14, 25, 0.4)), body(-28, lean=-4, side=0, hips=0.5, look=-10),
+            swing(at(0.62, 1.58, 0.82, "r"), at(0.24, 0.52, 1.02, "r"), pole=(1.0, 0.0, -0.6)))
 
 
 def q(arm):
-    # Cleave (nova, `fire` 6): wound to the right, one full turn with the maul out, the hit at
-    # mid-sweep; the head drags down to the ground at the end and stays a beat.
-    down = {"pelvis": (0, 0, -0.14)}
-    end = merge(OUT, slam(at(0.5, 1.4, 0.19, "r"), at(0.12, 0.4, 0.95, "r")))
-    keys = [(0, GUARD, GUARD_DOWN), (3, spin(OUT, -80), down, "whip"), (5, spin(OUT, 10), down, "snap"),
-            (6, spin(OUT, 75), down, "snap"), (8, spin(OUT, 165), down, "snap"), (10, spin(OUT, 255), down),
-            (13, spin(merge(OUT, slam(at(0.55, 1.45, 0.3, "r"), at(0.15, 0.4, 1.0, "r"))), 330), {"pelvis": (0, 0, -0.18)}, "settle"),
-            (15, spin(end, 360), {"pelvis": (0, 0, -0.2)}), (20, spin(end, 360), {"pelvis": (0, 0, -0.19)}),
-            (28, spin(GUARD, 360), GUARD_DOWN)]
-    return _clip(arm, "q", 28, keys, markers={"fire": 6})
+    # Cleave (nova, `fire` 6): the hips whip round and the maul is flung out behind them, one
+    # full turn, his weight hung against it; the head ploughs into the turf and stops him.
+    wind = merge(plant((0.28, 0.16, 5, 0.4), (0.30, -0.16, 50)), body(-70, lean=24, side=-6, hips=0.6, look=-30),
+                 swing(at(0.85, -0.90, 0.75, "r"), at(0.40, 0.04, 1.00, "r")))
+    end = merge(plant((0.30, 0.34, 10), (0.30, -0.24, 40, 0.6)), body(24, lean=36, side=6, hips=0.6, curl=8),
+                swing(at(0.25, 1.50, 0.19, "l"), at(0.0, 0.54, 0.78, "r"), pole=(1.0, 0.0, -0.4)))
+    keys = [(0, GUARD, GUARD_DOWN), (2, wind, hips(0.28, -0.06, -0.06), "snap"), (4, spin(OUT, 60), hips(0.20, -0.06, 0.02), "snap"),
+            (6, spin(OUT, 165), hips(0.17, -0.02, -0.06), "snap"), (8, spin(OUT, 265), hips(0.17, 0.06, 0.0), "snap"),
+            (11, spin(merge(OUT, body(-10, lean=14, hips=0.5)), 345), hips(0.24, 0.05, 0.02), "snap"),
+            (13, spin(end, 360), hips(0.33, 0.12, 0.04)), (19, spin(merge(end, body(28, lean=39, side=7, hips=0.6, curl=10)), 360), hips(0.34, 0.12, 0.04)),
+            (30, spin(GUARD, 360), GUARD_DOWN)]
+    return _clip(arm, "q", 30, keys, markers={"fire": 6}, jolts=[(13, 0.8)])
 
 
 def w(arm):
@@ -419,51 +465,52 @@ def w(arm):
 
 
 def e_start(arm):
-    # Lunge: a deep coil, then the launch, the maul swinging up overhead.
-    coil = merge(feet((0.26, 0.12), (0.26, -0.20)), slam(at(0.6, -0.2, 0.35, "r"), at(0.2, 0.25, 0.9, "r")),
-                 {"spine_01": (30, 0, -10), "head": (-20, 0, 0)})
-    launch = merge(overhead(), {"spine_01": (14, 0, 0), "thigh_l": (10, 0, 0), "thigh_r": (14, 0, 0),
-                                "calf_l": (8, 0, 0), "calf_r": (12, 0, 0), "foot_l": (24, 0, 0), "foot_r": (24, 0, 0)})
-    return _clip(arm, "e_start", 6, [(0, coil, {"pelvis": (0, 0, -0.26)}, "snap"), (6, launch, {"pelvis": (0, 0, 0.06)})], markers={"fire": 3})
+    # Lunge: sits deep over his back leg with the maul dragged behind, then the legs fire.
+    coil = merge(plant((0.26, 0.26, 4, 0.5), (0.28, -0.24, 30)), body(-46, lean=34, side=-6, hips=0.6),
+                 swing(at(0.75, -0.85, 0.34, "r"), at(0.34, 0.10, 0.86, "r")))
+    launch = merge(swing(at(0.35, -0.95, 1.55, "r"), at(0.18, 0.08, 1.72, "r"), pole=(0.8, 0.8, 0.1), r_pole=(1.0, 0.5, 0.0)), body(-24, lean=20, hips=0.5),
+                   {"thigh_l": (-46, 0, 0), "thigh_r": (26, 0, 0), "calf_l": (60, 0, 0), "calf_r": (14, 0, 0), "foot_l": (10, 0, 0), "foot_r": (34, 0, 0)})
+    return _clip(arm, "e_start", 6, [(0, coil, hips(0.36, -0.08, -0.05), "snap"), (6, launch, hips(-0.08, 0.10))], markers={"fire": 3})
 
 
 def e_travel(arm):
-    # Airborne, knees tucked, the maul high behind his head.
-    air = merge(overhead(hands_up=2.0, back=-0.02, head_back=-1.0, head_up=2.1),
-                {"thigh_l": (-60, -6, 0), "thigh_r": (-40, 6, 0), "calf_l": (85, 0, 0), "calf_r": (70, 0, 0),
-                 "foot_l": (12, 0, 0), "foot_r": (8, 0, 0), "spine_01": (8, 0, 0), "spine_02": (-8, 0, 0)})
-    keys = [(0, air, {"pelvis": (0, 0, 0.10)}), (6, merge(air, {"spine_02": (-12, 0, 0)}), {"pelvis": (0, 0, 0.14)})]
+    # Airborne, back arched like a drawn bow, the maul hanging behind him.
+    air = merge(swing(at(0.22, -1.00, 1.72, "r"), at(0.12, -0.02, 1.90, "r"), pole=(0.8, 0.9, 0.1), r_pole=(0.9, 0.7, 0.2)),
+                body(-18, lean=-6, hips=0.5, curl=-12),
+                {"thigh_l": (-64, -6, 0), "thigh_r": (-8, 6, 0), "calf_l": (82, 0, 0), "calf_r": (78, 0, 0), "foot_l": (12, 0, 0), "foot_r": (26, 0, 0)})
+    keys = [(0, air, hips(-0.10)), (6, merge(air, body(-20, lean=-8, hips=0.5, curl=-16)), hips(-0.14))]
     return _clip(arm, "e_travel", 12, keys, loop=True)
 
 
 def e_land(arm):
-    # Maul first: the head hits the ground with him, he stays down a beat (14 §3.2), then rises
-    # into his guard.
-    land = merge(feet((0.28, 0.30), (0.28, -0.24)), slam(), {"spine_01": (28, 0, 0), "spine_02": (12, 0, 0), "head": (-16, 0, 0)})
-    keys = [(0, land, {"pelvis": (0, -0.08, -0.36)}, "settle"), (5, merge(land, {"spine_01": (30, 0, 0)}), {"pelvis": (0, -0.08, -0.34)}),
-            (12, GUARD, GUARD_DOWN)]
-    return _clip(arm, "e_land", 12, keys)
+    # Maul first: the head hits with his whole weight behind it, he folds over it, then rises.
+    land = merge(plant((0.29, 0.48, 10), (0.29, -0.26, 32, 0.9)), body(14, lean=42, hips=0.55, curl=10, nod=-6),
+                 swing(at(0.02, 1.58, 0.19, "r"), at(0.02, 0.58, 0.66, "r"), pole=(1.0, 0.0, -0.3)))
+    keys = [(0, land, hips(0.38, 0.18, 0.02), "settle"), (4, merge(land, body(17, lean=46, hips=0.55, curl=14)), hips(0.42, 0.19, 0.02)),
+            (14, GUARD, GUARD_DOWN)]
+    return _clip(arm, "e_land", 14, keys, jolts=[(0, 1.2)])
 
 
 def r(arm):
-    # Shockwave: up on his toes with the maul high, a held beat, cocked further, then a
-    # ground-shaking slam on `fire` (sim: 13.5). The head stays in the ground through the hard
-    # lock and a long hold while he heaves for breath, then he hauls it out.
-    st = feet((0.26, 0.16), (0.26, -0.16))
-    high = merge(st, overhead(hands_up=2.12, back=0.04, head_back=-0.55, head_up=2.85), {"spine_02": (-14, 0, 0), "head": (-14, 0, 0)})
-    cock = merge(st, overhead(hands_up=2.08, back=-0.08, head_back=-1.15, head_up=2.0), {"spine_01": (-6, 0, 0), "spine_02": (-20, 0, 0), "head": (-8, 0, 0)})
-    hit = merge(feet((0.30, 0.38), (0.30, -0.22)), slam(at(0.0, 1.75, 0.19, "r"), at(0.0, 0.55, 0.85, "r")),
-                {"spine_01": (32, 0, 0), "spine_02": (14, 0, 0), "head": (-18, 0, 0)})
-    keys = [(0, GUARD, GUARD_DOWN), (6, high, {"pelvis": (0, 0.03, 0.05)}), (9, merge(high, {"spine_02": (-17, 0, 0)}), {"pelvis": (0, 0.03, 0.06)}),
-            (12, cock, {"pelvis": (0, 0.04, -0.02)}, "snap"),
-            (13, merge(st, maul(at(0.0, 1.4, 2.0, "r"), at(0.0, 0.3, 1.7, "r"), left=0.34, pole=(1.0, 0.0, 0.0)), {"spine_01": (12, 0, 0)}),
-             {"pelvis": (0, -0.04, -0.16)}, "snap"),
-            (14, hit, {"pelvis": (0, -0.10, -0.34)}), (21, merge(hit, {"spine_01": (35, 0, 0)}), {"pelvis": (0, -0.10, -0.36)}),
-            (28, merge(hit, {"spine_01": (30, 0, 0), "chest": (-6, 0, 0), "head": (-24, 0, 0)}), {"pelvis": (0, -0.09, -0.33)}, "settle"),
-            (34, merge(feet((0.26, 0.2), (0.26, -0.18)), slam(at(0.05, 1.4, 0.55, "r"), at(0.1, 0.35, 1.05, "r")), {"spine_01": (14, 0, 0)}),
-             {"pelvis": (0, -0.04, -0.17)}),
-            (42, GUARD, GUARD_DOWN)]
-    return _clip(arm, "r", 42, keys, markers={"fire": 14})
+    # Shockwave: the great bell. The maul is let fall behind, swung up on the legs until he hangs
+    # from it on his toes, a breath of nothing, then everything he weighs goes down with it. He
+    # stays folded over the haft, heaving, before he can pull it out.
+    st = plant((0.28, 0.20, 12), (0.30, -0.20, 36))
+    fall = merge(plant((0.28, 0.20, 10, 0.4), (0.30, -0.20, 45)), body(-56, lean=16, side=-10, hips=0.6),
+                 swing(at(0.70, -0.90, 0.50, "r"), at(0.36, 0.08, 0.98, "r")))
+    high = merge(plant((0.26, 0.22, 8, 0.9), (0.28, -0.16, 30, 0.9)), body(-10, lean=-14, hips=0.7, curl=-12, nod=-16),
+                 swing(at(0.10, -0.42, 2.95, "r"), at(0.08, 0.10, 2.02, "r"), pole=(0.8, 0.9, 0.2), r_pole=(0.8, 0.8, 0.2)))
+    cock = merge(high, body(-14, lean=-18, hips=0.7, curl=-18, nod=-10),
+                 swing(at(0.12, -1.05, 2.05, "r"), at(0.08, 0.00, 1.98, "r"), pole=(0.8, 0.9, 0.1), r_pole=(0.8, 0.8, 0.2)), via("r", 0.0, 0.3, 1.0))
+    hit = merge(plant((0.31, 0.46, 14), (0.31, -0.32, 30, 0.9)), body(8, lean=46, hips=0.5, curl=14, nod=-4),
+                swing(at(0.0, 1.66, 0.19, "r"), at(0.0, 0.64, 0.62, "r"), pole=(1.0, 0.0, -0.2)))
+    heave = merge(hit, body(6, lean=40, hips=0.5, curl=4, nod=-14), sym("clavicle", 0, -8, 0))
+    keys = [(0, GUARD, GUARD_DOWN), (4, fall, hips(0.30, -0.10, -0.08)), (8, high, hips(-0.05, 0.02)), (10, cock, hips(-0.03, 0.05), "strike"),
+            (14, hit, hips(0.46, 0.22)), (20, merge(hit, body(8, lean=50, hips=0.5, curl=18)), hips(0.48, 0.22)),
+            (27, heave, hips(0.42, 0.20)), (33, merge(hit, body(6, lean=45, hips=0.5, curl=11)), hips(0.44, 0.20)),
+            (39, merge(st, body(-20, lean=30, side=-6, hips=0.6), swing(at(0.75, 1.30, 0.62, "r"), at(0.26, 0.42, 0.92, "r"))), hips(0.22, 0.03, -0.04)),
+            (47, GUARD, GUARD_DOWN)]
+    return _clip(arm, "r", 47, keys, markers={"fire": 14}, jolts=[(14, 1.6)])
 
 
 # Recall: kneeling, the maul upright and head down in front of him, both hands on the pommel.
@@ -555,8 +602,8 @@ def emote_dance(arm):
     return _clip(arm, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, w, e_start, e_travel, e_land, r,
-       recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, e_start, e_travel,
+       e_land, r, recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 
 def build(only=None):

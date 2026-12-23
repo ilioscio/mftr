@@ -144,7 +144,8 @@ The run playback rate is `current speed ÷ authored stride speed`, clamped to 0.
 
 | Clip | Required | Notes |
 |---|---|---|
-| `attack_1`, `attack_2` | ✅ | Alternating, chosen by the sim's attack counter (deterministic, so replays and spectators match). A third is optional. |
+| `attack_1`, `attack_2` | ✅ | Alternating, chosen by the sim's attack counter (deterministic, so replays and spectators match). |
+| `attack_3`, `attack_4` | Optional, both or neither | Make the attacks a chain of four ([24 §3.1](24-combat-styles-and-body-mechanics.md#31-attack-chains)). |
 | `attack_crit` | ✅ | When critical strikes exist (items, M4). The crit is rolled at windup start so the right clip plays from frame one (Q16). |
 | `attack_empowered_*` | Per kit | Empowered next-attacks and passives. |
 | `attack_melee_alt` | ✅ *(shared)* for ranged champions | Augments that turn ranged attacks into melee strikes (Close Quarters, D46). |
@@ -227,10 +228,10 @@ Fallbacks: a champion without its own `idle`, `run`, `death`, attack or ability 
 | Transition | Blend *(start)* |
 |---|---|
 | idle ↔ run | 80 ms |
-| locomotion → action | **0–1 frame** (attacks start planted immediately, R04) |
-| action follow-through → locomotion (cancel) | 50 ms |
-| action → action | 0 ms (the next action's first pose takes over) |
-| anything → CC override | 0 ms (CC must read instantly) |
+| locomotion → action | The action plays from its first frame; what's left of the old pose dies away over 120 ms, at most 60 % of the windup (D84) |
+| action follow-through → locomotion (cancel) | Legs 50 ms, upper body 160 ms (D84) |
+| action → action | As locomotion → action |
+| anything → CC override | Starts at once, the old pose dying away over 120 ms |
 | CC → locomotion | 100 ms |
 
 ## 7. Rig standard

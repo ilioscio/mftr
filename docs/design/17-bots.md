@@ -74,7 +74,7 @@ gold, experience and stats are everyone's.
 | Commands a second (cap) | 3 | 5 | 7 | 9 |
 | Leads a moving target | no | half | mostly | fully |
 | Aim error (σ, across the shot) | 110 u | 70 u | 40 u | 25 u |
-| Tries to dodge what it sees | 35% | 60% | 85% | 95% |
+| Tries to dodge what it sees (less mid-play and right after a dodge, §16) | 25% | 42% | 58% | 70% |
 | Last-hit timing error | ±250 ms | ±130 ms | ±60 ms | ±30 ms |
 | Fight read (noise on §5) | ±30% | ±15% | ±7% | ±3% |
 | Tracks enemy cooldowns | – | ultimates | all | all + spells |
@@ -234,7 +234,8 @@ way** at the lane; a siege pings **Attack** on the structure; a buff or camp the
 pings **Group** at it; a laner whose opponent vanished pings **Enemy missing**; a lost fight
 pings **Danger**. Recruits ping less.
 
-**Bots listen** to their team's human pings, and trust them more than their own read:
+**Bots listen** to their team's human pings, and trust them more than their own read (what a
+ping means, who answers and when it's over: §17):
 - **Attack** on a unit or structure: the bots in reach go, unless the fight is hopeless. Each
   one that goes answers with **On my way**.
 - **Group** or **On my way** at a point: bots join there.
@@ -287,7 +288,8 @@ The `legacy` tier is the old bot, kept as a baseline. The bar for this work:
 
 Dev switches, for A/B runs (production servers set neither):
 - `MFTR_BOTS_OFF=name,name` turns a feature off: `siege`, `engage`, `aram-recall`,
-  `lone-gank`, and Nightmare's `trade`, `base`, `invade` and `trapped` (§12).
+  `lone-gank`, and Nightmare's `trade`, `base`, `invade` and `trapped` (§12); `plays`,
+  `trades` and `ground` (§16); `collapse`, `roam`, `pick`, `catch` and `thin` (§17).
 - `MFTR_BOTS_TUNE=tier.field=value,...` overrides a tier's number (any field of `Params`, e.g.
   `nightmare.think_fight=4`), to find which ones matter.
 - `MFTR_BOTS_PERSONA=kind` makes every bot one persona (§13); `MFTR_BOTS_OFF=personas` makes
@@ -713,3 +715,77 @@ idea below was tried for this pass and measured over 400 ARAM Elite mirrors (see
 knock-ups, a team engage) and Shade needs damage, measured the same way. Players may value
 the tanks more than bots do: their crowd control lands on players who dodge less than Elite
 bots, and their peel saves real carries.
+
+## 16. Plays (2026-12-23)
+
+The owner's report (D85): the bots dodge almost everything, play safe and are dull to face. They
+should look like seasoned players: big risks when they have plenty to spend, and better tiers
+picking better plays. The code is `play.rs`.
+
+- **Drive** (−1 to 1) is how much a bot can afford to risk: spells, ultimate, Blink and Barrier
+  ready, health, levels on whoever's near, its streak, its persona's nerve, less the enemies who
+  could plausibly be about to appear.
+- **A stake** is what going for one enemy is worth: the chance it dies and the chance we do, each
+  weighed by its bounty. It counts who can reach whom and for how long, that someone losing
+  walks away, minions, and turret shots as they really ramp.
+- **An all-in** starts when the stake clears a bar that drive lowers, and is kept until it's won,
+  lost or turned: the bot dives, chases a second or so into fog, and Blinks onto a kill that
+  would get away. A teammate already on the target lowers the bar.
+- **A trade** steps up, spends what's ready and steps back. It starts when what it gives, as a share of
+  the enemy's health, beats what it costs: the answer and every minion that would turn on us.
+- **Ground:** by the wave, the one with more to spend stands farther up. Laners facing an enemy
+  keep moving around their spot.
+- **Dodging** is human: the rates in §3 are lower, a bot busy hitting or going in sees a shot
+  35% later and shrugs off most that don't hold it, and a second shot within 1.5 s catches it
+  more often. A misread fight now stays misread for a few seconds, rather than being rolled
+  again every think.
+
+Three old faults mattered more than any of that, and turned up only by watching lanes and
+sorting early deaths by cause:
+
+| Fault | Fix |
+|---|---|
+| Bots recalled hurt and walked back out at a third of their health | They stay in the fountain until healed |
+| Turrets dealt most of the damage in over half of early deaths: a dive was read as an even fight, and our minions counted as cover even while hitting a champion | `dive_unsafe`: the kill must come before the ramping shots do, the walk out counted. A bot a turret turns on leaves |
+| Ganks were dropped after 1–8 s, whenever the target left sight | The captain keeps a gank until it's off (§17), and the ganker cuts off the way home |
+
+The dive rule alone took deaths in the first 10 minutes from 154 to 32 over 48 matches (the old
+bots' went from 88 to 89).
+
+## 17. Calls and the captain (2026-12-23)
+
+**Pings are calls** (`calls.rs`). A ping used to be a point to stand on for a fixed time. Now the
+captain works out what it's about from what's there (a fight, a siege, a defense, a camp, a
+gathering, or a place to avoid) and reads it again every second:
+- it follows the fight, the target or the pinger;
+- it takes only as many bots as it needs, of those who can arrive in time;
+- a hopeless one is refused, with a **Danger** ping;
+- it ends when what it was about does (no blows traded, target gone, structure safe), and
+  everyone goes back to their own business. None lasts over 45 s.
+
+**The captain** (the coach of §6) gained:
+- **Collapses:** bots join a teammate's fight nearby that they can turn, unasked.
+- **Ganks seen through**, and roams by any laner whose wave is shoved, supports first.
+- **Picks** (Elite and up): two or more near a lone enemy go for it.
+- **Side waves** nobody's catching are caught by whoever's nearest and least needed.
+- **Cashing in** (Elite and up): one kill is worth a structure where our wave is already at it,
+  and a jungler helps take an open lane's turret.
+- **Split pushing** only while no two enemies can fall on whoever does it, who joins a fight in reach.
+- Elite and up start Classic fights on a thinner edge (0.14, was 0.25).
+
+**Measured** against the bots before this pass, same tier, Classic:
+
+| | Recruit | Veteran | Elite | Nightmare |
+|---|---|---|---|---|
+| New – old, wins | 15–5 | 15–5 | 23–5 | 63–37 |
+
+Twenty games swing a lot: one Nightmare run read 18–2 and another 12–8, hence its hundred.
+
+- **Ladder:** Nightmare–Elite 14–10, Elite–Veteran 19–9, Veteran–Recruit 20–0.
+- **Nightmare against itself,** old to new: 0.85 to 1.15 kills a minute, champion damage before
+  10:00 up about 70%, dodges about 920 to 560 a side, time standing still about 450 to 210
+  bot-seconds a side.
+- **ARAM** against the old bots: 35–45 at Nightmare, 32–48 at Veteran. That's the price of the
+  dodge rates: with both sides dodging 70%, an earlier build won 29–19.
+- **Still quiet:** kills before 10:00 stay at 2–3 a match between equal bots. Lowering the bars for
+  all-ins, trades and ganks barely moved it. The likely reason is that both sides disengage well.

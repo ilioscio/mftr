@@ -163,6 +163,7 @@ func _ready() -> void:
 		layer.layer = 90
 		add_child(layer)
 		var screen = preload("res://scripts/forge_screen.gd").new()
+		screen.add_to_group("forge_screen")
 		screen.art_root = _art_root()
 		screen.portraits = portraits
 		screen.colors = CHAMPION_COLORS
@@ -374,6 +375,16 @@ func _ready() -> void:
 			# from the motion (22 §4.5).
 			_lineup_move = float(args[i + 1])
 			i += 1
+		elif args[i] == "--clip-review" and i + 1 < args.size():
+			_clip_review = args[i + 1].split(",", false)
+			if _lineup == "":
+				_lineup = "none"
+			i += 1
+		elif args[i] == "--clip-review-step" and i + 1 < args.size():
+			_clip_review_step = int(args[i + 1])
+			i += 1
+		elif args[i] == "--clip-review-game":
+			_clip_review_game = true
 		elif args[i] == "--lineup-black":
 			_lineup_black = true
 		elif args[i] == "--weather" and i + 1 < args.size():
@@ -520,6 +531,9 @@ func _ready() -> void:
 ## capture it.
 var _lineup := ""
 var _lineup_black := false
+var _clip_review := PackedStringArray()   # `--clip-review "rook:attack_1,…"`: contact sheets (ClipReview)
+var _clip_review_step := 1
+var _clip_review_game := false
 var _lineup_turn := -25.0                 # `--lineup-turn DEG`: how far each model turns from the camera
 var _lineup_move := 0.0                   # `--lineup-move M/S`: the row runs ahead, the camera with it
 var _lineup_center := Vector3.ZERO
@@ -582,6 +596,10 @@ func _start_lineup() -> void:
 	_place_camera(center)
 	if _gallery != "":
 		_start_gallery(center)
+	if not _clip_review.is_empty():
+		var review := ClipReview.new()
+		add_child(review)
+		review.start(self, _clip_review, _shot_path, _clip_review_step, _clip_review_game)
 
 
 func _update_lineup(delta: float) -> void:
@@ -605,7 +623,7 @@ func _update_lineup(delta: float) -> void:
 			rig.animator.pose_clip(rig.skeleton, r.clip, r.at if r.at >= 0.0 else _lineup_t)
 		else:
 			rig.animator.drive(rig.skeleton, {}, 0.0, delta)
-	if _shot_path == "":
+	if _shot_path == "" or not _clip_review.is_empty():
 		return
 	if _lineup_t < maxf(_shot_at, 1.0):
 		return
@@ -1670,7 +1688,9 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if is_nan(rig.yaw):
 			rig.yaw = target
 		var diff := wrapf(target - rig.yaw, -PI, PI)
-		rig.yaw += clampf(diff, -TURN_RATE * delta, TURN_RATE * delta)
+		var turned := clampf(diff, -TURN_RATE * delta, TURN_RATE * delta)
+		rig.yaw += turned
+		info["turn"] = turned / delta
 		rig.model.rotation.y = rig.yaw
 	info["hit"] = body.get_meta("hit", false)
 	info["dash_slot"] = int(body.get_meta("dash_slot", -1))

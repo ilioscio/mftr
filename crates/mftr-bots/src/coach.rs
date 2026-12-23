@@ -3,6 +3,7 @@
 //! that task against what's in front of them.
 
 use crate::board::Board;
+use crate::calls::{self, Call, Say};
 use crate::fight;
 use crate::kit::{Archetype, Role, assign_roles};
 use crate::knowledge::Knowledge;
@@ -10,7 +11,7 @@ use crate::memory::{CampState, Memory};
 use mftr_sim::jungle::CampKind;
 use mftr_sim::ping::{Ping, PingKind};
 use mftr_sim::rng::Pcg32;
-use mftr_sim::{ChampionId, PlayerId, SimTime, Team, Tick, Unit, UnitId, UnitKind, Vec2};
+use mftr_sim::{ChampionId, PlayerId, SimDuration, SimTime, Team, Tick, Unit, UnitId, UnitKind, Vec2};
 
 /// What the coach wants a bot to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,8 +34,11 @@ pub enum Task {
     Objective { camp: usize },
     /// Stand at a point until something comes (Horde's line, a regroup).
     Hold { at: Vec2 },
-    /// A human's call, until it expires (17 §8).
-    Answer { kind: PingKind, at: Vec2, target: Option<UnitId>, until: SimTime },
+    /// Be in the fight around `at`, where `ally` is, with `target` in mind (17 §17): a human's
+    /// call, or a teammate's fight close enough to turn.
+    Join { at: Vec2, ally: Option<UnitId>, target: Option<UnitId> },
+    /// Get away from a point (a human's danger call).
+    Avoid { at: Vec2 },
 }
 
 /// What kind of match the coach is running.
@@ -65,17 +69,6 @@ pub struct Member {
     pub nerve: f32,
 }
 
-/// A human ping the coach is acting on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Heard {
-    ping: Ping,
-    at: SimTime,
-    /// Bots that already answered it (bit per member index).
-    answered: u16,
-    /// When each member got there (it holds the spot a while, then it's done).
-    arrived: [Option<SimTime>; 16],
-}
-
 pub struct Coach {
     pub team: Team,
     pub mode: Mode,
@@ -87,7 +80,8 @@ pub struct Coach {
     pub wards: Vec<Vec2>,
     /// Places to play safe around (an "enemy missing" call), until when.
     pub cautions: Vec<(Vec2, SimTime)>,
-    heard: Vec<Heard>,
+    /// Humans' pings being acted on (17 §17).
+    calls: Vec<Call>,
     /// Pings the team's bots send (taken by the server each tick).
     pub out: Vec<Ping>,
     last_ping: SimTime,
@@ -100,6 +94,11 @@ pub struct Coach {
     engaged: Option<(Vec2, SimTime)>,
     /// Recent bot calls (kind, where, when), so none repeats.
     recent: Vec<(PingKind, Vec2, SimTime)>,
+    /// Bots on their way to a teammate's fight, until when (17 §17).
+    joining: Vec<(PlayerId, Task, SimTime)>,
+    /// The gank under way, seen through until it's off (17 §17), and when the next may start.
+    gank: Option<Gank>,
+    next_gank: SimTime,
     /// Tasks held for a while once given (defenses), until when.
     sticky: Vec<(PlayerId, Task, SimTime)>,
 }
@@ -114,10 +113,17 @@ struct Threatened {
     urgency: f32,
 }
 
+/// A gank being carried out.
+#[derive(Clone, Copy)]
+struct Gank {
+    lead: PlayerId,
+    lane: usize,
+    target: UnitId,
+    until: SimTime,
+}
+
 /// How often the coach thinks (ticks).
 const EVERY: u32 = 30;
-/// How long a human's ping is acted on (s).
-const HEARD_FOR: f32 = 45.0;
 
 impl Coach {
     pub fn new(team: Team, mode: Mode, seed: u64) -> Self {
@@ -130,7 +136,7 @@ impl Coach {
             next_at: 0,
             wards: Vec::new(),
             cautions: Vec::new(),
-            heard: Vec::new(),
+            calls: Vec::new(),
             out: Vec::new(),
             last_ping: SimTime(0),
             bot_pinged: Vec::new(),
@@ -139,6 +145,9 @@ impl Coach {
             focus: None,
             engaged: None,
             recent: Vec::new(),
+            joining: Vec::new(),
+            gank: None,
+            next_gank: SimTime(0),
             sticky: Vec::new(),
         }
     }
@@ -154,8 +163,14 @@ impl Coach {
 
     /// A human teammate pinged.
     pub fn hear(&mut self, ping: Ping, now: SimTime) {
-        self.heard.retain(|h| now.secs_since(h.at) < HEARD_FOR);
-        self.heard.push(Heard { ping, at: now, answered: 0, arrived: [None; 16] });
+        // Another ping from the same person about the same thing replaces the last one.
+        self.calls
+            .retain(|c| c.ping.from != ping.from || (c.at.distance(ping.at) > 2500.0 && c.ping.kind != ping.kind));
+        if !matches!(ping.kind, PingKind::Missing | PingKind::Alert) {
+            self.calls.push(Call::new(ping, now));
+            // Bots that hear a call answer it, not up to a second later.
+            self.next_at = 0;
+        }
         if ping.kind == PingKind::Missing || ping.kind == PingKind::Danger {
             self.cautions.push((ping.at, now.plus(mftr_sim::SimDuration::from_millis(10_000))));
         }
@@ -171,7 +186,6 @@ impl Coach {
         self.next_at = k.0 + EVERY;
         let now = b.now;
         self.cautions.retain(|(_, until)| *until > now);
-        self.heard.retain(|h| now.secs_since(h.at) < HEARD_FOR);
         let strategy = members.iter().filter(|m| m.bot).map(|m| m.strategy).max().unwrap_or(0);
         let mut tasks: Vec<(PlayerId, Task)> = match self.mode {
             Mode::Classic => self.classic(b, memory, knowledge, members, strategy),
@@ -195,7 +209,10 @@ impl Coach {
                 self.sticky.push((*player, *task, now.plus(mftr_sim::SimDuration::from_millis(8000))));
             }
         }
-        self.answer_pings(b, knowledge, members, &mut tasks);
+        let called = self.answer_pings(b, memory, knowledge, members, &mut tasks);
+        if self.mode == Mode::Classic {
+            self.collapse(b, memory, knowledge, members, &called, &mut tasks);
+        }
         self.announce(b, memory, knowledge, members, &tasks);
         self.wards = self.ward_spots(b, knowledge, members);
         self.tasks = tasks;
@@ -297,14 +314,26 @@ impl Coach {
                     .iter()
                     .filter(|m| m.bot && alive(m) && hp(m) > 0.6 && !is_jungler(m.player))
                     .filter(|m| matches!(Archetype::of(m.champion), Archetype::Bruiser | Archetype::Assassin))
+                    // A split pays while no two of them can fall on the one doing it.
+                    .filter(|m| memory.danger(pos(m), 2200.0, now) < 1.3)
                     .map(|m| m.player)
                     .next();
             }
             let front = self.lane_front(b, knowledge, focus);
-            let engage = self.engage_call(b, memory, members, front, strategy);
+            let engage = self
+                .engage_call(b, memory, members, front, strategy)
+                .map(|at| (at, 3600.0))
+                .or_else(|| self.pick_call(b, memory, knowledge, members, strategy).map(|at| (at, 2300.0)));
+            // Whoever's in reach goes in, a split pusher too.
+            let joins = |m: &Member| engage.filter(|(at, r)| alive(m) && pos(m).distance(*at) < *r).map(|(at, _)| at);
+            // Side waves nobody's catching: whoever's nearest and least needed takes one, so the
+            // team doesn't stand in one lane while the others push in.
+            let catcher = (strategy >= 1 && !crate::tier::off("catch") && engage.is_none())
+                .then(|| self.catch_wave(b, memory, knowledge, members, focus, splitter))
+                .flatten();
             let at = front;
             for m in members.iter().filter(|m| m.bot) {
-                if Some(m.player) == splitter {
+                if Some(m.player) == splitter && joins(m).is_none() {
                     let side = (0..lanes).filter(|l| *l != focus).max_by(|a, c| {
                         let w = |l: usize| b.lanes[l].our_count as f32 - b.lanes[l].their_count as f32;
                         w(*a).total_cmp(&w(*c))
@@ -314,14 +343,20 @@ impl Coach {
                     }
                     continue;
                 }
-                if is_jungler(m.player) && !late {
+                if let Some((who, lane)) = catcher
+                    && who == m.player
+                {
+                    set(&mut tasks, m.player, Task::Lane(lane));
+                    continue;
+                }
+                if is_jungler(m.player) && !late && joins(m).is_none() {
                     continue;
                 }
                 let near_structure = b.lanes[focus]
                     .their_target
                     .and_then(|id| b.unit(id))
                     .is_some_and(|t| b.lanes[focus].ours.is_some_and(|(_, p)| p.distance(t.state.pos) < 1500.0));
-                let t = match engage {
+                let t = match joins(m) {
                     Some(at) => Task::Engage { at },
                     None if near_structure => Task::Siege { lane: focus },
                     None => Task::Group { at },
@@ -338,12 +373,21 @@ impl Coach {
             .filter_map(|s| s.respawn_at.map(|t| t.secs_since(now)))
             .filter(|left| *left > 12.0)
             .collect();
-        if strategy >= 1 && (dead.len() >= 2 || (late && !dead.is_empty())) {
+        // One kill is worth a structure too, where our wave is already at it (Elite and up).
+        let one = strategy >= 2 && dead.len() == 1 && !late;
+        if strategy >= 1 && (dead.len() >= 2 || (late && !dead.is_empty()) || one) {
             let window = dead.iter().copied().fold(f32::MAX, f32::min);
             // The lane whose next structure our living bots reach soonest.
             let best = (0..lanes)
                 .filter_map(|l| {
                     let t = b.lanes[l].their_target.and_then(|id| b.unit(id))?;
+                    if one
+                        && (b.lanes[l].our_count < 3
+                            || b.lanes[l].ours.is_none_or(|(_, p)| p.distance(t.state.pos) > 1600.0)
+                            || b.enemies.iter().filter(|e| e.state.pos.distance(t.state.pos) < 1800.0).count() > 1)
+                    {
+                        return None;
+                    }
                     let reach: f32 = members
                         .iter()
                         .filter(|m| m.bot && alive(m))
@@ -355,7 +399,8 @@ impl Coach {
             if let Some((lane, _, _)) = best {
                 for m in members.iter().filter(|m| m.bot && alive(m)) {
                     let target = b.lanes[lane].their_target.and_then(|id| b.unit(id));
-                    let far = target.is_some_and(|t| knowledge.travel(pos(m), t.state.pos) / 340.0 > window - 4.0);
+                    let walk = target.map_or(0.0, |t| knowledge.travel(pos(m), t.state.pos) / 340.0);
+                    let far = walk > window - 4.0 || (one && walk > 9.0);
                     if !far {
                         set(&mut tasks, m.player, Task::Siege { lane });
                     }
@@ -459,23 +504,47 @@ impl Coach {
             }
         }
 
-        // Ganks: the jungler (and a mid laner whose wave is shoved, at higher strategy).
+        // Ganks and roams: the jungler, and any laner (a support first) whose wave is at their
+        // turret, or whose carry has the lane in hand (17 §17).
+        let mut ganked: Option<usize> = None;
+        if let Some(g) = self.gank
+            && (mid_game || !self.gank_holds(b, memory, members, &g))
+        {
+            self.gank = None;
+            self.next_gank = b.now.plus(SimDuration::from_millis(5000));
+        }
         if strategy >= 1 && !mid_game {
             for m in members.iter().filter(|m| m.bot && alive(m)) {
                 let jungler = is_jungler(m.player);
-                let roamer = strategy >= 2 && self.role(m.player) == Some(Role::Mid) && {
-                    let v = b.lanes.get(1).copied().unwrap_or_default();
-                    v.their_count == 0 && v.our_count >= 3
-                };
+                let own = self.role(m.player).and_then(|r| r.lane()).map(|l| l.min(lanes - 1));
+                let roamer = m.strategy >= 1
+                    && !crate::tier::off("roam")
+                    && own.and_then(|l| b.lanes.get(l)).is_some_and(|v| {
+                        let shoved = v.their_count <= 1 && v.our_count >= 3;
+                        let quiet = v.their_count <= v.our_count + 1;
+                        shoved || (quiet && self.role(m.player) == Some(Role::Support) && m.strategy >= 2)
+                    });
                 if !jungler && !roamer {
                     continue;
                 }
                 if hp(m) < 0.55 {
                     continue;
                 }
-                if let Some((lane, target)) = self.gank_target(b, memory, knowledge, members, m) {
+                let g = match self.gank {
+                    Some(g) if g.lead == m.player => Some(g),
+                    Some(_) => None,
+                    None if b.now < self.next_gank => None,
+                    None => self.gank_target(b, memory, knowledge, members, m).map(|(lane, target, walk)| {
+                        let secs = walk / 340.0 + 8.0;
+                        let until = b.now.plus(SimDuration::from_millis((secs * 1000.0) as u64));
+                        Gank { lead: m.player, lane, target, until }
+                    }),
+                };
+                if let Some(Gank { lane, target, .. }) = g {
+                    self.gank = g;
                     set(&mut tasks, m.player, Task::Gank { lane, target });
                     // The lane's ally commits with it.
+                    ganked = Some(lane);
                     for ally in members.iter().filter(|a| a.bot && a.player != m.player) {
                         if self.role(ally.player).and_then(|r| r.lane()).map(|l| l.min(lanes - 1)) == Some(lane)
                             && hp(ally) > 0.4
@@ -484,6 +553,29 @@ impl Coach {
                         }
                     }
                     break;
+                }
+            }
+            // A lane whose laner has just lost its opponent: the jungler comes for the turret
+            // (its plates, then the rest) instead of the next camp.
+            if ganked.is_none()
+                && strategy >= 2
+                && let Some(j) = members.iter().find(|m| m.bot && alive(m) && is_jungler(m.player))
+                && hp(j) > 0.5
+            {
+                let open = (0..lanes).find(|l| {
+                    let Some(t) = b.lanes[*l].their_target.and_then(|id| b.unit(id)) else { return false };
+                    let at = t.state.pos;
+                    b.lanes[*l].ours.is_some_and(|(_, p)| p.distance(at) < 1300.0)
+                        && b.lanes[*l].our_count >= 3
+                        && b.allies
+                            .iter()
+                            .any(|a| a.state.alive() && a.id != j.unit && a.state.pos.distance(at) < 1800.0)
+                        && !b.enemies.iter().any(|e| e.state.pos.distance(at) < 2200.0)
+                        && memory.enemies.iter().any(|s| !s.alive)
+                        && knowledge.travel(pos(j), at) < 340.0 * 11.0
+                });
+                if let Some(lane) = open {
+                    set(&mut tasks, j.player, Task::Siege { lane });
                 }
             }
         }
@@ -583,9 +675,13 @@ impl Coach {
         knowledge: &Knowledge,
         members: &[Member],
         m: &Member,
-    ) -> Option<(usize, UnitId)> {
+    ) -> Option<(usize, UnitId, f32)> {
         let me = b.unit(m.unit)?;
-        let mut best: Option<(f32, usize, UnitId)> = None;
+        let mut best: Option<(f32, usize, UnitId, f32)> = None;
+        // A gank with everything up and a bold hand behind it needs less of an opening
+        // (17 §16).
+        let ready = (0..4u8).filter(|s| me.can_cast(b.now, *s)).count() as f32 / 4.0;
+        let bold = 0.5 * m.nerve + 0.6 * (ready - 0.5);
         for e in &b.enemies {
             let Some((lane, off)) = knowledge.nearest_lane(e.state.pos) else { continue };
             if off > 1300.0 {
@@ -603,8 +699,12 @@ impl Coach {
                 .map(|t| t.state.pos.distance(e.state.pos))
                 .fold(f32::MAX, f32::min);
             let hurt = 1.0 - e.state.health / e.stats.max_health.max(1.0);
+            // Under its turret: a dive, for the bots there to weigh, not a gank to walk to.
+            if safety < 850.0 && hurt < 0.6 {
+                continue;
+            }
             let exposed = ((safety - 1200.0) / 2500.0).clamp(0.0, 1.0) + hurt * 0.8;
-            if exposed < 0.35 {
+            if exposed < 0.26 - 0.1 * bold {
                 continue;
             }
             // Our side: the ganker plus allies in the lane; theirs: who's seen near, plus missing.
@@ -622,15 +722,109 @@ impl Coach {
                 them.hp *= 1.3;
             }
             let o = fight::outcome(&us, &them);
-            if o < 0.2 {
+            if o < 0.1 - 0.15 * bold {
                 continue;
             }
             let score = exposed + o - travel / 6000.0;
             if best.is_none_or(|(s, ..)| score > s) {
-                best = Some((score, lane, e.id));
+                best = Some((score, lane, e.id, travel));
             }
         }
-        best.map(|(_, l, id)| (l, id))
+        best.map(|(_, l, id, walk)| (l, id, walk))
+    }
+
+    /// Whether a gank under way is still on: its target alive and seen lately, not back under
+    /// its turret, the ganker fit, and the fight there not turned against us.
+    fn gank_holds(&self, b: &Board, memory: &Memory, members: &[Member], g: &Gank) -> bool {
+        let Some(lead) = members.iter().find(|m| m.player == g.lead).and_then(|m| b.unit(m.unit)) else { return false };
+        let Some(s) = memory.enemy(g.target).filter(|s| s.alive) else { return false };
+        if b.now >= g.until || !lead.state.alive() || lead.state.health < lead.stats.max_health * 0.35 {
+            return false;
+        }
+        if b.now.secs_since(s.seen_at) > 4.0 {
+            return false;
+        }
+        let covered = b.enemy_turrets_covering(s.pos, 0.0).next().is_some();
+        if covered && s.health > s.max_health * 0.4 {
+            return false;
+        }
+        let (mut us, them) = b.engagement(s.pos, 1300.0, Some(memory));
+        if lead.state.pos.distance(s.pos) > 1300.0 {
+            us.add(&fight::power(lead, b.now, true, |x| lead.can_cast(b.now, x)), 1.0);
+        }
+        fight::outcome(&us, &them) > -0.25
+    }
+
+    /// A pick (17 §17): an enemy on its own, in sight, with two or more of us close enough to
+    /// catch it before its team is there.
+    fn pick_call(
+        &self,
+        b: &Board,
+        memory: &Memory,
+        knowledge: &Knowledge,
+        members: &[Member],
+        strategy: u8,
+    ) -> Option<Vec2> {
+        if strategy < 2 || crate::tier::off("pick") {
+            return None;
+        }
+        let mut best: Option<(f32, Vec2)> = None;
+        for e in &b.enemies {
+            let at = e.state.pos;
+            let covered = b.enemies.iter().any(|x| x.id != e.id && x.state.pos.distance(at) < 1500.0)
+                || b.enemy_turrets_covering(at, 250.0).next().is_some();
+            if covered || memory.danger(at, 1500.0, b.now) > 1.5 {
+                continue;
+            }
+            let close = members
+                .iter()
+                .filter_map(|m| b.unit(m.unit).filter(|u| u.state.alive()))
+                .filter(|u| knowledge.travel(u.state.pos, at) < 1700.0)
+                .count();
+            if close < 2 {
+                continue;
+            }
+            let score = close as f32 - e.state.health / e.stats.max_health.max(1.0);
+            if best.is_none_or(|(s, _)| score > s) {
+                best = Some((score, at));
+            }
+        }
+        best.map(|(_, at)| at)
+    }
+
+    /// A side wave coming at us with nobody on it, safe to catch, and who should: (bot, lane).
+    fn catch_wave(
+        &self,
+        b: &Board,
+        memory: &Memory,
+        knowledge: &Knowledge,
+        members: &[Member],
+        focus: usize,
+        splitter: Option<PlayerId>,
+    ) -> Option<(PlayerId, usize)> {
+        let before = |p: PlayerId, l: usize| self.task(p) == Some(Task::Lane(l));
+        let mut best: Option<(f32, PlayerId, usize)> = None;
+        for l in (0..b.lanes.len()).filter(|l| *l != focus) {
+            let v = &b.lanes[l];
+            let Some((d, p)) = v.theirs else { continue };
+            if v.their_count < 3 || d > knowledge.lane_length(l, self.team) * 0.55 {
+                continue;
+            }
+            if memory.danger(p, 1800.0, b.now) > 0.8 {
+                continue;
+            }
+            for m in members.iter().filter(|m| m.bot && Some(m.player) != splitter) {
+                if Archetype::of(m.champion).support() || self.role(m.player) == Some(Role::Jungle) {
+                    continue;
+                }
+                let Some(u) = b.unit(m.unit).filter(|u| u.state.alive()) else { continue };
+                let t = knowledge.travel(u.state.pos, p) / 340.0 - if before(m.player, l) { 8.0 } else { 0.0 };
+                if t < 16.0 && best.is_none_or(|(x, ..)| t < x) {
+                    best = Some((t, m.player, l));
+                }
+            }
+        }
+        best.map(|(_, p, l)| (p, l))
     }
 
     /// Whether the team should go in now, and where (the center of the enemies it sees near
@@ -669,6 +863,8 @@ impl Coach {
         let nerve = bots.iter().sum::<f32>() / bots.len().max(1) as f32;
         let bar = if holding {
             0.05
+        } else if strategy >= 2 && self.mode == Mode::Classic && !crate::tier::off("thin") {
+            0.14
         } else if strategy >= 1 {
             0.25
         } else {
@@ -774,80 +970,80 @@ impl Coach {
         members.iter().filter(|m| m.bot).map(|m| (m.player, Task::Group { at })).collect()
     }
 
-    /// Humans' pings become tasks for the bots they reach (17 §8).
-    fn answer_pings(&mut self, b: &Board, knowledge: &Knowledge, members: &[Member], tasks: &mut [(PlayerId, Task)]) {
+    /// Bots near a teammate's fight that they can turn go and turn it (17 §17). Once going, a
+    /// bot keeps going for a moment after the last blow.
+    fn collapse(
+        &mut self,
+        b: &Board,
+        memory: &Memory,
+        knowledge: &Knowledge,
+        members: &[Member],
+        called: &[PlayerId],
+        tasks: &mut [(PlayerId, Task)],
+    ) {
+        if crate::tier::off("collapse") {
+            return;
+        }
         let now = b.now;
-        let until = |s: f32| now.plus(mftr_sim::SimDuration::from_millis((s * 1000.0) as u64));
-        let mut acks: Vec<(PlayerId, Vec2)> = Vec::new();
-        for h in self.heard.iter_mut() {
-            let p = h.ping;
-            // Bots by how soon they'd get there.
-            let mut near: Vec<(usize, f32)> = members
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| m.bot && m.strategy >= 1 && Some(m.unit) != p.from)
-                .filter_map(|(i, m)| {
-                    let u = b.unit(m.unit).filter(|u| u.state.alive())?;
-                    Some((i, knowledge.travel(u.state.pos, p.at)))
-                })
-                .collect();
-            near.sort_by(|a, c| a.1.total_cmp(&c.1));
-            // A danger call is about now; the rest last until each bot has got there and held.
-            if p.kind == PingKind::Danger && now.secs_since(h.at) > 4.0 {
+        let laning = b.secs < 14.0 * 60.0;
+        for (player, task) in calls::collapses(b, memory, knowledge, members, called, laning) {
+            self.joining.retain(|(p, ..)| *p != player);
+            self.joining.push((player, task, now.plus(calls::seconds(2.5))));
+        }
+        self.joining.retain(|(_, _, until)| *until > now);
+        for (player, task, _) in &self.joining {
+            if called.contains(player) {
                 continue;
             }
-            // A human's call reaches across the map (its travel, around walls): bots trust it.
-            let (reach, count, secs) = match p.kind {
-                PingKind::Attack => (9000.0, 5, 12.0),
-                PingKind::Group | PingKind::OnMyWay => (12_000.0, 5, 15.0),
-                PingKind::Defend => (12_000.0, 5, 15.0),
-                PingKind::Assist => (6000.0, 2, 10.0),
-                PingKind::Danger => (1800.0, 5, 4.0),
-                PingKind::Missing | PingKind::Alert => continue,
-            };
-            // A hopeless call isn't followed (17 §8): judge the fight where it points.
-            if matches!(p.kind, PingKind::Attack | PingKind::Assist) {
-                let (us, them) = b.engagement(p.at, 1500.0, None);
-                let mut us = us;
-                for (i, _) in near.iter().take(count) {
-                    if let Some(u) = b.unit(members[*i].unit) {
-                        us.add(&fight::power(u, now, true, |s| u.can_cast(now, s)), 1.0);
+            if let Some(e) = tasks.iter_mut().find(|(q, _)| q == player)
+                && !matches!(e.1, Task::Engage { .. } | Task::Gank { .. })
+            {
+                e.1 = *task;
+            }
+        }
+    }
+
+    /// Humans' pings become tasks for the bots they need (17 §17), the newest first: a bot
+    /// answers one call at a time.
+    fn answer_pings(
+        &mut self,
+        b: &Board,
+        memory: &Memory,
+        knowledge: &Knowledge,
+        members: &[Member],
+        tasks: &mut [(PlayerId, Task)],
+    ) -> Vec<PlayerId> {
+        let now = b.now;
+        let mut calls = std::mem::take(&mut self.calls);
+        let mut taken: Vec<PlayerId> = Vec::new();
+        let mut given: Vec<(PlayerId, Task)> = Vec::new();
+        for call in calls.iter_mut().rev() {
+            for say in call.update(b, memory, knowledge, members, &taken, &mut given) {
+                let (m, ping) = match say {
+                    Say::Coming(p, at) => (members.iter().find(|m| m.player == p), (PingKind::OnMyWay, at)),
+                    Say::No(at) => {
+                        // The nearest bot turns it down.
+                        let near = members.iter().filter(|m| m.bot).filter_map(|m| {
+                            Some((m, b.unit(m.unit).filter(|u| u.state.alive())?.state.pos.distance(at)))
+                        });
+                        (near.min_by(|x, y| x.1.total_cmp(&y.1)).map(|x| x.0), (PingKind::Danger, at))
                     }
-                }
-                if fight::outcome(&us, &them) < -0.45 {
-                    continue;
-                }
-            }
-            let lane = knowledge.nearest_lane(p.at).map_or(0, |(l, _)| l);
-            for (i, d) in near.into_iter().take(count) {
-                if d > reach || i >= 16 {
-                    continue;
-                }
-                if d < 700.0 && h.arrived[i].is_none() {
-                    h.arrived[i] = Some(now);
-                }
-                if h.arrived[i].is_some_and(|t| now.secs_since(t) > secs) {
-                    continue; // been there, held it: done
-                }
-                let m = &members[i];
-                let task = match p.kind {
-                    PingKind::Defend => Task::Defend { lane, at: p.at },
-                    kind => Task::Answer { kind, at: p.at, target: p.target, until: until(secs) },
                 };
-                if let Some(e) = tasks.iter_mut().find(|(q, _)| *q == m.player) {
-                    e.1 = task;
-                }
-                if h.answered & (1 << i) == 0 && p.kind != PingKind::Danger {
-                    h.answered |= 1 << i;
-                    acks.push((m.player, p.at));
+                if let Some(m) = m {
+                    self.send(m, Ping { kind: ping.0, at: ping.1, target: None, from: Some(m.unit) }, now, true);
                 }
             }
+            taken.extend(call.players());
         }
-        for (player, at) in acks {
-            if let Some(m) = members.iter().find(|m| m.player == player) {
-                self.send(m, Ping { kind: PingKind::OnMyWay, at, target: None, from: Some(m.unit) }, now, true);
+        calls.retain(|c| !c.over());
+        self.calls = calls;
+        for (player, task) in given {
+            if let Some(e) = tasks.iter_mut().find(|(q, _)| *q == player) {
+                e.1 = task;
+                taken.push(player);
             }
         }
+        taken
     }
 
     /// Bots announce what the coach decided (17 §8): once per new decision, rate-limited.

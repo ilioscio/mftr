@@ -56,6 +56,7 @@ cargo run -p mftr-tools -- pack validate art
 
 - **Export** writes `<id>.glb` and `<id>.anims.ron` into `export/` next to the `.blend`. The output is deterministic: the same `.blend` gives the same bytes, so a diff in `export/` always means a real change.
 - **Review** renders a contact sheet (PNG) and a looping GIF per clip into `review/`: the gameplay camera of [R01](../docs/design/reference/R01-video-ezreal-flash-barrier-q.md) at its true 1080p size (shown 2× with nearest filtering) next to a ¾ close-up. The strip under each sheet tile shows the frame number and the markers (red `fire`, blue loop, green foot contacts, white the playhead). Attach these to PRs.
+- **Clip review** (`--clip-review`, [24 §5](../docs/design/24-combat-styles-and-body-mechanics.md#5-reviewing)) draws the same kind of sheet in the game itself, with the forged champion's clothes, weapon and cloth.
 - **Sfx build** renders every `sounds.ron` under the folder with a small layered synthesizer. It has sine, triangle, square, saw, noise and NES-style "metal" voices, with slides, envelopes, filters, echo and a PS1-style bit and sample-rate crunch. Output is mono at 22.05 kHz, as Ogg Vorbis, and deterministic, like the export. The syntax is documented at the top of `crates/mftr-tools/src/sfx.rs`.
 - **Validate** checks the rig standard, caps, clip catalogue, markers, root motion and loop seams ([10 §8.4](../docs/design/10-characters-and-animation.md#84-validation-ci-and-add-on)). CI runs it on every push.
 

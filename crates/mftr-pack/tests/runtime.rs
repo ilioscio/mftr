@@ -83,7 +83,8 @@ fn champion_speed_runs_at_the_authored_rate_and_standing_still_idles() {
     let len = lib.clips[run].length;
     // At 330 u/s (the run's stride speed) one cycle takes exactly the clip's length.
     let mut pose = Pose::new();
-    for _ in 0..600 {
+    // (Three cycles: the lean of setting off is gone by then.)
+    for _ in 0..1800 {
         pose = anim.update(&lib, &Drive { dt: len / 600.0, speed: 330.0, ..Default::default() });
     }
     assert!((anim.moving_weight() - 1.0).abs() < 1e-6);
@@ -112,16 +113,16 @@ fn upper_body_casts_leave_the_legs_to_locomotion() {
 }
 
 #[test]
-fn a_cut_action_fades_out_in_50_ms_and_death_holds() {
+fn a_cut_action_frees_the_legs_first_and_death_holds() {
     let lib = library();
     let mut anim = Animator::new(&lib);
     let cast = Action { kind: ActionKind::Cast { slot: 4 }, phase: Phase::FollowThrough, progress: None };
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cast), ..Default::default() });
     assert!(anim.action_time().is_some());
-    for _ in 0..4 {
+    for _ in 0..11 {
         anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
     }
-    assert!(anim.action_time().is_none(), "gone after 64 ms");
+    assert!(anim.action_time().is_none(), "gone after 176 ms");
 
     let death = lib.clip("death").unwrap();
     let mut pose = Pose::new();
@@ -129,6 +130,28 @@ fn a_cut_action_fades_out_in_50_ms_and_death_holds() {
         pose = anim.update(&lib, &Drive { dt: 0.016, dead: true, ..Default::default() });
     }
     assert!(same(&pose, &lib.sample(death, lib.clips[death].length)), "lies where it fell");
+}
+
+#[test]
+fn walking_out_of_a_swing_the_arms_settle_after_the_legs_run() {
+    // Walking out of a full-body swing (Rook's): 64 ms on, the legs run and the arms still settle.
+    let lib = rook();
+    let swing = Action { kind: ActionKind::Attack { variant: 1 }, phase: Phase::FollowThrough, progress: Some(0.1) };
+    let run = Drive { dt: 0.016, speed: 330.0, ..Default::default() };
+    let mut cut = Animator::new(&lib);
+    for _ in 0..40 {
+        cut.update(&lib, &Drive { action: Some(swing), ..run });
+    }
+    let mut a = Pose::new();
+    for _ in 0..4 {
+        a = cut.update(&lib, &run);
+    }
+    let cycle = lib.sample(lib.clip("run").unwrap(), 0.0);
+    assert!(cut.action_time().is_some(), "the upper body isn't done");
+    let (spine, thigh) = (lib.rig.bone("spine_01").unwrap(), lib.rig.bone("thigh_l").unwrap());
+    let held = cut.action_time().map(|(c, t)| lib.sample(c, t)).unwrap();
+    assert!(rot_diff(&a, &held, spine) < rot_diff(&cycle, &held, spine), "the torso still follows through");
+    assert!(rot_diff(&a, &held, thigh) > 1.0, "the legs don't");
 }
 
 #[test]
@@ -279,7 +302,7 @@ fn minions_flinch_when_hit_and_finish_their_swings() {
         if finish {
             assert!(t > end - lib.clips[clip].fire() - 0.05, "the swing played out ({t:.2} s)");
         } else {
-            assert!(t < 0.1, "cut within the 50 ms blend ({t:.2} s)");
+            assert!(t < 0.2, "cut within the 160 ms the upper body takes ({t:.2} s)");
         }
     }
 }
@@ -345,4 +368,66 @@ fn a_kit_with_several_dashes_plays_each_ones_clips() {
         let playing = anim.flourish_clip().map(|c| lib.clips[c].name.clone());
         assert_eq!(playing.as_deref(), Some(name), "slot {slot}");
     }
+}
+
+#[test]
+fn a_new_clip_takes_over_without_a_pop() {
+    // D84: from a run into a full-body swing, no bone jumps, and the swing is its own by `fire`.
+    let lib = rook();
+    let mut anim = Animator::new(&lib);
+    let run = Drive { dt: 1.0 / 60.0, speed: 330.0, ..Default::default() };
+    let mut last = Pose::new();
+    for _ in 0..60 {
+        last = anim.update(&lib, &run);
+    }
+    let swing = |p| Action { kind: ActionKind::Attack { variant: 1 }, phase: Phase::Windup, progress: Some(p) };
+    let clip = lib.clip("attack_1").unwrap();
+    let bones = ["thigh_l", "thigh_r", "spine_01", "upperarm_l", "upperarm_r"].map(|n| lib.rig.bone(n).unwrap());
+    let raw = bones.iter().map(|&b| rot_diff(&last, &lib.sample(clip, 0.0), b)).fold(0.0, f32::max);
+    let first = anim.update(&lib, &Drive { action: Some(swing(0.0)), ..run });
+    let shown = bones.iter().map(|&b| rot_diff(&last, &first, b)).fold(0.0, f32::max);
+    assert!(raw > 25.0 && shown < 0.35 * raw, "a cut would jump {raw:.0} degrees, this moved {shown:.0}");
+    // Even a windup of 5 frames strikes with its own pose.
+    let mut pose = Pose::new();
+    for i in 1..=5 {
+        pose = anim.update(&lib, &Drive { action: Some(swing(i as f32 / 5.0)), ..run });
+    }
+    let fire = lib.sample(clip, lib.clips[clip].fire());
+    assert!(bones.iter().all(|&b| rot_diff(&pose, &fire, b) < 0.1), "the blow lands as authored");
+}
+
+#[test]
+fn a_runner_leans_into_a_turn_and_straightens() {
+    let lib = library();
+    let mut anim = Animator::new(&lib);
+    let run = Drive { dt: 1.0 / 60.0, speed: 330.0, ..Default::default() };
+    for _ in 0..120 {
+        anim.update(&lib, &run);
+    }
+    let straight = anim.update(&lib, &run);
+    assert!(rot_diff(&straight, &lib.rig.rest, 0) < 0.1, "upright on a straight run");
+    // A quarter turn to the left in two frames.
+    for _ in 0..2 {
+        anim.update(&lib, &Drive { turn: 47.0, ..run });
+    }
+    let mut most = 0.0f32;
+    for _ in 0..12 {
+        most = most.max(rot_diff(&anim.update(&lib, &run), &lib.rig.rest, 0));
+    }
+    assert!((2.0..8.1).contains(&most), "leaned {most:.1} degrees");
+    for _ in 0..120 {
+        anim.update(&lib, &run);
+    }
+    assert!(rot_diff(&anim.update(&lib, &run), &lib.rig.rest, 0) < 0.1, "and came back up");
+}
+
+#[test]
+fn four_attacks_chain_only_where_a_pack_has_them() {
+    let name = |lib: &Library, v| {
+        let c = Animator::action_clip(lib, ActionKind::Attack { variant: v }).unwrap();
+        lib.clips[c].name.clone()
+    };
+    // The counter's low two bits: 1, 2, 3, 0, …
+    assert_eq!([1, 2, 3, 0].map(|v| name(&rook(), v)), ["attack_1", "attack_2", "attack_3", "attack_4"]);
+    assert_eq!([1, 2, 3, 0].map(|v| name(&vesper(), v)), ["attack_1", "attack_2", "attack_1", "attack_2"]);
 }
