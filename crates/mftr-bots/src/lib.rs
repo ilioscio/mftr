@@ -11,6 +11,7 @@ pub mod agent;
 pub mod aim;
 pub mod board;
 pub mod builds;
+pub mod calls;
 pub mod coach;
 pub mod dodge;
 pub mod fight;
@@ -22,6 +23,7 @@ pub mod legacy;
 pub mod memory;
 pub mod micro;
 pub mod persona;
+pub mod play;
 pub mod shop;
 pub mod tier;
 
@@ -132,6 +134,14 @@ impl Bots {
     pub fn persona(&self, player: PlayerId) -> Option<persona::Persona> {
         self.seats.iter().find(|s| s.player == player).and_then(|s| match &s.brain {
             Brain::Agent(a) => a.persona,
+            Brain::Legacy(_) => None,
+        })
+    }
+
+    /// The play a bot has under way (17 §16), for measurements.
+    pub fn play(&self, player: PlayerId) -> Option<play::Play> {
+        self.seats.iter().find(|s| s.player == player).and_then(|s| match &s.brain {
+            Brain::Agent(a) => a.play,
             Brain::Legacy(_) => None,
         })
     }
@@ -300,6 +310,7 @@ impl Bots {
                     bots: &bots,
                     role: mind.coach.role(seat.player),
                     persona,
+                    dive: false,
                 };
                 let (menu, action) = agent.think(&ctx, k);
                 for kind in [menu, action].into_iter().flatten() {
