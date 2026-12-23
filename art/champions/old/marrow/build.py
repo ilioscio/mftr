@@ -29,6 +29,9 @@ from mftr_blender.champion import arm, feet, hand  # noqa: E402
 from mftr_blender.clips import at, grip, ik, merge, sym  # noqa: E402
 from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.champion import spin  # noqa: E402
+from mftr_blender.combat import body, hips, plant, via  # noqa: E402
 
 SKIN = (0.56, 0.56, 0.50)
 PLUM = (0.24, 0.08, 0.20)
@@ -219,9 +222,26 @@ STAND = feet((0.13, 0.08), (0.13, -0.08))
 # Leaning on the planted staff, both hands stacked on it under the skull.
 LEAN = staff(at(0.18, 0.40, 1.62, "r"), at(0.20, 0.46, 0.0, "r"), left=0.11)
 IDLE = merge(STAND, BENT, LEAN, shawl(3))
-READY = merge(feet((0.18, 0.16), (0.18, -0.14)), BENT, {"spine_01": (18, 0, 0)}, staff(at(0.18, 0.72, 1.55, "r"), at(0.30, 0.0, 0.42, "r")),
-              arm("l", 0.5, 0.55, -0.35, 0.3, 0.85, 0.05), OPEN_L, shawl(5))
-DOWN = {"pelvis": (0, 0, -0.08)}
+# --- Combat style (24): the puppeteer. Marrow moves like something worked from above. She's
+# folded up, perfectly still, wrong in the neck; then a string is pulled and one part of her is
+# simply elsewhere. The free hand does the work: claws, plucks, reels in; the staff only points.
+def held(hand, toward, left=None, pole=(1.0, -0.3, -0.7), left_pole=(1.0, -0.2, -0.6)):
+    """The right hand at a point with the staff along `toward` (both out, fwd, up from his or her
+    right side); `left` puts the left hand on it too, that far toward the head (negative: the foot)."""
+    out = {"ik_hand_r": ik(at(*hand, "r"), aim=tuple(Vector(at(*toward, "r")).normalized()), pole=pole)}
+    if left is not None:
+        out["grip_l"] = grip("hand_r", at=GRIP + left, pole=left_pole)
+    return out
+
+
+CLAW = {"fingers_l": (38, 0, 0), "thumb_l": (22, 0, 0)}
+
+SPREAD = {"fingers_l": (-20, 0, 0), "thumb_l": (-14, 0, 0)}
+
+CLENCH = {"fingers_l": (86, 0, 0), "thumb_l": (50, 0, 0)}
+
+READY = merge(plant((0.17, 0.20, 0), (0.19, -0.14, 40, 0.3)), body(-18, lean=24, hips=0.5, curl=18, tilt=14), held((0.30, 0.34, 0.98), (-0.10, 0.45, 0.90)), arm("l", 0.55, 0.30, -0.30, 0.10, 0.70, 0.62), CLAW, shawl(4))
+DOWN = hips(0.16)
 
 
 def idle(armature):
@@ -254,8 +274,12 @@ def idle_fidget_2(armature):
 
 
 def idle_ready(armature):
-    keys = [(0, READY, DOWN), (20, merge(READY, {"spine_01": (21, 0, 0)}, shawl(7, 2)), {"pelvis": (0, 0, -0.10)})]
-    return _clip(armature, "idle_ready", 40, keys, loop=True)
+    # Still; then the head ticks over; still; the fingers walk; still.
+    tick = merge(READY, body(-18, lean=24, hips=0.5, curl=18, tilt=-22, look=8), shawl(5))
+    pluck = merge(tick, arm("l", 0.60, 0.25, -0.15, 0.15, 0.55, 0.80), {"fingers_l": (64, 0, 0), "thumb_l": (40, 0, 0)})
+    keys = [(0, READY, DOWN), (17, merge(READY, shawl(3)), hips(0.17), "snap"), (19, tick, hips(0.165)), (31, tick, hips(0.17), "snap"), (33, pluck, hips(0.16), "snap"), (36, tick, hips(0.165)),
+            (45, tick, hips(0.17), "snap")]
+    return _clip(armature, "idle_ready", 48, keys, loop=True)
 
 
 def _run_upper(trail, swing):
@@ -288,55 +312,47 @@ def run_fast(armature):
 
 
 def attack_1(armature):
-    # The skull jabbed at the target: drawn back to her shoulder, cocked, a one-frame jab on
-    # `fire` (sim: 10) that spits the bolt from its jaws, held out.
-    st = feet((0.17, 0.22), (0.17, -0.18))
-    back = merge(st, BENT, staff(at(0.32, -0.10, 1.75, "r"), at(0.30, 0.45, 0.55, "r")), arm("l", 0.5, 0.5, -0.4, 0.3, 0.8, 0.0), OPEN_L,
-                 {"spine_01": (10, 0, -18), "head": (-20, 0, 14)}, shawl(4))
-    cock = merge(back, staff(at(0.34, -0.22, 1.72, "r"), at(0.30, 0.40, 0.60, "r")), {"spine_01": (10, 0, -24)})
-    jab = merge(feet((0.17, 0.32), (0.17, -0.18)), BENT, staff(at(0.10, 1.15, 1.45, "r"), at(0.28, 0.05, 1.05, "r"), pole=(1.0, -0.4, -0.6)),
-                arm("l", 0.6, -0.3, -0.5, 0.4, -0.1, -0.4), {"spine_01": (22, 0, 14), "head": (-22, 0, -10)}, shawl(9))
-    keys = [(0, READY, DOWN), (6, back, DOWN), (9, cock, DOWN, "snap"), (10, jab, {"pelvis": (0, -0.04, -0.10)}),
-            (16, merge(jab, {"spine_01": (24, 0, 16)}), {"pelvis": (0, -0.04, -0.11)}, "settle"), (26, READY, DOWN)]
-    return _clip(armature, "attack_1", 26, keys, markers={"fire": 10})
+    # The heron: she folds back over herself, stops dead, and the skull is at the end of her arm.
+    fold = merge(plant((0.17, 0.22, 0, 0.5), (0.20, -0.20, 44)), body(-58, lean=14, side=-10, hips=0.5, curl=24, tilt=22), held((0.44, -0.10, 1.10), (-0.16, 0.92, 0.36)), arm("l", 0.35, 0.80, 0.10, -0.10, 0.75, -0.62), SPREAD, shawl(2, -4))
+    jab = merge(plant((0.17, 0.52, 4), (0.17, -0.28, 26, 1.0)), body(44, lean=44, side=3, hips=0.5, curl=0, tilt=-8, nod=-4), held((0.06, 0.74, 1.10), (-0.02, 1.0, 0.0)), arm("l", 0.70, -0.70, 0.20, 0.45, -0.60, 0.72), CLAW, shawl(16, 5))
+    gnaw = merge(jab, body(44, lean=44, side=3, hips=0.5, tilt=-34, nod=-4), shawl(5))
+    keys = [(0, READY, DOWN), (3, fold, hips(0.22, -0.10, -0.03), "snap"), (7, merge(fold, body(-61, lean=13, side=-11, hips=0.5, curl=26, tilt=24)), hips(0.23, -0.11, -0.03), "strike"),
+            (10, jab, hips(0.27, 0.22), "settle"), (14, merge(jab, shawl(7, 2)), hips(0.27, 0.22), "snap"), (16, gnaw, hips(0.27, 0.22)), (19, gnaw, hips(0.27, 0.22)), (28, READY, DOWN)]
+    return _clip(armature, "attack_1", 28, keys, markers={"fire": 10}, jolts=[(10, 0.3)])
 
 
 def attack_2(armature):
-    # The staff swept round flat from her right and stopped dead pointing at the target on
-    # `fire`, the left palm thrown after it.
-    st = feet((0.17, 0.22), (0.17, -0.18))
-    wind = merge(st, BENT, staff(at(0.75, 0.20, 1.35, "r"), at(-0.10, 0.25, 1.05, "r")), arm("l", 0.6, 0.2, -0.3, 0.4, 0.4, -0.2), OPEN_L,
-                 {"spine_01": (12, 0, -28), "head": (-20, 0, 22)}, shawl(4, -4))
-    point = merge(feet((0.17, 0.30), (0.17, -0.18)), BENT, staff(at(-0.05, 1.10, 1.40, "r"), at(0.35, 0.10, 1.10, "r"), pole=(1.0, -0.4, -0.6)),
-                  arm("l", 0.15, 0.9, 0.0, 0.0, 1, 0.05), OPEN_L, {"spine_01": (20, 0, 18), "head": (-22, 0, -12)}, shawl(9, 6))
-    keys = [(0, READY, DOWN), (6, wind, DOWN), (8, merge(wind, {"spine_01": (12, 0, -32)}), DOWN, "whip"), (10, point, {"pelvis": (0, -0.04, -0.10)}),
-            (16, merge(point, {"spine_01": (22, 0, 20)}), {"pelvis": (0, -0.04, -0.11)}, "settle"), (26, READY, DOWN)]
-    return _clip(armature, "attack_2", 26, keys, markers={"fire": 10})
+    # The pluck: the claw goes up by itself, hangs there on its wire, and rakes down through
+    # whoever is standing at the end of it.
+    hang = merge(plant((0.18, 0.18, 0), (0.18, -0.14, 30, 0.8)), body(42, lean=2, side=-12, hips=0.5, curl=4, tilt=-26), held((0.36, 0.30, 0.96), (0.10, 0.10, 1.0)), arm("l", 0.45, -0.10, 0.95, -0.05, 0.25, 1.0), CLAW, shawl(2, 4))
+    rake = merge(plant((0.18, 0.46, 0), (0.19, -0.24, 48)), body(-40, lean=42, side=4, hips=0.5, curl=12, tilt=10), held((0.44, 0.06, 0.96), (0.20, 0.25, 1.0)), arm("l", 0.05, 0.98, -0.20, -0.10, 0.95, -0.30), CLAW, shawl(15, -6))
+    keep = merge(rake, body(-54, lean=38, side=2, hips=0.5, curl=18, tilt=22), arm("l", 0.05, 0.55, -0.80, -0.45, 0.75, 0.15), CLENCH, shawl(8, -5))
+    keys = [(0, READY, DOWN), (3, hang, hips(0.04, -0.04), "snap"), (7, merge(hang, {"fingers_l": (10, 0, 0)}), hips(0.035, -0.04), "strike"), (10, rake, hips(0.28, 0.16), "snap"),
+            (13, keep, hips(0.27, 0.12), "settle"), (19, merge(keep, shawl(4)), hips(0.27, 0.12)), (28, READY, DOWN)]
+    return _clip(armature, "attack_2", 28, keys, markers={"fire": 10})
 
 
 def q(armature):
-    # Siphon: the staff flung up and her left arm thrown wide on `fire` 6, the hand open; then
-    # she drags the life in, the hand clenched hard to her chest and the staff hugged close, and
-    # holds.
-    wide = merge(feet((0.20, 0.14), (0.20, -0.12)), {"spine_01": (2, 0, 0), "spine_02": (-8, 0, 0), "head": (-30, 0, 0)},
-                 staff(at(0.55, 0.25, 2.25, "r"), at(0.40, 0.25, 1.0, "r")), arm("l", 1, 0.3, 0.2, 1, 0.3, 0.3), {"fingers_l": (-20, 0, 0)}, shawl(10))
-    pull = merge(feet((0.20, 0.10), (0.20, -0.16)), BENT, {"spine_01": (24, 0, 0)}, staff(at(0.12, 0.30, 1.70, "r"), at(0.18, 0.30, 0.30, "r")),
-                 hand("l", at(0.08, 0.20, 1.40, "l"), aim=at(-0.6, 0.4, 0.4, "l")), {"fingers_l": (85, 0, 0), "thumb_l": (50, 0, 0)}, shawl(2))
-    keys = [(0, READY, DOWN), (4, merge(READY, {"fingers_l": (60, 0, 0)}), {"pelvis": (0, 0, -0.12)}, "snap"), (6, wide, {"pelvis": (0, 0, -0.02)}),
-            (9, merge(wide, {"head": (-34, 0, 0)}), {"pelvis": (0, 0, -0.02)}, "whip"), (12, pull, {"pelvis": (0, 0, -0.12)}),
-            (17, pull, {"pelvis": (0, 0, -0.13)}, "settle"), (22, READY, DOWN)]
-    return _clip(armature, "q", 22, keys, markers={"fire": 6})
+    # Siphon: the hook is thrown open-handed; it catches (a jerk through her whole frame); she
+    # reels it in with her back and has it to her mouth.
+    cast = merge(plant((0.19, 0.44, 4), (0.18, -0.26, 30, 0.9)), body(-46, lean=26, hips=0.5, curl=-6), held((0.46, -0.10, 1.10), (0.35, -0.25, 1.0)), arm("l", 0.10, 1.0, 0.12, 0.02, 1.0, 0.20), SPREAD, shawl(14, -4))
+    reel = merge(plant((0.21, 0.34, 6), (0.22, -0.26, 50)), body(44, lean=-6, side=6, hips=0.5, curl=20, nod=8, tilt=10), held((0.30, 0.36, 1.00), (-0.15, 0.55, 0.85)), arm("l", 0.75, -0.55, -0.25, -0.55, 0.65, 0.50), CLENCH, shawl(-4, 6))
+    feed = merge(reel, body(20, lean=22, side=2, hips=0.5, curl=32, nod=12, tilt=-16), hand("l", at(0.03, 0.26, 1.18, "l"), aim=at(-0.5, 0.2, 0.8, "l")), CLENCH, shawl(4))
+    load = merge(READY, body(28, lean=18, hips=0.5, curl=22), arm("l", 0.55, -0.45, -0.60, -0.10, 0.50, 0.80), CLENCH, shawl(3))
+    keys = [(0, READY, DOWN), (2, load, hips(0.20, -0.06), "strike"), (6, cast, hips(0.22, 0.16), "snap"), (9, merge(cast, CLENCH), hips(0.23, 0.16), "whip"), (13, reel, hips(0.20, -0.14), "settle"),
+            (18, feed, hips(0.24, -0.06)), (22, feed, hips(0.24, -0.06)), (30, READY, DOWN)]
+    return _clip(armature, "q", 30, keys, markers={"fire": 6}, jolts=[(9, 0.5)])
 
 
 def w(armature):
-    # Grasping Bones: a crouch, the staff raised in both hands, then driven foot-first into the
-    # ground ahead on `fire` 9 and held there while the bones erupt down the line.
-    crouch = merge(feet((0.20, 0.22), (0.20, -0.16)), BENT, {"spine_01": (20, 0, 0)}, staff(at(0.15, 0.10, 2.35, "r"), at(0.15, 0.45, 1.10, "r"), left=-0.20), shawl(4))
-    plunge = merge(feet((0.20, 0.28), (0.20, -0.16)), {"spine_01": (36, 0, 0), "spine_02": (12, 0, 0), "head": (-30, 0, 0)},
-                   staff(at(0.12, 0.45, 1.30, "r"), at(0.12, 0.85, 0.0, "r"), left=-0.18, pole=(1.0, -0.2, -0.6)), shawl(10))
-    keys = [(0, READY, DOWN), (6, crouch, {"pelvis": (0, 0, -0.14)}), (8, merge(crouch, {"spine_02": (-6, 0, 0)}), {"pelvis": (0, 0, -0.12)}, "snap"),
-            (9, plunge, {"pelvis": (0, -0.04, -0.32)}), (18, merge(plunge, {"spine_01": (38, 0, 0)}), {"pelvis": (0, -0.04, -0.33)}, "settle"), (28, READY, DOWN)]
-    return _clip(armature, "w", 28, keys, markers={"fire": 9})
+    # Grasping Bones: up on her toes over the staff like a vulture; down through it; and then the
+    # free hand, palm up, tells them to rise.
+    perch = merge(plant((0.16, 0.18, 0, 1.0), (0.17, -0.08, 20, 1.0)), body(-10, lean=20, hips=0.5, curl=20, nod=10, tilt=10), held((0.16, 0.30, 1.52), (0.0, -0.05, 1.0), left=-0.18, pole=(1.0, -0.1, 0.3), left_pole=(1.0, -0.1, 0.3)), shawl(1))
+    stab = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(8, lean=46, hips=0.45, curl=24, nod=-4), held((0.10, 0.60, 0.70), (0.0, -0.12, 1.0), left=0.16), shawl(18))
+    rise = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(18, lean=34, side=-4, hips=0.45, curl=14, nod=-12, tilt=-18), held((0.14, 0.58, 0.72), (0.02, -0.10, 1.0)), arm("l", 0.35, 0.85, -0.05, 0.05, 0.65, 0.75), CLAW, shawl(6))
+    keys = [(0, READY, DOWN), (4, perch, hips(-0.02, 0.05)), (6, perch, hips(-0.025, 0.05), "strike"), (9, stab, hips(0.42, 0.10), "settle"), (13, merge(stab, shawl(6)), hips(0.42, 0.10), "snap"),
+            (16, rise, hips(0.35, 0.10)), (23, merge(rise, arm("l", 0.35, 0.80, 0.20, 0.05, 0.50, 0.90)), hips(0.33, 0.10)), (33, READY, DOWN)]
+    return _clip(armature, "w", 33, keys, markers={"fire": 9}, jolts=[(9, 0.7)])
 
 
 def e(armature):
@@ -350,16 +366,15 @@ def e(armature):
 
 
 def r(armature):
-    # Ossuary: the staff lifted high in both hands, cocked, then slammed foot-first into the
-    # ground on `fire` 8; she hangs on it, low, while the boneyard rises; a cackle.
-    st = feet((0.20, 0.18), (0.20, -0.16))
-    high = merge(st, {"spine_01": (0, 0, 0), "spine_02": (-14, 0, 0), "head": (-34, 0, 0)}, staff(at(0.15, 0.20, 2.75, "r"), left=0.30), shawl(4))
-    slam = merge(feet((0.22, 0.24), (0.22, -0.18)), {"spine_01": (30, 0, 0), "spine_02": (12, 0, 0), "head": (-24, 0, 0)},
-                 staff(at(0.12, 0.42, 1.45, "r"), at(0.12, 0.55, 0.0, "r"), left=0.20, pole=(1.0, -0.2, -0.6)), shawl(10))
-    keys = [(0, READY, DOWN), (5, high, {"pelvis": (0, 0, 0.03)}), (7, merge(high, {"spine_02": (-18, 0, 0)}), {"pelvis": (0, 0, 0.04)}, "snap"),
-            (8, slam, {"pelvis": (0, -0.03, -0.30)}), (16, merge(slam, {"head": (-36, 0, 0)}), {"pelvis": (0, -0.03, -0.30)}),
-            (20, merge(slam, {"head": (-28, 0, 0)}), {"pelvis": (0, -0.03, -0.29)}, "settle"), (30, READY, DOWN)]
-    return _clip(armature, "r", 30, keys, markers={"fire": 8})
+    # Ossuary: hauled upright by the scalp, arms out, hanging; the strings are cut and she comes
+    # down on the staff with everything; then the laugh works its way up her back.
+    hung = merge(plant((0.12, 0.08, 0, 1.0), (0.13, -0.04, 10, 1.0)), body(0, lean=-16, hips=0.5, curl=-14, nod=-26, tilt=16), held((0.62, 0.10, 1.50), (0.25, 0.05, 1.0), pole=(1.0, -0.2, -0.3)), arm("l", 0.95, 0.10, 0.45, 0.35, 0.10, 0.95), CLAW, shawl(6))
+    slam = merge(plant((0.26, 0.26, 20), (0.25, -0.24, 44, 0.8)), body(0, lean=44, hips=0.45, curl=26, nod=8), held((0.10, 0.50, 0.74), (0.0, 0.05, 1.0), left=0.18), shawl(22))
+    laugh = merge(slam, body(6, lean=26, hips=0.45, curl=4, nod=-24, tilt=16), held((0.10, 0.48, 0.80), (0.0, 0.10, 1.0), left=0.18), shawl(5))
+    keys = [(0, READY, DOWN), (4, hung, hips(-0.05), "snap"), (5, merge(hung, body(0, lean=-18, hips=0.5, curl=-15, nod=-28, tilt=-14), via("r", 0.2, 0.05, 1.0)), hips(-0.055), "strike"), (8, slam, hips(0.46, 0.04), "settle"),
+            (13, merge(slam, shawl(6)), hips(0.46, 0.04)), (17, laugh, hips(0.32, 0.02), "snap"), (19, merge(laugh, body(6, lean=30, hips=0.45, curl=8, nod=-18, tilt=6)), hips(0.35, 0.02), "snap"),
+            (21, laugh, hips(0.32, 0.02), "snap"), (23, merge(laugh, body(6, lean=30, hips=0.45, curl=8, nod=-18, tilt=20)), hips(0.35, 0.02), "snap"), (25, laugh, hips(0.32, 0.02)), (35, READY, DOWN)]
+    return _clip(armature, "r", 35, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
 
 
 KNEEL = merge({"ik_foot_l": ik(at(0.14, 0.26, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},

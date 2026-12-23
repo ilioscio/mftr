@@ -94,9 +94,20 @@ def key_pose(armature, frame, pose, bones=None, locs=None, prev=None):
     that arm is solved so its hand holds a point on another bone (two-handed weapons, 14 §3.3).
     `prev` (bone -> quaternion) keeps each bone's quaternion on the same hemisphere as its last
     key, so interpolation takes the short way (and spins keep turning)."""
+    _key_pose(armature, frame, _solved(armature, frame, pose, bones, locs), bones, locs, prev=prev)
+
+
+def pose_only(armature, pose, bones=None, locs=None):
+    """Pose the armature as `key_pose` would, keying nothing (`kinetics` reads it back)."""
+    _key_pose(armature, 0, _solved(armature, 0, pose, bones, locs), bones, locs, insert=False)
+    bpy.context.view_layer.update()
+
+
+def _solved(armature, frame, pose, bones, locs):
+    """`pose` with its IK targets and grips solved into bone aims."""
     iks = {k: pose[k] for k in IK_KEYS if k in pose}
     grips = {k: pose[k] for k in ("grip_l", "grip_r") if k in pose}
-    pose = {k: v for k, v in pose.items() if k not in grips and k not in iks}
+    pose = {k: v for k, v in pose.items() if k not in grips and k not in iks and not k.startswith("via_")}
     if iks:
         _key_pose(armature, frame, pose, bones, locs, insert=False)
         bpy.context.view_layer.update()
@@ -107,7 +118,7 @@ def key_pose(armature, frame, pose, bones=None, locs=None, prev=None):
         bpy.context.view_layer.update()
         for key, spec in grips.items():
             pose = merge(pose, _solve_grip(armature, key[-1], spec))
-    _key_pose(armature, frame, pose, bones, locs, prev=prev)
+    return pose
 
 
 # IK targets a pose may hold (14 §3): a hand or a foot placed at a point in armature space
@@ -154,6 +165,11 @@ def _solve_ik(armature, key, spec):
     _, kind, side = key.split("_")
     chain = _CHAINS[kind]
     pole = spec.get("pole") or ((0.0, 1.0, 0.1) if kind == "foot" else (1.0, -0.5, -0.6))
+    if kind == "foot" and spec.get("aim") is not None and spec.get("pole") is None:
+        # The knee bends over the toes, wherever they point.
+        x, y, _ = spec["aim"]
+        if abs(x) + abs(y) > 1e-3:
+            pole = (x if side == "l" else -x, -y, 0.1)
     out, _ = _two_bone(armature, side, chain, spec["to"], pole)
     if spec.get("aim") is not None:
         out[f"{chain[2]}_{side}"] = {"aim": tuple(spec["aim"])}
@@ -198,6 +214,7 @@ EASES = {
     "whip": ("CUBIC", "EASE_IN"),    # slow out of this key, accelerating into the next: swings
     "settle": ("CUBIC", "EASE_OUT"), # fast out of this key, settling into the next: recoveries
     "hold": ("CONSTANT", "AUTO"),    # frozen until the next key (rare: a frame-perfect hold)
+    "strike": ("LINEAR", "AUTO"),    # the kinetic chain: hips, torso, elbow, then the hand (`kinetics`)
 }
 
 

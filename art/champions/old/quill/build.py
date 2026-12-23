@@ -27,6 +27,9 @@ from mftr_blender.champion import arm, feet, hand  # noqa: E402
 from mftr_blender.clips import at, grip, ik, merge, sym  # noqa: E402
 from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.champion import spin  # noqa: E402
+from mftr_blender.combat import body, hips, plant, via  # noqa: E402
 
 SKIN = (0.80, 0.60, 0.48)
 NAVY = (0.08, 0.10, 0.22)
@@ -196,9 +199,20 @@ def staff(top, foot=None, left=None, pole=(1.0, -0.3, -0.8)):
 
 STAND = feet((0.12, 0.05), (0.13, -0.06))
 IDLE = merge(STAND, staff(at(0.40, 0.18, 2.12, "r")), arm("l", 0.3, 0.2, -0.9, 0.2, 0.5, -0.6), {"head": (-4, 0, 6)}, coat(1))
-READY = merge(feet((0.16, 0.16), (0.16, -0.14)), staff(at(0.34, 0.45, 2.0, "r"), at(0.30, 0.0, 0.6, "r")), arm("l", 0.4, 0.5, -0.5, 0.1, 0.9, 0.0),
-              {"spine_01": (6, 0, 0), "head": (-6, 0, 0)}, coat(3))
-DOWN = {"pelvis": (0, 0, -0.05)}
+# --- Combat style (24): the gunner. To Quill the orrery staff is a field piece and she's its
+# whole crew: she lays it (hips square, back foot dug in), checks the elevation, fires, is shoved
+# back by it, and looks up to see where it fell. Long limbs, quick exact hands, no wasted flourish.
+def held(hand, toward, left=None, pole=(1.0, -0.3, -0.7), left_pole=(1.0, -0.2, -0.6)):
+    """The right hand at a point with the staff along `toward` (both out, fwd, up from his or her
+    right side); `left` puts the left hand on it too, that far toward the head (negative: the foot)."""
+    out = {"ik_hand_r": ik(at(*hand, "r"), aim=tuple(Vector(at(*toward, "r")).normalized()), pole=pole)}
+    if left is not None:
+        out["grip_l"] = grip("hand_r", at=GRIP + left, pole=left_pole)
+    return out
+
+
+READY = merge(plant((0.16, 0.22, 10), (0.18, -0.20, 48)), body(-34, lean=12, hips=0.55, curl=4), held((0.30, 0.04, 1.02), (-0.10, 0.90, 0.52), left=0.40), coat(3))
+DOWN = hips(0.10)
 
 
 def idle(armature):
@@ -224,15 +238,18 @@ def idle_fidget_2(armature):
 
 
 def idle_ready(armature):
-    keys = [(0, READY, DOWN), (20, merge(READY, {"spine_01": (8, 0, 0)}, coat(4, 2)), {"pelvis": (0, 0, -0.07)})]
-    return _clip(armature, "idle_ready", 40, keys, loop=True)
+    # Laying the gun: a touch left, a touch up, a glance over the top of it.
+    keys = [(0, READY, DOWN), (14, merge(READY, body(-40, lean=13, hips=0.55, curl=5, tilt=6), held((0.31, 0.03, 1.01), (0.02, 0.92, 0.46), left=0.40), coat(4, 2)), hips(0.12, 0.0, -0.01)),
+            (22, merge(READY, body(-40, lean=13, hips=0.55, curl=5, tilt=6), held((0.31, 0.03, 1.01), (0.02, 0.88, 0.56), left=0.40), coat(3, 1)), hips(0.12, 0.0, -0.01)),
+            (36, merge(READY, body(-32, lean=8, hips=0.55, curl=0, nod=-6, tilt=-4), coat(4, -2)), hips(0.09, 0.01, 0.01))]
+    return _clip(armature, "idle_ready", 48, keys, loop=True)
 
 
 def _run_upper(swing, trail):
     def upper(p):
         c = math.cos(2 * math.pi * p)
         return merge(staff(at(0.36, 0.05 + 0.08 * c, 1.95, "r"), at(0.30, 0.55, 0.75, "r")),
-                     arm("l", 0.3, -0.45 * swing * c, -0.8, 0.2, 0.55 - 0.35 * swing * c, -0.35),
+                     arm("l", 0.28, -0.10 - 0.62 * swing * c, -0.80, -0.10, 0.75, 0.02 - 0.50 * swing * c),
                      coat(trail + 5 * math.sin(4 * math.pi * p), 4 * math.sin(2 * math.pi * p)), {"head": (-8, 0, 0)})
     return upper
 
@@ -269,36 +286,48 @@ def _point(armature, name, lean_side=1):
 
 
 def attack_1(armature):
-    return _point(armature, "attack_1", 1)
+    # From the hip: the left hand racks down the staff and back, the hips drop square behind it,
+    # and the shot shoves her onto her back heel.
+    rack = merge(plant((0.17, 0.26, 10), (0.20, -0.24, 48)), body(-52, lean=8, side=-4, hips=0.55, curl=6, nod=4), held((0.34, -0.12, 1.06), (-0.06, 0.70, 0.72), left=0.24), coat(2, -3))
+    lay = merge(plant((0.18, 0.44, 8), (0.20, -0.30, 52)), body(-26, lean=20, hips=0.55, curl=6), held((0.26, 0.20, 1.04), (-0.12, 1.0, 0.10), left=0.46), coat(8))
+    kick = merge(plant((0.18, 0.40, 8, 0.0, 0.03), (0.21, -0.36, 52)), body(-46, lean=0, side=-4, hips=0.55), held((0.34, -0.06, 1.12), (-0.05, 0.86, 0.50), left=0.40), coat(-10, -4))
+    look = merge(plant((0.18, 0.36, 8), (0.21, -0.36, 52)), body(-40, lean=8, side=-2, hips=0.55, nod=-6), held((0.33, -0.02, 1.08), (-0.05, 0.86, 0.50), left=0.40), coat(4))
+    keys = [(0, READY, DOWN), (5, rack, hips(0.13, -0.08, -0.03), "strike"), (9, lay, hips(0.20, 0.12, 0.0), "snap"), (11, merge(lay, coat(4)), hips(0.205, 0.12), "snap"),
+            (13, kick, hips(0.17, -0.12, -0.03), "settle"), (19, look, hips(0.15, -0.10, -0.03)), (28, READY, DOWN)]
+    return _clip(armature, "attack_1", 28, keys, markers={"fire": 11}, jolts=[(12, 0.5)])
 
 
 def attack_2(armature):
-    return _point(armature, "attack_2", -1)
+    # From the shoulder: up onto it like a rocket tube, one eye shut, knees soft.
+    swing = merge(plant((0.17, 0.24, 10), (0.20, -0.20, 48)), body(-20, lean=4, side=-6, hips=0.55, curl=-4), held((0.40, 0.10, 1.26), (0.10, 0.10, 1.0), left=0.28, pole=(1.0, -0.2, -0.3)), coat(5))
+    lay = merge(plant((0.20, 0.34, 8), (0.22, -0.26, 52)), body(-56, lean=10, side=2, hips=0.55, curl=4, tilt=-12), held((0.20, 0.14, 1.47), (-0.10, 1.0, 0.02), left=0.40, pole=(1.0, -0.4, -0.5), left_pole=(0.8, 0.0, -1.0)), coat(5))
+    kick = merge(plant((0.20, 0.32, 8, 0.0, 0.05), (0.22, -0.32, 52)), body(-74, lean=-12, side=-3, hips=0.55, tilt=-8), held((0.26, -0.08, 1.50), (-0.05, 0.86, 0.42), left=0.40, pole=(1.0, -0.4, -0.5), left_pole=(0.8, 0.0, -1.0)), coat(-12, -5))
+    keys = [(0, READY, DOWN), (4, swing, hips(0.03, -0.02), "strike"), (9, lay, hips(0.18, 0.03), "snap"), (11, merge(lay, coat(3)), hips(0.19, 0.03), "snap"),
+            (13, kick, hips(0.13, -0.12), "settle"), (19, merge(kick, body(-66, lean=-2, side=-2, hips=0.55, nod=-6, tilt=-4), coat(4)), hips(0.13, -0.10)), (28, READY, DOWN)]
+    return _clip(armature, "attack_2", 28, keys, markers={"fire": 11}, jolts=[(12, 0.5)])
 
 
 def q(armature):
-    # Arc Shot: the staff swung from low behind her up and over in both hands, lobbing the
-    # shot high on `fire` 8, held up at the top.
-    st = feet((0.16, 0.26), (0.16, -0.20))
-    low = merge(st, staff(at(0.55, -0.85, 0.55, "r"), at(0.20, 0.2, 1.1, "r"), left=0.22), {"spine_01": (14, 0, -14), "head": (-10, 0, 14)}, coat(2))
-    cock = merge(low, staff(at(0.50, -1.0, 0.70, "r"), at(0.18, 0.1, 1.1, "r"), left=0.22), {"spine_01": (16, 0, -18)})
-    up = merge(feet((0.16, 0.30), (0.16, -0.20)), staff(at(0.10, 0.95, 2.45, "r"), at(0.18, 0.15, 1.30, "r"), left=0.22, pole=(1.0, 0.0, -0.4)),
-               {"spine_01": (-6, 0, 6), "spine_02": (-10, 0, 0), "head": (-24, 0, 0)}, coat(8))
-    keys = [(0, READY, DOWN), (5, low, {"pelvis": (0, 0.03, -0.12)}), (7, cock, {"pelvis": (0, 0.04, -0.13)}, "snap"), (8, up, {"pelvis": (0, -0.03, 0.0)}),
-            (14, merge(up, {"head": (-28, 0, 0)}), {"pelvis": (0, -0.03, 0.0)}, "settle"), (22, READY, DOWN)]
-    return _clip(armature, "q", 22, keys, markers={"fire": 8})
+    # Arc Shot, the mortar: the staff's foot stamped down, its star at the sky, and she turns her
+    # face away with a finger in her ear.
+    ear = hand("l", at(0.13, 0.04, 1.36, "l"), aim=at(-0.6, 0.1, 0.8, "l"), pole=(1.0, 0.4, 0.3))
+    lift = merge(plant((0.18, 0.22, 10), (0.20, -0.18, 40)), body(-10, lean=-4, hips=0.55, nod=-10), held((0.28, 0.36, 1.18), (0.02, 0.35, 1.0), left=0.24), coat(3))
+    fire_ = merge(plant((0.28, 0.20, 26), (0.24, -0.30, 50, 0.6)), body(26, lean=24, side=12, hips=0.5, curl=14, look=62, nod=14), held((0.12, 0.58, 0.72), (0.0, 0.42, 1.0)), ear, coat(8, 6))
+    thump = merge(fire_, body(30, lean=14, side=14, hips=0.5, curl=8, look=50, nod=4), held((0.14, 0.52, 0.62), (0.0, 0.40, 1.0)), coat(20, 8))
+    see = merge(fire_, body(10, lean=8, side=4, hips=0.5, curl=0, look=0, nod=-22), held((0.14, 0.54, 0.70), (0.0, 0.42, 1.0)), arm("l", 0.55, 0.45, 0.10, -0.55, 0.30, 0.80), coat(5))
+    keys = [(0, READY, DOWN), (3, lift, hips(0.02), "strike"), (7, fire_, hips(0.33, -0.06, 0.05)), (8, fire_, hips(0.33, -0.06, 0.05), "snap"), (10, thump, hips(0.38, -0.12, 0.06), "settle"),
+            (17, see, hips(0.24, -0.06, 0.03)), (22, see, hips(0.23, -0.06, 0.03)), (32, READY, DOWN)]
+    return _clip(armature, "q", 32, keys, markers={"fire": 8}, jolts=[(9, 0.9)])
 
 
 def w(armature):
-    # Static Field: the staff's foot planted beside her on `fire` 8 while her free hand flings
-    # the field out; both held.
-    st = feet((0.16, 0.22), (0.16, -0.18))
-    lift = merge(st, staff(at(0.35, 0.25, 2.45, "r")), arm("l", 0.4, 0.2, 0.3, -0.4, 0.4, 0.6), {"spine_02": (-6, 0, 0), "head": (-10, 0, 0)}, coat(2))
-    plant = merge(st, staff(at(0.40, 0.42, 1.80, "r"), at(0.40, 0.45, 0.0, "r")), arm("l", 0.9, 0.6, -0.1, 0.8, 0.6, 0.0),
-                  {"spine_01": (12, 0, 10), "head": (-12, 0, -10)}, coat(6))
-    keys = [(0, READY, DOWN), (6, lift, {"pelvis": (0, 0, 0.02)}, "snap"), (8, plant, {"pelvis": (0, -0.03, -0.08)}),
-            (14, merge(plant, {"spine_01": (14, 0, 12)}), {"pelvis": (0, -0.03, -0.09)}, "settle"), (22, READY, DOWN)]
-    return _clip(armature, "w", 22, keys, markers={"fire": 8})
+    # Static Field: a conductor's downbeat. The staff cracks on the floor and the free hand draws
+    # the field out of it.
+    lift = merge(plant((0.17, 0.20, 10, 0.5), (0.18, -0.16, 40, 0.7)), body(-26, lean=-8, side=-5, hips=0.55, curl=-6, nod=-6), held((0.34, 0.24, 1.44), (0.02, -0.05, 1.0)), arm("l", 0.35, 0.60, 0.65, -0.35, 0.30, 0.85), coat(1))
+    crack = merge(plant((0.20, 0.34, 12), (0.20, -0.24, 44, 0.4)), body(22, lean=20, side=4, hips=0.55, curl=8), held((0.32, 0.42, 0.74), (0.04, 0.05, 1.0)), arm("l", 0.70, 0.35, -0.60, 0.60, 0.60, -0.45), coat(10))
+    draw = merge(crack, body(38, lean=12, side=6, hips=0.55), arm("l", 0.95, 0.25, 0.10, 0.90, 0.30, 0.30), coat(6, 5))
+    keys = [(0, READY, DOWN), (4, lift, hips(-0.02, -0.02), "strike"), (8, crack, hips(0.25, 0.08, 0.01), "settle"), (13, draw, hips(0.19, 0.06, 0.03)), (17, draw, hips(0.185, 0.06, 0.03)), (26, READY, DOWN)]
+    return _clip(armature, "w", 26, keys, markers={"fire": 8}, jolts=[(8, 0.6)])
 
 
 def e_start(armature):
@@ -333,32 +362,28 @@ def e_land(armature):
 
 
 def r(armature):
-    # Starfall Lance, a channel (the sim: an 0.85 s aim, then 1.5 s of beam): feet planted wide,
-    # the staff raised to the sky in both hands, then lowered to aim down the line, trembling as
-    # the lance builds; on `fire` 26 the beam bursts out and she braces against it, leaning in,
-    # shaking, the coat streaming back, for the whole channel; then she lets it go.
-    st = feet((0.22, 0.30), (0.22, -0.26))
-    sky = merge(st, staff(at(0.15, 0.25, 2.75, "r"), at(0.20, 0.05, 1.30, "r"), left=0.25, pole=(1.0, 0.0, -0.4)),
-                {"spine_02": (-12, 0, 0), "head": (-30, 0, 0)}, coat(4))
-    aim = merge(st, staff(at(0.06, 1.35, 1.55, "r"), at(0.20, 0.0, 1.20, "r"), left=0.30), {"spine_01": (14, 0, 0), "head": (-10, 0, 0)}, coat(6))
-    keys = [(0, READY, DOWN), (8, sky, {"pelvis": (0, 0, -0.06)}), (14, merge(sky, {"head": (-32, 0, 0)}), {"pelvis": (0, 0, -0.07)}),
-            (19, aim, {"pelvis": (0, 0, -0.12)})]
+    # Starfall Lance (the sim: an 0.85 s aim, then 1.5 s of beam). She runs the gun out: points it
+    # at its star, swings it down onto the line, digs in while it charges; then it's a hose, and
+    # all she can do is lean on it and keep her feet as it pushes her back.
+    sky = merge(plant((0.20, 0.22, 12), (0.20, -0.20, 44, 0.5)), body(-16, lean=-14, hips=0.55, curl=-8, nod=-22), held((0.16, 0.30, 1.52), (0.0, 0.18, 1.0), left=0.30, pole=(1.0, 0.0, -0.4)), coat(2))
+    st = plant((0.22, 0.46, 12), (0.24, -0.40, 52))
+
+    def lay(j, sink):
+        return merge(st, body(-36 + 30 * j, lean=24, hips=0.55, curl=8, nod=2), held((0.26, 0.12 + j, 1.00 + j), (-0.12 + j, 1.0, 0.10 - j), left=0.46), coat(8)), hips(0.24 + sink, 0.10)
+    keys = [(0, READY, DOWN), (7, sky, hips(0.0, 0.0)), (12, merge(sky, body(-16, lean=-17, hips=0.55, curl=-9, nod=-24)), hips(-0.01, -0.01), "whip"), (17, *lay(0.0, 0.0), "settle")]
     for i, f in enumerate(range(20, 26)):
-        j = 0.012 if i % 2 else -0.012
-        keys.append((f, merge(aim, staff(at(0.06 + j, 1.35, 1.55 + j, "r"), at(0.20, 0.0, 1.20, "r"), left=0.30)), {"pelvis": (0, 0.01 * (i + 1), -0.13)}, "snap"))
-    # The channel: braced, the staff thrust at the line, shaking with the beam's push.
-    st2 = feet((0.24, 0.36), (0.22, -0.30))
-    brace = merge(st2, staff(at(0.04, 1.45, 1.50, "r"), at(0.18, 0.10, 1.18, "r"), left=0.34), {"spine_01": (20, 0, 0), "spine_02": (4, 0, 0), "head": (-14, 0, 0)},
-                  coat(-24))
-    keys.append((26, merge(brace, coat(-36)), {"pelvis": (0, 0.06, -0.18)}))
+        p, l = lay(0.012 if i % 2 else -0.012, 0.008 * i)
+        keys.append((f, p, l, "snap"))
+
+    def brace(j, back, blow):
+        return (merge(plant((0.23, 0.50 - back, 12), (0.25, -0.40 - back, 54)), body(-30 + 60 * j, lean=34, side=60 * j, hips=0.55, curl=12, nod=2),
+                      held((0.26, 0.10 + j, 0.98 - j), (-0.12 - j, 1.0, 0.08 + j), left=0.46), coat(blow)), hips(0.31 + j, 0.08 - back))
+    keys.append((26, *brace(0.0, 0.04, -36)))
     for i, f in enumerate(range(29, 72, 3)):
-        j = 0.016 if i % 2 else -0.016
-        keys.append((f, merge(brace, staff(at(0.04 + j, 1.45, 1.50 - j, "r"), at(0.18, 0.10, 1.18, "r"), left=0.34), coat(-28 - 6 * (i % 2))),
-                     {"pelvis": (0, 0.06 + 0.004 * (i % 2), -0.18)}, "snap"))
-    release = merge(feet((0.22, 0.24), (0.22, -0.34)), staff(at(0.10, 1.05, 2.05, "r"), at(0.22, -0.1, 1.25, "r"), left=0.30),
-                    {"spine_01": (-8, 0, 0), "spine_02": (-8, 0, 0), "head": (-12, 0, 0)}, coat(-6))
-    keys += [(72, release, {"pelvis": (0, 0.10, -0.10)}, "settle"), (80, READY, DOWN)]
-    return _clip(armature, "r", 80, keys, markers={"fire": 26})
+        keys.append((f, *brace(0.014 if i % 2 else -0.014, 0.05 + 0.007 * i, -28 - 7 * (i % 2)), "snap"))
+    release = merge(plant((0.22, 0.24, 12), (0.24, -0.46, 54)), body(-52, lean=-10, side=-4, hips=0.55, nod=-4), held((0.34, -0.06, 1.22), (0.0, 0.62, 0.80), left=0.36), coat(-6))
+    keys += [(72, release, hips(0.16, -0.16, -0.02), "settle"), (78, merge(release, body(-46, lean=8, hips=0.55, curl=10, nod=8), coat(4)), hips(0.20, -0.14)), (88, READY, DOWN)]
+    return _clip(armature, "r", 88, keys, markers={"fire": 26}, jolts=[(26, 0.7)])
 
 
 KNEEL = merge({"ik_foot_l": ik(at(0.14, 0.28, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},

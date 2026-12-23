@@ -120,7 +120,8 @@ hold** (two keys a few frames apart with a small drift) rather than a frozen one
 
 Every key says how it **leaves** for the next one (`mftr_blender.clips.EASES`): `ease` (the default
 Bézier), `snap` (linear: strikes and impacts), `whip` (slow out of the key, accelerating into the
-next: swings), `settle` (fast out of the key, settling into the next: recoveries), `hold`
+next: swings), `strike` (the blow itself, sent up the body from the hips to the hand,
+[24 §2](24-combat-styles-and-body-mechanics.md#2-body-mechanics-mftr_blenderkinetics)), `settle` (fast out of the key, settling into the next: recoveries), `hold`
 (constant: a frame-perfect freeze, rare).
 
 ### 3.5 Cloth follows through

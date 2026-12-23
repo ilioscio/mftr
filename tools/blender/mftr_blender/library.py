@@ -13,7 +13,7 @@ left, ry + = lean to the character's left.
 
 import math
 
-from . import clips, rig
+from . import clips, kinetics, rig
 from .clips import aim_sym, merge, sym
 
 # Arms down from the A-pose, slightly bent: the neutral that most poses build on.
@@ -46,7 +46,7 @@ def _mirror_locs(locs):
     return {k: (-x, y, z) for k, (x, y, z) in (locs or {}).items()}
 
 
-def _clip(arm, name, frames, keys, loop=False, layer="full", bones=None, markers=None, stride_speed=None):
+def _clip(arm, name, frames, keys, loop=False, layer="full", bones=None, markers=None, stride_speed=None, jolts=()):
     """keys: [(frame, pose, locs)] or [(frame, pose, locs, ease)], `ease` saying how the key
     leaves for the next (`clips.EASES`, 14 §3.4; default "ease"). Loops get their first key
     repeated on the last frame."""
@@ -55,6 +55,11 @@ def _clip(arm, name, frames, keys, loop=False, layer="full", bones=None, markers
     keys = [tuple(k) + ("ease",) * (4 - len(k)) for k in keys]
     if loop and keys[-1][0] != frames:
         keys = keys + [(frames, keys[0][1], keys[0][2], keys[0][3])]
+    if kinetics.enabled:
+        # Body mechanics between the keys, baked on every frame (24); `jolts` are the blows
+        # that ring through the body: [(frame, strength)].
+        kinetics.bake(arm, act, frames, keys, loop, jolts=jolts, bones=bones)
+        return _finish(arm, act, frames, loop, markers)
     # A bone with a location on any key gets one on every key (zero by default), so an offset
     # authored on one key doesn't hold across the whole clip.
     moved = {b for _, _, locs, _ in keys for b in (locs or {})}
@@ -64,6 +69,10 @@ def _clip(arm, name, frames, keys, loop=False, layer="full", bones=None, markers
     for frame, _, _, ease in keys:
         if ease != "ease":
             clips.set_ease(arm, act, frame, ease)
+    return _finish(arm, act, frames, loop, markers)
+
+
+def _finish(arm, act, frames, loop, markers):
     for m, f in (markers or {}).items():
         clips.set_marker(act, m, f)
     if not loop:
@@ -127,17 +136,23 @@ def dense(keys, frames, overlay=None, step=2):
 
 
 def gait(frames, stride, contact=0.45, lift=0.22, bob=0.04, lean=8.0, twist=8.0, width=None, step=2,
-         upper=None, crouch=0.0, toe_off=20.0):
+         upper=None, crouch=0.0, toe_off=20.0, sway=None, roll=4.0):
     """Keys for an in-place locomotion loop with planted feet (14 §3.6): each foot is an IK
     target that slides back `stride` meters while in contact (the first `contact` fraction of
     its cycle, the left foot's starting at 0 and the right's at 0.5), then swings forward,
     `lift` meters high at its peak.
-    The body bobs `bob` meters (lowest mid-contact), leans `lean` degrees, and the hips turn
-    `twist` degrees with the stepping leg. `crouch` lowers the hips (heavy, sneaky gaits).
+    The body bobs `bob` meters (lowest just after each foot takes the weight), leans `lean`
+    degrees, and the hips turn `twist` degrees with the stepping leg while the shoulders turn
+    against them. The foot lands heel first, rolls flat and leaves from the toes (`toe_off`);
+    the weight moves `sway` meters over the standing leg (by default from the feet's width) and
+    the free hip drops `roll` degrees (24).
+    `crouch` lowers the hips (heavy, sneaky gaits).
     `upper(p)` returns the pose of everything else (arms, head) at phase p in [0, 1).
     Ground speed = stride / (contact * frames / 30)."""
     bones = {b[0]: b for b in rig.bone_table()}
     ankle = {s: bones[f"foot_{s}"][2] for s in ("l", "r")}
+    out = abs(ankle["l"][0]) if width is None else width
+    sway = 0.22 * out if sway is None else sway
     keys = []
     for f in range(0, frames, step):
         p = f / frames
@@ -147,26 +162,34 @@ def gait(frames, stride, contact=0.45, lift=0.22, bob=0.04, lean=8.0, twist=8.0,
             x = ankle[side][0] if width is None else (width if side == "l" else -width)
             z = ankle[side][2]
             if q < contact:
-                fwd = stride * (0.5 - q / contact)
-                lift_z = 0.0
-                foot_aim = None
+                k = q / contact
+                fwd = stride * (0.5 - k)
+                # Heel first, flat by a fifth of the stance, the heel peeling up at its end.
+                heel = max(0.0, (k - 0.62) / 0.38) ** 1.5
+                pitch = math.radians(toe_off * 1.1 * heel - 13.0 * max(0.0, 1.0 - k / 0.2))
+                lift_z = 0.075 * heel + 0.012 * max(0.0, 1.0 - k / 0.2)
             else:
                 s = (q - contact) / (1.0 - contact)
-                fwd = stride * (-0.5 + s)
-                lift_z = lift * math.sin(math.pi * s) ** 0.8
-                # Toes trail at push-off, then the foot swings through level.
-                pitch = math.radians(toe_off) * (1.0 - s) ** 2
-                foot_aim = (0.0, -math.cos(pitch), -0.42 - math.sin(pitch))
-            pose[f"ik_foot_{side}"] = clips.ik(clips.at(abs(x), fwd, z + lift_z, side), aim=foot_aim)
+                # Pulled through: slow off the ground, quick past the standing leg, reaching.
+                fwd = stride * (-0.5 + s * s * (3.0 - 2.0 * s) * 0.55 + s * 0.45)
+                lift_z = lift * math.sin(math.pi * s ** 0.85) ** 0.9 + 0.075 * (1.0 - s) ** 3 + 0.012 * s ** 6
+                # Toes trail at push-off, then come up for the heel to land.
+                pitch = math.radians(toe_off * (1.1 * (1.0 - s) ** 3 + 1.3 * math.sin(math.pi * min(1.0, s * 1.6)) * (1.0 - s)) - 13.0 * s ** 2)
+            aim = (0.0, -math.cos(pitch), -0.42 - math.sin(pitch))
+            pose[f"ik_foot_{side}"] = clips.ik(clips.at(abs(x), fwd, z + lift_z, side), aim=aim)
         mid_l = contact / 2.0
-        down = 0.5 + 0.5 * math.cos(4.0 * math.pi * (p - mid_l))
+        # Lowest as the weight arrives, highest as it's thrown off.
+        down = 0.5 + 0.5 * math.cos(4.0 * math.pi * (p - mid_l * 0.72))
+        over = math.cos(2.0 * math.pi * (p - mid_l))
         turn = twist * math.sin(2.0 * math.pi * (p - mid_l))
-        pose["pelvis"] = (0.0, 0.0, turn)
-        pose["spine_01"] = (lean, 0.0, -turn * 0.6)
-        pose["spine_02"] = (lean * 0.3, 0.0, -turn * 0.5)
+        # The hips drop toward the leg in the air, the spine keeps the shoulders level.
+        pose["pelvis"] = (lean * 0.25, -roll * over, turn)
+        pose["spine_01"] = (lean * 0.75, roll * 0.7 * over, -turn * 0.85)
+        pose["spine_02"] = (lean * 0.2 + 2.0 * (down - 0.5), roll * 0.6 * over, -turn * 0.75)
+        pose["chest"] = (lean * 0.1, 0.0, -turn * 0.4)
         if upper:
             pose = merge(pose, upper(p))
-        keys.append((f, pose, {"pelvis": (0.0, 0.0, -crouch - bob * down)}))
+        keys.append((f, pose, {"pelvis": (sway * over, 0.0, -crouch - bob * down)}))
     return keys
 
 

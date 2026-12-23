@@ -15,8 +15,9 @@ adds (or replaces) them in the library file, which is the source of truth for th
 
 import math
 
+from . import kinetics, library
 from .clips import aim, merge, sym
-from .library import _clip, arms
+from .library import arms
 
 # A ready stance: knees soft, feet apart, the weight low.
 STANCE = merge(sym("thigh", -10, 0, 0), sym("calf", 18, 0, 0), sym("foot", -8, 0, 0), {"spine_01": (6, 0, 0)})
@@ -26,6 +27,17 @@ READY = merge(STANCE, arms((0.3, 0.12, -1), (0.2, 0.45, -0.8)))
 FRONT = arms((0.2, 1, 0.1), (0.1, 1, 0.3))
 WIDE = merge({"thigh_l": (-8, 12, 0), "thigh_r": (-8, -12, 0), "calf_l": (24, 0, 0), "calf_r": (24, 0, 0), "foot_l": (-14, -10, 0),
               "foot_r": (-14, 10, 0)})
+
+
+def _clip(arm, name, frames, keys, loop=False, markers=None):
+    """`library._clip`, the key whose whip lands on `fire` leaving as a `strike` (24): the
+    blow goes up the body from the hips instead of every joint at once."""
+    fire = (markers or {}).get("fire")
+    keys = [tuple(k) for k in keys]
+    for i, k in enumerate(keys[:-1]):
+        if len(k) > 3 and k[3] == "whip" and keys[i + 1][0] == fire:
+            keys[i] = (*k[:3], "strike")
+    return library._clip(arm, name, frames, keys, loop=loop, markers=markers)
 
 
 def whirlwind(arm):
@@ -275,7 +287,11 @@ def add(arm):
     """Create (or replace: `clips.new_action`) every move clip on the library's armature. Returns
     their names."""
     out = []
-    for f in ALL:
-        made = f(arm)
-        out += [a.name for a in (made if isinstance(made, list) else [made])]
+    kinetics.enabled = True
+    try:
+        for f in ALL:
+            made = f(arm)
+            out += [a.name for a in (made if isinstance(made, list) else [made])]
+    finally:
+        kinetics.enabled = False
     return out

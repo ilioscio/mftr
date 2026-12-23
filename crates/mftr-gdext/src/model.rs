@@ -474,9 +474,12 @@ impl MftrModel {
         let mut animator = Animator::new(&self.pack.library);
         // Minions' and monsters' attacks have no timing on the wire: they play out whole.
         animator.finish_attacks = matches!(self.pack.kind.as_str(), "minion" | "monster");
-        Gd::from_init_fn(|base| MftrAnimator { base, pack: self.pack.clone(), animator })
+        Gd::from_init_fn(|base| MftrAnimator { base, pack: self.pack.clone(), animator, written: (None, Vec::new()) })
     }
 }
+
+/// A bone's position and scale.
+type Placed = ([f32; 3], [f32; 3]);
 
 /// Drives one model's skeleton from simulation state (10 §6).
 #[derive(GodotClass)]
@@ -485,6 +488,8 @@ pub struct MftrAnimator {
     base: Base<RefCounted>,
     pack: Arc<mftr_pack::Loaded>,
     animator: Animator,
+    /// The skeleton `drive` posed last, and each bone's position and scale there.
+    written: (Option<InstanceId>, Vec<Placed>),
 }
 
 #[godot_api]
@@ -503,6 +508,7 @@ impl MftrAnimator {
     fn pose_clip(&mut self, mut skeleton: Gd<Skeleton3D>, name: GString, time: f32) -> bool {
         let lib = &self.pack.library;
         let Some(clip) = lib.clip(&name.to_string()) else { return false };
+        self.written.0 = None;
         for (i, p) in lib.sample(clip, time).iter().enumerate() {
             let i = i as i32;
             skeleton.set_bone_pose_position(i, Vector3::new(p.t[0], p.t[1], p.t[2]));
@@ -527,6 +533,7 @@ impl MftrAnimator {
     ) -> bool {
         let lib = &self.pack.library;
         let (Some(ca), Some(cb)) = (lib.clip(&a.to_string()), lib.clip(&b.to_string())) else { return false };
+        self.written.0 = None;
         let mut pose = lib.sample(ca, time_a);
         mftr_pack::pose::blend(&mut pose, &lib.sample(cb, time_b), w.clamp(0.0, 1.0), None);
         for (i, p) in pose.iter().enumerate() {
@@ -543,6 +550,13 @@ impl MftrAnimator {
     fn clip_length(&self, name: GString) -> f32 {
         let lib = &self.pack.library;
         lib.clip(&name.to_string()).map_or(-1.0, |c| lib.clips[c].length)
+    }
+
+    /// When marker `marker` of clip `name` is, in seconds (-1 without one).
+    #[func]
+    fn clip_marker(&self, name: GString, marker: GString) -> f32 {
+        let lib = &self.pack.library;
+        lib.clip(&name.to_string()).and_then(|c| lib.clips[c].marker(&marker.to_string())).unwrap_or(-1.0)
     }
 
     /// Advance `dt` seconds and pose `skeleton`. `unit` is an `own_status()` or
@@ -567,6 +581,7 @@ impl MftrAnimator {
         let drive = Drive {
             dt,
             speed,
+            turn: unit.get("turn").and_then(|v| v.try_to::<f64>().ok()).unwrap_or(0.0) as f32,
             dashing: flag("dashing"),
             dash_slot: (int("dash_slot") >= 0 && unit.contains_key("dash_slot")).then(|| int("dash_slot") as u8),
             stunned: flag("stunned"),
@@ -575,13 +590,27 @@ impl MftrAnimator {
             hit: flag("hit"),
             action: kind.map(|kind| Action { kind, phase, progress: progress.map(|p| p as f32) }),
         };
-        let pose = self.animator.update(&self.pack.library, &drive);
-        for (i, p) in pose.iter().enumerate() {
-            let i = i as i32;
-            skeleton.set_bone_pose_position(i, Vector3::new(p.t[0], p.t[1], p.t[2]));
-            skeleton.set_bone_pose_rotation(i, Quaternion::new(p.r[0], p.r[1], p.r[2], p.r[3]));
-            skeleton.set_bone_pose_scale(i, Vector3::new(p.s[0], p.s[1], p.s[2]));
+        let pose = self.animator.advance(&self.pack.library, &drive);
+        // Few bones move or scale from frame to frame: write those that did (D84). Rotations
+        // always, since the face's gaze and blinks turn bones between two drives.
+        let id = skeleton.instance_id();
+        if self.written.0 != Some(id) || self.written.1.len() != pose.len() {
+            self.written = (Some(id), Vec::new());
         }
+        let last = &mut self.written.1;
+        let all = last.is_empty();
+        for (i, p) in pose.iter().enumerate() {
+            let b = i as i32;
+            skeleton.set_bone_pose_rotation(b, Quaternion::new(p.r[0], p.r[1], p.r[2], p.r[3]));
+            if all || last[i].0 != p.t {
+                skeleton.set_bone_pose_position(b, Vector3::new(p.t[0], p.t[1], p.t[2]));
+            }
+            if all || last[i].1 != p.s {
+                skeleton.set_bone_pose_scale(b, Vector3::new(p.s[0], p.s[1], p.s[2]));
+            }
+        }
+        last.clear();
+        last.extend(pose.iter().map(|p| (p.t, p.s)));
         const SLOTS: [&str; 6] = ["q", "w", "e", "r", "d", "f"];
         let action = |k: &ActionKind| match k {
             ActionKind::Attack { .. } => Some("attack"),

@@ -623,6 +623,9 @@ const SWING_FREE: f32 = 0.45;
 const TWIST_FREE: f32 = 1.3;
 /// A second hand closes on a haft its palm comes this near (m), wholly at `NEAR`.
 const NEAR: f32 = 0.075;
+/// A hand the clip closes into a fist round a haft (`clips.grip` curls it) is meant to be on it:
+/// the base's own limbs may have carried it this much further off (m).
+const MEANT: f32 = 0.28;
 /// How far round the shoulder-to-wrist line the elbow may swing (rad), and what that costs.
 const SWIVELS: [f32; 7] = [0.0, -0.3, 0.3, -0.6, 0.6, -0.95, 0.95];
 const SWIVEL_COST: f32 = 0.4;
@@ -876,9 +879,8 @@ struct Bow {
     side: usize,
     frame: usize,
     strings: [usize; 2],
-    /// A string half's length at rest, and the nock there, in `frame`'s frame.
+    /// A string half's length at rest.
     half: f32,
-    rest: V,
 }
 
 impl Bow {
@@ -889,21 +891,22 @@ impl Bow {
             frame = model.nodes[frame].parent?;
         }
         let side = if model.nodes[frame].name.ends_with("_l") { 0 } else { 1 };
-        let ((a, ra), (b, _)) = (rest_world(model, strings[0]), rest_world(model, strings[1]));
-        let half = len(sub(a, b)) * 0.5;
-        let (fp, fq) = rest_world(model, frame);
-        let nock = add(a, rotate(ra, [0.0, half, 0.0]));
-        Some(Bow { side, frame, strings, half, rest: rotate(qinv(fq), sub(nock, fp)) })
+        let (a, b) = (rest_world(model, strings[0]).0, rest_world(model, strings[1]).0);
+        Some(Bow { side, frame, strings, half: len(sub(a, b)) * 0.5 })
     }
 
-    /// How far the clip draws the string (0 to 1) and where it has the nock, in the bow's frame.
+    /// How far the clip draws the string (0 to 1), and the nock off the middle of the line from
+    /// tip to tip, in the bow's frame. (Not off the bind pose: a forged bow sits in its hand
+    /// otherwise than the one the clips were made with, and would never count as let go.)
     fn nock(&self, model: &Model, tracks: &Tracks, t: f32) -> (f32, V) {
         let (p, q) = tracks.world(model, self.strings[0], t);
+        let (p2, _) = tracks.world(model, self.strings[1], t);
         let s = tracks.scale(model, self.strings[0], t);
         let nock = add(p, rotate(q, [0.0, self.half * s[1], 0.0]));
-        let (fp, fq) = tracks.world(model, self.frame, t);
-        let local = rotate(qinv(fq), sub(nock, fp));
-        (smooth((len(sub(local, self.rest)) - 0.01) / 0.04), local)
+        let off = sub(nock, mul(add(p, p2), 0.5));
+        let (_, fq) = tracks.world(model, self.frame, t);
+        // Past a hand's breadth it's drawn; nearer it only shivers.
+        (smooth((len(perp(off, norm(sub(p, p2)))) - 0.07) / 0.07), rotate(qinv(fq), off))
     }
 }
 
@@ -1322,7 +1325,10 @@ pub fn apply(model: &mut Model, held: &[&Grasp], worn: &[usize], kind: &dyn Fn(&
                 let (palm, _) = tracks.world(model, h.prop, t);
                 let s = dot(sub(palm, p), along).clamp(lo, hi);
                 let on = add(p, mul(along, s));
-                let g = smooth((FAR - len(sub(palm, on))) / (FAR - NEAR));
+                let was = tracks.local(model, h.fingers[0], t).1;
+                let curl = 2.0 * qmul(qinv(model.nodes[h.fingers[0]].rotation), was)[3].abs().min(1.0).acos();
+                let meant = MEANT * smooth((curl - MITTEN_EASE) / (MITTEN_FIST - MITTEN_EASE));
+                let g = smooth((FAR + meant - len(sub(palm, on))) / (FAR - NEAR));
                 let (_, hand) = tracks.world(model, h.hand, t);
                 ups += g * dot(rotate(hand, mul(h.fx, h.thumb_side)), along);
                 near.push((g, on, along));
@@ -1475,9 +1481,10 @@ pub fn apply(model: &mut Model, held: &[&Grasp], worn: &[usize], kind: &dyn Fn(&
             let mut rots: [Vec<Vec<f32>>; 2] = Default::default();
             let mut scls: [Vec<Vec<f32>>; 2] = Default::default();
             for (i, &t) in ts.iter().enumerate() {
-                let (w, local) = pulls[i];
-                let (pp, pq) = tracks_now.world(model, b.frame, t);
-                let nock = add(pp, rotate(pq, local));
+                let (w, off) = pulls[i];
+                let (_, pq) = tracks_now.world(model, b.frame, t);
+                let tips = b.strings.map(|s| tracks_now.world(model, s, t).0);
+                let nock = add(mul(add(tips[0], tips[1]), 0.5), rotate(pq, off));
                 let (fp, fq) = tracks_now.world(model, h.fingers[2], t);
                 let hook = add(fp, rotate(fq, [0.0, h.thick * 0.5, -h.thick * 1.2]));
                 let target = add(mul(nock, 1.0 - w), mul(hook, w));
@@ -1686,8 +1693,8 @@ mod tests {
             let nock = add(p, rotate(q, [0.0, b.half * tracks.scale(&m, b.strings[0], t)[1], 0.0]));
             let (fp, fq) = tracks.world(&m, h.fingers[2], t);
             let hook = add(fp, rotate(fq, [0.0, h.thick * 0.5, -h.thick * 1.2]));
-            let (lp, lq) = tracks.world(&m, b.frame, t);
-            if len(sub(rotate(qinv(lq), sub(nock, lp)), b.rest)) > 0.15 {
+            let tips = b.strings.map(|s| tracks.world(&m, s, t).0);
+            if len(sub(nock, mul(add(tips[0], tips[1]), 0.5))) > 0.15 {
                 drawn += 1;
                 assert!(
                     len(sub(nock, hook)) < 0.01,
