@@ -53,7 +53,7 @@ Signature: **ice blue** (205°). Warm granite neutrals, so the ice reads against
 | idle, idle_fidget_1, idle_fidget_2, idle_ready | Hunched, fists low; rolls his shoulders; pounds his fists together twice; a boxer's guard |
 | run (335 u/s), run_fast (450 u/s) | Heavy gait, fists swinging |
 | walk, cast_utility, cc_* | Shared |
-| attack_1, attack_2 | `fire` 14 (sim 13.8): a right hook (wound back, cocked, held out); both fists hammered into the ground and held |
+| attack_1 … attack_4 | `fire` 14 (sim 13.8), a chain of four in his style, the landslide ([24 §3](../../../docs/design/24-combat-styles-and-body-mechanics.md#3-the-styles)); the last is both fists hammered into the ground and held |
 | q | Grapple: the hook swung back and cocked, hurled on `fire` 11 (sim 10.5), then hauled in hand over fist |
 | w | Bulwark: instant, a pulse from `fire` 4: forearms slammed together across his face, held (upper body) |
 | e | Tremor: rears up with the right knee high and both fists overhead, stamps and drives both fists into the ground on `fire` 8, held |

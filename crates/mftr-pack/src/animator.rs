@@ -9,8 +9,14 @@
 //! Actions are **retimed** to the sim (10 §4.3): a windup's progress maps to `[0, fire]` of
 //! the clip and a follow-through's to `[fire, end]`, so the release lands on the sim's fire time
 //! at any attack speed. Without a progress (remote attacks) the clip plays at its own rate.
+//!
+//! Nothing pops (D84): when a layer starts a new clip, the difference between the pose last shown
+//! and the new one is kept as an offset that dies away over `EASE_IN`, always gone well before
+//! an action's `fire`. An action cut short gives the legs back at once and the upper body a
+//! moment later, and a runner leans into turns, starts and stops.
 
-use crate::pose::{Layer, Library, Pose, add, blend};
+use crate::glb::qmul;
+use crate::pose::{Layer, Library, Pose, Trs, add, blend, conj, normalize, slerp};
 
 /// Moving slower than this (u/s) counts as standing.
 const MOVING: f32 = 20.0;
@@ -23,6 +29,21 @@ const DASH_RATE: f32 = 1.8;
 /// Blends (10 §6 *(start)*): idle ↔ run, an action cut short, leaving a CC pose.
 const LOCO_BLEND: f32 = 0.08;
 const ACTION_OUT: f32 = 0.05;
+/// An action cut short: the legs are free after `ACTION_OUT`, the upper body follows through and
+/// settles this long (D84).
+const UPPER_OUT: f32 = 0.16;
+/// How long the pose shown before a new clip takes to die away (D84), and the share of a windup it
+/// may take at most, so a fast attack still strikes with its own pose.
+const EASE_IN: f32 = 0.12;
+const EASE_WINDUP: f32 = 0.6;
+/// Leaning (D84). The sim turns and stops a unit in a frame or three, so the body carries the
+/// momentum instead: each radian turned (at running speed) and each u/s gained adds this much
+/// bank, up to a most; it bleeds off over `BANK_TIME` and the body follows it in `LEAN_TIME`.
+const BANK_TURN: f32 = 0.10;
+const BANK_ACCEL: f32 = 0.000_35;
+const LEAN_MAX: f32 = 0.14;
+const BANK_TIME: f32 = 0.2;
+const LEAN_TIME: f32 = 0.06;
 const CC_OUT: f32 = 0.1;
 /// After an action, the combat-ready idle shows this long (10 §5.1).
 const READY_FOR: f32 = 3.0;
@@ -31,7 +52,8 @@ const FIDGET_AFTER: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionKind {
-    /// Basic attacks started (the sim's counter): picks `attack_1` / `attack_2`.
+    /// Basic attacks started (the sim's counter): picks `attack_1` … `attack_4`, or alternates
+    /// `attack_1` / `attack_2` for a pack with only those.
     Attack { variant: u8 },
     /// Ability slot 0–5.
     Cast { slot: u8 },
@@ -72,6 +94,8 @@ pub struct Drive {
     pub dt: f32,
     /// Ground speed in u/s (as displayed).
     pub speed: f32,
+    /// How fast the unit turns, rad/s, positive to its left (as displayed).
+    pub turn: f32,
     pub dashing: bool,
     /// Which ability slot the dash is (0 = q … 3 = r), when known: picks that slot's dash clips
     /// for kits with several (A10). `None` plays the first.
@@ -90,6 +114,8 @@ struct Playing {
     kind: Option<ActionKind>,
     time: f32,
     weight: f32,
+    /// The upper body's share of `weight`: it lets go later.
+    upper_w: f32,
     /// Fading out: the drive no longer asks for it.
     leaving: bool,
     /// Passed its `fire` marker (its `Fire` event is out).
@@ -128,6 +154,8 @@ pub struct Animator {
     /// unit stands still, instead of being cut. Their attacks repeat with nothing else in between.
     pub finish_attacks: bool,
     upper: Vec<bool>,
+    /// The rest: root, pelvis and legs.
+    lower: Vec<bool>,
     idle_time: f32,
     /// 0..1 through the locomotion cycle, shared by walk and run so switching keeps the step.
     loco_phase: f32,
@@ -146,7 +174,24 @@ pub struct Animator {
     pub events: Vec<AnimEvent>,
     /// Events raised between updates (a pulse), released by the next one.
     pending: Vec<AnimEvent>,
+    /// The pose shown last, and a buffer for the layers going into it.
+    shown: Pose,
+    layer: Pose,
+    /// What's left of the pose shown before a new clip: per bone, on top of the new one.
+    ease: Vec<([f32; 3], [f32; 4])>,
+    /// Seconds since the ease began; `None` when none runs.
+    ease_t: Option<f32>,
+    /// The locomotion clip showing, to tell a new one.
+    loco: (Option<usize>, Option<usize>),
+    speed: f32,
+    /// Leaning forward and to the left, radians.
+    lean: [f32; 2],
+    /// The momentum it follows.
+    bank: [f32; 2],
 }
+
+/// What locomotion shows: the idle and the moving cycle (clip, seconds).
+type Loco = (Option<usize>, Option<(usize, f32)>);
 
 impl Animator {
     pub fn new(lib: &Library) -> Animator {
@@ -174,6 +219,7 @@ impl Animator {
             flinch: lib.clip("flinch"),
             flinch_t: None,
             finish_attacks: false,
+            lower: lib.rig.subtree("spine_01").iter().map(|u| !u).collect(),
             upper: lib.rig.subtree("spine_01"),
             idle_time: 0.0,
             loco_phase: 0.0,
@@ -188,6 +234,14 @@ impl Animator {
             next_fidget: 0,
             events: Vec::new(),
             pending: Vec::new(),
+            shown: Pose::new(),
+            layer: Pose::new(),
+            ease: Vec::new(),
+            ease_t: None,
+            loco: (None, None),
+            speed: 0.0,
+            lean: [0.0; 2],
+            bank: [0.0; 2],
         }
     }
 
@@ -195,7 +249,14 @@ impl Animator {
     pub fn action_clip(lib: &Library, kind: ActionKind) -> Option<usize> {
         match kind {
             ActionKind::Attack { variant } => {
-                let own = if variant % 2 == 1 { "attack_1" } else { "attack_2" };
+                let chain = lib.clip("attack_3").is_some() && lib.clip("attack_4").is_some();
+                let own = match variant % if chain { 4 } else { 2 } {
+                    1 => "attack_1",
+                    2 => "attack_2",
+                    3 => "attack_3",
+                    _ if chain => "attack_4",
+                    _ => "attack_2",
+                };
                 lib.clip(own).or(lib.clip("attack_1")).or(lib.clip("attack_melee_alt"))
             }
             ActionKind::Cast { slot } => {
@@ -206,7 +267,6 @@ impl Animator {
         }
     }
 
-    /// Advance by `d.dt` and return the pose to show.
     /// An instant cast (no windup, so the drive never shows it): play its clip from `fire` to the
     /// end, with its `Fire` event in the next update (A6).
     pub fn pulse(&mut self, lib: &Library, kind: ActionKind) {
@@ -217,6 +277,7 @@ impl Animator {
                 kind: Some(kind),
                 time: fire,
                 weight: 1.0,
+                upper_w: 1.0,
                 leaving: false,
                 fired: true,
                 pulse: true,
@@ -225,49 +286,184 @@ impl Animator {
         }
     }
 
+    /// `advance`, with the pose to keep.
     pub fn update(&mut self, lib: &Library, d: &Drive) -> Pose {
+        self.advance(lib, d).clone()
+    }
+
+    /// The clips on top of locomotion, to notice a new one starting.
+    fn tops(&self) -> [Option<usize>; 3] {
+        let clip = |p: Option<Playing>| p.filter(|p| !p.leaving).map(|p| p.clip);
+        [clip(self.action), clip(self.flourish.map(|(_, p)| p)), clip(self.over)]
+    }
+
+    /// Advance by `d.dt` and return the pose to show.
+    pub fn advance(&mut self, lib: &Library, d: &Drive) -> &Pose {
         let dt = d.dt.max(0.0);
         self.events.clear();
         self.events.append(&mut self.pending);
         self.idle_time += dt;
-        let mut pose = self.locomotion(lib, d, dt);
+
+        // Where every layer stands.
+        let (tops, before) = (self.tops(), self.action.map(|a| a.time));
+        let (loco_before, still) = (self.loco, self.move_w);
+        let (idle, cycle) = self.locomotion(lib, d, dt);
         self.update_action(lib, d, dt);
-        if let Some(a) = self.action {
-            let clip = &lib.clips[a.clip];
-            let top = lib.sample(a.clip, a.time);
-            match clip.layer {
-                Layer::Upper => blend(&mut pose, &top, a.weight, Some(&self.upper)),
-                Layer::Additive => add(&mut pose, &top, &lib.rig.rest, a.weight),
-                Layer::Full => blend(&mut pose, &top, a.weight, None),
-            }
-        }
-        let rooted_target = if d.rooted && !d.dead { 1.0 } else { 0.0 };
-        self.rooted_w = approach(self.rooted_w, rooted_target, dt / CC_OUT);
-        if let Some(c) = self.rooted {
-            add(&mut pose, &lib.sample(c, self.idle_time), &lib.rig.rest, self.rooted_w);
-        }
+        self.rooted_w = approach(self.rooted_w, if d.rooted && !d.dead { 1.0 } else { 0.0 }, dt / CC_OUT);
         self.update_flourish(lib, d, dt);
-        if let Some((_, f)) = self.flourish {
-            blend(&mut pose, &lib.sample(f.clip, f.time), f.weight, None);
+        self.update_override(d, dt);
+
+        // The pose, from the topmost layer hiding all under it.
+        let mut pose = std::mem::take(&mut self.shown);
+        let mut layer = std::mem::take(&mut self.layer);
+        let had = !pose.is_empty();
+        // Only a new clip needs the pose it replaces.
+        let now = self.tops();
+        let fresh = |i: usize| now[i].is_some() && now[i] != tops[i];
+        // The same clip from its start again (one attack after another), or a pulse.
+        let again = match (self.action, before) {
+            (Some(a), Some(t)) => !a.leaving && a.time + 0.02 < t,
+            _ => false,
+        };
+        let loco_new = (loco_before.0 != self.loco.0 && still < 1.0) || (loco_before.1 != self.loco.1 && still > 0.0);
+        let restart = had && dt > 0.0 && (fresh(0) || fresh(1) || fresh(2) || again || loco_new);
+        if restart {
+            self.ease.clear();
+            self.ease.extend(pose.iter().map(|b| (b.t, b.r)));
+        }
+
+        let full = |p: Playing| p.weight >= 1.0 && p.upper_w >= 1.0;
+        let over = self.over.filter(|&o| full(o));
+        let flourish = self.flourish.map(|(_, f)| f).filter(|&f| full(f));
+        let action = self.action.filter(|&a| full(a) && lib.clips[a.clip].layer == Layer::Full);
+        if over.is_none() {
+            if flourish.is_none() {
+                if action.is_none() {
+                    match (idle, cycle) {
+                        (_, Some((c, t))) if self.move_w >= 1.0 => lib.sample_into(c, t, &mut pose),
+                        (Some(i), _) => lib.sample_into(i, self.idle_time, &mut pose),
+                        (None, _) => pose.clone_from(&lib.rig.rest),
+                    }
+                    if let Some((c, t)) = cycle.filter(|_| self.move_w > 0.0 && self.move_w < 1.0) {
+                        lib.sample_into(c, t, &mut layer);
+                        blend(&mut pose, &layer, self.move_w, None);
+                    }
+                }
+                if let Some(a) = self.action {
+                    if action.is_some() {
+                        lib.sample_into(a.clip, a.time, &mut pose);
+                    } else {
+                        lib.sample_into(a.clip, a.time, &mut layer);
+                        match lib.clips[a.clip].layer {
+                            Layer::Additive => add(&mut pose, &layer, &lib.rig.rest, a.upper_w),
+                            kind => {
+                                blend(&mut pose, &layer, a.upper_w, Some(&self.upper));
+                                if kind == Layer::Full {
+                                    blend(&mut pose, &layer, a.weight, Some(&self.lower));
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(c) = self.rooted.filter(|_| self.rooted_w > 0.0) {
+                    lib.sample_into(c, self.idle_time, &mut layer);
+                    add(&mut pose, &layer, &lib.rig.rest, self.rooted_w);
+                }
+            }
+            if let Some((_, f)) = self.flourish {
+                if flourish.is_some() {
+                    lib.sample_into(f.clip, f.time, &mut pose);
+                } else {
+                    lib.sample_into(f.clip, f.time, &mut layer);
+                    blend(&mut pose, &layer, f.weight, None);
+                }
+            }
         }
         if let Some(c) = self.flinch {
             if d.hit && !d.dead {
                 self.flinch_t = Some(0.0);
             }
             if let Some(t) = self.flinch_t {
-                add(&mut pose, &lib.sample(c, t), &lib.rig.rest, 1.0);
+                if over.is_none() {
+                    lib.sample_into(c, t, &mut layer);
+                    add(&mut pose, &layer, &lib.rig.rest, 1.0);
+                }
                 let t = t + dt;
                 self.flinch_t = (t < lib.clips[c].length).then_some(t);
             }
         }
-        self.update_override(d, dt);
         if let Some(o) = self.over {
-            blend(&mut pose, &lib.sample(o.clip, o.time), o.weight, None);
+            if over.is_some() {
+                lib.sample_into(o.clip, o.time, &mut pose);
+            } else {
+                lib.sample_into(o.clip, o.time, &mut layer);
+                blend(&mut pose, &layer, o.weight, None);
+            }
         }
-        pose
+        self.lean(d, dt, &mut pose);
+        self.ease(lib, dt, restart, &mut pose);
+        self.shown = pose;
+        self.layer = layer;
+        &self.shown
     }
 
-    fn locomotion(&mut self, lib: &Library, d: &Drive, dt: f32) -> Pose {
+    /// Carry the pose a new clip replaced into it: `ease` holds that pose when `restart`, and from
+    /// then on what's left of its difference.
+    fn ease(&mut self, lib: &Library, dt: f32, restart: bool, pose: &mut Pose) {
+        if restart {
+            for (e, p) in self.ease.iter_mut().zip(pose.iter()) {
+                e.0 = [e.0[0] - p.t[0], e.0[1] - p.t[1], e.0[2] - p.t[2]];
+                e.1 = qmul(conj(p.r), e.1);
+            }
+            self.ease_t = Some(0.0);
+        }
+        let Some(t) = self.ease_t.map(|t| t + dt) else { return };
+        let mut u = t / EASE_IN;
+        if let Some(a) = self.action.filter(|a| !a.leaving && a.kind.is_some()) {
+            let c = &lib.clips[a.clip];
+            u = u.max(a.time / (c.fire() * EASE_WINDUP).max(1e-3));
+        }
+        if u >= 1.0 {
+            self.ease_t = None;
+            return;
+        }
+        self.ease_t = Some(t);
+        let w = 1.0 - u * u * (3.0 - 2.0 * u);
+        const NONE: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+        for (e, p) in self.ease.iter().zip(pose.iter_mut()) {
+            for k in 0..3 {
+                p.t[k] += e.0[k] * w;
+            }
+            // (Most bones of a hand or a face didn't differ.)
+            if e.1[3].abs() < 0.999_999 {
+                p.r = normalize(qmul(p.r, slerp(NONE, e.1, w)));
+            }
+        }
+    }
+
+    /// Lean the whole body about its feet: into a turn, and against speeding up and stopping.
+    fn lean(&mut self, d: &Drive, dt: f32, pose: &mut Pose) {
+        let gained = d.speed - self.speed;
+        self.speed = d.speed;
+        let free = !(d.dead || d.stunned || d.dashing) && self.over.is_none() && self.flourish.is_none();
+        let add = [gained * BANK_ACCEL, d.turn * dt * (d.speed / 330.0).min(1.5) * BANK_TURN];
+        let (bleed, follow) = ((-dt / BANK_TIME).exp(), 1.0 - (-dt / LEAN_TIME).exp());
+        for ((bank, lean), add) in self.bank.iter_mut().zip(&mut self.lean).zip(add) {
+            *bank = if free { (*bank + add).clamp(-LEAN_MAX, LEAN_MAX) * bleed } else { 0.0 };
+            *lean += (*bank - *lean) * follow;
+        }
+        let [ahead, left] = self.lean;
+        if ahead.abs() + left.abs() < 1e-3 {
+            return;
+        }
+        // The skeleton's space: +Y up, +Z ahead, +X left.
+        let q = normalize([ahead / 2.0, 0.0, -left / 2.0, 1.0]);
+        if let Some(root) = pose.first_mut() {
+            *root = Trs { t: turned(q, root.t), r: normalize(qmul(q, root.r)), s: root.s };
+        }
+    }
+
+    fn locomotion(&mut self, lib: &Library, d: &Drive, dt: f32) -> Loco {
         let moving = d.dashing || d.speed >= MOVING;
         self.move_w = approach(self.move_w, if moving { 1.0 } else { 0.0 }, dt / LOCO_BLEND);
         // run_fast above the midpoint between the two cycles' stride speeds (haste, 10 §5.1).
@@ -308,15 +504,8 @@ impl Animator {
             self.ready_left = (self.ready_left - dt).max(0.0);
         }
         let idle = if self.ready_left > 0.0 { self.idle_ready.or(self.idle) } else { self.idle };
-        let mut pose = match idle {
-            Some(i) => lib.sample(i, self.idle_time),
-            None => lib.rig.rest.clone(),
-        };
-        if let Some(c) = cycle {
-            let walking = lib.sample(c, self.loco_phase * lib.clips[c].length);
-            blend(&mut pose, &walking, self.move_w, None);
-        }
-        pose
+        self.loco = (idle, cycle);
+        (idle, cycle.map(|c| (c, self.loco_phase * lib.clips[c].length)))
     }
 
     fn update_action(&mut self, lib: &Library, d: &Drive, dt: f32) {
@@ -362,6 +551,7 @@ impl Animator {
                         kind: Some(a.kind),
                         time: start,
                         weight: 1.0,
+                        upper_w: 1.0,
                         leaving: false,
                         fired: false,
                         pulse: false,
@@ -372,6 +562,7 @@ impl Animator {
                         kind: Some(a.kind),
                         time: start,
                         weight: 1.0,
+                        upper_w: 1.0,
                         leaving: false,
                         fired: false,
                         pulse: false,
@@ -417,8 +608,9 @@ impl Animator {
                     // Cut short (a move, a stun) or finished: blend back out quickly.
                     p.leaving = true;
                     p.time = (p.time + dt).min(lib.clips[p.clip].end());
-                    p.weight -= dt / ACTION_OUT;
-                    if p.weight <= 0.0 {
+                    p.weight = (p.weight - dt / ACTION_OUT).max(0.0);
+                    p.upper_w -= dt / UPPER_OUT;
+                    if p.upper_w <= 0.0 {
                         self.action = None;
                     }
                 }
@@ -434,6 +626,7 @@ impl Animator {
             kind: None,
             time: 0.0,
             weight: 1.0,
+            upper_w: 1.0,
             leaving: false,
             fired: false,
             pulse: false,
@@ -513,6 +706,7 @@ impl Animator {
                     kind: None,
                     time: 0.0,
                     weight: 1.0,
+                    upper_w: 1.0,
                     leaving: false,
                     fired: false,
                     pulse: false,
@@ -543,4 +737,10 @@ impl Animator {
 
 fn approach(x: f32, target: f32, step: f32) -> f32 {
     if x < target { (x + step).min(target) } else { (x - step).max(target) }
+}
+
+/// `v` turned by the unit quaternion `q`.
+fn turned(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+    let r = qmul(qmul(q, [v[0], v[1], v[2], 0.0]), conj(q));
+    [r[0], r[1], r[2]]
 }

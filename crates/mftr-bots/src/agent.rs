@@ -13,9 +13,10 @@ use crate::laning;
 use crate::memory::{Memory, ThreatKey};
 use crate::micro;
 use crate::persona::Persona;
+use crate::play::{self, Play, PlayKind};
 use crate::shop;
 use crate::tier::{Params, Tier};
-use mftr_sim::ping::PingKind;
+use mftr_sim::champion::ResourceKind;
 use mftr_sim::rng::Pcg32;
 use mftr_sim::world::can_shop;
 use mftr_sim::{CommandKind, PlayerId, QPoint, SimDuration, SimTime, Tick, Unit, UnitId, UnitKind, Vec2};
@@ -35,6 +36,7 @@ pub enum Mode {
 }
 
 /// What a bot thinks with: its team's board, memory and coach, the map, and its champion.
+#[derive(Clone, Copy)]
 pub struct Ctx<'a, 'w> {
     pub b: &'a Board<'w>,
     pub memory: &'a Memory,
@@ -48,6 +50,8 @@ pub struct Ctx<'a, 'w> {
     pub role: Option<Role>,
     /// The bot's persona (17 §13).
     pub persona: Persona,
+    /// A play that already counts the enemy turret's shots is under way (17 §16).
+    pub dive: bool,
 }
 
 impl Ctx<'_, '_> {
@@ -68,6 +72,10 @@ pub struct AgentStats {
     pub dodges: u32,
     pub last_hit_tries: u32,
     pub thinks: u32,
+    /// All-ins and trades started, and Blinks used to go in (17 §16).
+    pub all_ins: u32,
+    pub trades: u32,
+    pub blink_ins: u32,
     /// Ticks spent in each mode (`Mode as usize`), dead included as `Idle`.
     pub mode_ticks: [u32; 9],
 }
@@ -94,6 +102,19 @@ pub struct Agent {
     /// The kind of player it plays as (17 §13), rolled once it knows its champion.
     pub persona: Option<Persona>,
     persona_rng: Pcg32,
+    /// How much it can afford to risk now (17 §16).
+    pub drive: f32,
+    /// The play under way.
+    pub play: Option<Play>,
+    /// No new trade before this.
+    pub next_trade: SimTime,
+    /// How wrong its read of fights is just now, and until when: a misjudgment lasts a few
+    /// seconds, rather than being rolled again every think until one roll says go.
+    misread: (f32, SimTime),
+    /// The last dodge it made (a second shot right after is harder to dodge).
+    last_dodge: SimTime,
+    /// Where it's stepping to around its spot in lane, and until when.
+    sway: (Vec2, SimTime),
 }
 
 impl Agent {
@@ -119,6 +140,12 @@ impl Agent {
             stats: AgentStats::default(),
             persona: None,
             persona_rng: Pcg32::new(seed ^ 0x7065_7273_6f6e, player.0 as u64 + 7),
+            drive: 0.0,
+            play: None,
+            next_trade: SimTime(0),
+            misread: (0.0, SimTime(0)),
+            last_dodge: SimTime(0),
+            sway: (Vec2::ZERO, SimTime(0)),
         }
     }
 
@@ -163,14 +190,33 @@ impl Agent {
         self.stats.last_hit_tries += 1;
     }
 
-    /// The tier's noise on a fight read.
-    pub fn read_noise(&mut self) -> f32 {
-        (self.rng.next_f32() * 2.0 - 1.0) * self.p.read_noise
+    /// The tier's noise on a fight read: the misjudgment it's under now.
+    pub fn read_noise(&self) -> f32 {
+        self.misread.0
+    }
+
+    /// The same, for a stake (17 §16).
+    pub fn read(&self) -> f32 {
+        self.misread.0
     }
 
     /// Whether this bot thinks on tick `k`.
     pub fn due(&self, k: Tick) -> bool {
         k.0 >= self.next_think || self.wake.is_some_and(|w| SimTime::end_of(k) >= w)
+    }
+
+    /// A few steps around a spot, changed every second or so: a player facing an enemy keeps
+    /// moving, to be hard to hit and hard to read (17 §16).
+    pub fn sway(&mut self, c: &Ctx) -> Vec2 {
+        if self.p.strategy < 1 || !c.b.enemies.iter().any(|e| e.state.pos.distance(c.me.state.pos) < 1300.0) {
+            return Vec2::ZERO;
+        }
+        if c.now >= self.sway.1 {
+            let (x, y, t) = (self.rng_f32(), self.rng_f32(), self.rng_f32());
+            let away = SimDuration::from_millis((700.0 + 900.0 * t) as u64);
+            self.sway = (Vec2::new(x * 2.0 - 1.0, y * 2.0 - 1.0) * 140.0, c.now.plus(away));
+        }
+        self.sway.0
     }
 
     /// A movement order toward `to`, unless it repeats the last one (re-planning costs the
@@ -202,10 +248,18 @@ impl Agent {
         // A fresh last-hit timing error each think.
         self.skew = (self.rng.next_f32() * 2.0 - 1.0) * self.p.last_hit_error_ms / 1000.0;
 
+        if c.now >= self.misread.1 {
+            let v = (self.rng.next_f32() * 2.0 - 1.0) * self.p.read_noise;
+            let ms = 2500 + (self.rng.next_u32() % 3000) as u64;
+            self.misread = (v, c.now.plus(SimDuration::from_millis(ms)));
+        }
+        self.drive = play::drive(c);
+
         let menu = self.menu(c);
         if !me.state.alive() {
             self.mode = Mode::Idle;
             self.decided.clear();
+            self.play = None;
             return (menu, None);
         }
         let action = self.act(c);
@@ -348,10 +402,22 @@ impl Agent {
                 Some(&(_, at, will)) => (at, will),
                 None => {
                     let jitter = (self.rng.next_f32() * 2.0 - 1.0) * self.p.reaction_spread_ms;
-                    let ms = (self.p.reaction_ms + jitter).max(120.0);
+                    // Mid-swing, mid-cast or going in, eyes are on the target: it's seen later,
+                    // and what doesn't hold us may be worth eating (17 §16).
+                    let busy = me.state.attack.is_some() || me.state.cast.is_some();
+                    let going_in = self.play.is_some_and(|p| p.kind != PlayKind::Reset);
+                    let late = if busy || going_in { 1.35 } else { 1.0 };
+                    let ms = ((self.p.reaction_ms + jitter) * late).max(120.0);
                     let at = t.seen_at.plus(SimDuration::from_millis(ms as u64));
                     // Hard crowd control is worth more care.
-                    let chance = if t.hard { (self.p.dodge + 0.1).min(1.0) } else { self.p.dodge };
+                    let mut chance = if t.hard { (self.p.dodge + 0.1).min(1.0) } else { self.p.dodge };
+                    if going_in && !t.hard && me.state.health > me.stats.max_health * 0.35 {
+                        chance *= 0.45;
+                    }
+                    // Two shots in a row: the second catches people.
+                    if self.last_dodge.0 != 0 && now.secs_since(self.last_dodge) < 1.5 {
+                        chance *= 0.65;
+                    }
                     let will = self.rng.next_f32() < chance;
                     self.decided.push((t.root, at, will));
                     (at, will)
@@ -381,6 +447,7 @@ impl Agent {
                 continue;
             }
             self.dodging_until = now.plus(SimDuration::from_millis(((t.hits_in + 0.1) * 1000.0) as u64));
+            self.last_dodge = now;
             return Some(CommandKind::MoveTo(QPoint::from_vec2(t.to)));
         }
         None
@@ -466,6 +533,46 @@ impl Agent {
             }
         }
 
+        // A play under way is seen through (it ends itself), and a kill worth its price is taken
+        // whatever the task, before running from anything: hurt with everything up against
+        // someone more hurt is a chance, not a danger (17 §16).
+        if let Some(p) = self.play {
+            // A trade that has become a kill.
+            let p = match p.kind {
+                PlayKind::AllIn => p,
+                _ => play::look(self, c).unwrap_or(p),
+            };
+            self.play = Some(p);
+            if let Some(cmd) = play::run(self, c, p) {
+                self.set_mode(Mode::Fight, now);
+                return Some(cmd);
+            }
+            if self.play.is_some() {
+                return None;
+            }
+        } else if !near.is_empty()
+            && let Some(p) = play::look(self, c)
+        {
+            self.play = Some(p);
+            if let Some(cmd) = play::run(self, c, p) {
+                self.set_mode(Mode::Fight, now);
+                return Some(cmd);
+            }
+        }
+
+        // A turret has turned on us and there's no kill or structure to stay for: straight out,
+        // before its shots ramp up.
+        if let Some(t) =
+            c.b.enemy_turrets_covering(st.pos, 40.0).find(|t| t.state.order == mftr_sim::Order::Attack(me.id))
+            && !near.iter().any(|e| e.state.pos.distance(st.pos) < 700.0 && !micro::dive_unsafe(c, e))
+            && !micro::siege_window(c, t)
+        {
+            self.set_mode(Mode::Retreat, now);
+            let away = (st.pos - t.state.pos).normalize_or_zero();
+            let home = (c.k.homes[c.b.team as usize] - st.pos).normalize_or_zero();
+            return self.go(c, st.pos + (away * 1.5 + home).normalize_or_zero() * 500.0);
+        }
+
         // Flee: too hurt with enemies around, or losing a fight that's on us (we're being hit,
         // or they're in reach and we're half down). A laner merely outmatched keeps its distance
         // instead (laning's spacing), without leaving the lane.
@@ -503,6 +610,28 @@ impl Agent {
             return self.retreat(c, local);
         }
 
+        // In the fountain: stay until it has done its work. Walking out half healed is walking
+        // back to the fight that sent us home.
+        if heals_home
+            && !horde
+            && near.is_empty()
+            && let Some((f, r)) = c.b.world.map().layout.fountains[c.b.team as usize]
+            && f.distance(st.pos) < r
+        {
+            let spent = me.champion.map_or(0.0, |x| {
+                let r = x.def().resource;
+                match r.kind {
+                    ResourceKind::Mana | ResourceKind::Energy => st.resource / r.max_at(st.progress.level).max(1.0),
+                    _ => 0.0,
+                }
+            });
+            let enough = if matches!(task, Task::Defend { .. }) { 0.7 } else { 0.95 };
+            if share < enough || spent > 1.3 - enough {
+                self.set_mode(Mode::Idle, now);
+                return None;
+            }
+        }
+
         // Home to heal or spend when it's safe and worth it.
         if let Some(cmd) = self.maybe_recall(c, share, danger) {
             return Some(cmd);
@@ -528,9 +657,10 @@ impl Agent {
                 Task::Gank { .. } => -0.15,
                 Task::Engage { .. } => -0.4,
                 Task::Hold { .. } => -0.05,
-                // On the way to a human's call: fight what's on us, not what's on the way.
-                Task::Answer { kind: PingKind::Attack | PingKind::Assist, .. } => -0.2,
-                Task::Answer { .. } if c.memory.damage_on(me.id, 1.5, now) == 0.0 => 0.6,
+                // Someone's counting on us; on the way there, fight what's on us, not what's
+                // passed.
+                Task::Join { at, .. } if at.distance(st.pos) < 1500.0 => -0.25,
+                Task::Join { .. } if c.memory.damage_on(me.id, 1.5, now) == 0.0 => 0.6,
                 _ => -0.1,
             } - if self.mode == Mode::Fight { 0.15 } else { 0.0 }
                 - 0.22 * nerve;
@@ -540,9 +670,9 @@ impl Agent {
                     && a.state.pos.distance(st.pos) < 1000.0
                     && matches!(a.state.order, mftr_sim::Order::Attack(id) if c.b.enemies.iter().any(|e| e.id == id))
             });
-            let kill = near.iter().any(|e| {
-                e.state.health * 1.05 < micro::team_burst(c, e, 900.0) && !micro::turret_unsafe(c, e.state.pos)
-            });
+            let kill = near
+                .iter()
+                .any(|e| e.state.health * 1.05 < micro::team_burst(c, e, 900.0) && !micro::dive_unsafe(c, e));
             let overchase = self.mode == Mode::Fight && now.secs_since(self.mode_since) < overchase;
             let fight = local >= threshold || kill || (ally_fighting && local > -0.3 - 0.15 * nerve) || overchase;
             let in_lane = matches!(task, Task::Lane(_));
@@ -639,12 +769,21 @@ impl Agent {
                     return self.go(c, s.pos);
                 };
                 let d = t.state.pos.distance(st.pos);
+                // It got under its turret: the gank is over unless the dive pays.
+                if d < 1600.0 && micro::dive_unsafe(c, t) {
+                    return laning::farm(self, c, lane, false);
+                }
                 if d < 900.0 {
                     self.set_mode(Mode::Fight, now);
                     return micro::fight(self, c, true, Some(target));
                 }
                 self.set_mode(Mode::Travel, now);
-                self.go(c, crate::aim::predict(t, now, 1.0, 1.0))
+                // Come in between it and its way home: straight at it only chases it there.
+                let at = crate::aim::predict(t, now, 1.0, 1.0);
+                let out = (c.k.homes[1 - c.b.team as usize] - at).normalize_or_zero();
+                let cut = at + out * ((d - 600.0) * 0.4).clamp(0.0, 500.0);
+                let open = c.b.world.map().walkable(cut, 40.0) && !micro::turret_unsafe(c, cut);
+                self.go(c, if open { cut } else { at })
             }
             Task::Siege { lane } => {
                 self.set_mode(Mode::Siege, now);
@@ -705,40 +844,61 @@ impl Agent {
                 self.set_mode(Mode::Farm, now);
                 laning::farm(self, c, lane, matches!(task, Task::Group { .. }))
             }
-            Task::Answer { kind, at, target, until } => {
-                if now > until {
-                    return None;
+            Task::Avoid { at } => {
+                let away = (st.pos - at).normalize_or_zero();
+                let home = (c.k.homes[c.b.team as usize] - st.pos).normalize_or_zero();
+                self.set_mode(Mode::Retreat, now);
+                self.go(c, st.pos + (away + home).normalize_or_zero() * 600.0)
+            }
+            Task::Join { at, ally, target } => self.join(c, at, ally, target),
+        }
+    }
+
+    /// Be part of what's going on around `at`, where `ally` is (17 §17): fight who's there; with
+    /// nobody to fight, do what there is to do (its wave, its structure) beside the ally, rather
+    /// than stand on the spot.
+    fn join(&mut self, c: &Ctx, at: Vec2, ally: Option<UnitId>, target: Option<UnitId>) -> Option<CommandKind> {
+        let me = c.me;
+        let st = &me.state;
+        let now = c.now;
+        let mate = ally.and_then(|id| c.b.unit(id)).filter(|u| u.state.alive() && u.id != me.id);
+        // The ally moves between the coach's thoughts.
+        let at = mate.map(|u| u.state.pos).filter(|p| p.distance(at) < 1500.0).unwrap_or(at);
+        let foe =
+            c.b.enemies.iter().copied().filter(|e| e.state.pos.distance(at) < 1500.0 || Some(e.id) == target).min_by(
+                |x, y| {
+                    let d = |e: &Unit| e.state.pos.distance(st.pos) - if Some(e.id) == target { 600.0 } else { 0.0 };
+                    d(x).total_cmp(&d(y))
+                },
+            );
+        if let Some(e) = foe {
+            let d = e.state.pos.distance(st.pos);
+            if d < 1150.0 {
+                let prefer = target.filter(|id| *id == e.id);
+                if let Some(cmd) = micro::fight(self, c, true, prefer) {
+                    self.set_mode(Mode::Fight, now);
+                    return Some(cmd);
                 }
-                match kind {
-                    PingKind::Danger => {
-                        let away = (st.pos - at).normalize_or_zero();
-                        let home = (c.k.homes[c.b.team as usize] - st.pos).normalize_or_zero();
-                        self.set_mode(Mode::Retreat, now);
-                        self.go(c, st.pos + (away + home).normalize_or_zero() * 600.0)
-                    }
-                    _ => {
-                        if let Some(t) = target.and_then(|id| c.b.unit(id)).filter(|t| t.targetable()) {
-                            if t.kind.is_structure() {
-                                if st.pos.distance(t.state.pos) < 1000.0 && !micro::turret_unsafe(c, t.state.pos) {
-                                    return Some(CommandKind::Attack(t.id));
-                                }
-                            } else if t.state.pos.distance(st.pos) < 1100.0 {
-                                self.set_mode(Mode::Fight, now);
-                                return micro::fight(self, c, true, Some(t.id));
-                            }
-                        }
-                        if st.pos.distance(at) > 500.0 {
-                            self.set_mode(Mode::Travel, now);
-                            return self.go(c, at);
-                        }
-                        // There: hold the spot, fighting only what comes into reach (an attack
-                        // or assist call chases).
-                        self.set_mode(Mode::Fight, now);
-                        micro::fight(self, c, matches!(kind, PingKind::Attack | PingKind::Assist), None)
-                    }
-                }
+            } else {
+                // Arrive where it's going, not where it was.
+                self.set_mode(Mode::Travel, now);
+                return self.go(c, crate::aim::predict(e, now, 1.2, 1.0));
             }
         }
+        if st.pos.distance(at) > 900.0 {
+            self.set_mode(Mode::Travel, now);
+            return self.go(c, at);
+        }
+        if let Some((lane, off)) = c.k.nearest_lane(at)
+            && off < 1000.0
+        {
+            self.set_mode(Mode::Farm, now);
+            return laning::farm(self, c, lane, true);
+        }
+        // Off the lanes: beside the ally, a step to the side.
+        self.set_mode(Mode::Travel, now);
+        let side = (st.pos - at).normalize_or_zero();
+        if st.pos.distance(at) > 450.0 { self.go(c, at + side * 300.0) } else { None }
     }
 
     /// Back off toward safety: our nearest turret behind us, else home; slowing chasers and

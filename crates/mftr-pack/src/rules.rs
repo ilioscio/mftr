@@ -255,7 +255,7 @@ pub fn kit_clips(def: &ChampionDef) -> Vec<String> {
 /// The sim's fire time for a clip, in frames at the champion's reference timing (10 §4.3).
 pub fn expected_fire_frame(def: &ChampionDef, clip: &str) -> Option<f32> {
     let subticks_to_frames = |d: u64| d as f32 * FPS as f32 / 1920.0;
-    if clip == "attack_1" || clip == "attack_2" || clip == "attack_crit" {
+    if matches!(clip, "attack_1" | "attack_2" | "attack_3" | "attack_4" | "attack_crit") {
         return Some(subticks_to_frames(def.attack.windup().0));
     }
     let slot = SLOTS.iter().position(|s| *s == clip)?;

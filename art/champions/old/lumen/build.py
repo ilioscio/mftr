@@ -30,6 +30,9 @@ from mftr_blender.champion import arm, hand  # noqa: E402
 from mftr_blender.clips import at, grip, ik, merge, sym  # noqa: E402
 from mftr_blender.library import _clip  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.champion import spin  # noqa: E402
+from mftr_blender.combat import body, hips, plant, via  # noqa: E402
 
 SKIN = (0.80, 0.62, 0.52)
 IVORY = (0.50, 0.46, 0.38)
@@ -218,8 +221,32 @@ LEGS = {"thigh_l": (-6, 0, 0), "thigh_r": (4, 0, 0), "calf_l": (16, 0, 0), "calf
 # Both hands on the staff, upright at her right side and tipped a little out: the right hand
 # low, the left reaching across her body to hold it at chest height; her face stays clear.
 IDLE = merge(LEGS, staff(at(0.42, 0.26, 2.06, "r"), at(0.26, 0.20, 0.28, "r"), left=0.44), {"head": (-4, 0, -6), "spine_02": (0, 0, 4)}, wind(14, 6))
-READY = merge(LEGS, staff(at(0.30, 0.55, 2.0, "r"), at(0.24, 0.05, 0.42, "r"), left=0.46), {"spine_01": (5, 0, 0), "head": (-6, 0, 0)}, wind(18, 4))
-UP = {"pelvis": (0, 0, FLOAT)}
+# --- Combat style (24): the tide. Nothing Lumen does starts or stops. The lantern goes round her
+# in one long circle, her floating body swings from it like a skirt from a hip, and the light is
+# let go where the circle points at someone. Every gesture is paid back the other way.
+def held(hand, toward, left=None, pole=(1.0, -0.3, -0.7), left_pole=(1.0, -0.2, -0.6)):
+    """The right hand at a point with the staff along `toward` (both out, fwd, up from his or her
+    right side); `left` puts the left hand on it too, that far toward the head (negative: the foot)."""
+    out = {"ik_hand_r": ik(at(*hand, "r"), aim=tuple(Vector(at(*toward, "r")).normalized()), pole=pole)}
+    if left is not None:
+        out["grip_l"] = grip("hand_r", at=GRIP + left, pole=left_pole)
+    return out
+
+
+def drift(back=0.0, part=9.0):
+    """Her legs hanging from the float, streaming `back` degrees behind her (or ahead of her)."""
+    # (Kept near together and near straight: what the dress hides isn't there to be seen.)
+    b, back, part = abs(back), 0.55 * back, 0.6 * part
+    return {"thigh_l": (back - part, 0, 0), "thigh_r": (back + part, 0, 0), "calf_l": (10 + 0.25 * b, 0, 0), "calf_r": (13 + 0.3 * b, 0, 0),
+            "foot_l": (38, 0, 0), "foot_r": (42, 0, 0)}
+
+
+def afloat(up=0.0, fwd=0.0, side=0.0):
+    return {"pelvis": (side, -fwd, FLOAT + up)}
+
+
+READY = merge(drift(4), body(-24, lean=8, hips=0.6), held((0.26, 0.24, 1.12), (0.20, 0.30, 1.0), left=0.40), wind(18, 4))
+UP = afloat()
 
 
 def idle(armature):
@@ -260,8 +287,15 @@ def idle_fidget_2(armature):
 
 
 def idle_ready(armature):
-    keys = [(0, READY, UP), (20, merge(READY, {"spine_01": (7, 0, 0)}, wind(24, -4)), {"pelvis": (0, 0, FLOAT + 0.03)}), (40, READY, UP)]
-    return _clip(armature, "idle_ready", 40, keys, loop=True)
+    # The lantern draws a slow lying eight; she follows it a quarter of a turn late.
+    keys = []
+    for i in range(6):
+        a = 2 * math.pi * i / 6
+        s, c = math.sin(a), math.cos(a)
+        keys.append((i * 10, merge(drift(4 + 5 * c), body(-24 + 9 * s, lean=8 + 2 * c, side=4 * s, hips=0.6, tilt=-3 * s),
+                                   held((0.26 - 0.05 * s, 0.24 + 0.03 * c, 1.12 + 0.03 * math.sin(2 * a)), (0.20 - 0.22 * s, 0.30 + 0.08 * math.sin(2 * a), 1.0), left=0.40),
+                                   wind(18 + 6 * c, -9 * s)), afloat(0.03 * c, 0.0, 0.03 * s)))
+    return _clip(armature, "idle_ready", 60, keys, loop=True)
 
 
 def _glide(frames, lean, trail):
@@ -294,27 +328,25 @@ def run_fast(armature):
 
 
 def attack_1(armature):
-    # The lantern swung forward in both hands to point at the target: drawn back, cocked, a
-    # one-frame thrust on `fire` (sim: 9) that sends the mote, held.
-    back = merge(READY, staff(at(0.30, -0.25, 2.20, "r"), at(0.35, 0.25, 0.95, "r"), left=0.40), {"spine_01": (-4, 0, -12), "head": (-8, 0, 10)}, wind(14, 6))
-    cock = merge(back, staff(at(0.25, -0.40, 2.10, "r"), at(0.35, 0.30, 1.00, "r"), left=0.40), {"spine_01": (-6, 0, -16)})
-    thrust = merge(READY, staff(at(0.08, 1.25, 1.75, "r"), at(0.25, 0.0, 1.10, "r"), left=0.45, pole=(1.0, -0.4, -0.6)), {"spine_01": (10, 0, 10), "head": (-10, 0, -8)},
-                   wind(30, -4))
-    keys = [(0, READY, UP), (5, back, UP), (8, cock, UP, "snap"), (9, thrust, {"pelvis": (0, -0.04, FLOAT - 0.02)}),
-            (15, merge(thrust, {"spine_01": (12, 0, 12)}), {"pelvis": (0, -0.04, FLOAT - 0.02)}, "settle"), (24, READY, UP)]
-    return _clip(armature, "attack_1", 24, keys, markers={"fire": 9})
+    # The tide in: the lantern sinks behind her right hip, comes round underneath and swells up
+    # and out in front; the wave carries her a little way after it.
+    low = merge(drift(-10), body(-68, lean=12, side=-9, hips=0.6, look=-6), held((0.42, -0.22, 0.98), (0.35, -0.75, -0.35), left=-0.26), wind(8, 14))
+    out = merge(drift(26), body(34, lean=18, side=5, hips=0.6), held((0.04, 0.52, 1.22), (0.02, 0.95, 0.42), left=-0.28), wind(48, -8))
+    swell = merge(drift(20), body(56, lean=6, side=8, hips=0.6), held((-0.10, 0.46, 1.36), (-0.35, 0.62, 0.80), left=-0.28), wind(34, -18))
+    keys = [(0, READY, UP), (5, merge(low, via("r", 0.35, 0.10, -1.0)), afloat(-0.03, -0.08, -0.04), "strike"), (9, out, afloat(0.02, 0.16, 0.02), "settle"),
+            (15, swell, afloat(0.07, 0.20, 0.04)), (28, READY, UP)]
+    return _clip(armature, "attack_1", 28, keys, markers={"fire": 9})
 
 
 def attack_2(armature):
-    # A mote pushed from her open left palm, the staff held off to the side: the hand drawn in
-    # to her shoulder, cocked, pushed out on `fire`.
-    one = merge(LEGS, staff(at(0.42, 0.30, 2.0, "r")), {"spine_01": (4, 0, 0)})
-    draw = merge(one, hand("l", at(0.18, -0.05, 1.50, "l"), aim=at(0.0, 0.6, 0.6, "l")), {"spine_01": (0, 0, 14), "head": (-6, 0, -12)}, wind(14, -4))
-    cock = merge(draw, hand("l", at(0.22, -0.15, 1.52, "l"), aim=at(0.1, 0.4, 0.8, "l")), {"spine_01": (0, 0, 18)})
-    push = merge(one, arm("l", 0.1, 1, 0.1, 0.02, 1, 0.12), {"fingers_l": (-20, 0, 0), "spine_01": (8, 0, -12), "head": (-8, 0, 8)}, wind(28, 6))
-    keys = [(0, READY, UP), (5, draw, UP), (8, cock, UP, "snap"), (9, push, {"pelvis": (0, -0.03, FLOAT - 0.02)}),
-            (15, merge(push, {"spine_01": (10, 0, -14)}), {"pelvis": (0, -0.03, FLOAT - 0.02)}, "settle"), (24, READY, UP)]
-    return _clip(armature, "attack_2", 24, keys, markers={"fire": 9})
+    # The tide out: over her left shoulder and down across, like casting a net, one hand opening
+    # behind to balance it.
+    high = merge(drift(-6), body(52, lean=-4, side=8, hips=0.6, look=6), held((-0.08, 0.16, 1.46), (-0.55, -0.60, 0.62), left=-0.24), wind(12, -14))
+    out = merge(drift(24), body(-30, lean=20, side=-4, hips=0.6), held((0.22, 0.54, 1.26), (0.06, 1.0, 0.06)), arm("l", 0.75, -0.55, 0.05, 0.60, -0.70, 0.40), wind(46, 10))
+    ebb = merge(drift(16), body(-54, lean=12, side=-8, hips=0.6), held((0.46, 0.34, 1.14), (0.75, 0.55, -0.10)), arm("l", 0.75, -0.40, 0.25, 0.55, -0.45, 0.70), wind(30, 20))
+    keys = [(0, READY, UP), (5, merge(high, via("r", -0.2, 0.3, 1.0)), afloat(0.08, -0.06, 0.04), "strike"), (9, out, afloat(0.0, 0.14, -0.02), "settle"),
+            (15, ebb, afloat(-0.01, 0.15, -0.05)), (28, READY, UP)]
+    return _clip(armature, "attack_2", 28, keys, markers={"fire": 9})
 
 
 def q(armature):
@@ -336,32 +368,26 @@ def w(armature):
 
 
 def e(armature):
-    # Lull, her central strike: both hands on the staff, she rises and draws it back over her
-    # right shoulder, the lantern blazing behind her; on `fire` 8 she drives it forward at the
-    # target, her whole floating body behind the thrust, the dress flung back; the thrust is
-    # held long while the light pours out, then she drifts back to ready.
-    gather = merge(LEGS, staff(at(0.40, -0.50, 2.20, "r"), at(0.05, 0.40, 1.10, "l"), left=0.36), {"spine_01": (-6, 0, -22), "spine_02": (-6, 0, -10), "head": (-12, 0, 20)},
-                   wind(10, 10))
-    cock = merge(gather, staff(at(0.42, -0.62, 2.12, "r"), at(0.02, 0.45, 1.20, "l"), left=0.36), {"spine_01": (-8, 0, -26)})
-    thrust = merge({"thigh_l": (-20, 0, 0), "thigh_r": (16, 0, 0), "calf_l": (24, 0, 0), "calf_r": (40, 0, 0), "foot_l": (40, 0, 0), "foot_r": (44, 0, 0)},
-                   staff(at(0.02, 1.40, 1.62, "r"), at(0.15, 0.20, 1.25, "r"), left=0.50, pole=(1.0, -0.4, -0.5)),
-                   {"spine_01": (16, 0, 6), "spine_02": (6, 0, 4), "head": (-14, 0, -4)}, wind(55, -6))
-    keys = [(0, READY, UP), (5, gather, {"pelvis": (0, 0.06, FLOAT + 0.10)}), (7, cock, {"pelvis": (0, 0.08, FLOAT + 0.12)}, "snap"),
-            (8, thrust, {"pelvis": (0, -0.16, FLOAT + 0.02)}), (13, merge(thrust, wind(60, -2)), {"pelvis": (0, -0.18, FLOAT + 0.02)}),
-            (20, merge(thrust, {"spine_01": (14, 0, 6)}, wind(40, 4)), {"pelvis": (0, -0.17, FLOAT + 0.03)}, "settle"), (30, READY, UP)]
+    # Lull: a whole turn on nothing, the lantern flying out at the end of both arms and the dress
+    # out in a bell; it stops where it faces her mark and the light goes on without it.
+    gather = merge(drift(-8), body(-62, lean=14, side=-8, hips=0.6, look=-20), held((0.44, -0.12, 1.04), (0.60, -0.75, -0.10), left=-0.24), wind(10, 12))
+    whirl = merge(drift(4, 16), body(-30, lean=4, side=-6, hips=0.6, look=30), held((0.38, 0.30, 1.22), (0.95, 0.20, 0.15), left=-0.24), wind(60, 34))
+    out = merge(drift(30), body(28, lean=20, side=4, hips=0.6), held((0.0, 0.56, 1.28), (0.0, 1.0, 0.16), left=-0.28), wind(66, 24))
+    hold = merge(drift(22), body(40, lean=14, side=5, hips=0.6), held((-0.04, 0.54, 1.34), (-0.12, 0.92, 0.36), left=-0.28), wind(34, -10))
+    keys = [(0, READY, UP), (2, gather, afloat(-0.03, -0.05), "snap"), (5, spin(whirl, 190), afloat(0.16, 0.02), "strike"), (8, spin(out, 360), afloat(0.10, 0.18), "settle"),
+            (16, spin(hold, 360), afloat(0.08, 0.20)), (30, spin(READY, 360), UP)]
     return _clip(armature, "e", 30, keys, markers={"fire": 8})
 
 
 def r(armature):
-    # Binding Halo: the staff lifted high in both hands and held as the halo flares, then driven
-    # down, its foot planted, on `fire` 8; she holds it there.
-    high = merge(LEGS, staff(at(0.15, 0.30, 2.85, "r"), left=0.55), {"spine_02": (-10, 0, 0), "head": (-18, 0, 0)}, wind(30, 0))
-    plant = merge(LEGS, staff(at(0.15, 0.55, 2.05, "r"), at(0.15, 0.62, 0.0, "r"), left=0.40, pole=(1.0, -0.2, -0.6)),
-                  {"spine_01": (14, 0, 0), "head": (-12, 0, 0)}, wind(8, 0))
-    keys = [(0, READY, UP), (5, high, {"pelvis": (0, 0, FLOAT + 0.08)}), (7, merge(high, {"spine_02": (-14, 0, 0)}), {"pelvis": (0, 0, FLOAT + 0.10)}, "snap"),
-            (8, plant, {"pelvis": (0, -0.02, FLOAT - 0.06)}), (16, merge(plant, {"spine_01": (16, 0, 0)}, wind(14, 0)), {"pelvis": (0, -0.02, FLOAT - 0.07)}, "settle"),
-            (26, READY, UP)]
-    return _clip(armature, "r", 26, keys, markers={"fire": 8})
+    # Binding Halo: she rises, arched like a bow under the lantern, and brings the whole height
+    # of it down on one point; the dress lands last.
+    high = merge(drift(16, 14), body(-16, lean=-18, hips=0.6, curl=-12, nod=-14), held((0.12, 0.10, 1.78), (0.0, -0.25, 1.0), left=-0.24, pole=(1.0, 0.2, -0.2), left_pole=(1.0, 0.2, -0.2)), wind(-6, 0))
+    down = merge({"thigh_l": (-24, 0, 0), "thigh_r": (-8, 0, 0), "calf_l": (38, 0, 0), "calf_r": (34, 0, 0), "foot_l": (24, 0, 0), "foot_r": (36, 0, 0)},
+                 body(10, lean=30, hips=0.5, curl=12, nod=4), held((0.10, 0.52, 0.94), (0.0, 0.10, 1.0), left=0.30), wind(62, 0))
+    keys = [(0, READY, UP), (5, merge(high, via("r", 0.0, 0.05, 1.0)), afloat(0.30, -0.04), "strike"), (8, down, afloat(-0.12, 0.06)), (12, merge(down, wind(20, 4)), afloat(-0.14, 0.06), "settle"),
+            (18, merge(down, body(10, lean=26, hips=0.5, curl=8, nod=-8), wind(14, 0)), afloat(-0.11, 0.05)), (30, READY, UP)]
+    return _clip(armature, "r", 30, keys, markers={"fire": 8}, jolts=[(8, 0.6)])
 
 
 KNEEL = merge({"thigh_l": (-80, 0, 0), "calf_l": (80, 0, 0), "foot_l": (0, 0, 0), "thigh_r": (6, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},
