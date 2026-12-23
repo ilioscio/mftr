@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Branches are checked through their PR; running on their pushes too would do it all twice.
   push:
+    branches: [main]
   pull_request:
 
 env:
