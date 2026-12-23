@@ -45,10 +45,7 @@ pub fn turret_unsafe(c: &Ctx, p: Vec2) -> bool {
             return true;
         }
         let tanks = c.b.ally_minions.iter().filter(|m| m.state.pos.distance(t.state.pos) <= range).count();
-        if tanks >= 2 {
-            return false;
-        }
-        true
+        tanks < 2
     })
 }
 
