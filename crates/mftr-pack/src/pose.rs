@@ -185,7 +185,14 @@ impl Library {
 
     /// The pose of `clip` at `time` seconds: bones without a channel stay at rest.
     pub fn sample(&self, clip: usize, time: f32) -> Pose {
-        let mut pose = self.rig.rest.clone();
+        let mut pose = Pose::new();
+        self.sample_into(clip, time, &mut pose);
+        pose
+    }
+
+    /// `sample` into a buffer the caller keeps (the runtime allocates nothing per frame).
+    pub fn sample_into(&self, clip: usize, time: f32, pose: &mut Pose) {
+        pose.clone_from(&self.rig.rest);
         let c = &self.clips[clip];
         let t = if c.looping && c.length > 0.0 { time.rem_euclid(c.length) } else { time.clamp(0.0, c.length) };
         for tr in &c.tracks {
@@ -197,7 +204,6 @@ impl Library {
                 Channel::Scale => p.s = [v[0], v[1], v[2]],
             }
         }
-        pose
     }
 }
 
@@ -247,12 +253,12 @@ pub fn slerp(a: [f32; 4], b: [f32; 4], u: f32) -> [f32; 4] {
     [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb, a[3] * wa + b[3] * wb]
 }
 
-fn normalize(q: [f32; 4]) -> [f32; 4] {
+pub(crate) fn normalize(q: [f32; 4]) -> [f32; 4] {
     let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt().max(1e-12);
     [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
 }
 
-fn conj(q: [f32; 4]) -> [f32; 4] {
+pub(crate) fn conj(q: [f32; 4]) -> [f32; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
 

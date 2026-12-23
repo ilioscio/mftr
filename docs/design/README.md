@@ -30,6 +30,7 @@ This is a living document. Each file covers one area. Record decisions in [DECIS
 | 21 | [Face Rig](21-face-rig.md) | Bone-driven face sculpting: an authored ~1,100-vertex head on 24 face bones, drag-to-sculpt with region highlighting, faces baked into rest at load; the same for the body next |
 | 22 | [Body, Eyes and Wardrobe](22-body-and-wardrobe.md) | The quality upgrade: a CC0 artist-made body on one topology for all four humanoid bases, real eyes that blink and look, brows and lips as features, a wardrobe pipeline that fits every body, and generative tools reconsidered |
 | 23 | [Effects](23-effects.md) | Modern VFX (D79): procedural particles and ribbons, light that blooms, fire, lightning and lasers, the effects gallery, and the road to a particle editor |
+| 24 | [Combat Styles and Body Mechanics](24-combat-styles-and-body-mechanics.md) | How champions fight (D84): a style each, the kinetic chain baked between key poses, attack chains, transitions without pops, leaning |
 | — | [Decisions & Open Questions](DECISIONS.md) | Decision log and unresolved questions |
 
 ### Reference analyses

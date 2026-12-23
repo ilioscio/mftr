@@ -28,6 +28,9 @@ from mftr_blender.champion import arm, feet, hand  # noqa: E402
 from mftr_blender.clips import at, grip, ik, merge, sym  # noqa: E402
 from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.champion import spin  # noqa: E402
+from mftr_blender.combat import body, hips, plant  # noqa: E402
 
 SKIN = (0.80, 0.60, 0.46)
 RUSSET = (0.44, 0.17, 0.07)
@@ -199,30 +202,42 @@ def _turn(axis_r, up_r, axis_w, up_w):
     return (want @ rest.transposed()).to_quaternion()
 
 
-def aim_gun(target, cant=(1.0, 0.0, 0.35), reach=0.95, pole=(1.0, -0.1, -0.6)):
-    """The crossbow fired one-handed like a pistol (14 §3.3): the right arm straight out from the
-    shoulder along `target`, the crossbow rolled on its side so its top leans toward `cant`
-    (armature space; +X is toward his left)."""
-    d = Vector(target).normalized()
-    shoulder = Vector(BONES["upperarm_r"][2])
-    span = (Vector(BONES["upperarm_r"][3]) - shoulder).length + (Vector(BONES["forearm_r"][3]) - Vector(BONES["forearm_r"][2])).length
-    wrist = shoulder + d * span * reach
+STAND = feet((0.11, 0.06), (0.13, -0.08))
+# Weight on one leg, the crossbow propped on his shoulder, a hand on his hip.
+IDLE = merge(STAND, {"pelvis": (0, -5, 0), "spine_01": (0, 4, 0)}, arm("r", 0.3, 0.2, -0.8, -0.25, 0.75, 0.6), {"hand_r": clips.aim(-0.1, -0.3, 1, "r")},
+             arm("l", 0.5, -0.1, -0.6, -0.4, 0.4, 0.3), {"head": (-4, 0, 0)}, cape(2))
+# --- Combat style (24): the magpie. A trick-shooter with hollow bones: he weighs nothing, so the
+# crossbow moves him as much as he moves it. He never plants for a shot; he shoots on the way
+# somewhere, and every kick is an excuse for a hop, a pirouette or a bow. Between moves he is
+# perfectly, suddenly still.
+def gun(out, fwd, up, to=(0.0, 1.0, 0.03), cant=(1.0, 0.0, 0.35), elbow=(1.0, -0.2, -0.6)):
+    """The crossbow hand at a point, the crossbow aimed along `to` (out, fwd, up from his right),
+    its top leaning toward `cant` (armature space; +X is his left)."""
+    d = Vector((-to[0], -to[1], to[2])).normalized()
 
     def turn():
         bones = {b[0]: b for b in rig.bone_table()}
         h, t = Vector(bones["hand_r"][2]), Vector(bones["hand_r"][3])
         axis = (t - h).normalized()
-        up = axis.cross(Vector((0, 1, 0))).normalized().cross(axis).normalized()
-        return _turn(axis, up, d, cant)
-    return {"ik_hand_r": ik(tuple(wrist), pole=pole), "hand_r": {"turn": turn}}
+        up_r = axis.cross(Vector((0, 1, 0))).normalized().cross(axis).normalized()
+        return _turn(axis, up_r, d, cant)
+    return {"ik_hand_r": ik(at(out, fwd, up, "r"), pole=elbow), "hand_r": {"turn": turn}}
 
 
-STAND = feet((0.11, 0.06), (0.13, -0.08))
-# Weight on one leg, the crossbow propped on his shoulder, a hand on his hip.
-IDLE = merge(STAND, {"pelvis": (0, -5, 0), "spine_01": (0, 4, 0)}, arm("r", 0.3, 0.2, -0.8, -0.25, 0.75, 0.6), {"hand_r": clips.aim(-0.1, -0.3, 1, "r")},
-             arm("l", 0.5, -0.1, -0.6, -0.4, 0.4, 0.3), {"head": (-4, 0, 0)}, cape(2))
-READY = merge(feet((0.15, 0.16), (0.15, -0.14)), {"spine_01": (12, 0, 0), "head": (-8, 0, 0)}, aim_bow((0, -1, -0.25), support=True), cape(4))
-DOWN = {"pelvis": (0, 0, -0.08)}
+def both(pose):
+    """The left hand under the stock as well."""
+    return merge(pose, {"grip_l": grip("hand_r", at=GRIP + 0.05, pole=(1.0, -0.2, -0.8))})
+
+
+WING = arm("l", 0.85, -0.45, -0.10, 0.55, -0.70, 0.40)       # flung out behind, a counterweight
+
+TUCKED = arm("l", 0.45, -0.55, -0.70, -0.35, 0.45, 0.45)     # folded at his ribs
+
+UPRIGHT = (0.0, 0.35, 1.0)
+
+READY = merge(plant((0.10, 0.18, 14, 0.4), (0.13, -0.14, 50, 0.6)), body(26, lean=12, side=-3, hips=0.6, tilt=8),
+              gun(0.20, 0.26, 1.16, (0.05, 0.55, 0.85), (0.2, 0.9, 0.3)), arm("l", 0.55, -0.35, -0.65, 0.15, 0.55, 0.30), cape(4))
+DOWN = hips(0.10, 0.01)
 
 
 def idle(armature):
@@ -251,8 +266,13 @@ def idle_fidget_2(armature):
 
 
 def idle_ready(armature):
-    keys = [(0, READY, DOWN), (20, merge(READY, {"spine_01": (15, 0, 0)}, cape(6, 2)), {"pelvis": (0, 0, -0.10)})]
-    return _clip(armature, "idle_ready", 40, keys, loop=True)
+    # A bird on a wire: two quick springs, dead still, the head snapping over to look again.
+    hop = merge(READY, plant((0.10, 0.18, 14, 0.9), (0.13, -0.14, 50, 1.0)), body(24, lean=8, side=0, hips=0.6, tilt=4), cape(10))
+    keys = [(0, READY, DOWN, "snap"), (4, hop, hips(0.03, 0.01)), (7, merge(READY, cape(1)), hips(0.125, 0.01), "snap"), (11, hop, hips(0.035, 0.01)),
+            (14, merge(READY, body(28, lean=14, side=-3, hips=0.6, tilt=-14, look=6), cape(2)), hips(0.12, 0.01)),
+            (30, merge(READY, body(28, lean=14, side=-3, hips=0.6, tilt=-14, look=6), cape(4)), hips(0.115, 0.01), "snap"),
+            (33, merge(READY, cape(4)), hips(0.105, 0.01))]
+    return _clip(armature, "idle_ready", 44, keys, loop=True)
 
 
 def _run_upper(swing, trail):
@@ -281,52 +301,71 @@ def run_fast(armature):
     return _clip(armature, "run_fast", 16, keys, loop=True, markers={"foot_l": 0, "foot_r": 8}, stride_speed=450.0)
 
 
-def _shot(armature, name, frames, fire, flat=False):
-    """A pistol shot (14 §3.1): side-on, the crossbow snapped out one-handed and canted, the left
-    hand on his hip; steadied, fired on `fire` with the wrist kicking up and out, the kick held a
-    beat, then a flourish back to ready. `flat` cants it fully flat, the body turned further."""
-    st = feet((0.17, 0.10), (0.15, -0.22))
-    cant = (1.0, 0.0, 0.0) if flat else (1.0, 0.0, 0.45)
-    turned = {"pelvis": (0, 0, 14), "spine_01": (4, 0, 14 + (8 if flat else 0)), "spine_02": (0, 0, 8), "head": (-6, 0, -26 - (8 if flat else 0))}
-    hip = arm("l", 0.75, 0.05, -0.6, -0.15, -0.55, -0.45)
-    aimed = merge(st, turned, aim_gun((0, -1, 0.02), cant=cant), hip, cape(3))
-    kick = merge(st, turned, aim_gun((0.12, -1, 0.40), cant=(cant[0], 0.0, cant[2] + 0.3)), hip, {"spine_02": (-4, 0, 8), "head": (-10, 0, -24)}, cape(6))
-    keys = [(0, READY, DOWN), (fire - 3, aimed, DOWN, "snap"), (fire - 1, aimed, DOWN, "snap"), (fire, kick, {"pelvis": (0, 0.03, -0.07)}),
-            (fire + 5, merge(kick, {"head": (-8, 0, -22)}), {"pelvis": (0, 0.03, -0.07)}, "settle"), (frames, READY, DOWN)]
-    return _clip(armature, name, frames, keys, markers={"fire": fire})
-
-
 def attack_1(armature):
-    return _shot(armature, "attack_1", 22, 8)
+    # The duel: side on, muzzle up by his cheek, dropped onto the mark from the elbow; the kick
+    # folds the arm back up and rocks him onto his back foot.
+    cock = merge(plant((0.10, 0.10, 0, 0.9), (0.13, -0.18, 60)), body(48, lean=-4, side=6, hips=0.6, look=0), gun(0.24, 0.12, 1.42, (0.05, -0.25, 1.0), (0.3, 1.0, 0.1), (1.0, 0.2, -0.4)), TUCKED, cape(2))
+    aimed = merge(plant((0.12, -0.16, 40), (0.10, 0.34, 0)), body(72, lean=6, side=-3, hips=0.6, look=0, tilt=-8), gun(0.02, 0.62, 1.22), WING, cape(5, 4))
+    kick = merge(plant((0.12, -0.18, 40), (0.10, 0.32, 0, 0.0, 0.06)), body(88, lean=-10, side=8, hips=0.6, look=0, tilt=-4), gun(0.12, 0.36, 1.46, (0.10, 0.45, 0.9), (1.0, 0.1, 0.2)), WING, cape(20, 8))
+    keys = [(0, READY, DOWN), (3, cock, hips(0.05, -0.04), "strike"), (7, aimed, hips(0.13, 0.06), "snap"), (8, merge(aimed, body(73, lean=5, side=-2, hips=0.6, look=0, tilt=-8)), hips(0.13, 0.055), "snap"),
+            (10, kick, hips(0.11, -0.05), "settle"), (14, merge(kick, cape(6, 3)), hips(0.10, -0.05)), (22, READY, DOWN)]
+    return _clip(armature, "attack_1", 22, keys, markers={"fire": 8})
 
 
 def attack_2(armature):
-    return _shot(armature, "attack_2", 22, 8, flat=True)
+    # The slide: he drops off to one side under the answer and shoots flat from down there.
+    load = merge(plant((0.12, 0.12, 0, 0.8), (0.14, -0.10, 40, 0.8)), body(6, lean=4, side=-8, hips=0.6, curl=-6), gun(0.34, 0.02, 1.20, (0.3, 0.3, 0.9), (0.6, 0.6, 0.2), (1.0, -0.6, 0.0)), TUCKED, cape(2))
+    aimed = merge(plant((0.16, -0.02, 34, 0.4), (0.52, 0.14, 50)), body(46, lean=22, side=-20, hips=0.55, look=0, tilt=20), gun(0.30, 0.62, 0.92, (0.0, 1, 0.08), (1.0, 0.0, 0.0), (0.6, 0.0, -1.0)), WING, cape(10, -10))
+    kick = merge(aimed, body(60, lean=10, side=-12, hips=0.55, look=0, tilt=16), gun(0.40, 0.42, 1.12, (0.25, 0.6, 0.75), (1.0, 0.0, 0.0)), cape(22, -4))
+    keys = [(0, READY, DOWN), (3, load, hips(0.02, 0.0, 0.03), "strike"), (7, aimed, hips(0.33, 0.04, -0.22), "snap"), (8, aimed, hips(0.335, 0.04, -0.22), "snap"),
+            (10, kick, hips(0.30, -0.02, -0.21), "settle"), (14, merge(kick, cape(6, -2)), hips(0.30, -0.02, -0.20)), (23, READY, DOWN)]
+    return _clip(armature, "attack_2", 23, keys, markers={"fire": 8})
+
+
+def attack_3(armature):
+    # The pirouette: once round on the ball of one foot, the shot let go as he comes past.
+    up = merge(plant((0.08, 0.06, 0, 1.0), (0.10, -0.06, 20, 1.0)), body(30, lean=2, hips=0.6, curl=-6, look=30), gun(0.14, 0.24, 1.34, (0.0, 0.2, 1.0), (0.3, 0.9, 0.1)), TUCKED, cape(8))
+    mid = merge(plant((0.05, 0.04, 0, 1.0), (0.12, 0.10, 0, 0.6, 0.28)), body(30, lean=0, hips=0.6, curl=-8, look=60), gun(0.16, 0.26, 1.34, (0.05, 0.3, 1.0), (0.3, 0.9, 0.1)), TUCKED, cape(34, 10))
+    aimed = merge(plant((0.12, -0.14, 40, 0.3), (0.10, 0.34, 0)), body(70, lean=8, side=-4, hips=0.6, look=0), gun(0.02, 0.62, 1.20), WING, cape(30, 14))
+    kick = merge(aimed, body(92, lean=-4, side=6, hips=0.6, look=0), gun(0.22, 0.34, 1.44, (0.35, 0.3, 0.9), (1.0, 0.1, 0.2)), cape(22, 14))
+    keys = [(0, READY, DOWN), (2, up, hips(0.0), "snap"), (5, spin(mid, 200), hips(-0.05, 0.0), "strike"), (8, spin(aimed, 360), hips(0.13, 0.06), "snap"),
+            (10, spin(kick, 360), hips(0.11, -0.02), "settle"), (15, spin(merge(kick, cape(6, 3)), 360), hips(0.11, -0.02)), (24, spin(READY, 360), DOWN)]
+    return _clip(armature, "attack_3", 24, keys, markers={"fire": 8})
+
+
+def attack_4(armature):
+    # The kick-off: both hands, leaning right back, one foot off the ground, and the shot sends
+    # him the rest of the way.
+    load = merge(plant((0.12, 0.16, 8), (0.14, -0.14, 40, 0.6)), body(-20, lean=20, hips=0.6, curl=10), both(gun(0.22, 0.16, 1.00, (0.0, 1, 0.1), UPRIGHT)), cape(0))
+    aimed = merge(plant((0.12, 0.40, 4, 0.0, 0.26), (0.14, -0.18, 40)), body(-26, lean=-14, side=-3, hips=0.6, look=0, nod=4), both(gun(0.12, 0.40, 1.20, (0.0, 1, 0.06), UPRIGHT)), cape(4))
+    kick = merge(plant((0.12, 0.50, 0, 0.0, 0.52), (0.14, -0.24, 40, 0.9)), body(-34, lean=-30, side=-6, hips=0.6, look=0, nod=6), both(gun(0.16, 0.26, 1.42, (0.0, 0.7, 0.75), UPRIGHT)), cape(26))
+    keys = [(0, READY, DOWN), (3, load, hips(0.20, 0.03), "strike"), (7, aimed, hips(0.08, -0.08), "snap"), (8, aimed, hips(0.08, -0.085), "snap"),
+            (10, kick, hips(0.05, -0.18), "settle"), (13, merge(kick, cape(10)), hips(0.06, -0.18)), (18, merge(READY, cape(2)), hips(0.17, -0.03)), (24, READY, DOWN)]
+    return _clip(armature, "attack_4", 24, keys, markers={"fire": 8})
 
 
 def q(armature):
-    # Ricochet, the heavy shot: he drops into a wide brace, both hands on the crossbow at his
-    # hip, sights down it, fires on `fire` 8, and the recoil throws his arms up and shoves him
-    # back half a step; he holds it, then rocks forward to ready.
-    st = feet((0.22, 0.28), (0.20, -0.24))
-    brace = merge(st, aim_bow((0, -1, -0.05), pole=(1.0, 0.0, -1.0), support=True), {"spine_01": (14, 0, -18), "spine_02": (6, 0, -6), "head": (-14, 0, 18)}, cape(4))
-    sight = merge(brace, {"spine_01": (16, 0, -20), "head": (-16, 0, 20)})
-    kick = merge(feet((0.22, 0.22), (0.20, -0.32)), aim_bow((0, -0.7, 0.75), pole=(1.0, 0.0, -0.8), support=True),
-                 {"spine_01": (-8, 0, -14), "spine_02": (-8, 0, -4), "head": (-20, 0, 14)}, cape(14))
-    keys = [(0, READY, DOWN), (4, brace, {"pelvis": (0, 0, -0.16)}), (6, sight, {"pelvis": (0, 0, -0.17)}, "snap"), (7, sight, {"pelvis": (0, 0, -0.17)}, "snap"),
-            (8, kick, {"pelvis": (0, 0.10, -0.12)}), (17, merge(kick, {"spine_01": (-6, 0, -14)}), {"pelvis": (0, 0.11, -0.12)}, "settle"),
-            (28, READY, DOWN)]
-    return _clip(armature, "q", 28, keys, markers={"fire": 8})
+    # Ricochet: for once he respects the thing. A wide low brace, the stock hugged in, one eye
+    # shut; it throws him backwards off both feet and he lands skidding.
+    brace = merge(plant((0.24, 0.32, 10), (0.24, -0.26, 60)), body(-40, lean=20, side=3, hips=0.6, curl=8, look=0, nod=6, tilt=-12),
+                  both(gun(0.14, 0.34, 1.00, (0.0, 1, 0.0), UPRIGHT, (1.0, 0.0, -0.4))), cape(2))
+    fly = merge(plant((0.18, 0.20, 6, 0.0, 0.16), (0.20, -0.30, 40, 0.6, 0.08)), body(-44, lean=-22, side=-4, hips=0.6, curl=-4, look=0), both(gun(0.16, 0.26, 1.34, (0.0, 0.55, 0.85), UPRIGHT)), cape(34))
+    skid = merge(plant((0.26, 0.26, 14), (0.26, -0.40, 50, 0.5)), body(-30, lean=30, side=2, hips=0.6, curl=14, look=0, nod=-6), both(gun(0.24, 0.24, 1.06, (0.2, 0.6, 0.7), UPRIGHT)), cape(24, 6))
+    keys = [(0, READY, DOWN), (4, brace, hips(0.27, 0.05)), (8, merge(brace, body(-42, lean=22, side=3, hips=0.6, curl=9, look=0, nod=6, tilt=-14)), hips(0.285, 0.06), "snap"),
+            (11, fly, hips(0.0, -0.20)), (15, skid, hips(0.32, -0.12), "settle"), (20, merge(skid, cape(6)), hips(0.31, -0.11)), (30, READY, DOWN)]
+    return _clip(armature, "q", 30, keys, markers={"fire": 8}, jolts=[(15, 0.6)])
 
 
 def w(armature):
-    # Caltrops: a pouch scooped up and scattered underhand with the left hand on `fire` 6.
-    st = feet((0.15, 0.22), (0.15, -0.18))
-    scoop = merge(st, IDLE, arm("l", 0.4, -0.5, -0.7, 0.3, -0.2, -0.7), {"spine_01": (14, 0, 10)}, cape(3))
-    toss = merge(st, IDLE, arm("l", 0.3, 0.85, 0.2, 0.2, 0.9, 0.35), {"spine_01": (6, 0, -10), "head": (-10, 0, -6)}, cape(6))
-    keys = [(0, READY, DOWN), (4, scoop, {"pelvis": (0, 0, -0.10)}, "whip"), (6, toss, {"pelvis": (0, -0.03, -0.05)}),
-            (11, merge(toss, {"spine_01": (8, 0, -12)}), {"pelvis": (0, -0.03, -0.05)}, "settle"), (20, READY, DOWN)]
-    return _clip(armature, "w", 20, keys, markers={"fire": 6})
+    # Caltrops: sown like seed, underhand, on a twist, and he's already looking elsewhere.
+    scoop = merge(plant((0.12, 0.14, 0, 0.5), (0.15, -0.16, 50)), body(52, lean=20, side=8, hips=0.6, curl=8), gun(0.24, 0.22, 1.26, (0.1, 0.1, 1.0), (0.3, 1.0, 0.0)),
+                  arm("l", 0.45, -0.75, -0.55, 0.20, -0.80, -0.45), cape(2, 6))
+    toss = merge(plant((0.13, 0.34, 8), (0.14, -0.16, 20, 0.9)), body(-30, lean=6, side=-6, hips=0.6, look=0), gun(0.36, -0.02, 1.28, (0.4, -0.2, 1.0), (0.3, 1.0, 0.0)),
+                 arm("l", 0.25, 0.92, 0.10, 0.10, 0.92, 0.40), cape(18, -8))
+    out = merge(toss, body(-50, lean=2, side=-10, hips=0.6, look=-30), arm("l", 0.75, 0.50, 0.35, 0.65, 0.35, 0.65), cape(12, -10))
+    keys = [(0, READY, DOWN), (3, scoop, hips(0.22, -0.03, 0.03), "strike"), (6, toss, hips(0.10, 0.10, -0.02), "snap"), (9, out, hips(0.08, 0.09, -0.04), "settle"),
+            (13, merge(out, cape(4, -3)), hips(0.09, 0.08, -0.04)), (22, READY, DOWN)]
+    return _clip(armature, "w", 22, keys, markers={"fire": 6})
 
 
 FOURS = merge(feet((0.15, 0.10), (0.15, -0.18)), hand("l", at(0.22, 0.48, 0.12, "l"), aim=at(0.1, 0.4, -1, "l")),
@@ -355,15 +394,17 @@ def e_land(armature):
 
 
 def r(armature):
-    # Hail of Arrows: the crossbow aimed at the sky, fired on `fire` 8 and twice more, each kick
-    # landing; held up, then down.
-    st = feet((0.17, 0.20), (0.17, -0.18))
-    sky = merge(st, aim_bow((0, -0.45, 1), pole=(1.0, -0.2, -0.6), support=True), {"spine_02": (-10, 0, 0), "head": (-30, 0, 0)}, cape(3))
-    kick = merge(st, aim_bow((0, -0.15, 1), pole=(1.0, -0.2, -0.6), support=True), {"spine_02": (-14, 0, 0), "head": (-32, 0, 0)}, cape(6))
-    keys = [(0, READY, DOWN), (5, sky, DOWN), (7, sky, DOWN, "snap"), (8, kick, {"pelvis": (0, 0.02, -0.10)}), (11, sky, DOWN, "snap"),
-            (12, kick, {"pelvis": (0, 0.02, -0.10)}), (15, sky, DOWN, "snap"), (16, kick, {"pelvis": (0, 0.02, -0.10)}),
-            (20, merge(kick, {"head": (-28, 0, 0)}), {"pelvis": (0, 0.02, -0.10)}, "settle"), (26, READY, DOWN)]
-    return _clip(armature, "r", 26, keys, markers={"fire": 8})
+    # Hail of Arrows: down on his heels, the crossbow at the sky, three shots, each one pushing
+    # him lower and laughing.
+    def sky(lean, up, back, tilt):
+        return merge(plant((0.22, 0.24, 20), (0.20, -0.20, 40, 0.6)), body(-24, lean=lean, hips=0.6, curl=-10, nod=-22, tilt=tilt),
+                     both(gun(0.10, 0.30 - back, 1.36 + up, (0.0, 0.42 - back, 1.0), (0.0, 1.0, 0.3), (1.0, 0.1, -0.5))))
+    a, k = sky(-10, 0.08, 0.0, 0), sky(-20, -0.06, 0.16, 6)
+    keys = [(0, READY, DOWN), (3, merge(READY, body(-10, lean=26, hips=0.6, curl=12), both(gun(0.20, 0.24, 0.98, (0.0, 0.8, 0.5), UPRIGHT)), cape(0)), hips(0.26)),
+            (7, merge(a, cape(8)), hips(0.10), "snap"), (8, merge(a, cape(8)), hips(0.10), "snap"), (9, merge(k, cape(14)), hips(0.17, -0.03)), (12, merge(a, cape(6)), hips(0.13), "snap"),
+            (13, merge(k, cape(14)), hips(0.20, -0.03)), (16, merge(a, cape(6)), hips(0.16), "snap"), (17, merge(k, cape(16)), hips(0.24, -0.04), "settle"),
+            (22, merge(k, cape(6)), hips(0.23, -0.03)), (32, READY, DOWN)]
+    return _clip(armature, "r", 32, keys, markers={"fire": 8})
 
 
 KNEEL = merge({"ik_foot_l": ik(at(0.14, 0.26, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},
@@ -443,7 +484,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, w, e_start, e_travel, e_land, r,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, e_start, e_travel, e_land, r,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

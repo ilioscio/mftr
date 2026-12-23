@@ -971,7 +971,13 @@ impl<'a> Retarget<'a> {
         let fix = (0..to.nodes.len())
             .map(|t| {
                 let own = turn(t)?;
-                let parent = to.nodes[t].parent.and_then(turn).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+                // From the source's own parent, whichever bone that is: a bow's limbs hang on
+                // the hand in Vesper's rig and on the prop bone in a forged one.
+                let was = from.node_by_name(&to.nodes[t].name).and_then(|s| from.nodes[s].parent);
+                let parent = match (was, to.nodes[t].parent) {
+                    (Some(s), Some(p)) => qmul(inv(ws[s].1), wt[p].1),
+                    _ => [0.0, 0.0, 0.0, 1.0],
+                };
                 Some((inv(parent), own))
             })
             .collect();

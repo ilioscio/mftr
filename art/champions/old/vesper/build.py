@@ -29,6 +29,13 @@ from mftr_blender.champion import arm, feet, hand  # noqa: E402
 from mftr_blender.clips import at, merge, sym  # noqa: E402
 from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
+from mftr_blender import combat  # noqa: E402
+from mftr_blender.combat import body, hips, plant  # noqa: E402
+# --- Combat style (24): the hawk. A warbow is drawn with the back, not the arm: she turns side
+# on, the drawing elbow rises first and leads round behind her while her chest opens between the
+# two hands, and the shot is her whole frame letting go. Everything else she does (a bomb, a net,
+# a roll) is thrown from the same side-on hips.
+UPRIGHT, CANTED, FLAT = (-0.16, -0.04, 1.0), (-0.55, -0.02, 0.84), (-0.95, -0.05, 0.35)
 
 SKIN = (0.80, 0.60, 0.48)
 FOREST = (0.10, 0.24, 0.17)
@@ -310,23 +317,25 @@ STANCE = feet((0.18, 0.20), (0.20, -0.22))  # side-on for shooting, left foot fo
 # At rest the bow is held low against her body (the user's sketch): the grip in the left hand
 # before her left thigh, the bow lying across the front of her legs, the string up.
 BOW_LOW = merge(hand("l", at(0.12, 0.17, 0.90, "l")), bow_turn((-1, -0.22, -0.10), (0, 0.25, 1)), arm("r", 0.25, 0.0, -1, 0.2, 0.2, -1))
-READY = merge(feet((0.18, 0.12), (0.18, -0.16)), arm("l", 0.15, 0.75, -0.55, 0.05, 1, -0.15), arm("r", 0.3, 0.3, -0.8, -0.2, 0.85, -0.3),
-              {"spine_01": (8, 0, 0), "head": (-4, 0, 0)}, cape(4))
-DOWN = {"pelvis": (0, 0, -0.06)}
+def bow_arm(axis=UPRIGHT, up=0.03, out=0.02):
+    """The bow pushed at the mark from the shoulder, its limbs along `axis`, the string to her."""
+    return merge(arm("l", out, 1, up, out - 0.04, 1, up + 0.01), bow_turn(axis, (0, 1, 0)))
+
+
+def string(out, fwd, up, elbow):
+    """The string hand at a point, the elbow toward `elbow` (out, fwd, up)."""
+    return hand("r", at(out, fwd, up, "r"), aim=at(-0.25, 1, 0.02, "r"), pole=elbow)
+
+
+READY = merge(plant((0.15, 0.20, 8), (0.19, -0.18, 50)), body(-38, lean=9, hips=0.55, side=-1),
+              arm("l", 0.22, 0.72, -0.62, 0.02, 0.95, -0.35), arm("r", 0.45, 0.15, -0.80, -0.35, 0.85, -0.15), cape(4))
+DOWN = hips(0.10, 0.0, -0.01)
 # Draw stance: the torso turned right so the bow shoulder leads, the head toward the target.
 TURN = {"pelvis": (0, 0, -10), "spine_01": (4, 0, -10), "spine_02": (2, 0, -16), "chest": (0, 0, -10), "neck": (0, 0, 18), "head": (-2, 0, 18)}
 
 
 def aim_l(up=0.04):
     return arm("l", 0.02, 1, up, 0.0, 1, up + 0.01)
-
-
-def draw_r(depth=1.0, up=0.15):
-    """The string hand at her jaw (an IK target), `depth` 1 = full draw."""
-    return hand("r", at(0.06 - 0.02 * depth, 0.28 - 0.32 * depth, 1.50 + up * 0.2, "r"), aim=at(-0.3, 1, 0, "r"))
-
-
-RELEASE_R = arm("r", 0.40, -0.85, 0.25, 0.25, -0.6, 0.35)
 
 
 # --- Clips ----------------------------------------------------------------------------------
@@ -358,8 +367,10 @@ def idle_fidget_2(armature):
 
 
 def idle_ready(armature):
-    keys = [(0, READY, DOWN), (20, merge(READY, {"spine_01": (11, 0, 0)}, cape(5, 1)), {"pelvis": (0, 0, -0.08)})]
-    return _clip(armature, "idle_ready", 40, keys, loop=True)
+    # Breath low, weight rolling between her feet, the eyes never leaving the mark.
+    keys = [(0, READY, DOWN), (18, merge(READY, body(-42, lean=11, hips=0.55, side=-3), cape(6, 2)), hips(0.125, -0.02, -0.025)),
+            (34, merge(READY, body(-36, lean=8, hips=0.55, side=1), sym("clavicle", 0, -3, 0), cape(5, -1)), hips(0.09, 0.015, 0.01))]
+    return _clip(armature, "idle_ready", 50, keys, loop=True)
 
 
 def _run_upper(swing, cape_back):
@@ -388,47 +399,66 @@ def run_fast(armature):
     return _clip(armature, "run_fast", 16, keys, loop=True, markers={"foot_l": 0, "foot_r": 8}, stride_speed=450.0)
 
 
-def _shot(armature, name, frames, fire, aim_up=0.0, lean=0.0, crouch=0.0, depth=1.0):
-    """A bow shot (14 §3.1): nock, draw, a held full draw, a one-frame release on `fire`, the
-    recoil held, then back to ready."""
-    body = merge(STANCE, TURN, {"spine_01": (4 + lean, 0, -10), "spine_02": (2 + lean * 0.5, 0, -16)})
-    low = {"pelvis": (0, 0, -0.04 - crouch)}
-    nock = merge(STANCE, arm("l", 0.2, 0.6, -0.7, 0.05, 1, -0.35), hand("r", at(0.10, 0.50, 1.12, "r"), aim=at(-0.4, 1, 0.3, "r")),
-                 {"spine_02": (2, 0, -8), "head": (-2, 0, 10)}, cape(3))
-    drawing = merge(body, aim_l(0.04 + aim_up), draw_r(0.55, aim_up), cape(4))
-    full = merge(body, aim_l(0.04 + aim_up), draw_r(depth, aim_up), cape(4, -1))
-    held = merge(full, {"spine_02": (2 + lean * 0.5, 0, -18)})
-    release = merge(body, aim_l(0.10 + aim_up), RELEASE_R, cape(7, 3), {"head": (-4, 0, 16)})
-    DRAWS[name] = fire
-    keys = [(0, nock, low), (max(fire - 4, 1), drawing, low), (fire - 2, full, low), (fire - 1, held, low, "snap"),
-            (fire, release, low), (fire + 4, merge(release, {"spine_02": (lean * 0.5, 0, -14)}), low, "settle"), (frames, READY, DOWN)]
-    return _clip(armature, name, frames, keys, markers={"fire": fire})
-
-
 def attack_1(armature):
-    return _shot(armature, "attack_1", 24, 7)
+    # Stands tall into it: elbow up, elbow round, the shoulder blades meet, gone.
+    fire = 7
+    DRAWS["attack_1"] = fire
+    st = plant((0.16, 0.30, 6), (0.20, -0.24, 62))
+    lift = merge(st, body(-52, lean=4, hips=0.55), bow_arm(CANTED, 0.02), string(-0.02, 0.36, 1.36, (1.0, 0.35, 0.55)), cape(5))
+    full = merge(st, body(-74, lean=-3, side=-2, hips=0.45, nod=3, tilt=5), bow_arm(UPRIGHT, 0.05), string(0.06, 0.02, 1.46, (0.35, -1.0, 0.35)), cape(3, -2))
+    held = merge(full, body(-78, lean=-4, side=-2, hips=0.42, nod=3, tilt=6), string(0.06, -0.01, 1.46, (0.25, -1.0, 0.30)))
+    loose = merge(st, body(-88, lean=-7, side=-3, hips=0.42), bow_arm((-0.12, -0.42, 0.90), 0.10), string(0.12, -0.34, 1.42, (0.1, -1.0, -0.10)), cape(12, 4))
+    keys = [(0, READY, DOWN), (2, lift, hips(0.08, 0.02), "settle"), (5, full, hips(0.085, -0.03, -0.01)), (6, held, hips(0.09, -0.04, -0.01), "snap"),
+            (7, loose, hips(0.08, -0.05, -0.02), "settle"), (12, merge(loose, body(-84, lean=-5, side=-2, hips=0.42), bow_arm((-0.12, -0.55, 0.80), 0.02), cape(6, 2)), hips(0.08, -0.04, -0.02)),
+            (24, READY, DOWN)]
+    return _clip(armature, "attack_1", 24, keys, markers={"fire": fire})
 
 
 def attack_2(armature):
-    # The quick variant: lower, crouched, drawn to the chest.
-    return _shot(armature, "attack_2", 24, 7, aim_up=-0.05, lean=6, crouch=0.08, depth=0.8)
+    # The snap shot: she sinks and slides onto the front foot, the bow thrown flat across her,
+    # drawn to the ribs, and she's already coming back up.
+    fire = 7
+    DRAWS["attack_2"] = fire
+    lift = merge(plant((0.18, 0.34, 0, 0.0, 0.05), (0.20, -0.24, 60)), body(-46, lean=16, hips=0.6, curl=4), bow_arm(FLAT, -0.10), string(0.04, 0.38, 1.12, (1.0, 0.1, 0.35)), cape(6))
+    st = plant((0.18, 0.48, 6), (0.20, -0.28, 55, 0.5))
+    full = merge(st, body(-68, lean=20, side=4, hips=0.55, tilt=12), bow_arm(FLAT, -0.02), string(0.10, 0.06, 1.17, (0.7, -1.0, 0.10)), cape(8, -4))
+    held = merge(full, body(-72, lean=20, side=5, hips=0.55, tilt=13), string(0.11, 0.03, 1.17, (0.6, -1.0, 0.10)))
+    loose = merge(st, body(-84, lean=15, side=2, hips=0.55), bow_arm((-0.95, -0.25, 0.20), 0.06), string(0.26, -0.26, 1.12, (0.2, -1.0, -0.2)), cape(18, 8))
+    keys = [(0, READY, DOWN), (2, lift, hips(0.16, 0.04), "settle"), (5, full, hips(0.25, 0.09, 0.02)), (6, held, hips(0.26, 0.09, 0.02), "snap"),
+            (7, loose, hips(0.24, 0.07, 0.0), "settle"), (12, merge(loose, cape(8, 2)), hips(0.23, 0.05, 0.0)), (23, READY, DOWN)]
+    return _clip(armature, "attack_2", 23, keys, markers={"fire": fire})
 
 
 def q(armature):
-    # Longshot: a deeper draw aimed higher, leaning back into it; the recoil rocks her back.
-    return _shot(armature, "q", 18, 8, aim_up=0.12, lean=-6, depth=1.1)
+    # Longshot: the bow goes up over her head first and she opens it on the way down, hanging her
+    # weight back against the string; letting go pushes her off her front foot.
+    fire = 8
+    DRAWS["q"] = fire
+    st = plant((0.17, 0.36, 6), (0.22, -0.30, 65))
+    high = merge(plant((0.16, 0.26, 4, 0.5), (0.22, -0.28, 65)), body(-50, lean=-6, hips=0.6, curl=-6, nod=-10),
+                 merge(arm("l", 0.0, 0.80, 0.72, -0.05, 0.85, 0.62), bow_turn((-0.3, 0.35, 0.95), (0, 1, 0.35))), string(0.02, 0.24, 1.76, (1.0, 0.2, 0.6)), cape(2))
+    full = merge(st, body(-82, lean=-10, side=-5, hips=0.45, nod=4, tilt=6), bow_arm(UPRIGHT, 0.16), string(0.07, -0.12, 1.46, (0.2, -1.0, 0.25)), cape(2, -3))
+    held = merge(full, body(-86, lean=-12, side=-6, hips=0.42, nod=4, tilt=7), string(0.07, -0.16, 1.46, (0.1, -1.0, 0.20)))
+    loose = merge(plant((0.17, 0.32, 0, 0.0, 0.05), (0.22, -0.36, 65)), body(-98, lean=-16, side=-6, hips=0.45), bow_arm((-0.12, -0.55, 0.82), 0.26),
+                  string(0.10, -0.50, 1.38, (0.0, -1.0, -0.2)), cape(20, 6))
+    keys = [(0, READY, DOWN), (3, high, hips(0.0, 0.0), "settle"), (6, full, hips(0.14, -0.08, -0.03)), (7, held, hips(0.15, -0.09, -0.03), "snap"),
+            (8, loose, hips(0.13, -0.15, -0.04), "settle"), (15, merge(loose, st, plant((0.17, 0.28, 4), (0.22, -0.36, 65)), cape(7, 2)), hips(0.15, -0.14, -0.04)), (26, READY, DOWN)]
+    return _clip(armature, "q", 26, keys, markers={"fire": fire}, jolts=[(8, 0.4)])
 
+
+BOW_CLEAR = merge(arm("l", 0.75, 0.35, -0.55, 0.45, 0.80, -0.10), bow_turn((-0.2, 0.3, 1.0), (-0.3, 1, 0)))
 
 def w(armature):
-    # Shrapnel Charge: a bomb plucked from her hip, swung back low, lobbed overhand on `fire` 8
-    # (the arm follows through high), the bow kept out of the way.
-    st = feet((0.16, 0.24), (0.18, -0.20))
-    pluck = merge(st, BOW_LOW, hand("r", at(0.20, 0.0, 0.98, "r"), aim=at(0, 0.2, -1, "r")), {"head": (6, 0, -10)}, cape(3))
-    wind = merge(st, BOW_LOW, arm("r", 0.35, -0.75, -0.35, 0.3, -0.6, 0.4), {"spine_01": (-4, 0, -18), "spine_02": (-4, 0, -10)}, cape(4, -2))
-    throw = merge(feet((0.16, 0.30), (0.18, -0.20)), BOW_LOW, arm("r", 0.1, 0.75, 0.65, 0.0, 0.7, 0.75), {"spine_01": (10, 0, 12), "spine_02": (6, 0, 8)}, cape(8, 3))
-    keys = [(0, READY, DOWN), (4, pluck, DOWN), (7, wind, DOWN, "snap"), (8, throw, {"pelvis": (0, -0.04, -0.06)}),
-            (12, merge(throw, {"spine_01": (14, 0, 16)}), {"pelvis": (0, -0.04, -0.07)}, "settle"), (18, READY, DOWN)]
-    return _clip(armature, "w", 18, keys, markers={"fire": 8})
+    # Shrapnel Charge: thrown like a stone at a gate. The bow arm points the way, the hip clears,
+    # the elbow comes past her ear and the hand last; the back leg swings through after it.
+    wind = merge(plant((0.15, 0.34, 0, 0.0, 0.10), (0.20, -0.24, 60)), body(-78, lean=-8, side=-10, hips=0.6, nod=-4), arm("l", 0.10, 1.0, 0.25, 0.0, 1, 0.30),
+                 arm("r", 0.70, -0.70, -0.05, 0.25, -0.75, 0.60), cape(4, -4))
+    throw = merge(plant((0.16, 0.44, 8), (0.18, -0.26, 20, 0.9)), body(28, lean=26, side=6, hips=0.6, nod=-4), BOW_CLEAR,
+                  arm("r", 0.18, 0.80, 0.62, 0.02, 0.95, 0.40), cape(16, 6))
+    through = merge(plant((0.16, 0.44, 12), (0.16, -0.14, 10, 1.0)), body(54, lean=38, side=10, hips=0.6), BOW_CLEAR, arm("r", -0.20, 0.80, -0.55, -0.50, 0.45, -0.75), cape(12, 8))
+    keys = [(0, READY, DOWN), (4, wind, hips(0.10, -0.12, -0.05), "strike"), (8, throw, hips(0.16, 0.15, 0.03), "snap"), (11, through, hips(0.20, 0.18, 0.05), "settle"),
+            (15, merge(through, cape(6, 3)), hips(0.19, 0.17, 0.05)), (25, READY, DOWN)]
+    return _clip(armature, "w", 25, keys, markers={"fire": 8})
 
 
 def e_start(armature):
@@ -451,24 +481,26 @@ def e_travel(armature):
 
 
 def e_land(armature):
-    # Out of the roll onto one knee, bow up and ready; held a beat, then up.
-    kneel = merge({"ik_foot_l": clips.ik(at(0.16, 0.30, champion.ankle(), "l")), "thigh_r": (10, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},
-                  arm("l", 0.15, 0.85, -0.3, 0.05, 1, 0.0), arm("r", 0.3, 0.4, -0.7, -0.3, 0.8, -0.2), {"spine_01": (14, 0, 0), "head": (-10, 0, 0)}, cape(20))
-    keys = [(0, kneel, {"pelvis": (0, 0.04, -0.46)}, "settle"), (4, merge(kneel, cape(12)), {"pelvis": (0, 0.04, -0.44)}), (10, READY, DOWN)]
-    return _clip(armature, "e_land", 10, keys)
+    # Out of the roll onto one knee side on, the bow already coming up.
+    kneel = merge({"ik_foot_l": clips.ik(at(0.18, 0.34, champion.ankle(), "l")), "thigh_r": (10, 0, 0), "calf_r": (112, 0, 0), "foot_r": (40, 0, 0)},
+                  body(-48, lean=18, hips=0.35, curl=6), arm("l", 0.12, 0.90, -0.30, 0.0, 1, -0.05), bow_turn(CANTED, (0, 1, 0)),
+                  arm("r", 0.55, 0.30, -0.45, -0.55, 0.80, 0.05), cape(22))
+    keys = [(0, kneel, hips(0.48, -0.04), "settle"), (4, merge(kneel, cape(12)), hips(0.45, -0.03)), (12, READY, DOWN)]
+    return _clip(armature, "e_land", 12, keys)
 
 
 def r(armature):
-    # Snare Net: the net gathered in both hands and swung back, flung forward wide on `fire` 8,
-    # both arms flying open and held.
-    st = feet((0.18, 0.24), (0.20, -0.20))
-    gather = merge(st, arm("l", 0.5, -0.55, -0.35, 0.3, -0.3, 0.3), arm("r", 0.5, -0.55, -0.35, 0.3, -0.3, 0.3),
-                   {"spine_01": (-6, 0, 0), "spine_02": (-10, 0, 0), "head": (-6, 0, 0)}, cape(2))
-    fling = merge(feet((0.18, 0.32), (0.20, -0.20)), arm("l", 0.75, 0.75, 0.25, 0.8, 0.6, 0.2), arm("r", 0.75, 0.75, 0.25, 0.8, 0.6, 0.2),
-                  {"spine_01": (14, 0, 0), "spine_02": (8, 0, 0), "head": (-12, 0, 0)}, cape(10))
-    keys = [(0, READY, DOWN), (5, gather, {"pelvis": (0, 0.04, -0.04)}), (7, merge(gather, {"spine_02": (-14, 0, 0)}), {"pelvis": (0, 0.05, -0.04)}, "snap"),
-            (8, fling, {"pelvis": (0, -0.06, -0.08)}), (13, merge(fling, {"spine_01": (16, 0, 0)}), {"pelvis": (0, -0.06, -0.09)}, "settle"), (20, READY, DOWN)]
-    return _clip(armature, "r", 20, keys, markers={"fire": 8})
+    # Snare Net: gathered low behind her right hip, she unwinds from the ground and it leaves
+    # both hands on the turn, arms flung open across the front.
+    wind = merge(plant((0.18, 0.22, 0, 0.6), (0.24, -0.24, 60)), body(-86, lean=24, side=-8, hips=0.6, curl=10, look=0),
+                 arm("l", -0.35, 0.35, -0.80, -0.75, -0.20, -0.55), arm("r", 0.60, -0.60, -0.55, 0.45, -0.75, -0.25), cape(4, -8))
+    fling = merge(plant((0.20, 0.48, 20), (0.22, -0.28, 25, 0.9)), body(18, lean=22, side=4, hips=0.6),
+                  arm("l", 0.85, 0.60, 0.10, 0.90, 0.40, 0.20), arm("r", 0.30, 0.95, 0.12, 0.25, 0.95, 0.20), cape(20, 8))
+    out = merge(plant((0.20, 0.48, 28), (0.20, -0.26, 14, 1.0)), body(46, lean=24, side=6, hips=0.6), arm("l", 0.90, 0.10, -0.10, 0.85, -0.10, 0.10),
+                arm("r", 0.15, 0.95, -0.02, -0.10, 0.95, 0.10), cape(14, 10))
+    keys = [(0, READY, DOWN), (4, wind, hips(0.27, -0.10, -0.06), "strike"), (8, fling, hips(0.20, 0.16, 0.03), "snap"), (11, out, hips(0.22, 0.18, 0.04), "settle"),
+            (16, merge(out, cape(6, 3)), hips(0.21, 0.17, 0.04)), (27, READY, DOWN)]
+    return _clip(armature, "r", 27, keys, markers={"fire": 8})
 
 
 KNEEL = merge({"ik_foot_l": clips.ik(at(0.16, 0.28, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (105, 0, 0), "foot_r": (40, 0, 0)},
@@ -504,7 +536,7 @@ def select(armature):
     # Spins the bow up into her hand, draws and holds on the sky, then lowers it with a smile.
     full = merge(STANCE, TURN, aim_l(0.5), hand("r", at(0.04, -0.02, 1.66, "r"), aim=at(-0.3, 1, 0.4, "r")), {"spine_02": (-6, 0, -16), "head": (-16, 0, 18)}, cape(5))
     keys = [(0, merge(STAND, BOW_LOW), None), (10, merge(STANCE, aim_l(0.3), arm("r", 0.3, 0.5, -0.5, -0.3, 0.9, 0.0), cape(3)), None),
-            (18, full, None), (30, merge(full, {"spine_02": (-8, 0, -18)}), None), (31, merge(STANCE, TURN, aim_l(0.55), RELEASE_R, cape(8)), None),
+            (18, full, None), (30, merge(full, {"spine_02": (-8, 0, -18)}), None), (31, merge(STANCE, TURN, aim_l(0.55), arm("r", 0.40, -0.85, 0.25, 0.25, -0.6, 0.35), cape(8)), None),
             (40, merge(STAND, BOW_LOW, {"head": (-4, 0, -10)}), None), (48, merge(STAND, BOW_LOW), None)]
     return _clip(armature, "select", 48, keys)
 
@@ -555,8 +587,9 @@ def _extras(armature):
     global ARM, BOW_REST
     ARM = armature
     rig.add_chain(armature, "cape", "chest", CAPE)
-    # A first draw to learn the bow's frame (it's rebuilt with the rest, keying the bow bones).
-    attack_1(armature)
+    # The bow arm at full draw, to learn the bow's frame from (`attack_1` replaces this clip).
+    drawn = merge(STANCE, TURN, aim_l())
+    _clip(armature, "attack_1", 2, [(0, drawn, {"pelvis": (0, 0, -0.04)}), (2, drawn, {"pelvis": (0, 0, -0.04)})], markers={"fire": 1})
     axis, back = bow_frame()
     h = next(Vector(b[2]) for b in rig.bone_table() if b[0] == "hand_l")
     t = next(Vector(b[3]) for b in rig.bone_table() if b[0] == "hand_l")

@@ -10,7 +10,7 @@ import sys
 import bpy
 from mathutils import Quaternion, Vector
 
-from . import clips, head, mesh, rig, wrists
+from . import clips, head, kinetics, mesh, rig, wrists
 from .clips import at, ik
 
 SHARED = ["walk", "cast_utility", "cc_stunned", "cc_rooted", "cc_airborne", "cc_knockback", "cc_suppressed", "cc_sleep",
@@ -48,6 +48,8 @@ def spin(pose, deg):
             out[k] = {"aim": tuple(q @ Vector(v["aim"]))}
         elif isinstance(v, dict) and "to" in v:
             out[k] = dict(v, to=tuple(q @ Vector(v["to"])), aim=None if v.get("aim") is None else tuple(q @ Vector(v["aim"])))
+        elif k.startswith("via_"):
+            out[k] = tuple(q @ Vector(v))
         else:
             out[k] = v
     px, py, pz = out.get("pelvis", (0, 0, 0))
@@ -222,7 +224,11 @@ def build(name, shape, parts, own, height, extras=None, only=None, shared=None, 
     armature = rig.build_armature(name=name)
     if extras:
         extras(armature)
-    made = [f(armature).name for f in own if only is None or f.__name__ in only]
+    kinetics.enabled = True
+    try:
+        made = [f(armature).name for f in own if only is None or f.__name__ in only]
+    finally:
+        kinetics.enabled = False
     for chain, params in (cloth or {}).items():
         secondary(armature, chain, **params)
     head.DEFAULT_DETAIL = detail
