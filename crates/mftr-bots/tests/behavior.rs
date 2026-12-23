@@ -165,3 +165,128 @@ fn bots_leave_the_last_hit_on_a_champion_to_a_human() {
     }
     assert_eq!(killer, Some(human), "the human's kill");
 }
+
+/// A Crossroads scene past the first waves: blue's human and two bots by mid, `red` enemies
+/// (bots) beside the human. Returns the world, the bots, the human, blue's bots, red's.
+fn call_scene(red: usize, red_health: f32) -> (World, Bots, UnitId, Vec<UnitId>, Vec<UnitId>) {
+    let mut w = World::new(21);
+    w.set_map(MapId::Crossroads.shared());
+    w.set_rules(Rules::CLASSIC);
+    w.start_match();
+    let mut bots = Bots::new(9);
+    let mid = w.map().size * 0.5;
+    let human = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Rook, mid);
+    let mut ours = Vec::new();
+    // 6–8 s away, back toward blue's base.
+    let home = w.map().layout.champion_spawn[0];
+    let back = (home - mid).normalize_or_zero();
+    for (i, c) in [ChampionId::Ember, ChampionId::Wren].into_iter().enumerate() {
+        let p = PlayerId(2 + 2 * i as u8);
+        ours.push(w.spawn_champion(p, Team::Blue, c, mid + back * (2100.0 + 350.0 * i as f32)));
+        bots.add(p, Tier::Elite);
+    }
+    let mut theirs = Vec::new();
+    for i in 0..red {
+        let p = PlayerId(1 + 2 * i as u8);
+        let c = [ChampionId::Shade, ChampionId::Quill, ChampionId::Vesper, ChampionId::Bastion, ChampionId::Marrow][i];
+        let id = w.spawn_champion(p, Team::Red, c, mid - back * 420.0 + Vec2::new(90.0 * i as f32, 0.0));
+        let u = w.unit_mut(id).unwrap();
+        u.state.health = u.stats.max_health * red_health;
+        theirs.push(id);
+        bots.add(p, Tier::Veteran);
+    }
+    (w, bots, human, ours, theirs)
+}
+
+/// 17 §17: a call for help brings bots into the fight, and when it's over they go back to their
+/// own business instead of standing where it was.
+#[test]
+fn bots_come_help_and_then_leave() {
+    let (mut w, mut bots, human, ours, theirs) = call_scene(1, 0.8);
+    let mut pings = Vec::new();
+    step(&mut w, &mut bots, &mut pings);
+    let at = w.unit(human).unwrap().state.pos;
+    bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
+    let (mut helped, mut last_blow, mut over, mut lingering) = (false, 0, 0, 0);
+    for i in 0..(40 * 30) {
+        for e in step(&mut w, &mut bots, &mut pings) {
+            if let SimEvent::Damage { source, target, .. } = e {
+                let theirs_in = theirs.contains(&source) || theirs.contains(&target);
+                let ours_in = |id: UnitId| id == human || ours.contains(&id);
+                helped |= ours.contains(&source) && theirs.contains(&target);
+                if theirs_in && (ours_in(source) || ours_in(target)) {
+                    last_blow = i;
+                }
+            }
+        }
+        // Nobody has traded a blow for a while: that fight is over.
+        if i - last_blow > 8 * 30 {
+            over += 1;
+            let joined = [2u8, 4].iter().any(|p| bots.describe(PlayerId(*p)).unwrap().contains("Join"));
+            lingering += joined as u32;
+        }
+    }
+    assert!(helped, "nobody hit the enemy");
+    assert!(pings.iter().any(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay), "they say they're coming");
+    assert!(over > 0, "the fight never ended");
+    assert_eq!(lingering, 0, "ticks spent answering a fight that was over (of {over})");
+}
+
+/// 17 §17: a call follows its caller, and a call about nothing lets everyone go within seconds.
+#[test]
+fn a_call_moves_with_its_caller_and_ends() {
+    let (mut w, mut bots, human, ours, _) = call_scene(0, 1.0);
+    let mut pings = Vec::new();
+    step(&mut w, &mut bots, &mut pings);
+    let start = w.unit(human).unwrap().state.pos;
+    bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at: start, target: None, from: Some(human) }, &w);
+    let to = start + Vec2::new(1200.0, 1200.0);
+    let mut closest = f32::MAX;
+    let mut free_at = None;
+    for i in 0..(30 * 30) {
+        if i == 0 {
+            let k = Tick(w.tick().0 + 1);
+            let walk = mftr_sim::CommandKind::MoveTo(mftr_sim::QPoint::from_vec2(to));
+            let mut cmds = bots.think(&w, k);
+            cmds.push(mftr_sim::Command {
+                player: PlayerId(0),
+                seq: 1,
+                tick: k,
+                sub: mftr_sim::SubTick::START,
+                kind: walk,
+            });
+            w.step(&cmds);
+            w.take_events();
+            continue;
+        }
+        step(&mut w, &mut bots, &mut pings);
+        let h = w.unit(human).unwrap().state.pos;
+        for id in &ours {
+            closest = closest.min(w.unit(*id).unwrap().state.pos.distance(h));
+        }
+        let joined = [2u8, 4].iter().any(|p| bots.describe(PlayerId(*p)).unwrap().contains("Join"));
+        if i > 60 && !joined && free_at.is_none() {
+            free_at = Some(i as f32 / 30.0);
+        }
+    }
+    assert!(closest < 950.0, "they came to where the caller is, not where it was: {closest}");
+    assert!(free_at.is_some_and(|t| t < 25.0), "and left when there was nothing to do: {free_at:?}");
+}
+
+/// 17 §17: a fight nobody can win is turned down, out loud.
+#[test]
+fn bots_refuse_a_hopeless_call() {
+    let (mut w, mut bots, human, ours, _) = call_scene(5, 1.0);
+    w.unit_mut(human).unwrap().state.health *= 0.4;
+    let mut pings = Vec::new();
+    step(&mut w, &mut bots, &mut pings);
+    let at = w.unit(human).unwrap().state.pos;
+    bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
+    for _ in 0..(5 * 30) {
+        step(&mut w, &mut bots, &mut pings);
+    }
+    assert!(pings.iter().any(|(t, p)| *t == Team::Blue && p.kind == PingKind::Danger), "{pings:?}");
+    for id in &ours {
+        assert!(w.unit(*id).unwrap().state.alive(), "nobody fed it");
+    }
+}

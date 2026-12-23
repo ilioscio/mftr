@@ -32,11 +32,12 @@ pub fn team_dps(c: &Ctx, at: Vec2) -> f32 {
 }
 
 /// A turret of theirs covers `p` and standing there isn't worth its shots. It's fine while two
-/// or more of our minions are in its range to take them (and it isn't already shooting us);
-/// otherwise it's a dive, worth it only to kill a champion with the fight clearly ours (and
-/// only for the tiers that dive, and Veteran daredevils). How clear depends on the persona's
-/// nerve (17 §13).
+/// or more of our minions are in its range to take them (and it isn't already shooting us).
+/// Going in for a champion is a dive, weighed by `dive_unsafe`.
 pub fn turret_unsafe(c: &Ctx, p: Vec2) -> bool {
+    if c.dive {
+        return false; // decided already, its shots counted in (17 §16)
+    }
     let me = c.me;
     c.b.enemy_turrets_covering(p, 120.0).any(|t| {
         let range = t.attack.map_or(775.0, |a| a.range);
@@ -47,13 +48,51 @@ pub fn turret_unsafe(c: &Ctx, p: Vec2) -> bool {
         if tanks >= 2 {
             return false;
         }
-        let dives = c.strategy >= 2 || (c.strategy >= 1 && c.persona.nerve > 0.6);
-        if !dives || !c.b.enemies.iter().any(|e| e.state.pos.distance(t.state.pos) < range + 200.0) {
-            return true;
-        }
-        let (us, them) = c.b.engagement(t.state.pos, 1100.0, Some(c.memory));
-        fight::outcome(&us, &them) < 0.45 - 0.2 * c.persona.nerve
+        true
     })
+}
+
+/// What a turret deals `me` in `secs` of shooting at it, its first shot at once: each shot in a
+/// row on a champion is half again the first's (01 §3), which is what makes a slow dive deadly.
+pub fn turret_shots(t: &Unit, me: &Unit, secs: f32) -> f32 {
+    let shots = 1 + (secs.max(0.0) * t.attack.map_or(0.83, |a| a.attack_speed)) as u32;
+    let warm: f32 = (0..shots)
+        .map(|i| 1.0 + mftr_sim::lane::TURRET_HEAT_STEP * i.min(mftr_sim::lane::TURRET_HEAT_MAX as u32) as f32)
+        .sum();
+    t.stats.attack_damage * warm * mftr_sim::combat::resist_multiplier(me.stats.armor)
+}
+
+/// Hitting champion `e` from where we'd stand puts us in reach of its turret, and it isn't worth
+/// it. Our minions are no cover here: a turret turns on whoever hits its champion. A dive pays
+/// only when the kill comes before the shots do, the walk out counted (17 §16).
+pub fn dive_unsafe(c: &Ctx, e: &Unit) -> bool {
+    if c.dive {
+        return false;
+    }
+    let me = c.me;
+    let (at, d) = (e.state.pos, e.state.pos.distance(me.state.pos));
+    let reach = me.attack.map_or(150.0, |s| s.range) + e.gameplay_radius;
+    let stand = if d <= reach { me.state.pos } else { at + (me.state.pos - at).normalize_or_zero() * reach * 0.95 };
+    let Some(t) = c.b.enemy_turrets_covering(stand, 60.0).next() else { return false };
+    let dives = c.strategy >= 2 || (c.strategy >= 1 && c.persona.nerve > 0.6);
+    if !dives {
+        return true;
+    }
+    let ours: Vec<&Unit> =
+        c.b.allies.iter().copied().filter(|a| a.state.alive() && a.state.pos.distance(at) < 900.0).collect();
+    let burst: f32 = ours.iter().map(|a| burst_on(a, e, c)).sum::<f32>() * 0.85;
+    let dps: f32 = ours
+        .iter()
+        .map(|a| fight::power(a, c.now, true, |_| false).dps.against(e.stats.armor, e.stats.magic_resist))
+        .sum::<f32>()
+        * 0.7;
+    let speed = me.state.speed_at(c.now).max(200.0);
+    let kill = 1.0 + (d - reach).max(0.0) / speed + (e.state.health - burst).max(0.0) / dps.max(1.0);
+    let out = (t.attack.map_or(775.0, |a| a.range) - stand.distance(t.state.pos)).max(0.0) / speed;
+    // Whoever else is in there may be the one it shoots; count on it half the time.
+    let mine = turret_shots(t, me, kill + out) / (1.0 + 0.5 * (ours.len() as f32 - 1.0).clamp(0.0, 2.0));
+    let (us, them) = c.b.engagement(at, 1100.0, Some(c.memory));
+    mine > me.state.health * (0.75 + 0.15 * c.persona.nerve) || fight::outcome(&us, &them) < 0.2 - 0.2 * c.persona.nerve
 }
 
 /// A structure we can take now without minions to tank it: no enemy champion there to defend
@@ -139,7 +178,7 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
         if d > limit {
             continue;
         }
-        if t.kind == UnitKind::Champion && turret_unsafe(c, t.state.pos) {
+        if t.kind == UnitKind::Champion && dive_unsafe(c, t) {
             continue;
         }
         let share = t.state.health / t.stats.max_health.max(1.0);
@@ -306,7 +345,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
             if !(kills || (aggressive && gap) || (!ult && aggressive && d < 400.0)) {
                 continue;
             }
-            if turret_unsafe(c, target.state.pos) && !kills {
+            if dive_unsafe(c, target) && !kills {
                 continue;
             }
             let v = dmg * if kills { 3.0 } else { 1.0 } + kit::cc_seconds(&ab) * dps;
@@ -492,9 +531,13 @@ pub fn fight(a: &mut Agent, c: &Ctx, chase: bool, prefer: Option<UnitId>) -> Opt
     let target = prefer
         .and_then(|id| c.b.unit(id))
         .filter(|t| t.targetable() && foes(c).any(|f| f.id == t.id))
-        .filter(|t| t.kind != UnitKind::Champion || !turret_unsafe(c, t.state.pos))
+        .filter(|t| t.kind != UnitKind::Champion || !dive_unsafe(c, t))
         .or_else(|| pick_target(a, c, chase))?;
     a.set_focus(target.id, c.now);
+    // Under its turret and still worth it: the dive is decided, its shots counted in.
+    let dive = c.dive
+        || (target.kind == UnitKind::Champion && c.b.enemy_turrets_covering(target.state.pos, 120.0).next().is_some());
+    let c = &Ctx { dive, ..*c };
     if let Some(cmd) = cast_best(a, c, target, true) {
         return Some(cmd);
     }
@@ -513,7 +556,7 @@ pub fn fight(a: &mut Agent, c: &Ctx, chase: bool, prefer: Option<UnitId>) -> Opt
 pub fn close_in(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
     let me = c.me;
     let now = c.now;
-    if turret_unsafe(c, t.state.pos) || a.rng_f32() > a.p.ability_use {
+    if dive_unsafe(c, t) || a.rng_f32() > a.p.ability_use {
         return None;
     }
     let d = me.state.pos.distance(t.state.pos);

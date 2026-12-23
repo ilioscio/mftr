@@ -399,6 +399,11 @@ impl Memory {
         self.damage.iter().filter(|d| d.1 == target && now.secs_since(d.3) <= secs).map(|d| d.2).sum()
     }
 
+    /// Whether `src` hurt `dst` in the last `secs`.
+    pub fn hit(&self, src: UnitId, dst: UnitId, secs: f32, now: SimTime) -> bool {
+        self.damage.iter().any(|d| d.0 == src && d.1 == dst && now.secs_since(d.3) <= secs)
+    }
+
     /// Who's been hitting `target` lately.
     pub fn attackers_of(&self, target: UnitId, secs: f32, now: SimTime) -> impl Iterator<Item = UnitId> + '_ {
         self.damage.iter().filter(move |d| d.1 == target && now.secs_since(d.3) <= secs).map(|d| d.0)
