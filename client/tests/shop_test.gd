@@ -142,6 +142,13 @@ func _behaviour() -> void:
 				print("  %s at %d gold: %s" % [name, gold, shop._next])
 		check(openers == client.champion_names().size(), "with %d gold, every champion is told to buy an opener" % gold)
 	_hold([0, 0, 0, 0, 0, 0], 500)
+	# The HUD strip's note, away from the shop: what to do with the gold, never a name twice.
+	shop._open = false
+	check("Nothing bought yet" in shop.strip_note()[0] and "[B]" in shop.strip_note()[0], "never bought: the strip sends the player home")
+	shop._status = {"items": [LONG_KNIFE, 0, 0, 0, 0, 0]}
+	shop._next = {"id": shop.goal(), "price": 0}
+	check(not String(shop.catalog[shop.goal()].name) in shop.strip_note()[0], "affordable goal: its name isn't repeated")
+	_hold([0, 0, 0, 0, 0, 0], 500)
 	# Into a part, out through what it builds into, and back again.
 	shop.choose(DUSKFANG)
 	_click(shop._tree_cells[1])

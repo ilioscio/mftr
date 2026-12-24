@@ -156,8 +156,8 @@ What it means:
 
 ## 9. Play vs bots: the player's own server
 
-**Play vs bots** in the start menu starts a match on the player's own computer, as last chosen,
-in one click; **Change…** picks the mode (ARAM, Mayhem, Hyper, Classic, Horde), the map (the
+**Play** on the home screen ([27](27-front-end.md)) starts a match on the player's own computer, as
+last chosen, in one click; **Change** picks the mode (ARAM, Mayhem, Hyper, Classic, Horde), the map (the
 mode's own, or one saved in the map editor), the bots' tier and the champion (any mode, random,
 or one from the creator). There is no single-player engine: the client starts the same
 `mftr-server` (D87), hidden, and joins it like any other. It ships beside the game in every
@@ -183,8 +183,8 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
   be picked in the all-random modes. If the server refuses the choice (a champion file with a
   problem), champion select opens and says why.
-- **When the match ends**, the client goes back to the menu, which says how it went, and the
-  server stops. It isn't remembered as a server, and has no seat to come back to.
+- **When the match ends**, the client shows how it went on a page of its own, with Play again, and
+  the server stops. It isn't remembered as a server, and has no seat to come back to.
 
 The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
 champion, opened and closed often.
