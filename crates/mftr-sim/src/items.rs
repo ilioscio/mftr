@@ -1832,13 +1832,8 @@ mod tests {
     fn attack_speed_caps_and_boots_dont_stack() {
         let inv = [ARC_TEMPEST, ARC_TEMPEST, GALE_SABER, BATTLE_BOOTS, ARC_BOW, ARC_BOW];
         // +185% attack speed: 0.8 → 2.28; from a 1.0 base it would be 2.85, capped at 2.5.
-        let (s, attack_speed) = apply_items(
-            ChampionId::Vesper.def().stats,
-            ChampionId::Vesper.def().attack.attack_speed,
-            &inv,
-            &[0; 4],
-            crate::augments::Growth::NONE,
-        );
+        let (s, attack_speed) =
+            apply_items(ChampionId::Vesper.def().stats, 0.8, &inv, &[0; 4], crate::augments::Growth::NONE);
         assert!((attack_speed - 2.28).abs() < 1e-4, "{attack_speed}");
         assert_eq!(
             apply_items(ChampionId::Vesper.def().stats, 1.0, &inv, &[0; 4], crate::augments::Growth::NONE).1,

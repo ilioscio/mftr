@@ -12,11 +12,12 @@ And which own-missile display (A or B) and minion setting feels better? (Decisio
 
 1. Get the client: download `mftr-client-<version>-<os>` from the releases page and unpack it
    (or run from source: open `client/project.godot` in Godot 4.5+ and press Play).
-2. Start it (`mftr.exe` on Windows, `./mftr.x86_64` on Linux). In the start menu, enter the
-   address the organizer gave you, set **Join as** to **Blind playtest**, and press **Join**.
+2. Start it (`mftr.exe` on Windows, `./mftr.x86_64` on Linux). On the home screen choose
+   **Join a server**, enter the address the organizer gave you, open **Advanced**, choose
+   **Blind playtest**, and press **Join**.
    The part after `#` in the address is the server's key fingerprint: with it, the client only
    talks to that server. The client remembers the server for next time. When a newer version is
-   out, the start menu says so. On Windows, press **Update**: the game downloads it, installs it
+   out, the home screen says so. On Windows, press **Update**: the game downloads it, installs it
    and restarts (your settings stay). On macOS, **Download** it and drag the app in as the first
    time; on Linux, update through your package manager. If the server runs a newer version than
    yours, the client tells you which one instead of connecting, with the same button.
