@@ -629,6 +629,8 @@ fn a_ride_ends_by_itself_or_when_its_host_falls() {
     assert!(a.w.unit(me).unwrap().state.kit.riding(a.now()));
     a.wait(0.4);
     assert!(a.w.unit(me).unwrap().targetable(), "four seconds and no more");
+    let apart = a.pos(me).distance(a.pos(pal));
+    assert!((90.0..160.0).contains(&apart), "beside her friend, not on top: {apart}");
 
     let (mut a, me, pal, _) = lumen(Vec2::new(300.0, 0.0), Vec2::new(5000.0, 0.0));
     a.cast(1, a.pos(pal));

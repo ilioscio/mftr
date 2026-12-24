@@ -221,7 +221,8 @@ your soul or run far: standing between is worst.
 - **Q Tide.** A slow wave of light that heals the allies it passes through and hurts and slows
   enemies.
 - **W Lanternheart.** She becomes light inside an ally for up to 4 s: nothing touches her, and the
-  ally carries a shield. Recast: she steps out toward the cursor.
+  ally carries a shield. Recast: she steps out toward the cursor; when the time is up she steps out
+  beside them, on her own side.
 - **E High Water.** A ring of light bursts from her, **or from whoever she's riding in**, half a
   second later, and slows.
 - **R Homecoming.** Calls an ally from anywhere within 2,000 u: they turn into light, untouchable,

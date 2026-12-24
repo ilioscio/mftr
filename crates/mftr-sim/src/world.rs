@@ -2134,6 +2134,13 @@ impl World {
         id
     }
 
+    /// Light one of `owner`'s motes at `pos` now (demonstrations: a passive's own come when they come).
+    pub fn light_mote(&mut self, owner: UnitId, pos: Vec2) {
+        let Some(team) = self.unit(owner).map(|u| u.team) else { return };
+        let (id, now) = (self.next_id(), SimTime::end_of(self.tick));
+        self.units.push(crate::bonds::mote(id, team, pos, owner, now));
+    }
+
     /// The map's jungle camps (server): each spawns `jungle::FIRST_SPAWN` into the match and
     /// comes back its respawn time after its last monster dies.
     fn update_camps(&mut self, now: SimTime) {
@@ -2770,7 +2777,7 @@ impl World {
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
         }
 
-        crate::bonds::carry(units, s1);
+        crate::bonds::carry(units, s1, map);
 
         // Phase 3: effects.
         let mut melee: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();
