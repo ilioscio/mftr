@@ -498,6 +498,10 @@ func _page_join() -> void:
 	address.custom_minimum_size = Vector2(0, 48)
 	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	address.text_submitted.connect(func(_t): host._menu_join(address.text))
+	address.gui_input.connect(func(e: InputEvent):   # the box would keep the first Esc for itself
+		if e.is_action_pressed("ui_cancel"):
+			address.accept_event()
+			back())
 	row.add_child(address)
 	host.menu_address = address
 	var join := _button("Join", func(): host._menu_join(address.text), "PrimaryButton")
