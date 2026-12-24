@@ -10,18 +10,18 @@ const PATH := "user://play.cfg"
 const LOG := "user://match-server.log"
 ## The modes, by the server's name for each. `kind` is the kind of map it's played on.
 const MODES := [
-	{"id": "aram", "name": "ARAM", "map": "The Bridge", "kind": "aram", "text": "One lane, five against five. Fighting from the first minute."},
-	{"id": "mayhem", "name": "Mayhem", "map": "The Bridge", "kind": "aram", "text": "ARAM with augments: pick powers that bend the rules as you level."},
-	{"id": "hyper", "name": "Hyper", "map": "The Bridge", "kind": "aram", "text": "Mayhem with your abilities ready almost all the time."},
-	{"id": "classic", "name": "Classic", "map": "Crossroads", "kind": "classic", "text": "Three lanes, a jungle, and a Base to bring down. The long game."},
-	{"id": "horde", "name": "Horde", "map": "The Bridge", "kind": "aram", "text": "Your team alone against 20 waves, then as many as you survive."},
+	{"id": "aram", "name": "ARAM", "map": "The Bridge", "kind": "aram", "text": "One lane, five against five. All fight."},
+	{"id": "mayhem", "name": "Mayhem", "map": "The Bridge", "kind": "aram", "text": "ARAM, with powers to pick as you level."},
+	{"id": "hyper", "name": "Hyper", "map": "The Bridge", "kind": "aram", "text": "Mayhem, with abilities ready almost always."},
+	{"id": "classic", "name": "Classic", "map": "Crossroads", "kind": "classic", "text": "Three lanes and a jungle. The long game."},
+	{"id": "horde", "name": "Horde", "map": "The Bridge", "kind": "aram", "text": "Your team against 20 waves of minions."},
 ]
 const TIERS := ["Recruit", "Veteran", "Elite", "Nightmare"]
 const TIER_HINTS := [
-	"Slow to react, often misses; learns the ropes with you.",
-	"Plays the lanes, groups up, takes objectives.",
+	"Slow to react and often misses. Start here.",
+	"Holds the lanes, groups up, takes objectives.",
 	"Tracks cooldowns, kites, ganks and wards.",
-	"Reacts as fast as a sharp player; full teamwork.",
+	"As fast as a sharp player, as one team.",
 ]
 ## A server that says nothing for this long isn't going to.
 const START_S := 20.0
@@ -118,7 +118,7 @@ static func champion_label(what: String) -> String:
 
 ## What Play starts, in a line.
 func summary() -> String:
-	return "%s  ·  %s  ·  %s bots  ·  %s" % [mode_info(mode).name, map_name(), TIERS[tier], champion_label(champion)]
+	return "%s  ·  %s  ·  %s bots  ·  %s" % [mode_info(mode).name, map_name(), TIERS[tier], "Random" if champion == "" else champion_label(champion)]
 
 
 ## ---- The server ----------------------------------------------------------------------------
@@ -127,10 +127,15 @@ static func active() -> bool:
 	return server != null and server.status() != ""
 
 
+## The match server's program, beside the game; "" when it's missing.
+static func program() -> String:
+	return MftrLocal.find(OS.get_executable_path().get_base_dir(),
+		ProjectSettings.globalize_path("res://..") if OS.has_feature("editor") else "")
+
+
 ## Starts the server for the choices; `ready_to_join` or `lost` follows. What's wrong, or "".
 func start() -> String:
-	var exe: String = MftrLocal.find(OS.get_executable_path().get_base_dir(),
-		ProjectSettings.globalize_path("res://..") if OS.has_feature("editor") else "")
+	var exe := program()
 	if exe == "":
 		return "The match server that belongs beside the game is missing. Install MFTR again to play vs bots."
 	var args := PackedStringArray(["--modes", mode + "-coop", "--bot-tier", TIERS[tier].to_lower(), "--pick",

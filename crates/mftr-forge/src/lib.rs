@@ -173,7 +173,10 @@ impl Catalog {
             }
         }
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
-        Ok(Catalog { bases, library, packs: moves::Packs(packs), welds })
+        // The library moves' own sounds; without the bank they borrow (`sounds_like`).
+        let bank = art.join("audio/moves/export");
+        let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), welds })
     }
 
     pub fn base(&self, key: &str) -> Option<&Loaded> {
@@ -1762,7 +1765,17 @@ mod tests {
         for event in ["q.detonate", "r.telegraph", "r.detonate", "e.land"] {
             assert!(vfx.effects.iter().any(|e| e.event == event), "no `{event}` effect");
         }
-        assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e.starts_with("r."))), "R borrows its sounds");
+        // Every library move has sounds of its own: its start, and what it does.
+        let heard = |e: &str| f.sounds.iter().any(|s| s.spec.events.iter().any(|x| x == e));
+        for event in ["q.cast", "q.detonate", "w.fire", "e.start", "e.land", "r.cast", "r.detonate"] {
+            assert!(heard(event), "no `{event}` sound");
+        }
+        for m in libmoves::all() {
+            let own = |s: &mftr_pack::sfx::Sound| {
+                s.spec.events.iter().any(|e| e.starts_with(&format!("{}.", m.id.trim_start_matches("lib."))))
+            };
+            assert!(c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
+        }
         // The recipe takes the move's numbers.
         let mut r =
             recipe::Recipe::from_text(&mftr_sim::data::write_champion(mftr_sim::ChampionId::Rook.def(), "")).unwrap();

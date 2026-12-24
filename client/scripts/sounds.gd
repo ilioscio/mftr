@@ -7,6 +7,9 @@ const Sfx := preload("res://scripts/sfx.gd")
 
 ## What each official champion is made of, for the sound of being hit; anyone else is in cloth.
 const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow": "bone"}
+## Long sounds of things that can end early, and the event that ends them: a boulder's roll stops
+## when it bursts. `<champion>/<event>` -> the event it breaks off.
+const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire"}
 const BIG_GOLD := 150.0
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
@@ -42,6 +45,14 @@ func setup(sfx_, client_, settings_, unit_pos_: Callable) -> void:
 ## One of the game's own sounds in the world.
 func _at(event: String, pos: Vector3, bus: String, rank: int, gain := 0.0, reach := 1.0) -> AudioStreamPlayer3D:
 	return sfx.play(event, sfx.bank(event), pos, {"bus": bus, "rank": rank, "gain": gain, "reach": reach})
+
+
+## A champion's event is about to sound: what it brings to an end is broken off.
+func ending(champion: String, keys: Array, pos: Vector3) -> void:
+	for key in keys:
+		var ended: String = ENDS.get(champion + "/" + key, "")
+		if ended != "":
+			sfx.hush_near(ended, pos)
 
 
 ## How a champion's `<action>.<phase>` or `unit.<what>` sits in the mix.

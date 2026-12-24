@@ -31,6 +31,16 @@ static PAINTING: Mutex<Option<Painting>> = Mutex::new(None);
 /// The shade being baked, if any.
 static SHADING: Mutex<Option<JoinHandle<Shade>>> = Mutex::new(None);
 
+/// Wait for a painting or a shade nobody took: the library is about to be unloaded (`model::stop_forges`).
+pub(crate) fn stop_painting() {
+    if let Some(painting) = PAINTING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = painting.join();
+    }
+    if let Some(shading) = SHADING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = shading.join();
+    }
+}
+
 #[godot_api]
 impl MftrPaint {
     /// Start painting the materials on threads of their own; `take()` gives them.

@@ -121,6 +121,13 @@ pub(crate) fn stop_forges() {
     }
 }
 
+/// Wait for sound banks nobody took, for the same reason (a second's work at most).
+pub(crate) fn stop_banks() {
+    if let Some(worker) = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = worker.join();
+    }
+}
+
 /// The art a forge reads, fingerprinted once per run (see `art_fingerprint`).
 static ART_PRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -259,7 +266,7 @@ fn art_fingerprint(art: &std::path::Path) -> String {
         }
     }
     let mut all = Vec::new();
-    for d in ["library", "creator", "wardrobe", "champions"] {
+    for d in ["library", "creator", "wardrobe", "champions", "audio/moves"] {
         walk(&art.join(d), &mut all, art);
     }
     all.sort();

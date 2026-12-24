@@ -1260,6 +1260,22 @@ func _gui_input(e: InputEvent) -> void:
 
 ## ---- The HUD's quick-buy strip ------------------------------------------------------------------------
 
+## What the strip says under the goal, and whether it's something to do now: `[text, hint]`.
+## With the gold in hand away from the shop, it says how to get there (the shop is at home).
+func strip_note() -> Array:
+	var none: bool = not _status.get("items", []).any(func(id): return id != 0)
+	if not _next.is_empty() and _open and none:
+		return ["Your first item. Shop: [%s]" % settings.primary_binding("toggle_shop"), true]
+	if _next.is_empty() or _open:
+		return ["%s to go" % _n(_price(goal())), false]
+	var home: String = settings.primary_binding("recall")
+	if none:
+		return ["Nothing bought yet! Go home to shop: [%s]" % home, true]
+	if int(_next.id) == goal():
+		return ["You can afford it. Go home: [%s]" % home, true]
+	return ["%s: buy it at home [%s]" % [catalog[_next.id].name, home], true]
+
+
 ## Over the ability bar's right end: the goal, how far along it is, and the part our gold buys
 ## now. It lights up where it can be bought. Drawn by main on its overlay.
 func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -> void:
@@ -1272,7 +1288,10 @@ func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -
 	# and says when the gold is there.
 	var ready := not _next.is_empty() and _open
 	var h := 44.0 * k
-	var w := (262.0 if ready else 182.0) * k
+	var note := strip_note()
+	var hint: bool = note[1]
+	var text_w := maxf(126.0 * k, font.get_string_size(note[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(11.0 * k)).x + 2.0 * k)
+	var w := (136.0 if ready else 56.0) * k + text_w
 	var r := Rect2(bar.end.x - w, bar.position.y - h - 6.0 * k - lift, w, h)
 	strip_rect = r
 	var faint := 1.0 if _open else 0.6
@@ -1284,17 +1303,12 @@ func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -
 	var icon := Rect2(r.position + Vector2(6.0, 6.0) * k, Vector2(s, s))
 	ci.draw_texture_rect(ItemIcons.icon(it), icon, false, Color(faint, faint, faint))
 	var x := icon.end.x + 8.0 * k
-	var text_w := 126.0 * k
 	var left := _price(g)
 	ci.draw_string(font, Vector2(x, r.position.y + 17.0 * k), it.name, HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(13.0 * k), Color(Hud.TEXT, faint))
 	var track := Rect2(Vector2(x, r.position.y + 22.0 * k), Vector2(text_w, 4.0 * k))
 	ci.draw_rect(track, Color(0, 0, 0, 0.6))
 	ci.draw_rect(Rect2(track.position, Vector2(track.size.x * (1.0 - left / maxf(it.cost, 1.0)), track.size.y)), ItemCell.GREEN.darkened(0.1))
-	var note := "%s to go" % _n(left)
-	var gold_now := not _open and not _next.is_empty()
-	if gold_now:
-		note = "Gold for %s" % catalog[_next.id].name
-	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), note, HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(11.0 * k), ItemCell.GOLD if gold_now else Hud.DIM)
+	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), note[0], HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(11.0 * k), ItemCell.GOLD if hint else Hud.DIM)
 	if ready:
 		# The part our gold buys: its icon, its price and, at the fountain, the key.
 		var p := Rect2(Vector2(x + text_w + 8.0 * k, icon.position.y), Vector2(s, s))
