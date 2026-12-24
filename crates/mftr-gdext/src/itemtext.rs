@@ -10,7 +10,8 @@ pub struct Line {
 }
 
 fn pct(v: f32) -> String {
-    format!("{}%", (v * 100.0).round())
+    // To a tenth: Searing burns 1.5%, not 2%.
+    format!("{}%", (v * 1000.0).round() / 10.0)
 }
 
 fn secs(ms: u64) -> String {
@@ -407,6 +408,43 @@ pub fn active(a: &Active) -> Option<(&'static str, String)> {
             ),
         ),
     })
+}
+
+/// The shop's stat filters an item answers to.
+pub fn tags(it: &Item) -> Vec<&'static str> {
+    let b = &it.bonus;
+    let has = |f: &dyn Fn(&Passive) -> bool| it.passives.iter().any(f);
+    [
+        (b.attack_damage > 0.0, "ad"),
+        (b.ability_power > 0.0 || b.ability_power_pct > 0.0, "ap"),
+        (b.attack_speed > 0.0, "as"),
+        (b.crit_chance > 0.0 || b.crit_damage > 0.0, "crit"),
+        (
+            b.lethality > 0.0
+                || b.armor_pen > 0.0
+                || b.magic_pen > 0.0
+                || b.magic_pen_pct > 0.0
+                || has(&|p| matches!(p, Passive::Sunder { .. } | Passive::Expose { .. })),
+            "pen",
+        ),
+        (b.life_steal > 0.0 || b.omnivamp > 0.0 || matches!(it.active, Active::Bloodletting { .. }), "lifesteal"),
+        (b.health > 0.0, "hp"),
+        (b.armor > 0.0, "armor"),
+        (b.magic_resist > 0.0, "mr"),
+        (b.ability_haste > 0.0, "haste"),
+        (
+            b.move_speed > 0.0
+                || b.move_speed_pct > 0.0
+                || has(&|p| matches!(p, Passive::Quicken { .. } | Passive::LightFeet { .. })),
+            "ms",
+        ),
+        (has(&|p| matches!(p, Passive::Wounds { .. } | Passive::Thorns { .. })), "wounds"),
+        (it.active.cooldown().is_some(), "active"),
+    ]
+    .into_iter()
+    .filter(|(yes, _)| *yes)
+    .map(|(_, tag)| tag)
+    .collect()
 }
 
 /// Every tooltip line: stats, passives, the active.

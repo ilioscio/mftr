@@ -157,6 +157,7 @@ func _render(champion: String) -> void:
 		m.shader = load("res://shaders/champion_model.gdshader")
 		m.set_shader_parameter("slot", SLOTS.find(slots[i]))
 		m.set_shader_parameter("team_accent", accents.get(champion, ACCENT))
+		m.set_shader_parameter("edge_light", 0.4)
 		if champion.begins_with("monster:"):
 			m.set_shader_parameter("glow_white", 0.06)
 		m.set_shader_parameter("identity", tint)
@@ -268,6 +269,8 @@ func _render_item(key: String, source: MftrModel) -> void:
 		m.shader = load("res://shaders/champion_model.gdshader")
 		m.set_shader_parameter("slot", SLOTS.find(slots[i]))
 		m.set_shader_parameter("team_accent", accents.get(key, ACCENT))
+		m.set_shader_parameter("edge_light", 0.4)
+		m.set_shader_parameter("body_height", 0.0)   # a thing, not a body
 		m.set_shader_parameter("identity_mix", 0.0)
 		m.set_shader_parameter("cloud_receive", 0.0)
 		mesh.set_surface_override_material(i, m)

@@ -7878,6 +7878,31 @@ mod tests {
         assert_eq!(w.unit(me).unwrap().state.progress.items[0], 0);
     }
 
+    /// The shop's one-click purchase of an item whose parts we hold deeper down (18 §2.1): the
+    /// steps, sent together, take exactly the price it showed, and undoing them all gives
+    /// everything back.
+    #[test]
+    fn a_purchase_through_a_part_costs_what_the_shop_showed() {
+        use crate::items::*;
+        let mut w = ranked_world();
+        w.set_map(MapId::Bridge.shared());
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(400.0, 1500.0)));
+        w.unit_mut(me).unwrap().state.progress.gold = 5000.0;
+        w.step(&[shop(0, 1, 1, CommandKind::Buy(LONG_KNIFE))]);
+        let before = w.unit(me).unwrap().state.progress;
+        let price = crate::shopping::remaining(DUSKFANG, &before.items);
+        let steps = crate::shopping::purchases(DUSKFANG, &before.items);
+        assert_eq!(steps, [WHETTED_KRIS, DUSKFANG]);
+        w.step(&[shop(0, 2, 2, CommandKind::Buy(steps[0])), shop(0, 3, 2, CommandKind::Buy(steps[1]))]);
+        let p = w.unit(me).unwrap().state.progress;
+        assert_eq!(p.items, [DUSKFANG, 0, 0, 0, 0, 0]);
+        assert!((p.gold - (before.gold + 4.0 * TICK_DT - price)).abs() < 1e-2, "{} for {price}", before.gold - p.gold);
+        w.step(&[shop(0, 4, 3, CommandKind::Undo), shop(0, 5, 3, CommandKind::Undo)]);
+        let q = w.unit(me).unwrap().state.progress;
+        assert_eq!(q.items, before.items);
+        assert!((q.gold - (before.gold + 2.0 * 4.0 * TICK_DT)).abs() < 1e-2);
+    }
+
     /// M2 slice 3: buying only in the own fountain or while dead; recipes consume components
     /// and cost the difference; selling refunds 70%; stats follow the next tick.
     #[test]

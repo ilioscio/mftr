@@ -12,14 +12,15 @@ const SUMMER := {
 	"sun_color": Color(1.0, 0.9, 0.76),
 	"sun_energy": 1.5,
 	"sky_fill": Color(0.44, 0.54, 0.76),
-	"sky_fill_energy": 0.6,
+	"sky_fill_energy": 0.74,
 	"exposure": 1.08,
 	"contrast": 1.12,
 	"saturation": 1.02,
+	"grade": [Color(0.0, 0.012, 0.035), Color(1.0, 0.985, 0.94)],
 	"haze": Color(0.55, 0.63, 0.75),
 	"ground": {
-		"grass_dark": Color(0.14, 0.25, 0.12), "grass_mid": Color(0.20, 0.32, 0.14), "grass_light": Color(0.30, 0.41, 0.17),
-		"grass_gloom": Color(0.10, 0.19, 0.15), "dirt": Color(0.42, 0.32, 0.22), "dirt_dark": Color(0.31, 0.23, 0.16),
+		"grass_dark": Color(0.14, 0.235, 0.15), "grass_mid": Color(0.225, 0.325, 0.17), "grass_light": Color(0.37, 0.435, 0.215),
+		"grass_gloom": Color(0.11, 0.20, 0.185), "dirt": Color(0.47, 0.39, 0.295), "dirt_dark": Color(0.30, 0.235, 0.18),
 		"paving": Color(0.42, 0.45, 0.47), "paving_dark": Color(0.27, 0.30, 0.33),
 		"water_shallow": Color(0.24, 0.45, 0.42), "water_deep": Color(0.10, 0.27, 0.33), "foam": Color(0.62, 0.74, 0.70),
 		"mud": Color(0.24, 0.21, 0.15),
@@ -39,14 +40,15 @@ const AUTUMN := {
 	"sun_color": Color(1.0, 0.82, 0.62),
 	"sun_energy": 1.4,
 	"sky_fill": Color(0.5, 0.52, 0.66),
-	"sky_fill_energy": 0.5,
+	"sky_fill_energy": 0.64,
 	"exposure": 1.05,
 	"contrast": 1.12,
 	"saturation": 1.0,
+	"grade": [Color(0.012, 0.004, 0.035), Color(1.0, 0.97, 0.9)],
 	"haze": Color(0.62, 0.58, 0.58),
 	"ground": {
 		"grass_dark": Color(0.20, 0.23, 0.11), "grass_mid": Color(0.28, 0.28, 0.13), "grass_light": Color(0.42, 0.33, 0.15),
-		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.40, 0.29, 0.20), "dirt_dark": Color(0.29, 0.21, 0.15),
+		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.41, 0.325, 0.245), "dirt_dark": Color(0.28, 0.22, 0.17),
 		"paving": Color(0.43, 0.43, 0.43), "paving_dark": Color(0.28, 0.28, 0.30),
 		"water_shallow": Color(0.26, 0.40, 0.38), "water_deep": Color(0.12, 0.24, 0.28), "foam": Color(0.62, 0.68, 0.64),
 		"mud": Color(0.25, 0.20, 0.14),
@@ -70,6 +72,7 @@ const WINTER := {
 	"exposure": 1.0,
 	"contrast": 1.08,
 	"saturation": 0.95,
+	"grade": [Color(0.0, 0.012, 0.045), Color(1.0, 0.985, 0.955)],
 	"haze": Color(0.7, 0.75, 0.84),
 	"ground": {
 		"grass_dark": Color(0.62, 0.66, 0.72), "grass_mid": Color(0.72, 0.76, 0.82), "grass_light": Color(0.82, 0.85, 0.9),
@@ -170,10 +173,28 @@ static func apply_light(s: Dictionary, e: Environment, sun: DirectionalLight3D) 
 	e.tonemap_exposure = s.exposure
 	e.adjustment_contrast = s.contrast
 	e.adjustment_saturation = s.saturation
+	e.adjustment_color_correction = _grade(s.get("grade", []))
 	e.fog_light_color = s.haze
 	if sun != null:
 		sun.light_color = s.sun_color
 		sun.light_energy = s.sun_energy
+
+
+## The color script (29 W5): the darkest tones lifted toward the first color, the lightest pulled
+## toward the second, so shade and sun belong to the season's two hues. One small lookup in the
+## tonemap pass, which every preset runs already.
+static func _grade(ends: Array) -> GradientTexture1D:
+	if ends.size() < 2:
+		return null
+	var lo: Color = ends[0]
+	var hi: Color = ends[1]
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.25, 0.75, 1.0])
+	g.colors = PackedColorArray([lo, Color(0.25, 0.25, 0.25) + lo * 0.6, Color(0.75, 0.75, 0.75) * Color(1, 1, 1).lerp(hi, 0.5), hi])
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	t.width = 256
+	return t
 
 
 ## A material's uniforms from one of the season's palettes ("ground", "cliff").

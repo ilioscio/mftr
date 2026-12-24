@@ -26,7 +26,7 @@ const WEATHERS := {
 	},
 	"night": {
 		"sun_color": Color(0.52, 0.64, 1.0), "sun_energy": 0.68,
-		"sky_fill": Color(0.11, 0.16, 0.32), "sky_fill_energy": 0.78,
+		"sky_fill": Color(0.13, 0.19, 0.35), "sky_fill_energy": 1.05,
 		"exposure": 1.3, "contrast": 1.06, "saturation": 0.9,
 		"haze": Color(0.07, 0.09, 0.16), "clouds": 0.4,
 		"fx": {"moon": true, "shadow_opacity": 0.8, "fog": [20.0, 56.0, 0.5], "lamps": [1.3, 1.35],
@@ -34,7 +34,7 @@ const WEATHERS := {
 	},
 	"storm": {
 		"sun_color": Color(0.50, 0.60, 0.92), "sun_energy": 0.42,
-		"sky_fill": Color(0.10, 0.13, 0.24), "sky_fill_energy": 0.72,
+		"sky_fill": Color(0.11, 0.15, 0.26), "sky_fill_energy": 0.95,
 		"exposure": 1.35, "contrast": 1.04, "saturation": 0.82,
 		"haze": Color(0.06, 0.07, 0.11), "clouds": 1.0, "motes": "",
 		"fx": {"moon": true, "cloud_strength": 0.35, "shadow_opacity": 0.55, "fog": [16.0, 48.0, 0.55],
@@ -94,7 +94,7 @@ func dress(season: Dictionary) -> Dictionary:
 func apply(map_view: Node) -> void:
 	_fx = WEATHERS.get(current, {}).get("fx", {})
 	_sun.rotation_degrees = MOON_ROTATION if _fx.get("moon", false) else SUN_ROTATION
-	_sun.shadow_opacity = _fx.get("shadow_opacity", 0.9)
+	_sun.shadow_opacity = _fx.get("shadow_opacity", 0.82)
 	var fog: Array = _fx.get("fog", [24.0, 60.0, 0.35])
 	_env.fog_depth_begin = fog[0]
 	_env.fog_depth_end = fog[1]
