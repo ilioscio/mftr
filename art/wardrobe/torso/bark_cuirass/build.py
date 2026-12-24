@@ -33,7 +33,7 @@ LEATHER = ((0.20, 0.13, 0.072), "cloth")
 GRANITE = ((0.30, 0.30, 0.28), "metal")
 EMERALD = ((0.30, 1.0, 0.55), "emissive")
 
-LOW, TOP, ROWS, COLS = 0.95, 1.345, 9, 20
+LOW, TOP, ROWS, COLS = 1.0, 1.345, 9, 20
 BACK_TOP = 1.27
 # The sides under the arms are open, top to bottom: within this many degrees of straight out
 # (the arm tucked in at the side, as in a whirling blow, would go through them).

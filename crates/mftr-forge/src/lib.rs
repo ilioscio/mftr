@@ -544,12 +544,14 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
             }
         }
     }
+    let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
     for (inner, outer, tucks) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
             wardrobe::layer(model, &[inner], &[outer], 0.05);
+            wardrobe::follow(model, &[inner], &[outer], &swings);
         }
     }
     let tris = model.triangles();

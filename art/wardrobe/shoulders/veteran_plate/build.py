@@ -38,7 +38,7 @@ CRIMSON = ((0.55, 0.06, 0.06), "metal")
 # |x| under 0.19 is the torso; the chin comes down to about 1.45 m in front of the neck.
 PLATE_LOW, PLATE_TOP = 1.05, 1.39
 PLATE_SPAN = 72.0      # each plate runs this far (degrees) either side of the front or the back
-PLATE_ROWS, PLATE_COLS = 7, 7
+PLATE_ROWS, PLATE_COLS = 9, 12
 LIFT = 0.024           # off the skin (a gambeson goes under it)
 BARREL = 0.012         # the chest's extra fullness
 GORGET_LOW = 1.355

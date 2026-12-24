@@ -3,7 +3,7 @@
 top, two iron bands round the shin, an iron toe cap and thick soles, and an iron knee cop domed
 over each knee.
 
-- The feet are tubes from the heel to the toes round the reference feet, and the shafts lathed
+- The feet are the shared boot foot (`plates.foot`), and the shafts lathed
   round each leg from over the foot's top to under the knee (`mftr_blender.plates`), so their
   soles, bands and cuff are straight rings and lines.
 - The knee cops are domes in front of the knees, brass-rimmed.
@@ -32,28 +32,13 @@ IRON = ((0.30, 0.31, 0.35), "metal")
 IRON_DARK = ((0.15, 0.16, 0.19), "metal")
 BRASS = ((0.62, 0.45, 0.18), "metal")
 
-# The foot: a tube from the heel to the toes, through the reference foot (its middle measured on
-# the CC0 male, the right foot; the left mirrors it): (x, y, z) stations.
-FOOT = [(0.180, 0.095, 0.045), (0.186, 0.04, 0.045), (0.210, -0.005, 0.036), (0.226, -0.05, 0.026),
-        (0.229, -0.09, 0.016), (0.228, -0.122, 0.010)]
-FOOT_SIDES = 8
-TOE_CAP = 2   # the last stations are under the iron toe cap
+TOE_CAP = 5   # the foot's quads from here on (`plates.foot`, heel to toes) are under the iron toe cap
 
 
-def foot_color(i, c):
-    a = 2 * math.pi * c / FOOT_SIDES
-    if math.cos(a) < -0.55:
+def foot_color(i, part):
+    if part == "sole":
         return SOLE
-    if i >= len(FOOT) - 1 - TOE_CAP and math.cos(a) > -0.3:
-        return IRON_DARK
-    return LEATHER
-
-
-def foot_lift(i, c):
-    a = 2 * math.pi * c / FOOT_SIDES
-    # Thick soles; a broad toe box.
-    return (0.015 + (0.006 if math.cos(a) < -0.55 else 0.0) + 0.014 * max(0, i - 2) / 3
-            + (0.006 if i <= 0 else 0.0))
+    return IRON_DARK if i >= TOE_CAP else LEATHER
 
 
 # The shaft's rings (m up), from over the foot's top to the cuff's; what's between two rings.
@@ -102,20 +87,12 @@ def shafts(tree):
                          0.005, "shafts")
 
 
-def feet(tree):
+def feet():
     bm = bmesh.new()
     faces = {}
     for s in (1, -1):
-        stations = [(s * x, y, z) for x, y, z in FOOT]
-        plates.tube(bm, faces, tree, stations, (0.0, 0.0, 1.0), FOOT_SIDES, foot_lift,
-                    lambda i, c: foot_color(min(max(i, 0), len(FOOT) - 1), c), smooth=3, reach=0.07)
-    return plates.finish(bm, faces, lambda c: _nearest(c), 0.005, "feet")
-
-
-def _nearest(c):
-    """The foot's middle nearest `c`."""
-    best = min(FOOT, key=lambda p: (abs(c.x) - p[0]) ** 2 + (c.y - p[1]) ** 2)
-    return Vector((math.copysign(best[0], c.x), best[1], best[2]))
+        plates.foot(bm, faces, s, foot_color, bulk=0.007)
+    return plates.finish(bm, faces, None, None, "feet")
 
 
 def cops():
@@ -132,7 +109,7 @@ def build():
     body = cc0_body.load("male")
     me = body.data
     tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
-    objs = [feet(tree), shafts(tree), cops()]
+    objs = [feet(), shafts(tree), cops()]
     bpy.data.objects.remove(body)
     plates.save(objs, os.path.join(HERE, "item.blend"))
 

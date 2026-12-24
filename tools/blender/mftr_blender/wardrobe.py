@@ -309,6 +309,130 @@ def _clear_peaks(obj, body, offset, rounds=8, arms=True):
     return len(push)
 
 
+# How far round a vertex its move is averaged, by slot (m): a boot or a skirt goes onto a base as
+# one shape. Moved each by the face nearest it, a boot's vertices follow whichever toe that is, and
+# a skirt goes in between the legs. What isn't listed (hats, hair) keeps its own move.
+SMOOTH = {"feet": 0.055, "arms": 0.045, "shoulders": 0.05, "waist": 0.06, "legs": 0.03, "torso": 0.035, "back": 0.06}
+
+
+def _pieces(me):
+    """Which connected piece each vertex is in, vertices in one place counting as joined (a piece
+    is split where its colors meet)."""
+    at = list(range(len(me.vertices)))
+
+    def root(i):
+        while at[i] != i:
+            at[i] = at[at[i]]
+            i = at[i]
+        return i
+    seen = {}
+    for v in me.vertices:
+        key = tuple(round(c, 5) for c in v.co)
+        at[root(v.index)] = root(seen.setdefault(key, v.index))
+    for e in me.edges:
+        at[root(e.vertices[0])] = root(e.vertices[1])
+    return [root(i) for i in range(len(at))]
+
+
+# A piece no longer than this is hard and small (a knee plate, a buckle, an anklet) and keeps its
+# shape: it's moved, turned and scaled whole.
+WHOLE = 0.17
+# Below the hips a tunic's hem or a skirt spans both legs: there its moves are averaged this wide,
+# so it doesn't go in between them.
+HIPS, SPAN = 0.90, 0.14
+
+
+def _whole(points, moves):
+    """`moves` as the one stretch of the whole piece nearest them (least squares, held toward a
+    plain shift)."""
+    import numpy as np
+    p = np.array([tuple(q) for q in points])
+    m = np.array([tuple(q) for q in moves])
+    c, mid = p.mean(axis=0), m.mean(axis=0)
+    a = p - c
+    hold = np.eye(3) * (len(p) * 0.015 ** 2)
+    fit = np.linalg.solve(a.T @ a + hold, a.T @ (m - mid))
+    return [Vector(q) for q in a @ fit + mid]
+
+
+def _stiffen(obj, rest, pieces):
+    """A small piece (`WHOLE`) rides its bones as one: every vertex takes the piece's mean
+    weights, or a plate over a knee folds when the knee does."""
+    members = {}
+    for i, k in enumerate(pieces):
+        members.setdefault(k, []).append(i)
+    for ids in members.values():
+        if max(max(rest[i][k] for i in ids) - min(rest[i][k] for i in ids) for k in range(3)) >= WHOLE:
+            continue
+        mean = {}
+        for i in ids:
+            for g in obj.data.vertices[i].groups:
+                mean[g.group] = mean.get(g.group, 0.0) + g.weight
+        top = sorted(mean.items(), key=lambda e: (-e[1], e[0]))[:4]
+        total = sum(w for _, w in top)
+        if total <= 0.0:
+            continue
+        for g in obj.vertex_groups:
+            g.remove(ids)
+        for g, w in top:
+            obj.vertex_groups[g].add(ids, w / total, "REPLACE")
+
+
+def _spread(rest, moves, pieces, radius):
+    """`moves` averaged over each vertex's piece within reach of its `rest` place (a Gaussian of
+    `radius(p)`); a small piece's as one."""
+    from mathutils.kdtree import KDTree
+    members = {}
+    for i, k in enumerate(pieces):
+        members.setdefault(k, []).append(i)
+    done = {}
+    for ids in members.values():
+        size = max(max(rest[i][k] for i in ids) - min(rest[i][k] for i in ids) for k in range(3))
+        if size < WHOLE:
+            done.update(zip(ids, _whole([rest[i] for i in ids], [moves[i] for i in ids])))
+    kd = KDTree(len(rest))
+    for i, p in enumerate(rest):
+        kd.insert(p, i)
+    kd.balance()
+    out = []
+    for i, p in enumerate(rest):
+        if i in done:
+            out.append(done[i])
+            continue
+        acc, tot = Vector(), 0.0
+        r = radius(p)
+        for _co, j, d in kd.find_range(p, r * 2.0):
+            if pieces[j] == pieces[i]:
+                w = math.exp(-2.0 * (d / r) ** 2)
+                acc += moves[j] * w
+                tot += w
+        out.append(acc / tot if tot > 0 else moves[i].copy())
+    return out
+
+
+def _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, peaks=True, rounds=10):
+    """`_push_out` and `_clear_peaks` as one smooth swelling: what they'd move each vertex, spread
+    over its neighbours, over and over until nothing is left to move. A dent in the body under a
+    plate then lifts the plate, not one corner of it."""
+    me = obj.data
+    for _ in range(rounds):
+        before = [v.co.copy() for v in me.vertices]
+        _push_out(obj, body, offset, arms=arms)
+        if peaks:
+            _clear_peaks(obj, body, offset, rounds=1, arms=arms)
+        moves = [v.co - b for v, b in zip(me.vertices, before)]
+        worst = max(m.length for m in moves)
+        # Averaged, a lone push shrinks: brought back to its own size where it was made.
+        wide = _spread(rest, moves, pieces, lambda _p: radius * 0.6)
+        size = _spread(rest, [Vector((m.length, 0.0, 0.0)) for m in moves], pieces, lambda _p: radius * 0.6)
+        top = max((s.x for s in size), default=0.0)
+        k = min(3.0, worst / top) if top > 1e-9 else 0.0
+        for v, b, m in zip(me.vertices, before, wide):
+            v.co = b + m * k
+        if worst < 0.0007:
+            break
+
+
 # Bones a garment on the torso, the waist or the legs never follows: a coat's side beside the
 # hand must not swing out with it.
 HANDS = ("forearm_", "hand_", "fingers_", "thumb_", "prop_")
@@ -604,12 +728,27 @@ def fit_items(armature, body, gender, room=1.0):
         if arms not in surfaces:
             surfaces[arms] = (_source_surfaces(sex, arms), _base_surface(body, arms))
         to_sex, to_base = surfaces[arms]
+        rest = [v.co.copy() for v in me.vertices]
+        pieces = _pieces(me)
         for v in me.vertices:
             p = v.co if sex == "male" else to_sex.carry(v.co)
             v.co = to_base.carry(p)
         offset = LAYERS.get(info["layer"], 0.006) * room
-        _push_out(obj, body, offset, arms=arms)
-        _clear_peaks(obj, body, offset, arms=arms)
+        radius = info.get("smooth", SMOOTH.get(info["slot"], 0.0))
+        if radius > 0.0:
+            spans = info["slot"] in ("torso", "waist", "back", "shoulders")
+
+            def reach(p, radius=radius, spans=spans):
+                t = min(1.0, max(0.0, (HIPS - p.z) / 0.10)) if spans else 0.0
+                return radius + (max(radius, SPAN) - radius) * t
+            moves = _spread(rest, [v.co - r for v, r in zip(me.vertices, rest)], pieces, reach)
+            for v, r, m in zip(me.vertices, rest, moves):
+                v.co = r + m
+            # A boot hides the foot whole, toes and all: only its own vertices keep off the skin.
+            _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, peaks=info["slot"] != "feet")
+        else:
+            _push_out(obj, body, offset, arms=arms)
+            _clear_peaks(obj, body, offset, arms=arms)
         # Nothing sinks into the floor: a boot's sole pushed out off a heavy build's foot stays
         # within FLOOR of the body's lowest point.
         ground = min(v.co.z for v in body.data.vertices)
@@ -634,6 +773,8 @@ def fit_items(armature, body, gender, room=1.0):
         body_rig.transfer(body, obj)
         # A sim's mesh is irregular: smooth its helper weights longer, under the step limit.
         body_rig.limit_steps(obj, max_step=0.28, rounds=240)
+        if radius > 0.0 and info["slot"] not in ("torso", "legs"):
+            _stiffen(obj, rest, pieces)
         if info.get("hold"):
             # A hard thing standing off the body rides one bone whole (22 §4: a quiver's arrows
             # mustn't follow the arm); what lies on the body keeps the body's weights.

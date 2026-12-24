@@ -34,8 +34,8 @@ GLOW = ((1.0, 0.50, 0.10), "emissive")
 # by step down it); the left mirrors it.
 # The sleeve from the elbow; past the wrist its last ring (the cuff) is carried on along the arm.
 SLEEVE = [(0.283, 0.006, 1.106), (0.304, -0.001, 1.060), (0.322, -0.013, 1.014), (0.342, -0.025, 0.968),
-          (0.361, -0.043, 0.922), (0.368, -0.050, 0.904)]
-SIDES = 8
+          (0.361, -0.043, 0.922), (0.3655, -0.0475, 0.910)]
+SIDES = 12
 FLARE = 0.072     # how far the hem stands further off than the top
 
 
