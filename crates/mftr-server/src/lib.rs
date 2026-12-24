@@ -3242,4 +3242,77 @@ mod tests {
         assert!(red_heard, "the victim's client hears its own damage");
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
     }
+
+    /// Fog honesty for doubles (25 §4.7), on the bytes an enemy's client gets: every Shade it's
+    /// shown is described alike, none as a double, an unseen Shade isn't there at all, and no
+    /// event says who's who.
+    #[test]
+    fn an_enemys_packets_do_not_tell_doubles_from_their_champion() {
+        let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
+        hello_as(&mut core, 1, ChampionId::Shade);
+        hello_as(&mut core, 2, ChampionId::Rook);
+        let (shade, rook) = (core.conns[&1].unit, core.conns[&2].unit);
+        let place = |core: &mut ServerCore, id: UnitId, x: f32| {
+            let u = core.world_mut().unit_mut(id).unwrap();
+            u.state.pos = Vec2::new(x, 1300.0);
+        };
+        place(&mut core, shade, 1600.0);
+        place(&mut core, rook, 2100.0);
+        // W, walks off unseen, trades, waits; then the four, and trades again.
+        let at = |x: f32, y: f32| QPoint::from_vec2(Vec2::new(x, y));
+        let script = [
+            (10, mftr_sim::CommandKind::Cast { slot: 1, target: at(1600.0, 1300.0) }),
+            (12, mftr_sim::CommandKind::MoveTo(at(1500.0, 1600.0))),
+            (70, mftr_sim::CommandKind::Cast { slot: 1, target: at(1600.0, 1300.0) }),
+            (240, mftr_sim::CommandKind::Cast { slot: 3, target: at(1900.0, 1300.0) }),
+            (330, mftr_sim::CommandKind::Cast { slot: 3, target: at(1900.0, 1300.0) }),
+        ];
+        let (mut most, mut hidden_ticks, mut own_doubles) = (0, 0, 0);
+        for i in 1..=420u32 {
+            for (n, (tick, kind)) in script.iter().enumerate().filter(|(_, (t, _))| *t == i) {
+                let cast = ClientMessage::Input {
+                    client_time_us: 0,
+                    event_ack: 0,
+                    snapshot_ack: 0,
+                    commands: vec![Command {
+                        player: PlayerId(0),
+                        seq: n as u32 + 1,
+                        tick: Tick(*tick + 1),
+                        sub: SubTick::START,
+                        kind: *kind,
+                    }],
+                };
+                let head = PacketHeader { seq: n as u16 + 1, ack: 0, ack_bits: 0 };
+                core.handle_packet(1, &encode_client(&head, &cast), i as f64 / 30.0);
+            }
+            for (to, bytes) in core.step(i as f64 / 30.0) {
+                let Ok((_, ServerMessage::Snapshot(s))) = decode_server(&bytes) else { continue };
+                let shades: Vec<_> =
+                    s.others.iter().map(|o| o.unit).filter(|u| u.champion == Some(ChampionId::Shade)).collect();
+                if to == 1 {
+                    own_doubles = own_doubles.max(shades.iter().filter(|u| u.summon.is_some()).count());
+                    continue;
+                }
+                most = most.max(shades.len());
+                for u in &shades {
+                    let told = |u: &RemoteUnit| {
+                        (u.kind, u.summon, u.team, u.collision_radius, u.gameplay_radius, u.protected, u.plates)
+                    };
+                    let numbers = |u: &RemoteUnit| (u.augments, u.max_health, u.level, u.monster, u.ward, u.minion);
+                    assert_eq!((u.kind, u.summon), (UnitKind::Champion, None));
+                    assert_eq!((told(u), numbers(u)), (told(&shades[0]), numbers(&shades[0])), "tick {i}");
+                }
+                assert!(!s.events.iter().any(|(_, e)| matches!(e, SimEvent::Traded { .. })));
+                // While he can't be seen, nothing stands where he is.
+                let real = core.game.world.unit(shade).unwrap();
+                if real.state.kit.stealth_until > SimTime::end_of(s.tick) && i > 30 {
+                    hidden_ticks += 1;
+                    assert!(shades.iter().all(|u| u.pos.to_vec2().distance(real.state.pos) > 60.0), "tick {i}");
+                }
+            }
+        }
+        assert_eq!(own_doubles, 3, "his own side is told which are doubles");
+        assert_eq!(most, 4);
+        assert!(hidden_ticks > 10, "{hidden_ticks}");
+    }
 }

@@ -2432,6 +2432,7 @@ impl MatchClient {
         let form = (0..4).filter_map(|i| champ.ability(i));
         let form = form.filter(|a| matches!(a.effect, mftr_sim::ability::Effect::Form(_))).map(|a| a.name).next();
         d.set("form_name", form.unwrap_or("Form"));
+        d.set("formed", k.formed(t));
         d.set("form_len", k.form.duration.0 as f32 / 1920.0);
         d.set("bank", k.bank);
         d.set("stored", k.stored);
