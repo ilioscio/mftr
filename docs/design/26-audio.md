@@ -139,6 +139,7 @@ The client plays them with their effects through `_vfx_play`. Everything else is
   `hit.cloth plate stone wood bone`. A critical strike adds `hit.crit`, and being hit adds `hit.own`. So
   weapons and materials combine without a file for each pair. Ticks of damage under about 1% don't knock.
 - **Turrets** warn once (`turret.warn`) when their first shot is aimed at you, before it arrives.
+- **Checked** by `client/tests/sounds_test.gd`: gold, levels, kills, deaths, trades and a turret's warning.
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another

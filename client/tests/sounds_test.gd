@@ -1,0 +1,84 @@
+extends SceneTree
+## What the sound director says about facts a short match seldom shows (26 §6): gold, levels, a
+## turret's warning, kills, deaths, structures. Uses the real banks, so an event without a sound
+## fails too. Needs no server: godot --headless --path client --script res://tests/sounds_test.gd
+
+const Sfx := preload("res://scripts/sfx.gd")
+const Sounds := preload("res://scripts/sounds.gd")
+
+var fails := 0
+var sfx
+var sounds
+var own := {"level": 4, "gold": 500.0, "items": [0, 0], "ranks": [1, 1, 1, 0], "cooldowns": [0.0, 0.0, 0.0, 0.0], "recall": 0.0, "shield": 0.0}
+var remotes := {}
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+## Whether just `event` is noted when `what` happens.
+func check(event: String, what: Callable) -> void:
+	sfx._recent.clear()
+	what.call()
+	var heard: Array = sfx._recent.keys()
+	var ok := heard == ([event] if event != "" else [])
+	fails += 0 if ok else 1
+	print("%s  %s (heard %s)" % ["PASS" if ok else "FAIL", event if event != "" else "silence", heard])
+
+
+func _frame() -> void:
+	sounds.frame(0.1, "playing", own.duplicate(true), Vector3.ZERO, remotes.duplicate(true), false)
+
+
+func _us(change: Dictionary) -> void:
+	own.merge(change, true)
+	_frame()
+
+
+func _unit(kind: String, ally := false, more := {}) -> Dictionary:
+	return {"kind": kind, "ally": ally, "plates": 0, "recalling": false, "shield": 0.0, "champion": "", "minion_kind": "melee"}.merged(more, true)
+
+
+func _run() -> void:
+	sfx = Sfx.new()
+	root.add_child(sfx)
+	sfx.load_banks(ProjectSettings.globalize_path("res://").path_join("../art"))
+	for i in 1200:
+		if not sfx.bank("structure.fall").is_empty():
+			break
+		await process_frame
+	sounds = Sounds.new()
+	root.add_child(sounds)
+	sounds.setup(sfx, null, {"weather": "clear"}, func(id): return Vector3(id, 0, 0))
+	remotes = {3: _unit("turret"), 4: _unit("champion"), 5: _unit("champion", true), 6: _unit("minion"),
+		7: _unit("minion", false, {"minion_kind": "siege"}), 8: _unit("turret", true)}
+	_frame()
+	_frame()
+	check("", _frame)
+	check("level.up", _us.bind({"level": 5}))
+	check("ability.rank", _us.bind({"ranks": [2, 1, 1, 0]}))
+	check("shop.buy", _us.bind({"items": [7, 0], "gold": 200.0}))
+	check("shop.sell", _us.bind({"items": [0, 0], "gold": 400.0}))
+	check("gold.gain", sounds.notice.bind({"kind": "reward", "gold": 21.0}, 1))
+	check("gold.big", sounds.notice.bind({"kind": "reward", "gold": 300.0}, 1))
+	check("kill.own", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 1}, 1))
+	check("kill.multi", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 1}, 1))
+	check("kill.enemy", sounds.notice.bind({"kind": "died", "unit": 5, "killer": 4}, 1))
+	check("kill.ally", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 5}, 1))
+	check("death.own", sounds.notice.bind({"kind": "died", "unit": 1, "killer": 4}, 1))
+	check("minion.death", sounds.notice.bind({"kind": "died", "unit": 6, "killer": 1}, 1))
+	check("minion.siege.death", sounds.notice.bind({"kind": "died", "unit": 7, "killer": 1}, 1))
+	# The enemy turret at x = 3 shoots at us at the origin, then past us.
+	sfx._recent.clear()
+	sounds.bolt({"owner": 3, "dir": Vector2(0, 1)}, Vector3(3, 1, 0))
+	var past: bool = sfx._recent.has("turret.warn")
+	sounds.bolt({"owner": 3, "dir": Vector2(-1, 0)}, Vector3(3, 1, 0))
+	var at_us: bool = sfx._recent.has("turret.warn")
+	fails += 0 if at_us and not past else 1
+	print("%s  turret.warn only when it is aimed at us" % ("PASS" if at_us and not past else "FAIL"))
+	check("structure.fall", func():
+		remotes.erase(3)
+		_frame())
+	print("sounds: %d failures" % fails)
+	quit(1 if fails > 0 else 0)
