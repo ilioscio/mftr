@@ -2609,8 +2609,8 @@ fn write_scoreboard(w: &mut BitWriter, b: &Scoreboard) {
         write_team(w, row.team);
         w.write_bool(row.bot);
         w.write(row.level as u64, 5);
-        for n in [row.kills, row.deaths, row.assists, row.cs] {
-            w.write(n as u64, 16);
+        for (n, bits) in [(row.kills, 10), (row.deaths, 10), (row.assists, 10), (row.cs, 13)] {
+            w.write(n.min((1 << bits) - 1) as u64, bits);
         }
         w.write(row.damage.min(MAX_DAMAGE) as u64, 24);
         for i in row.items {
@@ -2619,7 +2619,7 @@ fn write_scoreboard(w: &mut BitWriter, b: &Scoreboard) {
         for a in row.augments {
             w.write_u8(a);
         }
-        w.write(row.respawn_ds as u64, 16);
+        w.write(row.respawn_ds.min((1 << 12) - 1) as u64, 12);
         w.write(row.spell_f as u64, 2);
     }
 }
@@ -2642,7 +2642,7 @@ fn read_scoreboard(r: &mut BitReader) -> Result<Scoreboard, DecodeError> {
         let bot = r.read_bool()?;
         let level = r.read(5)? as u8;
         let (kills, deaths, assists, cs) =
-            (r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16);
+            (r.read(10)? as u16, r.read(10)? as u16, r.read(10)? as u16, r.read(13)? as u16);
         let damage = r.read(24)? as u32;
         let mut items = [0u8; INVENTORY];
         for i in items.iter_mut() {
@@ -2652,7 +2652,7 @@ fn read_scoreboard(r: &mut BitReader) -> Result<Scoreboard, DecodeError> {
         for a in augments.iter_mut() {
             *a = r.read_u8()?;
         }
-        let respawn_ds = r.read(16)? as u16;
+        let respawn_ds = r.read(12)? as u16;
         let spell_f = r.read(2)? as u8;
         rows.push(ScoreRow {
             unit,
