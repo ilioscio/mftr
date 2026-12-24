@@ -322,15 +322,18 @@ fn closest(p: V3, t: &[V3; 3]) -> V3 {
 /// Push the outer item's vertices (`outer` meshes) clear of the inner item (`inner` meshes) of
 /// a dressed, unposed `model`: a vertex within `reach` of the inner surface, inside it or nearer
 /// than `LAYER_GAP` outside, goes out along the inner face's normal (22 §4.3). Only the pairs
-/// worn together, once, at forge.
-pub fn layer(model: &mut Model, inner: &[usize], outer: &[usize], reach: f32) {
+/// worn together, once, at forge. `apart`: the outer moves on its own over the inner (a steel
+/// guard on a shoulder), so what it covers at rest shows once the arm goes up, and stays.
+pub fn layer(model: &mut Model, inner: &[usize], outer: &[usize], reach: f32, apart: bool) {
     // The outer garment out past the inner; then what of the inner it covers goes, as the body
     // under a garment does (the inner's vertices poking through the middle of the outer's large
     // faces would show).
     clear(model, inner, outer, reach, 1.0);
     tuck(model, outer, inner);
-    hide_covered(model, inner, outer);
-    hide_flecks(model, inner, outer);
+    if !apart {
+        hide_covered(model, inner, outer);
+        hide_flecks(model, inner, outer);
+    }
 }
 
 /// Hide what still comes through an outer garment a little: the skin's or the inner's triangles with all three
@@ -355,6 +358,71 @@ pub fn hide_flecks(model: &mut Model, inner: &[usize], outer: &[usize]) {
                 .collect();
             let kept: Vec<u32> =
                 p.indices.chunks(3).filter(|t| !t.iter().all(|&i| gone[i as usize])).flatten().copied().collect();
+            p.triangles = kept.len() / 3;
+            p.indices = kept;
+        }
+    }
+}
+
+/// How large a patch of skin left under clothes may be to go (triangles), and how far its faces
+/// may look before they meet cloth (m): across an upper arm.
+const ISLAND: usize = 160;
+const ENCLOSED: f32 = 0.25;
+
+/// Hide the skin that clothes enclose without lying over it: an armpit's crease faces the arm, not
+/// the sleeve, so it isn't "covered", and comes through the cloth when the arm goes up. Only
+/// small patches cut off from all other skin, and only where three faces in four look at cloth (a
+/// bare elbow beside a clothed chest: up to 70%; an armpit's crease: 75 to 90%).
+pub fn hide_enclosed(model: &mut Model, body: &[usize], items: &[usize]) {
+    let grid = Grid::new(triangles(model, items, false), 0.04);
+    for &mi in body {
+        for p in model.meshes[mi].iter_mut() {
+            // Corners in the same place are one, whatever else differs between them.
+            let mut places = std::collections::HashMap::new();
+            let place: Vec<usize> = p
+                .positions
+                .iter()
+                .map(|v| {
+                    let n = places.len();
+                    *places.entry(v.map(|x| (x * 1e5).round() as i32)).or_insert(n)
+                })
+                .collect();
+            let mut up: Vec<usize> = (0..places.len()).collect();
+            fn top(up: &mut [usize], mut a: usize) -> usize {
+                while up[a] != a {
+                    up[a] = up[up[a]];
+                    a = up[a];
+                }
+                a
+            }
+            for t in p.indices.as_chunks::<3>().0 {
+                for i in [1, 2] {
+                    let (a, b) = (top(&mut up, place[t[0] as usize]), top(&mut up, place[t[i] as usize]));
+                    up[a] = b;
+                }
+            }
+            // Per patch: its size, and how many of its faces look at cloth.
+            let mut patches: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
+            for t in p.indices.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| p.positions[i as usize]);
+                let n = norm(cross(sub(b, a), sub(c, a)));
+                let patch = patches.entry(top(&mut up, place[t[0] as usize])).or_insert((0, 0));
+                patch.0 += 1;
+                if patch.0 <= ISLAND {
+                    let o = [0, 1, 2].map(|k| (a[k] + b[k] + c[k]) / 3.0 - n[k] * 0.002);
+                    patch.1 += usize::from(grid.hits(o, n, ENCLOSED, None));
+                }
+            }
+            let kept: Vec<u32> = p
+                .indices
+                .chunks(3)
+                .filter(|t| {
+                    let (size, seen) = patches[&top(&mut up, place[t[0] as usize])];
+                    size > ISLAND || seen * 4 < size * 3
+                })
+                .flatten()
+                .copied()
+                .collect();
             p.triangles = kept.len() / 3;
             p.indices = kept;
         }
@@ -924,6 +992,40 @@ mod tests {
         }
         let triangles = indices.len() / 3;
         Primitive { positions, indices, triangles, ..Primitive::default() }
+    }
+
+    #[test]
+    fn skin_that_clothes_enclose_goes_and_skin_in_an_opening_stays() {
+        // A patch of skin facing a sleeve's wall 10 cm off, from the wall's inside.
+        let mut wall = quad(0.1, 0.3);
+        wall.indices = vec![0, 2, 1, 0, 3, 2];
+        let mut m = Model::default();
+        m.meshes.push(vec![quad(0.0, 0.05)]);
+        m.meshes.push(vec![wall]);
+        hide_covered(&mut m, &[0], &[1]);
+        assert_eq!(m.meshes[0][0].triangles, 2, "the wall looks the other way: not covered");
+        hide_enclosed(&mut m, &[0], &[1]);
+        assert_eq!(m.meshes[0][0].triangles, 0, "enclosed");
+        // The same patch with nothing before it.
+        let mut m = Model::default();
+        m.meshes.push(vec![quad(0.0, 0.05)]);
+        m.meshes.push(vec![quad(-0.1, 0.3)]);
+        hide_enclosed(&mut m, &[0], &[1]);
+        assert_eq!(m.meshes[0][0].triangles, 2);
+    }
+
+    #[test]
+    fn what_a_guard_that_moves_apart_covers_stays() {
+        // A sleeve and a wider cuff over its middle.
+        let worn = |apart| {
+            let mut m = Model::default();
+            m.meshes.push(vec![tube(0.05, 0.0, 0.8)]);
+            m.meshes.push(vec![tube(0.07, 0.2, 0.6)]);
+            layer(&mut m, &[0], &[1], 0.05, apart);
+            m.meshes[0][0].triangles
+        };
+        assert!(worn(false) < tube(0.05, 0.0, 0.8).triangles, "a garment hides what's under it");
+        assert_eq!(worn(true), tube(0.05, 0.0, 0.8).triangles);
     }
 
     #[test]

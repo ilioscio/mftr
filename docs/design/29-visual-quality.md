@@ -173,6 +173,10 @@ what was done:
   rounded toe. The ranger's boots were the skin of the toes, blown up.
 - **What hangs together swings together.** A jacket's skirt under Rook's tabard takes the tabard's
   weights, and flecks of skin or lining up to 1.5 cm through a garment are hidden at the forge.
+- **A shoulder guard hides nothing under it.** It moves with the shoulder, not the sleeve, so the
+  cloth cut away under Shade's showed as a hole when his arm went up.
+- **Skin enclosed by clothes goes too.** An armpit's crease faces the arm, not the sleeve, so it
+  wasn't "covered", and came through a raised sleeve (`wardrobe::hide_enclosed`).
 - **Rook's tabard** is cut from straight panels, each on two chains, one over each leg, and ends
   above the knee.
 - **The edge light leaves the feet alone.** From eye height the top of a boot lies at a slant, and

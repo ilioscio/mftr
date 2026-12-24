@@ -516,6 +516,7 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
             model.nodes.iter().filter(|n| !n.name.starts_with("part.")).filter_map(|n| n.mesh).collect();
         wardrobe::hide_covered(model, &body, &covering);
         wardrobe::hide_flecks(model, &body, &covering);
+        wardrobe::hide_enclosed(model, &body, &covering);
     }
     // Hair and beards hide under headwear and masks (22 §7 item 5).
     let meshes_in = |model: &Model, slot: &str| -> Vec<usize> {
@@ -541,17 +542,18 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     for a in worn.iter().filter(|p| rank(p).is_some()) {
         for b in worn.iter().filter(|p| rank(p) > rank(a)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
-                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str())));
+                let apart = b.rigid && b.slot == "shoulders";
+                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str()), apart));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks) in pairs {
+    for (inner, outer, tucks, apart) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
-            wardrobe::layer(model, &[inner], &[outer], 0.05);
+            wardrobe::layer(model, &[inner], &[outer], 0.05, apart);
             wardrobe::follow(model, &[inner], &[outer], &swings);
         }
     }
