@@ -74,13 +74,7 @@ impl MftrPaint {
     /// crown, density and taper (`shade::Caster`). `control` is the ground control map, whose alpha
     /// says where the cliffs are; `sun` is the way the light travels.
     #[func]
-    fn shade_start(
-        size_m: Vector2,
-        casters: PackedFloat32Array,
-        control: Gd<Image>,
-        cliff_m: f32,
-        sun: Vector3,
-    ) {
+    fn shade_start(size_m: Vector2, casters: PackedFloat32Array, control: Gd<Image>, cliff_m: f32, sun: Vector3) {
         let list: Vec<Caster> = casters
             .as_slice()
             .as_chunks::<7>()

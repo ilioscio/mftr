@@ -328,7 +328,16 @@ fn leaves() -> Vec<u8> {
             for k in 0..7 {
                 let fan = k as f32 / 6.0 - 0.5;
                 let angle = std::f32::consts::PI + lean + fan * 1.9;
-                blade(&mut needles, x, y, rng.range(13.0, 24.0) * (1.1 - fan.abs()), angle, -fan * 0.7, 1.7, tone + rng.range(-0.06, 0.06));
+                blade(
+                    &mut needles,
+                    x,
+                    y,
+                    rng.range(13.0, 24.0) * (1.1 - fan.abs()),
+                    angle,
+                    -fan * 0.7,
+                    1.7,
+                    tone + rng.range(-0.06, 0.06),
+                );
             }
         }
     }
