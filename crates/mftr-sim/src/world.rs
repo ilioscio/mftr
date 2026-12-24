@@ -36,7 +36,9 @@ use crate::rng::Pcg32;
 use crate::time::{SUBTICKS, SUBTICKS_PER_SECOND, SimDuration, SimTime, SubTick, TICK_DT, Tick};
 use std::sync::Arc;
 
+mod aim;
 mod geo;
+pub use aim::{AimPiece, AimRole, AimShape};
 pub use geo::{DashMode, Impact, Sweep, wall_turn};
 
 #[cfg(test)]
@@ -1854,6 +1856,22 @@ struct Target {
     champion: Option<ChampionId>,
 }
 
+impl Target {
+    fn of(u: &Unit) -> Target {
+        Target {
+            id: u.id,
+            team: u.team,
+            pos: u.state.pos,
+            radius: u.gameplay_radius,
+            kind: u.seeming(),
+            range: u.attack.map_or(0.0, |a| a.range),
+            max_health: u.stats.max_health,
+            summon: u.summon.map(|s| (s.kind, s.owner)),
+            champion: u.champion,
+        }
+    }
+}
+
 /// Something that fired during phase 2, created in phase 3.
 #[derive(Clone)]
 enum Fired {
@@ -2646,21 +2664,7 @@ impl World {
             .filter(|u| u.collision_radius > 0.0 && u.state.alive() && u.state.dash.is_none() && !u.state.flying())
             .map(|u| (kin(u), u.kind, u.team, Obstacle { pos: u.state.pos, radius: u.collision_radius }))
             .collect();
-        let roster: Vec<Target> = units
-            .iter()
-            .filter(|u| u.targetable())
-            .map(|u| Target {
-                id: u.id,
-                team: u.team,
-                pos: u.state.pos,
-                radius: u.gameplay_radius,
-                kind: u.seeming(),
-                range: u.attack.map_or(0.0, |a| a.range),
-                max_health: u.stats.max_health,
-                summon: u.summon.map(|s| (s.kind, s.owner)),
-                champion: u.champion,
-            })
-            .collect();
+        let roster: Vec<Target> = units.iter().filter(|u| u.targetable()).map(Target::of).collect();
         let start_pos: Vec<(UnitId, Vec2)> = units.iter().map(|u| (u.id, u.state.pos)).collect();
         let mut fired: Vec<Fired> = Vec::new();
         for unit in units.iter_mut() {
