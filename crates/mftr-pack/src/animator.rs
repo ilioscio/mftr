@@ -106,6 +106,8 @@ pub struct Drive {
     pub dead: bool,
     /// Took a hit this frame: units with a `flinch` clip (minions, 10 §5.4) play it.
     pub hit: bool,
+    /// Stands ready while idle, as just after a fight: a form is on (25).
+    pub ready: bool,
     pub action: Option<Action>,
 }
 
@@ -499,7 +501,7 @@ impl Animator {
                 }
             }
         }
-        if d.action.is_some() {
+        if d.action.is_some() || d.ready {
             self.ready_left = READY_FOR;
         } else {
             self.ready_left = (self.ready_left - dt).max(0.0);

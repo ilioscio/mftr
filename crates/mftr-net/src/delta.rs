@@ -196,6 +196,9 @@ pub fn apply(base: Option<&RemoteUnit>, update: Option<&UnitUpdate>, ticks: u32)
             r.attack_variant,
         ) = flags(n);
     }
+    if u.mask & KIT != 0 {
+        r.kit = n.kit;
+    }
     r.id = n.id;
     Some(r)
 }
@@ -290,6 +293,17 @@ mod tests {
         assert_eq!(upd.mask, POS | MOTION | VITALS);
         assert_eq!(apply(Some(&base), Some(&upd), 3), Some(record));
         assert_eq!(record, now);
+    }
+
+    #[test]
+    fn what_a_kit_shows_comes_and_goes() {
+        let base = unit(1000.0, None);
+        let guarded = RemoteUnit { kit: KitView { guarding: true, rings: 2, ..Default::default() }, ..base };
+        for (from, to) in [(base, guarded), (guarded, base)] {
+            let upd = diff(Some(&from), &to, 1).0.unwrap();
+            assert_eq!(upd.mask, KIT);
+            assert_eq!(apply(Some(&from), Some(&upd), 1), Some(to));
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod ping;
 pub mod projectile;
 pub mod rng;
 pub mod shapes;
+pub mod shopping;
 pub mod strike;
 pub mod terrain;
 pub mod time;

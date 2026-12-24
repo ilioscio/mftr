@@ -10,6 +10,7 @@
 
 use godot::classes::ProjectSettings;
 use godot::prelude::*;
+use mftr_bots::{guide, shop::physical_share};
 use mftr_client::blind::{BlindPlan, BlindRating, BlindRecord, RoundStats, TSV_HEADER};
 use mftr_client::{ClientSession, Notice, OwnMissileDisplay, Phase, Side};
 use mftr_net::conditioner::{LinkProfile, SimLink};
@@ -17,6 +18,7 @@ use mftr_net::secure::{Fingerprint, Identity, KnownServers, SecureClient, Secure
 use mftr_sim::ability::{DamageKind, SLOTS, variant};
 use mftr_sim::augments;
 use mftr_sim::items::{self, INVENTORY};
+use mftr_sim::shopping;
 use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
 use std::net::UdpSocket;
 use std::time::Instant;
@@ -26,7 +28,7 @@ mod creator;
 mod itemtext;
 mod maps;
 mod model;
-mod noise;
+mod paint;
 mod particles;
 mod practice;
 mod release;
@@ -48,6 +50,8 @@ unsafe impl ExtensionLibrary for MftrExtension {
 pub struct MatchClient {
     base: Base<Node>,
     session: ClientSession,
+    /// The shop's tests and captures: gold and items to show instead of ours.
+    pretend: Option<mftr_sim::world::Progress>,
     socket: Option<UdpSocket>,
     /// The encrypted session on that socket.
     secure: Option<SecureClient>,
@@ -81,6 +85,22 @@ struct BlindSession {
 }
 
 impl MatchClient {
+    /// Our gold and inventory as the shop sees them: the latest predicted ones, or pretended
+    /// ones (`shop_pretend`).
+    fn purse(&self) -> Option<mftr_sim::world::Progress> {
+        self.pretend.or_else(|| self.session.own_state_now().map(|s| s.progress))
+    }
+
+    /// What decides whether the shop sells us an item, besides gold and slots.
+    fn shopper(&self) -> items::Shopper {
+        let p = self.purse();
+        items::Shopper {
+            wards: self.session.map().layout.wards,
+            claim: p.is_some_and(|p| p.spell_f == mftr_sim::ability::SPELL_CLAIM),
+            quest: p.map_or(0, |p| p.gear.quest),
+        }
+    }
+
     /// Every champion this client knows about, by unit: its own and the remote ones.
     fn champions_by_unit(&self) -> std::collections::BTreeMap<UnitId, ChampionId> {
         let mut out: std::collections::BTreeMap<UnitId, ChampionId> = self
@@ -112,6 +132,7 @@ impl INode for MatchClient {
         Self {
             base,
             session: ClientSession::new(),
+            pretend: None,
             socket: None,
             secure: None,
             identity: None,
@@ -697,13 +718,25 @@ impl MatchClient {
         }
     }
 
-    /// Buy an item by id (see `shop_catalog`).
+    /// Buy an item by id (see `shop_catalog`) for its `price` in `shop_prices`: parts that hold
+    /// something we own deeper in the recipe are bought on the way. Returns how many trades it
+    /// took, for undoing it as one.
     #[func]
-    fn buy(&mut self, item: i64) {
+    fn buy(&mut self, item: i64) -> i64 {
         let now = self.now();
-        if (1..256).contains(&item) && self.session.buy(item as u8, now).is_some() {
-            self.send_input(now);
+        let Some(p) = self.purse() else { return 0 };
+        if !(1..256).contains(&item) {
+            return 0;
         }
+        let mut trades = 0;
+        for step in shopping::purchases(item as u8, &p.items) {
+            if self.session.buy(step, now).is_none() {
+                break;
+            }
+            self.send_input(now);
+            trades += 1;
+        }
+        trades
     }
 
     /// Sell the item in inventory slot 0–5.
@@ -713,6 +746,31 @@ impl MatchClient {
         if (0..INVENTORY as i64).contains(&slot) && self.session.sell(slot as u8, now).is_some() {
             self.send_input(now);
         }
+    }
+
+    /// For the shop's tests and captures: show it with these items (ids) and this gold instead of
+    /// ours. Nothing is sent to the server.
+    #[func]
+    fn shop_pretend(&mut self, items: PackedInt32Array, gold: i64) {
+        let mut p = self.session.rules().progress();
+        for (slot, id) in p.items.iter_mut().zip(items.as_slice()) {
+            *slot = (*id).clamp(0, 255) as u8;
+        }
+        p.gold = gold as f32;
+        self.pretend = Some(p);
+    }
+
+    /// The gold selling inventory slot 0–5 gives now.
+    #[func]
+    fn sell_value(&self, slot: i64) -> i64 {
+        let Some(p) = self.purse() else { return 0 };
+        let Some(it) = p.items.get(slot.max(0) as usize).and_then(|id| items::item(*id)) else { return 0 };
+        let n = if items::sold_by_charge(it.id) && items::stackable(it.id).is_some_and(|(_, refills)| !refills) {
+            p.charges[slot as usize].max(1) as f32
+        } else {
+            1.0
+        };
+        (it.cost * n * items::SELL_REFUND) as i64
     }
 
     /// Swap inventory slots `a` and `b` (0–5): an item dragged on the bar.
@@ -729,33 +787,31 @@ impl MatchClient {
         }
     }
 
-    /// Every item: `{ id, name, cost, price (with owned components), tier, stats (text),
-    /// recipe (ids), affordable, owned }`, in catalog order.
+    /// Every item sold on this map, in catalog order: `{ id, name, cost, tier, group, class
+    /// (legendaries), stats (text), lines, tags (the shop's filters), recipe (ids), into (ids),
+    /// buyable, consumable, placeable, active… }`. Fixed for the match; what changes with our
+    /// gold and inventory is in `shop_prices` and `build_tree`.
     #[func]
     fn shop_catalog(&self) -> VarArray {
         let mut out = VarArray::new();
-        let p = self.session.own_state_now().map(|s| s.progress);
-        let wards = self.session.map().layout.wards;
+        let shopper = self.shopper();
         let jungle = !self.session.map().layout.camps.is_empty();
-        for it in items::CATALOG.iter() {
-            // Control wards and the support quest only where wards are allowed; hatchlings
-            // where there's a jungle.
-            if (items::placeable(it.id) || it.tier == items::Tier::Support) && !wards
-                || it.tier == items::Tier::Jungle && !jungle
-            {
-                continue;
-            }
-            let inv = p.map_or([0; INVENTORY], |p| p.items);
-            let price = items::price(it.id, &inv).map_or(it.cost, |(c, _)| c);
+        // Control wards and the support quest only where wards are allowed; hatchlings where
+        // there's a jungle.
+        let sold = |it: &items::Item| {
+            !((items::placeable(it.id) || it.tier == items::Tier::Support) && !shopper.wards
+                || it.tier == items::Tier::Jungle && !jungle)
+        };
+        for it in items::CATALOG.iter().filter(|it| sold(it)) {
             let mut d = VarDictionary::new();
             d.set("id", it.id as i64);
             d.set("name", it.name);
             d.set("cost", it.cost as i64);
-            d.set("price", price as i64);
             // The shop's column (18 §2): 0 starter, 1 component, 2 epic, 3 legendary, 4 boots,
             // 5 consumable, 6 support, 7 jungle.
             d.set("tier", it.tier.index() as i64);
             d.set("group", it.tier.name());
+            d.set("class", items::class_of(it.id).unwrap_or(""));
             d.set("stats", item_text(it).as_str());
             d.set("buyable", it.id != items::PILGRIMS_ASTROLABE);
             // The active: its name, whether it's aimed at the cursor, its cooldown.
@@ -764,20 +820,135 @@ impl MatchClient {
                 d.set("aimed", it.active.aimed());
                 d.set("active_cooldown", it.active.cooldown().map_or(0.0, |c| c.0 as f64 / 1920.0));
             }
-            let mut recipe = VarArray::new();
-            for r in it.recipe {
-                recipe.push(&(*r as i64).to_variant());
-            }
-            d.set("recipe", &recipe);
+            let ids = |ids: &mut dyn Iterator<Item = u8>| ids.map(|i| i as i32).collect::<PackedInt32Array>();
+            d.set("recipe", &ids(&mut it.recipe.iter().copied()));
+            d.set(
+                "into",
+                &ids(&mut items::CATALOG.iter().filter(|o| sold(o) && o.recipe.contains(&it.id)).map(|o| o.id)),
+            );
+            d.set("tags", &itemtext::tags(it).into_iter().map(GString::from).collect::<PackedStringArray>());
             d.set("consumable", items::stackable(it.id).is_some());
             // Used at the cursor (wards, aimed actives).
             d.set("placeable", items::aimed(it.id));
             d.set("lines", &item_lines(it));
-            d.set("affordable", p.is_some_and(|p| p.gold >= price));
-            d.set("owned", inv.contains(&it.id));
             out.push(&d.to_variant());
         }
         out
+    }
+
+    /// What each item costs us now: item id → `[price, blocked]`. The price is what's still to
+    /// pay with every part we hold, at any depth; `blocked` says why it can't be bought, gold
+    /// aside ("" when it can).
+    #[func]
+    fn shop_prices(&self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let p = self.purse();
+        let shopper = self.shopper();
+        for it in items::CATALOG.iter() {
+            let (price, blocked) = p.map_or((it.cost, ""), |p| {
+                (
+                    shopping::remaining(it.id, &p.items),
+                    shopping::blocked(it.id, &p.items, &p.charges, shopper).unwrap_or(""),
+                )
+            });
+            let mut row = VarArray::new();
+            row.push(&(price as i64).to_variant());
+            row.push(&blocked.to_variant());
+            out.set(it.id as i64, &row);
+        }
+        out
+    }
+
+    /// Item `id`'s recipe tree against our inventory, breadth first: `{ id, parent (index, -1),
+    /// depth, owned, covered (under an owned part: not needed), price (still to pay) }`.
+    #[func]
+    fn build_tree(&self, id: i64) -> VarArray {
+        let mut out = VarArray::new();
+        let inv = self.purse().map_or([0; INVENTORY], |p| p.items);
+        for n in shopping::tree(id.clamp(0, 255) as u8, &inv) {
+            let mut d = VarDictionary::new();
+            d.set("id", n.id as i64);
+            d.set("parent", n.parent.map_or(-1, |p| p as i64));
+            d.set("depth", n.depth as i64);
+            d.set("owned", n.owned);
+            d.set("covered", n.covered);
+            d.set("price", shopping::remaining(n.id, &inv) as i64);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// The dearest step toward item `goal` that our gold pays for right now: `{ id, price }`,
+    /// empty when there's none.
+    #[func]
+    fn next_part(&self, goal: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(p) = self.purse()
+            && let Some((id, price)) =
+                shopping::next_part(goal.clamp(0, 255) as u8, &p.items, &p.charges, p.gold, self.shopper())
+        {
+            d.set("id", id as i64);
+            d.set("price", price as i64);
+        }
+        d
+    }
+
+    /// The play styles builds are recommended for: `{ name, about }`, the balanced one first.
+    #[func]
+    fn build_styles(&self) -> VarArray {
+        let mut out = VarArray::new();
+        for (_, name, about) in guide::STYLES {
+            let mut d = VarDictionary::new();
+            d.set("name", name);
+            d.set("about", about);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// The build recommended to our champion for play style `style` (an index in
+    /// `build_styles`), the one the bots buy (18 §9.1), against the enemies on the scoreboard:
+    /// `{ champion, class, starters, core, finish, situational }`, each a list of
+    /// `{ id, why }`. Only items sold on this map. Empty before we have a champion.
+    #[func]
+    fn recommended_build(&self, style: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if self.purse().is_none() {
+            return d;
+        }
+        let champion = self.session.champion();
+        let mine = self.session.team();
+        let enemies: Vec<ChampionId> = self
+            .session
+            .scoreboard()
+            .map(|b| b.rows.iter().filter(|r| r.team != mine).map(|r| r.champion).collect())
+            .unwrap_or_default();
+        let (kind, ..) = guide::STYLES[style.clamp(0, guide::STYLES.len() as i64 - 1) as usize];
+        let g = guide::guide(champion, kind, physical_share(enemies.into_iter()), None);
+        let wards = self.session.map().layout.wards;
+        let jungle = !self.session.map().layout.camps.is_empty();
+        let list = |ids: &[(u8, &str)]| {
+            let mut out = VarArray::new();
+            for (id, why) in ids {
+                let tier = items::item(*id).map(|i| i.tier);
+                if tier == Some(items::Tier::Support) && !wards || tier == Some(items::Tier::Jungle) && !jungle {
+                    continue;
+                }
+                let mut d = VarDictionary::new();
+                d.set("id", *id as i64);
+                d.set("why", *why);
+                out.push(&d.to_variant());
+            }
+            out
+        };
+        let whole = |ids: &[u8]| ids.iter().map(|id| (*id, guide::when(*id))).collect::<Vec<_>>();
+        d.set("champion", champion.def().name);
+        d.set("class", champion.def().class.name());
+        d.set("starters", &list(&g.starters));
+        d.set("core", &list(&whole(&g.core)));
+        d.set("finish", &list(&whole(&g.finish)));
+        d.set("situational", &list(&g.situational));
+        d
     }
 
     /// Every item, whatever the map (icon sheets, the item list): `{ id, name, tier, group,
@@ -1647,6 +1818,7 @@ impl MatchClient {
             let (action, phase, prog) = if let Some(c) = s.cast {
                 d.set("anim_slot", c.slot as i64);
                 d.set("anim_stage", c.variant as i64);
+                d.set("windup_action", variant::action(c.slot, c.variant));
                 ("cast", "windup", progress(c.fire_at, windup_of(c.slot, c.variant)))
             } else if let Some(w) = s.attack {
                 ("attack", "windup", progress(w.fire_at, attack.windup()))
@@ -2450,6 +2622,7 @@ impl MatchClient {
             .map(|a| a.name)
             .next();
         d.set("form_name", form.unwrap_or("Form"));
+        d.set("formed", k.formed(t));
         d.set("form_len", k.form.duration.0 as f32 / 1920.0);
         d.set("bank", k.bank);
         d.set("stored", k.stored);

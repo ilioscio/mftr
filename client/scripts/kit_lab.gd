@@ -14,7 +14,7 @@ var main
 var steps := []
 var out := ""
 var _film := []                          # [pictures left, every, next]
-var _n := 0
+var _pictures: Array[Image] = []       # written at the end: saving one takes longer than a frame
 
 
 func setup(m, script: String, dir: String) -> void:
@@ -38,7 +38,10 @@ func _process(_delta: float) -> void:
 		_save()
 		_film = [_film[0] - 1, _film[1], _film[2] + _film[1]] if _film[0] > 1 else []
 	if steps.is_empty() and _film.is_empty():
-		print("MFTR: kit lab done, %d pictures" % _n)
+		set_process(false)
+		for i in _pictures.size():
+			_pictures[i].save_png("%s/%03d.png" % [out, i])
+		print("MFTR: kit lab done, %d pictures" % _pictures.size())
 		get_tree().quit()
 
 
@@ -79,5 +82,4 @@ func _do(s: Dictionary) -> void:
 
 
 func _save() -> void:
-	main.get_viewport().get_texture().get_image().save_png("%s/%03d.png" % [out, _n])
-	_n += 1
+	_pictures.append(main.get_viewport().get_texture().get_image())

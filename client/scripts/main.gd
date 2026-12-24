@@ -159,6 +159,7 @@ func _ready() -> void:
 	add_child(sfx)
 	client = MatchClient.new()
 	add_child(client)
+	_build_shop()
 	# The champions forged from their recipes take seconds each: start them all now, on
 	# worker threads, kept in the player's data folder between launches (D78). When any has to
 	# be built (after an update), a screen covers the menu until they're done.
@@ -296,7 +297,10 @@ func _ready() -> void:
 			_dump_item_icons(args[i + 1])
 			return
 		elif args[i] == "--shop-pick" and i + 1 < args.size():
-			_shop_pick = int(args[i + 1])
+			_shot_shop_pick = int(args[i + 1])
+			i += 1
+		elif args[i] == "--shop-pretend" and i + 1 < args.size():
+			_shot_shop_pretend = args[i + 1]
 			i += 1
 		elif args[i] == "--shot-settings" and i + 1 < args.size():
 			_shot_settings = int(args[i + 1])
@@ -869,7 +873,6 @@ func _connect(address: String) -> void:
 ## casts an area and a skillshot, issues one move order, saves a screenshot and quits.
 var _shot_path := ""
 var perf_report = null                  # `--perf-report SECONDS` (perf_report.gd)
-var world_noise: ImageTexture            # the `world_noise` shader global (kept: the global holds its RID)
 var _shot_timer := 0.0
 var _shot_moved := false
 var _shot_at := 1.05                     # `--shot-at <seconds>` after joining
@@ -877,6 +880,8 @@ var _shot_seq := 0                        # `--shot-seq <frames>`: that many fra
 var _shot_trust := false                  # `--shot-trust`: press "Trust the new key" when it shows
 var _shot_seq_i := 0
 var _shot_shop := false                  # `--shot-shop`: buy from the fountain, show the shop
+var _shot_shop_pretend := ""             # `--shop-pretend GOLD[:ID,ID…]`: …with this gold and inventory
+var _shot_shop_pick := 0                 # `--shop-pick ID[,TAB]`: …with this item chosen
 var _shot_lobby := false                 # `--shot-lobby`: reroll in champion select, capture it
 var _bring_path := ""                     # `--bring FILE`: bring it to champion select (D83)
 var _bring_sent := false
@@ -1009,11 +1014,21 @@ func _update_shot(delta: float) -> void:
 		if _shot_claim:
 			client.choose_spell(1)
 		if _shot_shop:
-			for item in [7, 1, 3]:  # Boots, Long Knife, Vital Crystal from the fountain
+			if _shot_shop_pretend != "":
+				var parts := _shot_shop_pretend.split(":")
+				var ids := PackedInt32Array()
+				for id in (parts[1].split(",") if parts.size() > 1 else PackedStringArray()):
+					ids.append(int(id))
+				client.shop_pretend(ids, int(parts[0]))
+				shop.pretend = {"gold": int(parts[0]), "items": Array(ids), "charges": [], "can_undo": true}
+			for item in ([] if _shot_shop_pretend != "" else [7, 1, 3]):  # Boots, Long Knife, Vital Crystal
 				client.buy(item)
 				if shopkeepers != null:
 					shopkeepers.purchase()
 			_toggle_shop()
+			if _shot_shop_pick != 0:
+				shop.choose(_shot_shop_pick)
+				shop._open_tab(1)
 		client.cast(1, own + inward * 700.0 + side * 200.0)
 		_shot_moved = true
 	elif _shot_moved and _shot_timer > 1.4 and _shot_timer - delta <= 1.4:
@@ -1101,11 +1116,7 @@ func _update_shot(delta: float) -> void:
 
 
 func _build_world() -> void:
-	# The world's noise (05 §2, D81), which the ground and cliffs build their materials from.
-	var t0 := Time.get_ticks_msec()
-	world_noise = ImageTexture.create_from_image(MftrNoise.world_image())
-	RenderingServer.global_shader_parameter_set("world_noise", world_noise.get_rid())
-	print("MFTR: world noise baked in %d ms" % (Time.get_ticks_msec() - t0))
+	MapView.paint_world()
 	# Light (05 §5): a warm late-afternoon sun with soft shadows, a cool sky fill so shade reads
 	# blue rather than grey, a filmic tonemap, bloom on what glows (crystals, braziers,
 	# missiles), a light haze with depth, and a gentle grade.
@@ -1306,6 +1317,8 @@ func _apply_graphics() -> void:
 	_apply_shadows()
 	RenderingServer.global_shader_parameter_set("world_detail", WORLD_DETAIL_LEVELS[settings.world_detail])
 	weather.set_detail(settings.world_detail)
+	if has_node("MapView"):
+		get_node("MapView").bend_grass = settings.world_detail != "low"
 	world_env.glow_enabled = settings.bloom
 	if atmosphere != null:
 		atmosphere.set_enabled(settings.atmosphere, settings.atmosphere)
@@ -1327,6 +1340,8 @@ const SHADOW_LEVELS := {
 func _apply_shadows() -> void:
 	var level: Array = SHADOW_LEVELS.get(settings.shadow_quality, [])
 	sun.shadow_enabled = not level.is_empty()
+	# Without shadows, the still world's baked ones stand in (15 §7).
+	RenderingServer.global_shader_parameter_set("baked_sun", 1.0 if level.is_empty() else 0.0)
 	if level.is_empty():
 		return
 	RenderingServer.directional_shadow_atlas_set_size(level[0], true)
@@ -1626,6 +1641,7 @@ func _attach_model(body: MeshInstance3D, team: Color, champion: String, pack: Mf
 		m.set_shader_parameter("team_accent", team)
 		m.set_shader_parameter("identity", CHAMPION_COLORS.get(champion, Color(0.5, 0.5, 0.5)))
 		m.set_shader_parameter("identity_mix", 0.6 if template else 0.0)
+		m.set_shader_parameter("body_height", _body_height(source))
 		# A champion made in the creator: its brush strokes and decals (CR5b).
 		var paint: ImageTexture = source.surface_paint(i)
 		if paint != null:
@@ -1645,6 +1661,17 @@ func _attach_model(body: MeshInstance3D, team: Color, champion: String, pack: Mf
 		"life": _face_life(model.get_node("Skeleton")),
 		"springs": springs,
 	})
+
+
+## How tall a model stands (m), for the painted fall of light down it (29 W4).
+var _body_heights := {}
+func _body_height(source: MftrModel) -> float:
+	if not _body_heights.has(source):
+		var node: Node3D = source.instantiate()
+		var mesh: MeshInstance3D = node.get_node("Skeleton/Mesh")
+		_body_heights[source] = clampf(mesh.mesh.get_aabb().end.y, 0.4, 2.6)
+		node.free()
+	return _body_heights[source]
 
 
 ## A forged champion's eyes look about and blink (22 §2.4); null for a model without eye bones.
@@ -1681,7 +1708,14 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	if dead != bool(body.get_meta("was_dead", false)):
 		body.set_meta("was_dead", dead)
 		_sfx_play(info.get("champion", ""), ["unit.death" if dead else "unit.respawn"], body.global_position)
+	# The step into a blow (25 §4.5) moves like a dash but belongs to the blow's clip.
 	var dashing: bool = info.get("dashing", false)
+	if not dashing:
+		body.set_meta("stepping", false)
+	elif not body.get_meta("was_dashing", false) and client.action_info(info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
+		body.set_meta("stepping", true)
+	dashing = dashing and not body.get_meta("stepping", false)
+	info["dashing"] = dashing
 	if dashing != bool(body.get_meta("was_dashing", false)):
 		body.set_meta("was_dashing", dashing)
 		var champ: String = info.get("champion", "")
@@ -1728,7 +1762,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
-			_vfx_play(champ, e.substr(5), "beat", p)
+			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
 		elif e.begins_with("fire:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
@@ -1761,7 +1795,7 @@ func _note_dash(body: Node3D, champion: String, slot: int) -> bool:
 var _action_info := {}
 
 
-func _fire_effects(champion: String, action: String, at: Vector3, yaw: float) -> void:
+func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, phase := "fire") -> void:
 	if champion == "":
 		return
 	var key := champion + "/" + action
@@ -1772,11 +1806,15 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float) ->
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
 	match info.get("shape", ""):
 		"nova":
-			_vfx_play(champion, action, "fire", ground, Vector3.ZERO, float(info.radius))
-		"melee", "line", "area", "strike", "wall", "tunnel":
-			_vfx_play(champion, action, "fire", ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
+			_vfx_play(champion, action, phase, ground, Vector3.ZERO, float(info.radius))
+		"strike":
+			# Under the weapon: a circle's middle, a ram's far end, around the body for a sweep.
+			var out := clampf(float(info.reach) - float(info.radius), 0.0, 1.9)
+			_vfx_play(champion, action, phase, ground + fwd * out + Vector3(0, 0.1, 0), fwd)
+		"melee", "line", "area", "wall", "tunnel":
+			_vfx_play(champion, action, phase, ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
 		_:
-			_vfx_play(champion, action, "fire", ground + Vector3(0, 1.3, 0), Vector3.UP)
+			_vfx_play(champion, action, phase, ground + Vector3(0, 1.3, 0), Vector3.UP)
 
 
 ## The effects for a champion's `<action>.<phase>`: its own, its own `*.<phase>`, then the
@@ -1964,7 +2002,7 @@ func _make_shield_bubble() -> MeshInstance3D:
 	sphere.radius = 0.8
 	sphere.height = 1.9
 	bubble.mesh = sphere
-	bubble.material_override = _unshaded(Color(0.95, 0.95, 1.0), 0.22)
+	bubble.material_override = Glows.bubble_material(Color(0.9, 0.94, 1.0))
 	bubble.visible = false
 	return bubble
 
@@ -1992,8 +2030,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Esc closes what's open, innermost first: settings, the shop, then the pause menu.
 		if settings_panel != null and settings_panel.visible:
 			settings_panel.close()
-		elif shop_panel != null and shop_panel.visible:
-			_toggle_shop()
+		elif shop.visible:
+			shop.escape()
 		elif inspect_panel != null:
 			_close_inspect()
 		elif menu_panel == null:
@@ -2022,6 +2060,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE:
 		cam.drag(event.is_pressed(), (event as InputEventMouseButton).position)
+		return
+	if event is InputEventMouseButton and event.is_pressed() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
+		# The quick-buy strip: buys the goal's next part, or opens the shop where that can't be done.
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			if client.can_shop():
+				shop.quick_buy()
+			else:
+				_toggle_shop()
 		return
 	if blind_panel != null and blind_panel.visible:
 		return  # rating between rounds: the game ignores input
@@ -2073,7 +2119,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var s = shopkeepers.shop_at(hit) if hit != null else null
 		if s != null and _pick_unit(_cursor_ground()) < 0:
 			if s.ally and not client.is_spectator():
-				if shop_panel == null or not shop_panel.visible:
+				if not shop.visible:
 					_toggle_shop()
 			else:
 				notices.append({ "text": shopkeepers.banter(s), "age": 0.0 })
@@ -2135,6 +2181,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		client.set_collision_proxies(proxies_enabled)
 	elif event.is_action_pressed("toggle_shop") and not client.is_spectator():
 		_toggle_shop()
+	elif event.is_action_pressed("quick_buy", false, true) and not client.is_spectator():
+		shop.quick_buy()
 	elif event.is_action_pressed("spectate_next") and client.is_spectator():
 		_spectate_next()
 	elif event.is_action_pressed("toggle_net_graph") and not blind_enabled:
@@ -2198,8 +2246,8 @@ func _process(delta: float) -> void:
 	own_status = client.own_status() if playing else {}
 	if playing and shopkeepers != null:
 		shopkeepers.update(delta, Callable(client, "scoreboard"), own_body.position if own_body != null else null,
-			shop_panel != null and shop_panel.visible)
-	_update_shop(delta)
+			shop.visible)
+	shop.update(delta, own_status)
 	_update_lobby(delta, phase)
 	_update_loading(delta)
 	_update_anvil(playing)
@@ -2306,7 +2354,7 @@ func _update_camera(delta: float, dead: bool) -> void:
 	if _was_dead and not dead:
 		cam.center(client.own_position())  # back from the dead: look at the champion
 	_was_dead = dead
-	var free := menu_panel == null and (pause_panel == null or not pause_panel.visible) and (settings_panel == null or not settings_panel.visible) and loading_panel == null
+	var free: bool = menu_panel == null and (pause_panel == null or not pause_panel.visible) and (settings_panel == null or not settings_panel.visible) and loading_panel == null and not shop.typing()
 	if _shot_path != "":
 		# Scripted captures follow the champion, or look where `--look` says.
 		cam.center(client.own_position() if _shot_look == null else _shot_look)
@@ -2473,6 +2521,8 @@ func _update_remotes(delta: float) -> void:
 			if info.get("shape", "") == "beam":
 				aim_len = float(info.reach)
 				aim_width = float(info.radius) * 2.0
+			elif info.get("shape", "") == "strike":
+				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
 		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
 		var encased: bool = u.get("encased", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))
@@ -3117,7 +3167,7 @@ func _make_protected_dome(radius_m: float, lift: float) -> MeshInstance3D:
 	sphere.height = radius_m * 2.0
 	dome.mesh = sphere
 	dome.position = Vector3(0, lift - 1.2, 0)
-	dome.material_override = _unshaded(Color(0.85, 0.9, 1.0), 0.12)
+	dome.material_override = Glows.bubble_material(Color(0.85, 0.9, 1.0), 0.5)
 	dome.visible = false
 	return dome
 
@@ -3336,16 +3386,7 @@ func _make_missile(side: String, radius_u: float, hard_cc: bool, champion := "",
 	body.material_override = m
 	body.position = Vector3(0, 0.08, 0)
 	root.add_child(body)
-	var impact := MeshInstance3D.new()
-	impact.name = "Impact"
-	var sphere := SphereMesh.new()
-	sphere.radius = radius_u * 2.4 * UNITS_TO_METERS
-	sphere.height = radius_u * 4.8 * UNITS_TO_METERS
-	impact.mesh = sphere
-	impact.position = Vector3(0, 0.25, 0)
-	impact.material_override = _unshaded(Color(1.0, 0.95, 0.7), 0.8)
-	impact.visible = false
-	root.add_child(impact)
+	root.set_meta("flash", [style.get("color", color), style.get("core", color.lightened(0.7)), radius_u * 5.0 * UNITS_TO_METERS])
 	return root
 
 
@@ -3402,9 +3443,12 @@ func _update_missiles() -> void:
 				arm.visible = true
 				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
 		node.get_node("Body").visible = not m.impact
-		node.get_node("Impact").visible = m.impact
+		if m.impact and node.has_meta("flash"):
+			var f: Array = node.get_meta("flash")
+			node.remove_meta("flash")
+			Glows.flash(self, world + Vector3(0, 0.6, 0), f[0], f[1], clampf(f[2], 1.1, 3.5))
 		for c in node.get_children():
-			if c.name != "Body" and c.name != "Impact" and c.name != "Arm" and c.name != "Grab":
+			if c.name != "Body" and c.name != "Arm" and c.name != "Grab":
 				c.visible = not m.impact
 		if m.impact and node.has_meta("vfx") and not node.has_meta("impacted"):
 			node.set_meta("impacted", true)
@@ -3646,7 +3690,7 @@ func _update_areas() -> void:
 		node.position = center
 		var mat: ShaderMaterial = node.material_override
 		mat.set_shader_parameter("progress", a.progress)
-		mat.set_shader_parameter("detonated", 1.0 if a.detonated else 0.0)
+		mat.set_shader_parameter("detonated", 0.0 if not a.detonated else 1.0 if _effects(champ, action, "detonate").is_empty() else 0.35)
 	for key in area_nodes.keys():
 		if not seen.has(key):
 			area_nodes[key].queue_free()
@@ -3737,12 +3781,7 @@ func _update_bolts() -> void:
 		var key: int = b.key
 		seen[key] = true
 		if not bolt_nodes.has(key):
-			var node := MeshInstance3D.new()
-			var sphere := SphereMesh.new()
-			sphere.radius = 0.09
-			sphere.height = 0.18
-			node.mesh = sphere
-			node.material_override = _unshaded(_side_color(b.side).lightened(0.4))
+			var node := Glows.bolt(_side_color(b.side), 0.3)
 			add_child(node)
 			bolt_nodes[key] = node
 			var champ: String = b.get("champion", "")
@@ -3755,7 +3794,7 @@ func _update_bolts() -> void:
 					vfx.decorate(node, e, 0.09, 0.0)
 					# The bolt itself in the champion's color (14 §4.4).
 					var ramp: PackedColorArray = e.ramp
-					node.material_override = _unshaded(ramp[0])
+					node.material_override = Glows.bolt_material(ramp[0])
 				node.set_meta("vfx", champ)
 		var bolt: Node3D = bolt_nodes[key]
 		bolt.position = Vector3(b.pos.x * UNITS_TO_METERS, 1.0, b.pos.y * UNITS_TO_METERS)
@@ -3765,6 +3804,9 @@ func _update_bolts() -> void:
 			var bolt: Node3D = bolt_nodes[key]
 			if bolt.has_meta("vfx"):
 				_vfx_play(bolt.get_meta("vfx"), "attack", "impact", bolt.position, Vector3.ZERO, 0.0, "atkhit%d" % key)
+			else:
+				var hue: Color = bolt.material_override.get_shader_parameter("color")
+				Glows.flash(self, bolt.position, hue, hue.lightened(0.75), 0.6)
 			bolt.queue_free()
 			bolt_nodes.erase(key)
 
@@ -4415,6 +4457,8 @@ func _draw_bottom_hud(font: Font) -> void:
 	# Items in two rows of three, gold beneath; the held augments above.
 	if ranked and own_status.has("items"):
 		_draw_inventory(font, Vector2(x, y0 + pad), k)
+		# Above the held augments' row, when there is one.
+		shop.draw_strip(overlay, _bar_rect, 36.0 * k if not own_status.get("augments", []).is_empty() else 0.0, k, font)
 
 
 ## A unit's lagging health for the bar's damage chip: it holds, then drains toward the health.
@@ -4592,6 +4636,10 @@ func _update_ability_tip() -> void:
 			else:
 				ability_tip.show_custom("tab:aug:%s" % data.name, func(t: RichTextLabel): _augment_tooltip(t, data), rect, overlay.size)
 			return
+	if shop.visible and shop.hovered != null and not shop.hovered.item.is_empty():
+		var data: Dictionary = shop.hovered.item
+		ability_tip.show_custom("shop:item:%d" % data.id, func(t: RichTextLabel): _item_tooltip(t, data, 0, ""), shop.hovered.get_global_rect(), overlay.size)
+		return
 	if slot < 0 and not own_status.is_empty() and overlay.visible and _item_drag < 0:
 		var m := overlay.get_local_mouse_position()
 		for i in _item_boxes.size():
@@ -5737,14 +5785,7 @@ func _blink_marks(from: Vector3, to: Vector3) -> void:
 	origin.material_override = _unshaded(Color(1.0, 0.85, 0.35), 0.9)
 	origin.position = Vector3(from.x, 0.05, from.z)
 	_add_fx(origin, 1.5, 0.0)
-	var burst := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.4
-	sphere.height = 0.8
-	burst.mesh = sphere
-	burst.material_override = _unshaded(Color(1.0, 0.95, 0.75), 0.8)
-	burst.position = Vector3(to.x, 0.6, to.z)
-	_add_fx(burst, 0.3, 2.5)
+	Glows.flash(self, Vector3(to.x, 0.8, to.z), Color(1.0, 0.82, 0.35), Color(1.0, 0.97, 0.85), 2.4)
 
 
 func _update_fx(delta: float) -> void:
@@ -5762,478 +5803,36 @@ func _update_fx(delta: float) -> void:
 	fx = fx.filter(func(f): return f.age < f.life)
 
 
-## ---- Shop (01 §11) ------------------------------------------------------------------------------
-## Opens with G anywhere; buying and selling only work while dead or in the own fountain (the
-## sim decides, the panel just greys things out). Laid out like the reference game's: the items
-## by tier on the left (click to look, right-click or double-click to buy); on the right the
-## chosen item, its build path (the tree of components, the ones we own marked) and what it
-## builds into, with Buy at our price (owned components are used and discounted). Click an
-## inventory slot to sell it for 70%. Undo works until you leave.
+## ---- Shop (01 §11, 18 §8.1) ---------------------------------------------------------------------
+## The window is shop.gd's; here are its hooks: opening it, the item under the mouse, the HUD's
+## quick-buy strip.
 
+const Glows := preload("res://scripts/glows.gd")
 const ItemIcons := preload("res://scripts/item_icons.gd")
-const SHOP_NODE := 52.0                  # a build-path node, px
-const SHOP_GAP := Vector2(10, 26)        # between build-path nodes
 
-var shop_panel: PanelContainer
-var shop_title: Label
-var shop_anvil: Button
-var shop_spell: Button
-var shop_trinket: Button
+var shop                                 # shop.gd's window
 var _trinket_box := Rect2()
-var shop_inventory: HBoxContainer
-var shop_stats: Label
-var shop_undo: Button
-var shop_buttons := {}                  # item id -> Button
-var shop_slot_buttons := []
 var item_names := {}                    # item id -> name
-var _shop_refresh := 0.0
-var _catalog := {}                      # item id -> catalog entry (latest)
-var _shop_pick := 0                     # the item shown on the right
-var _shop_detail_sig := ""
-var _shop_detail: VBoxContainer
-var _shop_tree: Control
-var _shop_tree_nodes := []              # [{ id, pos, parent, owned }]
-var _shop_buy: Button
-
-
-func _toggle_shop() -> void:
-	if shop_panel == null:
-		_build_shop()
-	shop_panel.visible = not shop_panel.visible
-	_shop_refresh = 0.0
-	if shop_panel.visible:
-		Windows.place(shop_panel, "shop", settings, Vector2(16, 64), overlay.size)
+var _catalog := {}                      # item id -> catalog entry
 
 
 func _build_shop() -> void:
 	ItemIcons.art_root = _art_root()
-	shop_panel = PanelContainer.new()
-	shop_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	shop_panel.position = Vector2(16, 64)
-	shop_panel.custom_minimum_size = Vector2(1180, 0)
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 14)
-	shop_panel.add_child(margin)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	margin.add_child(v)
-	var top := HBoxContainer.new()
-	v.add_child(top)
-	shop_title = Label.new()
-	shop_title.theme_type_variation = "TitleLabel"
-	shop_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(shop_title)
-	# Mayhem: a Stat Anvil, for late gold.
-	shop_anvil = Button.new()
-	shop_anvil.focus_mode = Control.FOCUS_NONE
-	shop_anvil.theme_type_variation = "PrimaryButton"
-	shop_anvil.pressed.connect(func(): client.buy_anvil(); _shop_refresh = 0.0)
-	top.add_child(shop_anvil)
-	# On a map with a jungle: Barrier or Claim in F.
-	shop_spell = Button.new()
-	shop_spell.focus_mode = Control.FOCUS_NONE
-	shop_spell.pressed.connect(func():
-		client.choose_spell(0 if own_status.get("spell_f", 0) == 1 else 1)
-		_shop_refresh = 0.0)
-	top.add_child(shop_spell)
-	# On a map with wards: the Warding Totem or the Sweeping Lens.
-	shop_trinket = Button.new()
-	shop_trinket.focus_mode = Control.FOCUS_NONE
-	shop_trinket.pressed.connect(func():
-		client.choose_trinket(0 if own_status.get("trinket", 0) == 1 else 1)
-		_shop_refresh = 0.0)
-	top.add_child(shop_trinket)
-	Windows.make_movable(shop_panel, "shop", settings)
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
-	v.add_child(body)
-
-	# The items, by tier (18 §2): starters and consumables, components, epics, legendaries (in
-	# the catalog's order: fighters, assassins, marksmen, mages, tanks, supports), then boots and
-	# the role items this map has (the support quest, the hatchlings).
-	var grids := VBoxContainer.new()
-	grids.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grids.add_theme_constant_override("separation", 4)
-	body.add_child(grids)
-	var sections := [
-		["STARTERS AND CONSUMABLES  ·  use with 1–6", [0, 5]],
-		["COMPONENTS", [1]],
-		["EPIC", [2]],
-		["LEGENDARY", [3]],
-		["BOOTS AND ROLE ITEMS", [4, 6, 7]],
-	]
-	var catalog: Array = client.shop_catalog()
-	for it in catalog:
-		item_names[it.id] = it.name
-		_catalog[it.id] = it
-	if _shop_pick == 0 and catalog.size() > 0:
-		_shop_pick = catalog[catalog.size() - 1].id
-	for section in sections:
-		var tiers: Array = section[1]
-		var shown := catalog.filter(func(it): return tiers.has(int(it.tier)) and it.get("buyable", true))
-		if shown.is_empty():
-			continue
-		var l := Label.new()
-		l.text = section[0]
-		l.theme_type_variation = "HeaderLabel"
-		grids.add_child(l)
-		var grid := GridContainer.new()
-		grid.columns = 12
-		grid.add_theme_constant_override("h_separation", 5)
-		grid.add_theme_constant_override("v_separation", 5)
-		grids.add_child(grid)
-		for it in shown:
-			var id: int = it.id
-			var b := Button.new()
-			b.custom_minimum_size = Vector2(58, 74)
-			_tight(b)
-			b.icon = ItemIcons.icon(it)
-			b.expand_icon = true
-			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-			b.add_theme_font_size_override("font_size", 13)
-			b.add_theme_color_override("font_color", Color(1.0, 0.84, 0.4))
-			b.focus_mode = Control.FOCUS_NONE
-			b.pressed.connect(func(): _shop_pick = id; _shop_detail_sig = ""; _shop_refresh = 0.0)
-			b.gui_input.connect(func(e): _shop_item_input(e, id))
-			grid.add_child(b)
-			shop_buttons[id] = b
-
-	# The chosen item: its build path and what it builds into.
-	var side := PanelContainer.new()
-	side.custom_minimum_size = Vector2(380, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.085, 0.11)
-	sb.set_corner_radius_all(5)
-	sb.set_content_margin_all(12)
-	side.add_theme_stylebox_override("panel", sb)
-	body.add_child(side)
-	_shop_detail = VBoxContainer.new()
-	_shop_detail.add_theme_constant_override("separation", 8)
-	side.add_child(_shop_detail)
-
-	# Inventory, undo, our stats.
-	var inv_label := Label.new()
-	inv_label.text = "INVENTORY  ·  click to sell for 70%"
-	inv_label.theme_type_variation = "HeaderLabel"
-	v.add_child(inv_label)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	v.add_child(row)
-	shop_inventory = HBoxContainer.new()
-	shop_inventory.add_theme_constant_override("separation", 6)
-	row.add_child(shop_inventory)
-	for slot in 6:
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(54, 54)
-		_tight(b)
-		b.expand_icon = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(func(): client.sell(slot); _shop_refresh = 0.0)
-		shop_inventory.add_child(b)
-		shop_slot_buttons.append(b)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(10, 0)
-	row.add_child(gap)
-	shop_undo = Button.new()
-	shop_undo.text = "Undo"
-	shop_undo.focus_mode = Control.FOCUS_NONE
-	shop_undo.custom_minimum_size = Vector2(90, 0)
-	shop_undo.pressed.connect(func(): client.undo_trade(); _shop_refresh = 0.0)
-	row.add_child(shop_undo)
-	shop_stats = Label.new()
-	shop_stats.theme_type_variation = "HintLabel"
-	shop_stats.add_theme_font_size_override("font_size", 14)
-	shop_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	shop_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	shop_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(shop_stats)
-	shop_panel.visible = false
-	overlay.get_parent().add_child(shop_panel)
-
-
-## Right-click or double-click buys; a left click (the button's press) only looks.
-func _shop_item_input(e: InputEvent, id: int) -> void:
-	if e is InputEventMouseButton and e.is_pressed():
-		var mb := e as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_RIGHT or (mb.button_index == MOUSE_BUTTON_LEFT and mb.double_click):
-			_shop_pick = id
-			client.buy(id)
-			if shopkeepers != null:
-				shopkeepers.purchase()
-			_shop_detail_sig = ""
-			_shop_refresh = 0.0
-
-
-func _update_shop(delta: float) -> void:
-	if shop_panel == null or not shop_panel.visible:
-		return
-	_shop_refresh -= delta
-	if _shop_refresh > 0.0:
-		return
-	_shop_refresh = 0.15
-	var open: bool = client.can_shop()
-	var gold: int = own_status.get("gold", 0)
-	shop_title.text = "Shop   ·   %d gold%s" % [gold, "" if open else "   (closed: return to your fountain, or shop while dead)"]
-	var jungle: bool = own_status.get("jungle", false)
-	shop_spell.visible = jungle
-	if jungle:
-		var claim: bool = own_status.get("spell_f", 0) == 1
-		shop_spell.text = "F: %s   ⇄   %s" % ["Claim" if claim else "Barrier", "Barrier" if claim else "Claim"]
-		shop_spell.disabled = not open
-		shop_spell.tooltip_text = "Swap your F spell. Claim (for junglers) strikes a monster or minion for true damage and heals you on monsters; Barrier shields you. A swap puts it on at least a 15 s cooldown."
-	var wards: bool = own_status.get("wards", false)
-	shop_trinket.visible = wards
-	if wards:
-		var lens: bool = own_status.get("trinket", 0) == 1
-		shop_trinket.text = "T: %s   ⇄   %s" % ["Lens" if lens else "Totem", "Totem" if lens else "Lens"]
-		shop_trinket.disabled = not open
-		shop_trinket.tooltip_text = "Swap your trinket. The Warding Totem places stealth wards (2 charges, one back every 2 min); the Sweeping Lens reveals and disables enemy stealth wards around you for 6 s (90 s cooldown). A swap leaves the new one unready for 30 s."
-	var mayhem: bool = own_status.get("mayhem", false)
-	shop_anvil.visible = mayhem
-	if mayhem:
-		var level: int = own_status.get("level", 1)
-		var need: int = own_status.get("anvil_level", 9)
-		var cost: float = own_status.get("anvil_cost", 750.0)
-		shop_anvil.text = "⚒  Stat Anvil  ·  %d" % roundi(cost)
-		shop_anvil.disabled = not open or level < need or gold < cost or not own_status.get("anvil_offer", []).is_empty()
-		shop_anvil.tooltip_text = "From level %d: a Silver, Gold or Prismatic anvil offers three stats; keep one for the match.%s" % [need, "" if level >= need else "  (You're level %d.)" % level]
-	for it in client.shop_catalog():
-		_catalog[it.id] = it
-		if not shop_buttons.has(it.id):
-			continue  # not sold (the Astrolabe comes from the quest)
-		var b: Button = shop_buttons[it.id]
-		b.text = "%d" % it.price
-		b.tooltip_text = "%s  ·  %d gold\n%s" % [it.name, it.price, it.stats]
-		# Never disabled: any item can be looked at; what we can't buy now is dimmed.
-		b.modulate = Color(1, 1, 1) if open and it.affordable else Color(0.55, 0.55, 0.6)
-		# The item on the right is framed in gold.
-		if it.id == _shop_pick:
-			b.add_theme_stylebox_override("normal", _shop_pick_box())
-			b.add_theme_stylebox_override("disabled", _shop_pick_box())
-		else:
-			b.add_theme_stylebox_override("normal", _icon_box("normal"))
-			b.add_theme_stylebox_override("disabled", _icon_box("disabled"))
-	var inv: Array = own_status.get("items", [])
-	for slot in shop_slot_buttons.size():
-		var id: int = inv[slot] if slot < inv.size() else 0
-		var b: Button = shop_slot_buttons[slot]
-		b.icon = ItemIcons.icon(_catalog[id]) if id != 0 and _catalog.has(id) else null
-		b.text = "" if id != 0 else "—"
-		b.tooltip_text = "Sell %s for 70%%" % item_names.get(id, "?") if id != 0 else ""
-		b.disabled = not open or id == 0
-	shop_undo.disabled = not open or not own_status.get("can_undo", false)
-	if not own_status.is_empty() and own_status.has("attack_damage"):
-		shop_stats.text = "AD %d   AP %d   armor %d   MR %d   AS %.2f   MS %d   haste %d   HP %d" % [
-			roundi(own_status.attack_damage), roundi(own_status.ability_power), roundi(own_status.armor),
-			roundi(own_status.magic_resist), own_status.attack_speed, roundi(own_status.move_speed),
-			roundi(own_status.ability_haste), roundi(own_status.max_health),
-		]
-	_update_shop_detail(open, inv)
-
-
-static var _pick_box: StyleBoxFlat
-static var _icon_boxes := {}
-
-
-## The theme's button looks with tight margins, so an icon fills its button.
-static func _icon_box(state: String) -> StyleBox:
-	if not _icon_boxes.has(state):
-		var base: StyleBox = ThemeDB.get_default_theme().get_stylebox(state, "Button")
-		var box: StyleBox = base.duplicate()
-		box.set_content_margin_all(3)
-		_icon_boxes[state] = box
-	return _icon_boxes[state]
-
-
-static func _tight(b: Button) -> void:
-	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
-		b.add_theme_stylebox_override(state, _icon_box(state))
-
-
-static func _shop_pick_box() -> StyleBoxFlat:
-	if _pick_box == null:
-		_pick_box = StyleBoxFlat.new()
-		_pick_box.bg_color = Color(0.2, 0.16, 0.08)
-		_pick_box.border_color = Color(0.95, 0.8, 0.45)
-		_pick_box.set_border_width_all(2)
-		_pick_box.set_corner_radius_all(4)
-		_pick_box.set_content_margin_all(3)
-	return _pick_box
-
-
-## The right side: the chosen item, its build path and what it builds into. Rebuilt when the
-## choice, the inventory or what we can afford changes.
-func _update_shop_detail(open: bool, inv: Array) -> void:
-	var it: Dictionary = _catalog.get(_shop_pick, {})
-	if it.is_empty():
-		return
-	var sig := "%d|%s|%s|%s|%d" % [_shop_pick, inv, open, it.affordable, it.price]
-	if sig == _shop_detail_sig:
-		return
-	_shop_detail_sig = sig
-	for c in _shop_detail.get_children():
-		c.queue_free()
-
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 12)
-	var big := TextureRect.new()
-	big.texture = ItemIcons.icon(it)
-	big.custom_minimum_size = Vector2(64, 64)
-	big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	head.add_child(big)
-	var names := VBoxContainer.new()
-	names.alignment = BoxContainer.ALIGNMENT_CENTER
-	var name := Label.new()
-	name.text = it.name
-	name.add_theme_font_override("font", _bold_font())
-	name.add_theme_font_size_override("font_size", 20)
-	name.add_theme_color_override("font_color", Color(0.95, 0.88, 0.7))
-	names.add_child(name)
-	var cost := Label.new()
-	cost.text = "%d gold" % it.cost if it.price == it.cost else "%d gold  ·  %d for you" % [it.cost, it.price]
-	cost.add_theme_color_override("font_color", Color(1.0, 0.84, 0.4))
-	names.add_child(cost)
-	head.add_child(names)
-	_shop_detail.add_child(head)
-	# Its stats, colored by stat like the tooltips.
-	var stats := RichTextLabel.new()
-	stats.bbcode_enabled = true
-	stats.fit_content = true
-	stats.scroll_active = false
-	stats.custom_minimum_size = Vector2(356, 0)
-	var lines := []
-	for line in it.get("lines", []):
-		lines.append("[color=#%s]%s[/color]" % [STAT_COLORS.get(line.kind, "d6dbe2"), line.text])
-	stats.append_text("\n".join(lines))
-	_shop_detail.add_child(stats)
-
-	_shop_detail.add_child(HSeparator.new())
-	var path := Label.new()
-	path.text = "BUILD PATH" if not it.recipe.is_empty() else ("BUILD PATH  ·  a consumable" if it.get("consumable", false) else "BUILD PATH  ·  a basic component")
-	path.theme_type_variation = "HeaderLabel"
-	_shop_detail.add_child(path)
-	_shop_tree = Control.new()
-	_shop_tree.draw.connect(_draw_shop_tree)
-	_shop_detail.add_child(_shop_tree)
-	_layout_shop_tree(_shop_pick, inv)
-
-	var into := []
-	for other in _catalog.values():
-		if other.recipe.has(_shop_pick):
-			into.append(other)
-	if not into.is_empty():
-		var into_label := Label.new()
-		into_label.text = "BUILDS INTO"
-		into_label.theme_type_variation = "HeaderLabel"
-		_shop_detail.add_child(into_label)
-		var row := HFlowContainer.new()
-		row.add_theme_constant_override("h_separation", 6)
-		row.add_theme_constant_override("v_separation", 6)
-		for other in into:
-			row.add_child(_shop_node_button(other, false))
-		_shop_detail.add_child(row)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_shop_detail.add_child(spacer)
-	_shop_buy = Button.new()
-	_shop_buy.text = "Buy  ·  %d gold" % it.price
-	_shop_buy.theme_type_variation = "PrimaryButton"
-	_shop_buy.custom_minimum_size = Vector2(0, 44)
-	_shop_buy.focus_mode = Control.FOCUS_NONE
-	_shop_buy.disabled = not open or not it.affordable
-	var id: int = _shop_pick
-	_shop_buy.pressed.connect(func():
-		client.buy(id)
+	shop = preload("res://scripts/shop.gd").new()
+	shop.setup(client, settings, _bold_font(), STAT_COLORS)
+	shop.bought.connect(func():
 		if shopkeepers != null:
-			shopkeepers.purchase()
-		_shop_detail_sig = ""
-		_shop_refresh = 0.0)
-	_shop_detail.add_child(_shop_buy)
+			shopkeepers.purchase())
+	# Over the HUD and the minimap, under the tooltips.
+	var layer := CanvasLayer.new()
+	layer.layer = 2
+	add_child(layer)
+	layer.add_child(shop)
 
 
-## A small item button for the build path and "builds into": click to look at that item.
-func _shop_node_button(it: Dictionary, owned: bool) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(SHOP_NODE, SHOP_NODE)
-	_tight(b)
-	b.icon = ItemIcons.icon(it)
-	b.expand_icon = true
-	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = "%s  ·  %d gold%s\n%s" % [it.name, it.cost, "  (owned)" if owned else "", it.stats]
-	var id: int = it.id
-	b.pressed.connect(func(): _shop_pick = id; _shop_detail_sig = ""; _shop_refresh = 0.0)
-	b.gui_input.connect(func(e): _shop_item_input(e, id))
-	return b
-
-
-## The build path as a tree: the item on top, its components under it, theirs under them. The
-## components we own (each owned item used once, the way buying uses them) are marked, and
-## their own components aren't needed, so they're dimmed.
-func _layout_shop_tree(root: int, inv: Array) -> void:
-	_shop_tree_nodes.clear()
-	var have := {}
-	for id in inv:
-		if id != 0:
-			have[id] = have.get(id, 0) + 1
-	var depth := [0]
-	var place := func(this: Callable, id: int, level: int, left: float, parent: int, covered: bool) -> float:
-		depth[0] = maxi(depth[0], level)
-		var owned := false
-		if level > 0 and not covered and have.get(id, 0) > 0:
-			have[id] -= 1
-			owned = true
-		var index := _shop_tree_nodes.size()
-		_shop_tree_nodes.append({"id": id, "pos": Vector2.ZERO, "parent": parent, "owned": owned, "covered": covered})
-		var kids: Array = _catalog.get(id, {}).get("recipe", [])
-		var width := 0.0
-		for k in kids:
-			if width > 0.0:
-				width += SHOP_GAP.x
-			width += this.call(this, int(k), level + 1, left + width, index, covered or owned)
-		width = maxf(width, SHOP_NODE)
-		_shop_tree_nodes[index].pos = Vector2(left + width / 2.0 - SHOP_NODE / 2.0, level * (SHOP_NODE + SHOP_GAP.y))
-		return width
-	var total: float = place.call(place, root, 0, 0.0, -1, false)
-	var area := 356.0
-	var shift := maxf(0.0, (area - total) / 2.0)
-	_shop_tree.custom_minimum_size = Vector2(area, (depth[0] + 1) * (SHOP_NODE + SHOP_GAP.y) - SHOP_GAP.y)
-	for n in _shop_tree_nodes:
-		n.pos.x += shift
-		var it: Dictionary = _catalog.get(n.id, {})
-		if it.is_empty():
-			continue
-		var b := _shop_node_button(it, n.owned)
-		b.position = n.pos
-		b.size = Vector2(SHOP_NODE, SHOP_NODE)
-		if n.covered:
-			b.modulate = Color(1, 1, 1, 0.35)
-		_shop_tree.add_child(b)
-	_shop_tree.queue_redraw()
-
-
-func _draw_shop_tree() -> void:
-	var half := SHOP_NODE / 2.0
-	for n in _shop_tree_nodes:
-		if n.parent < 0:
-			continue
-		var p: Dictionary = _shop_tree_nodes[n.parent]
-		var a: Vector2 = p.pos + Vector2(half, SHOP_NODE)
-		var c: Vector2 = n.pos + Vector2(half, 0)
-		var mid := a.y + SHOP_GAP.y / 2.0
-		var col := Color(0.78, 0.65, 0.38, 0.35 if n.covered else 0.85)
-		_shop_tree.draw_polyline(PackedVector2Array([a, Vector2(a.x, mid), Vector2(c.x, mid), c]), col, 2.0)
-	for n in _shop_tree_nodes:
-		if n.owned:
-			# Owned: a green frame and a check in the corner.
-			var r := Rect2(n.pos, Vector2(SHOP_NODE, SHOP_NODE)).grow(2.0)
-			_shop_tree.draw_rect(r, Color(0.45, 0.85, 0.5), false, 2.0)
-			var tip: Vector2 = n.pos + Vector2(SHOP_NODE - 2.0, 2.0)
-			_shop_tree.draw_colored_polygon(PackedVector2Array([tip + Vector2(-14, 0), tip, tip + Vector2(0, 14)]), Color(0.45, 0.85, 0.5))
+func _toggle_shop() -> void:
+	if not own_status.is_empty():
+		shop.toggle()
 
 
 ## The inventory slot (0–5) under `at` on the HUD, or -1.
@@ -7775,8 +7374,9 @@ func _reset_match_view() -> void:
 		own_body.queue_free()
 		own_body = null
 	own_champion = ""
-	if shop_panel != null:
-		shop_panel.visible = false
+	shop.reset()
+	_catalog.clear()
+	item_names.clear()
 	if shopkeepers != null:
 		shopkeepers.reset()
 	cam.reset()  # the next match starts on its champion, wherever this one left the camera

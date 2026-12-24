@@ -684,6 +684,7 @@ impl MftrAnimator {
             rooted: flag("rooted"),
             dead: flag("dead"),
             hit: flag("hit"),
+            ready: flag("formed"),
             action: kind.map(|kind| Action { kind, phase, progress: progress.map(|p| p as f32) }),
         };
         let pose = self.animator.advance(&self.pack.library, &drive);
