@@ -82,8 +82,9 @@ func _edge(ci: CanvasItem, r: Rect2, frac: float, color: Color, w: float) -> voi
 		left -= d
 
 
-## What's running, as pills from `at` rightward: a name, its time as the pill's fill.
-func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float) -> void:
+## What's running, as pills from `at` (their bottom left) rightward to `right`, then in another row
+## above: a name, its time as the pill's fill. Returns the top of the highest, `at.y` with none.
+func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float, right := INF) -> float:
 	var rows := []
 	for p in [["stealth", "Unseen", Color(0.62, 0.45, 0.95)], ["dark", String(status.get("passive_name", "Empowered")), Color(0.8, 0.5, 1.0)],
 			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["brace", "Braced", Color(0.55, 0.85, 1.0)], ["flying", "Flying", Color(0.4, 0.95, 0.85)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
@@ -106,13 +107,20 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 			rows.append(["%s %d" % [p[1], status[p[0]]], 0.0, p[2], 1.0])
 	if int(status.get("light", 0)) > 0:
 		rows.append(["Light +%d" % status.light, 0.0, Color(1.0, 0.9, 0.55), 1.0])
+	if rows.is_empty():
+		return at.y
 	var x := at.x
+	var y := at.y
 	var fs := roundi(13.0 * k)
 	for r in rows:
 		var text := "%s  %.1f" % [r[0], r[1]] if r[1] > 0.0 else String(r[0])
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 * k
-		var box := Rect2(x, at.y - 22.0 * k, w, 20.0 * k)
+		if x > at.x and x + w > right:
+			x = at.x
+			y -= 24.0 * k
+		var box := Rect2(x, y - 20.0 * k, w, 20.0 * k)
 		Hud.panel(ci, box, k, Color(0.05, 0.05, 0.08, 0.92), Color(r[2], 0.9))
 		ci.draw_rect(Rect2(box.position + Vector2(2, 2), Vector2((w - 4.0) * clampf(r[1] / r[3], 0.0, 1.0), box.size.y - 4.0)), Color(r[2], 0.35))
 		Hud.text(ci, font, box.position + Vector2(8.0 * k, 14.5 * k), text, fs, Color.WHITE)
 		x += w + 5.0 * k
+	return y - 24.0 * k
