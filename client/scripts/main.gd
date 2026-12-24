@@ -2678,6 +2678,9 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 		body.set_meta("outline", outline)
 		body.set_meta("placeholder_mesh", body.mesh)
 		_attach_model(body, color, "", pack, MINION_LIFT)
+		# The team's color is their whole robe: its folds are painted (29 §4.7).
+		for mat: ShaderMaterial in body.get_meta("flash_mats"):
+			mat.set_shader_parameter("painted_accent", 1.0)
 		_apply_model_mode(body)
 	return body
 

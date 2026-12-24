@@ -15,6 +15,9 @@ uniform vec3 team_accent : source_color = vec3(0.25, 0.55, 1.0);
 // How white-hot `accent_glow` burns: champions' and minions' glows have a pale core; monsters'
 // glow in their camp's color (16 §2).
 uniform float glow_white = 0.35;
+// 1 where the team's color is a garment rather than a trim (minions' robes): the vertex shade
+// paints its folds.
+uniform float painted_accent = 0.0;
 // Until a champion ships its own model, the shared template wears its identity color.
 uniform vec3 identity : source_color = vec3(1.0);
 uniform float identity_mix = 0.0;
@@ -169,9 +172,19 @@ void fragment() {
 		c = mix(c, p.rgb / max(p.a, 0.001), smoothstep(0.3, 0.7, p.a));
 	}
 	if (slot == 4) {
-		c = team_accent * (0.75 + 0.25 * dot(COLOR.rgb, vec3(0.3333)));
+		float tone = dot(COLOR.rgb, vec3(0.3333));
+		c = team_accent * (0.75 + 0.25 * tone);
+		if (painted_accent > 0.0) {
+			// Dyed cloth: folds go deep and cool, crests fade toward the light (29 §4.7).
+			vec3 pure = max(mix(vec3(dot(team_accent, vec3(0.3333))), team_accent, 1.22), vec3(0.0));
+			vec3 dyed = pure * mix(vec3(0.16, 0.17, 0.26), vec3(0.95), smoothstep(0.1, 0.95, tone));
+			c = mix(c, dyed, painted_accent);
+		}
 	} else if (slot == 5) {
 		c = mix(team_accent, vec3(1.0), glow_white);
+		if (painted_accent > 0.0) {
+			c = max(mix(vec3(dot(team_accent, vec3(0.3333))), team_accent, 1.6), vec3(0.0)) * 0.7;  // eyes and orbs keep their team's hue instead of burning white
+		}
 	} else if (slot == 1) {
 		c = mix(c, identity * (0.55 + dot(COLOR.rgb, vec3(0.3333))), identity_mix);
 	}
@@ -247,6 +260,7 @@ void light() {
 		vec3 h = normalize(LIGHT + VIEW);
 		float nh = clamp(dot(NORMAL, h), 0.0, 1.0);
 		float hi = smoothstep(0.5, 0.8, pow(nh, 40.0)) * 0.85 + pow(nh, 6.0) * 0.16;
-		SPECULAR_LIGHT += hi * mix(vec3(1.0), ALBEDO / max(max(ALBEDO.r, ALBEDO.g), max(ALBEDO.b, 0.05)), 0.45) * ATTENUATION * LIGHT_COLOR * 0.55 * sun * step(0.0, dot(NORMAL, LIGHT));
+		SPECULAR_LIGHT += hi * mix(vec3(1.0), ALBEDO / max(max(ALBEDO.r, ALBEDO.g), max(ALBEDO.b, 0.05)), 0.45) * ATTENUATION * LIGHT_COLOR * 0.55 * sun * step(0.0, dot(NORMAL, LIGHT))
+			* mix(0.3, 1.0, smoothstep(0.03, 0.4, dot(ALBEDO, vec3(0.3333))));  // iron is duller than silver
 	}
 }
