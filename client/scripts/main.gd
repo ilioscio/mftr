@@ -170,10 +170,13 @@ func _ready() -> void:
 	add_child(solo)
 	solo.ready_to_join.connect(_join_solo)
 	solo.lost.connect(_on_solo_lost)
+	lifeline = Lifeline.new()
+	lifeline.host = self
+	add_child(lifeline)
 	# The champions forged from their recipes take seconds each: start them all now, on
 	# worker threads, kept in the player's data folder between launches (D78). When any has to
 	# be built (after an update), a screen covers the menu until they're done.
-	MftrModel.set_forge_cache(OS.get_user_data_dir().path_join("forged"))
+	MftrModel.set_forge_cache(OS.get_user_data_dir().path_join(forge_cache))
 	var forged := []
 	for n in client.champion_names():
 		if not FileAccess.file_exists(_champion_pack(n)):
@@ -189,8 +192,13 @@ func _ready() -> void:
 		screen.portraits = portraits
 		screen.colors = CHAMPION_COLORS
 		layer.add_child(screen)
+		_forging = true
 		screen.watch(forged)
-		screen.finished.connect(layer.queue_free)
+		screen.finished.connect(func():
+			layer.queue_free()
+			_forging = false
+			if _join_after_forge != "":
+				_connect(_join_after_forge))
 	updates = preload("res://scripts/updates.gd").new()
 	add_child(updates)
 	updates.checked.connect(func(_info):
@@ -557,6 +565,8 @@ func _ready() -> void:
 		updates.start()
 	if _lineup != "":
 		_start_lineup.call_deferred()
+	elif not Lifeline.again.is_empty():
+		lifeline.resume()
 	elif _start_editor:
 		_open_map_editor.call_deferred()
 	elif _start_creator:
@@ -827,7 +837,7 @@ func _champion_pack(champion: String) -> String:
 	return _art_path("champions/%s/export/%s.glb" % [id, id])
 
 
-## Whether `_model_for(champion)` would return without waiting on a forge.
+## Whether `_model_for(champion)` has the champion's own model; the forge starts if it hasn't.
 func _model_ready(key: String) -> bool:
 	if key.contains(":") or champion_models.has(_model_key(key)) or FileAccess.file_exists(_champion_pack(key)):
 		return true
@@ -840,7 +850,11 @@ func _model_key(champion: String) -> String:
 	return champion + "|" + MftrModel.champion_file_key(champion)
 
 
+## One that isn't built here yet (somebody just brought it, D83) is the template for now, and
+## nothing waits: `_stand_ins` has the bodies that change once it's there.
 func _model_for(champion: String) -> MftrModel:
+	if not _model_ready(champion):
+		return champion_model
 	var key := _model_key(champion)
 	if not champion_models.has(key):
 		var path := _champion_pack(champion)
@@ -891,9 +905,20 @@ func _minion_model(kind: String) -> MftrModel:
 	return minion_models[kind]
 
 
+const Lifeline := preload("res://scripts/lifeline.gd")
+var lifeline                            # lifeline.gd: a server gone silent
+static var forge_cache := "forged"      # in the player's data folder (a test has its own)
+var _forging := false                   # the launch's champions aren't all built yet
+var _join_after_forge := ""             # …and this address waits for them
+
+
 ## Join `address` (as set up: spectating, champion, blind playtest).
 func _connect(address: String) -> void:
 	_server_address = address
+	# The champions first, behind their screen (D78): in a match there's no time to wait for them.
+	_join_after_forge = address if _forging else ""
+	if _forging:
+		return
 	_remembered = false
 	# Reconnect: a match on this server we dropped out of holds our seat (a bot plays it
 	# meanwhile, 13 §4) and gives the champion back. A token the server no longer holds is
@@ -901,7 +926,10 @@ func _connect(address: String) -> void:
 	var saved := _load_session()
 	var recent: bool = Time.get_unix_time_from_system() - float(saved.get("at", 0.0)) < 7200.0
 	client.set_resume_token(saved.get("token", "") if saved.get("address", "") == address and recent else "")
+	if not Lifeline.again.is_empty():
+		client.set_resume_token(Lifeline.token_for(address))
 	if not client.connect_to_server(address):
+		Lifeline.again = {}
 		_show_menu("Could not connect to %s: %s" % [address, client.last_error()], "join")
 
 
@@ -1756,8 +1784,27 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
 		_attach_model(body, color, champion)
+		if not _model_ready(champion):
+			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
 	return body
+
+
+var _stand_ins := []                    # { body, color, champion }: drawn as the template until forged
+
+
+## The champions forged since take their stand-ins' places.
+func _swap_stand_ins() -> void:
+	for s in _stand_ins.duplicate():
+		if not is_instance_valid(s.body):
+			_stand_ins.erase(s)
+		elif _model_ready(s.champion):
+			_stand_ins.erase(s)
+			var body: MeshInstance3D = s.body
+			body.get_meta("rig").model.queue_free()
+			body.set_meta("flash_mats", body.get_meta("flash_mats").slice(0, 1))  # the placeholder's
+			_attach_model(body, s.color, s.champion)
+			_apply_model_mode(body)
 
 
 func _outline_material(team: Color) -> ShaderMaterial:
@@ -1990,6 +2037,8 @@ func _action_keys(action: String, phase: String) -> Array:
 
 func _vfx_table(champion: String) -> Dictionary:
 	if not _vfx_tables.has(champion):
+		if champion != "" and not _model_ready(champion):
+			return {}   # a stand-in's: not to be kept
 		var model: MftrModel = champion_model if champion == "" else _model_for(champion)
 		var table := {}
 		if model != null and (champion == "" or model != champion_model):
@@ -2038,6 +2087,8 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 
 func _sfx_table(champion: String) -> Dictionary:
 	if not _sfx_tables.has(champion):
+		if champion != "" and not _model_ready(champion):
+			return {}
 		var model: MftrModel = null if champion == "" else _model_for(champion)
 		var table := {}
 		if model != null and model != champion_model:
@@ -2219,6 +2270,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE:
 		cam.drag(event.is_pressed(), (event as InputEventMouseButton).position)
 		return
+	if event is InputEventMouseButton and event.is_pressed() and not client.can_shop() and shop.at_home and shop.strip_note()[1] \
+			and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			shop.toggle()   # "Open the shop"
+		return
 	if event is InputEventMouseButton and event.is_pressed() and client.can_shop() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
 		# The quick-buy strip: buys the goal's next part. Only where we can shop: anywhere else
 		# it's a note, and a click there is the fight's, like any other.
@@ -2391,6 +2447,9 @@ func _process(delta: float) -> void:
 	_last_phase_seen = phase
 	if phase in ["lobby", "joining", "playing"]:
 		_remember_server()
+	lifeline.update(phase)
+	if not is_inside_tree():
+		return   # it started over
 	_update_connecting(phase)
 	_update_queues(phase)
 	_update_backdrop(phase, delta)
@@ -2462,6 +2521,8 @@ func _process(delta: float) -> void:
 
 ## The units and everything they do, as the last updates have it.
 func _process_world(delta: float) -> void:
+	if not _stand_ins.is_empty():
+		_swap_stand_ins()
 	# Item actives (18 §4): each one's effect where it happened, for everyone.
 	for use in client.take_item_uses():
 		_play_item_use(use)
@@ -6833,7 +6894,7 @@ func _update_spectator_camera() -> void:
 ## `user://servers.cfg` with their game type, most recent first, so playing again is one click.
 ## Esc opens a small menu to leave the server (back to the start menu) at any time.
 
-const SERVERS_PATH := "user://servers.cfg"
+static var servers_path := "user://servers.cfg"
 const MAX_SERVERS := 10
 const JOIN_MODES := ["Play", "Spectate", "Blind playtest"]
 
@@ -6860,14 +6921,14 @@ var _update_at_once := false            # `--update-now`: press Update as soon a
 
 func _load_servers() -> Array:
 	var cfg := ConfigFile.new()
-	if cfg.load(SERVERS_PATH) != OK:
+	if cfg.load(servers_path) != OK:
 		return []
 	return cfg.get_value("servers", "list", [])
 
 
 func _load_menu_choices() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SERVERS_PATH) == OK:
+	if cfg.load(servers_path) == OK:
 		_menu_mode = cfg.get_value("menu", "mode", 0)
 		_menu_champion = cfg.get_value("menu", "champion", "")
 
@@ -6875,12 +6936,12 @@ func _load_menu_choices() -> void:
 ## The list, and with `choices` the menu's join mode and champion too.
 func _save_servers(list: Array, choices := false) -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(SERVERS_PATH)
+	cfg.load(servers_path)
 	cfg.set_value("servers", "list", list.slice(0, MAX_SERVERS))
 	if choices:
 		cfg.set_value("menu", "mode", _menu_mode)
 		cfg.set_value("menu", "champion", _menu_champion)
-	cfg.save(SERVERS_PATH)
+	cfg.save(servers_path)
 
 
 ## Once a server answers (champion select or a welcome), put it first in the list.
@@ -7239,7 +7300,7 @@ func _update_connecting(phase: String) -> void:
 		solo_panel = null
 	if Solo.active():
 		return  # `solo_panel` says what's going on
-	if phase != "connecting":
+	if phase != "connecting" or lifeline.shown():
 		if connecting_panel != null:
 			connecting_panel.queue_free()
 			connecting_panel = null
@@ -7621,6 +7682,7 @@ func _leave() -> void:
 ## Back to the menu, which then says `notice`.
 func _leave_with(notice: String) -> void:
 	_menu_notice = notice
+	Lifeline.again = {}
 	client.disconnect_from_server()
 	solo.stop()
 	_back_to_menu = true

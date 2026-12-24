@@ -29,6 +29,16 @@ func _esc() -> void:
 	root.push_input(e)
 
 
+func _scrolls(c: Control) -> Array:
+	var out := []
+	var up := c.get_parent()
+	while up is Control:
+		if up is ScrollContainer:
+			out.append(up)
+		up = up.get_parent()
+	return out
+
+
 func _texts(at: Node) -> Array:
 	return at.find_children("*", "Control", true, false).filter(func(c): return c.is_visible_in_tree() and (c is Button or c is Label)).map(func(c): return c.text)
 
@@ -82,7 +92,13 @@ func _catalog(main: Node, front: Control) -> void:
 
 
 func _run() -> void:
-	load("res://scripts/main.gd")._back_to_menu = true  # the menu, whatever the arguments
+	var Main: GDScript = load("res://scripts/main.gd")
+	Main._back_to_menu = true  # the menu, whatever the arguments
+	# Someone who has played on dozens of servers.
+	var many := ConfigFile.new()
+	many.set_value("servers", "list", range(40).map(func(i): return {"address": "a-long-name-%d.example.org:7777" % i, "game": "ARAM", "at": 0.0}))
+	Main.servers_path = "user://servers_test.cfg"
+	many.save(Main.servers_path)
 	change_scene_to_file("res://scenes/main.tscn")
 	while current_scene == null or current_scene.menu_panel == null:
 		await process_frame
@@ -105,9 +121,13 @@ func _run() -> void:
 			check(focus != null and front.is_ancestor_of(focus), "%s at %s: something is focused" % [page, size])
 			var screen := Rect2(Vector2(-1, -1), front.size + Vector2(2, 2))
 			for b: Button in front._now.find_children("*", "Button", true, false):
-				if not b.is_visible_in_tree() or b.get_parent().get_parent() is ScrollContainer:
+				if not b.is_visible_in_tree():
 					continue
-				var r := front.get_global_transform().affine_inverse() * b.get_global_rect()
+				# What's in a list that scrolls is on the screen when the list is.
+				var at: Control = b
+				for up in _scrolls(b):
+					at = up
+				var r := front.get_global_transform().affine_inverse() * at.get_global_rect()
 				check(screen.encloses(r), "%s at %s: `%s` is on the screen (%s)" % [page, size, b.get_meta("name", b.text), r])
 	# In, and back out with Esc, the way it was entered.
 	front._open("home", 0.0)
@@ -132,5 +152,6 @@ func _run() -> void:
 	get_first_node_in_group("editors")._close()
 	await _frames(3)
 	check(main.menu_panel != null and main.menu_panel.page == "workshop", "and closes back to the workshop")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Main.servers_path))
 	print("front: %d failures" % fails)
 	quit(1 if fails > 0 else 0)
