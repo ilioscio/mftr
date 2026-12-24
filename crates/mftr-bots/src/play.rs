@@ -390,7 +390,7 @@ pub fn run(a: &mut Agent, c: &Ctx, p: Play) -> Option<CommandKind> {
             return run(a, c, a.play?);
         }
         if share(t) > 0.5
-            && let Some(cmd) = crate::hooks::fight(a, c, t).filter(|cmd| !is_ult(cmd))
+            && let Some(cmd) = crate::hooks::fight(a, c, t).filter(|cmd| !is_ult(cmd) || crate::hooks::thief(c))
         {
             return Some(cmd);
         }

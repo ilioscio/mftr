@@ -89,7 +89,7 @@ pub fn power(u: &Unit, now: SimTime, known: bool, ready: impl Fn(u8) -> bool) ->
     }
     let haste = 100.0 / (100.0 + u.stats.ability_haste);
     for slot in 0..4u8 {
-        let Some(a) = u.ability(slot) else { continue };
+        let Some(a) = crate::hooks::apparent(u, slot, now) else { continue };
         let rank = kit::rank(u, slot, known);
         if rank == 0 {
             continue;

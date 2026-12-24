@@ -109,7 +109,12 @@ impl MatchClient {
 
     /// The name of the champion whose ability `unit` casts from `slot`: its own, or whoever it
     /// stole the ultimate from (25). Effects, sounds and marks are made by that name.
-    fn whose(&self, champions: &std::collections::BTreeMap<UnitId, ChampionId>, unit: UnitId, slot: u8) -> &'static str {
+    fn whose(
+        &self,
+        champions: &std::collections::BTreeMap<UnitId, ChampionId>,
+        unit: UnitId,
+        slot: u8,
+    ) -> &'static str {
         self.session.lender(unit, slot).or_else(|| champions.get(&unit).copied()).map_or("", |c| c.def().name)
     }
 

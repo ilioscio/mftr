@@ -8,6 +8,7 @@ extends Node3D
 ## looks like (25 §4.7). Only our own side's doubles say what they are.
 
 const KitHud := preload("res://scripts/kit_hud.gd")
+const KitFire := preload("res://scripts/kit_fire.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const BRONZE := Color(1.0, 0.72, 0.38)
 const DOUBLE_FADE := 0.32
@@ -94,7 +95,7 @@ func _own_view() -> Dictionary:
 
 
 func _unit(id: int, body: Node3D, info: Dictionary, view: Dictionary, delta: float) -> void:
-	var champ: String = info.get("champion", "")
+	var champ := KitFire.whose(info)
 	var double: bool = info.get("summon", "") == "effigy"
 	if double and not body.has_meta("double"):
 		body.set_meta("double", true)
@@ -157,9 +158,9 @@ func hit(c: Dictionary) -> void:
 
 func _champion_of(id: int) -> String:
 	if id == main.client.own_unit_id():
-		return main.own_status.get("champion", "")
+		return KitFire.whose(main.own_status)
 	if main.remote_info.has(id):
-		return main.remote_info[id].champion
+		return KitFire.whose(main.remote_info[id])
 	return _last[id][1] if _last.has(id) else ""
 
 

@@ -1,12 +1,14 @@
 //! Plays built on a kit's hook (25): when to raise a guard, take a form and let its bank go, set
-//! up doubles and trade places with them, and to strike on the beat. Read from the ability data,
+//! up doubles and trade places with them, to strike on the beat, to heat a furnace and what to
+//! steal. Read from the ability data,
 //! so any champion made of the same parts is played the same way.
 
 use crate::agent::{Agent, Ctx};
 use crate::dodge::Threat;
 use crate::kit;
 use crate::micro::{self, cast};
-use mftr_sim::ability::{Effect, Rider};
+use mftr_sim::ability::{Ability, Effect, Rider, variant};
+use mftr_sim::items::Passive;
 use mftr_sim::kit::SummonKind;
 use mftr_sim::{CommandKind, SimDuration, SimTime, Unit, UnitKind, Vec2};
 
@@ -43,6 +45,121 @@ pub fn guard(c: &Ctx, t: &Threat, walks_out: bool) -> Option<CommandKind> {
 /// Whether hitting `t` with an ability now would only ring its guard. Learners don't look.
 pub fn guarded(a: &Agent, c: &Ctx, t: &Unit) -> bool {
     a.p.strategy >= 1 && t.state.kit.guarding(c.now)
+}
+
+/// What anyone can see `u` would cast from `slot`: burning hands say that the next one is
+/// white-hot, the flame over a thief's head whose ultimate it holds.
+pub fn apparent(u: &Unit, slot: u8, now: SimTime) -> Option<Ability> {
+    let hot = u.champion.is_some_and(|c| u.state.kit.white_hot(c.def().passive, now));
+    if hot && slot < 3 { u.ability_at(slot, variant::EMPOWERED) } else { u.ability(slot) }
+}
+
+fn hot(c: &Ctx) -> bool {
+    c.me.champion.is_some_and(|ch| c.me.state.kit.white_hot(ch.def().passive, c.now))
+}
+
+/// White-hot, with time left to use it: not for minions.
+pub fn saves_heat(a: &Agent, c: &Ctx) -> bool {
+    a.p.strategy >= 1 && !crate::tier::off("hooks") && hot(c) && c.me.state.kit.heat_until.secs_since(c.now) > 2.0
+}
+
+/// A stolen ultimate about to burn out: now or never.
+pub fn burning_out(c: &Ctx) -> bool {
+    let k = &c.me.state.kit;
+    k.loaded(c.now) && k.stolen_until.secs_since(c.now) < 7.0
+}
+
+/// R would take an ultimate now, not cast one.
+pub fn thief(c: &Ctx) -> bool {
+    matches!(c.me.ability(3).map(|a| a.effect), Some(Effect::Steal(_)))
+}
+
+/// Take the ultimate that's worth the most to us against `t`, from whoever in reach has it.
+fn steal(c: &Ctx, t: &Unit) -> Option<CommandKind> {
+    let (slot, s) = ready(c, |e| if let Effect::Steal(s) = e { Some(s) } else { None })?;
+    let k = &c.me.state.kit;
+    let rank = kit::rank(c.me, slot, true);
+    let worth = |a: &Ability| {
+        let own = match a.effect {
+            Effect::Form(f) => 90.0 + if f.flying { 60.0 } else { 0.0 },
+            Effect::Effigy(e) => 60.0 * e.count.max(1) as f32,
+            // Nobody to call, nothing in it.
+            Effect::Call(x) => {
+                let far = |u: &&&Unit| (700.0..x.range).contains(&u.state.pos.distance(c.me.state.pos));
+                if c.b.allies.iter().filter(far).count() > 0 { 120.0 } else { 0.0 }
+            }
+            _ => 0.0,
+        };
+        let (kind, raw) = kit::raw_damage(a, c.me, rank);
+        own + kit::mitigated(kind, raw, t) + kit::cc_seconds(a) * 80.0
+    };
+    c.b.enemies
+        .iter()
+        .filter(|e| e.targetable() && e.seeming() == UnitKind::Champion)
+        .filter(|e| e.state.pos.distance(c.me.state.pos) <= s.range)
+        .filter(|e| !(e.id == k.robbed && k.robbed_until > c.now))
+        .filter_map(|e| {
+            let a = e.champion?.ability(3).filter(|a| !matches!(a.effect, Effect::Steal(_)))?;
+            Some((worth(&mftr_sim::bonds::stolen(a)), e))
+        })
+        .filter(|(w, _)| *w > 60.0)
+        .max_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, e)| cast(slot, e.state.pos))
+}
+
+/// A stolen ultimate that reaches less far than our own attacks: walk in for it, once `t` is worn
+/// down or the flame is about to go out, and not into a crowd or its turret.
+fn step_in(c: &Ctx, t: &Unit) -> Option<CommandKind> {
+    let (me, now) = (c.me, c.now);
+    let ab = me.ability_now(3, now).filter(|_| me.state.kit.loaded(now) && me.can_cast(now, 3))?;
+    let reach = kit::reach(&ab);
+    let range = me.attack.map_or(150.0, |s| s.range);
+    if !kit::use_of(&ab).damage || reach <= 0.0 || reach >= range {
+        return None;
+    }
+    let share = |u: &Unit| u.state.health / u.stats.max_health.max(1.0);
+    let crowd = c.b.enemies.iter().filter(|e| e.state.pos.distance(t.state.pos) < 700.0).count();
+    let d = me.state.pos.distance(t.state.pos);
+    let in_reach = d < reach * 0.75 + t.gameplay_radius;
+    if in_reach || d > range + 200.0 || crowd > 1 || share(me) < 0.45 || !(burning_out(c) || share(t) < 0.5) {
+        return None;
+    }
+    let to = t.state.pos + (me.state.pos - t.state.pos).normalize_or_zero() * reach * 0.6;
+    let open = c.b.world.map().walkable(to, 40.0) && !micro::turret_unsafe(c, to);
+    open.then(|| CommandKind::MoveTo(mftr_sim::QPoint::from_vec2(to)))
+}
+
+/// Two stokes in, and the big one is ready behind the third: hop aside for it, if there's
+/// nothing cheaper to cast and `t` is where the big one reaches.
+fn stoke(a: &Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
+    let Passive::Furnace { stacks, .. } = c.me.champion?.def().passive else { return None };
+    let (st, now) = (&c.me.state, c.now);
+    if a.p.strategy < 2 || st.kit.heat + 1 != stacks || st.kit.heat_until <= now {
+        return None;
+    }
+    let soon = |s: u8| st.cooldowns[s as usize] <= now.plus(SimDuration::from_millis(700));
+    let d = st.pos.distance(t.state.pos);
+    let big = (0..3u8).any(|s| {
+        soon(s)
+            && c.me
+                .ability_at(s, variant::EMPOWERED)
+                .is_some_and(|x| kit::cc_seconds(&x) > 0.0 && kit::reach(&x) * 0.75 > d)
+    });
+    let (slot, b) = ready(c, |e| if let Effect::Blink(b) = e { Some(b) } else { None })?;
+    let others = (0..3u8)
+        .filter(|s| *s != slot && st.can_cast(now, *s))
+        .any(|s| c.me.ability(s).is_some_and(|x| kit::reach(&x) > d));
+    if !big || slot > 2 || others || st.health < c.me.stats.max_health * 0.3 {
+        return None;
+    }
+    // Across the line between them, a little back when it's close.
+    let to = (t.state.pos - st.pos).normalize_or_zero();
+    let back = if d < 450.0 { 0.6 } else { 0.0 };
+    [1.0, -1.0]
+        .map(|side| st.pos + (Vec2::new(-to.y, to.x) * side - to * back).normalize_or_zero() * b.range)
+        .into_iter()
+        .find(|p| c.b.world.map().walkable(*p, 40.0) && !micro::turret_unsafe(c, *p))
+        .map(|p| cast(slot, p))
 }
 
 /// Our own doubles still standing.
@@ -115,6 +232,9 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
     }
     if a.rng_f32() > a.p.ability_use {
         return None;
+    }
+    if let Some(cmd) = steal(c, t).or_else(|| stoke(a, c, t)).or_else(|| step_in(c, t)) {
+        return Some(cmd);
     }
     if let Some(cmd) = strings(a, c, t).or_else(|| raise(c, t)) {
         return Some(cmd);

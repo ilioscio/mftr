@@ -3824,7 +3824,7 @@ mod tests {
     #[test]
     fn snapshot_round_trip_is_lossless_for_own_state_and_events() {
         let own_state = sample_state();
-        let spec = match mftr_sim::ChampionId::Wren.def().abilities[3].effect {
+        let spec = match mftr_sim::ChampionId::Ember.def().abilities[0].effect {
             mftr_sim::ability::Effect::Line(s) => s,
             _ => unreachable!(),
         };
