@@ -131,7 +131,10 @@ func _mote(root: Node3D) -> void:
 			quad.orientation = PlaneMesh.FACE_Y
 			halo.position.y = 0.03
 		halo.mesh = quad
-		halo.material_override = _glow_mat("mote%d" % i, Color(LIGHT, 0.75 if i == 0 else 0.45), i == 1)
+		# On snow light can't add to white: there it covers, in a deeper gold.
+		var snowy: bool = main.vfx.snowy
+		var gold := Color(1.0, 0.76, 0.1, 1.0 if i == 0 else 0.9) if snowy else Color(LIGHT, 0.75 if i == 0 else 0.45)
+		halo.material_override = _glow_mat("mote%d%s" % [i, "s" if snowy else ""], gold, i == 1)
 		root.add_child(halo)
 
 
@@ -344,7 +347,7 @@ static func _glow_mat(key: String, color: Color, disc := false) -> Material:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		# (Strings cover rather than add: they have to show on snow.)
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if key == "string" else BaseMaterial3D.BLEND_MODE_ADD
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if key == "string" or key.ends_with("s") else BaseMaterial3D.BLEND_MODE_ADD
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.vertex_color_use_as_albedo = true
 		m.albedo_color = color
@@ -358,7 +361,7 @@ static func _glow_mat(key: String, color: Color, disc := false) -> Material:
 			var ramp := Gradient.new()
 			ramp.set_color(0, Color.WHITE)
 			ramp.set_color(1, Color(1, 1, 1, 0))
-			ramp.add_point(0.45, Color(1, 1, 1, 0.35))
+			ramp.add_point(0.45, Color(1, 1, 1, 0.75 if key.ends_with("s") else 0.35))
 			g.gradient = ramp
 			m.albedo_texture = g
 		_mats[key] = m

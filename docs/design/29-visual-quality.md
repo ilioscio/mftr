@@ -181,6 +181,14 @@ what was done:
 Look at a new item with every base before it's done: the fitted copy should look like the authored
 one.
 
+### 4.10 Light on snow
+
+Light added to white is white, so whatever a kit draws in light has to cover on snow, in a deeper color.
+`vfx.gd`'s `snowy` says whether this view's ground is white (the catalog's is summer even in December):
+rings then cover in their ramp's own colors, and Lumen's motes are drawn in deeper gold.
+Trails behind things that fly are ribbons (`light_trail.gd`), which cover in every season.
+Whoever Lumen throws is light all through, with a halo and such a trail; so is the small sun she rides as.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)
