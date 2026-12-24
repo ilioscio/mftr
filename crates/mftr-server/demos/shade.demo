@@ -1,0 +1,43 @@
+# Shade's demonstrations (28 §3, `demo.rs`).
+[p] From the Dark
+say Out of the dark, his first hit lands harder.
+foe 480,0
+for 6
+0.6 w 600,0
+2.9 w foe
+3.2 hit foe
+
+[q] Crossing Sickle
+say Every double throws one too. Where the paths cross, both hit.
+foe 640,-40
+for 6.5
+0.3 go 250,0
+0.7 w 700,250
+0.9 go 100,-260
+2.4 q foe
+
+[w] Shadow Double
+say The double walks on, he goes elsewhere. Again: they trade places.
+foe 700,60
+for 6.5
+0.3 go 400,0
+0.8 w 700,0
+0.9 go 150,-260
+3.0 w foe
+3.4 hit foe
+
+[e] Veil Step
+say A dash that leaves a cloud to hide in.
+foe 560,0
+for 6
+0.8 e 400,0
+2.4 hit foe
+
+[r] Four in the Field
+say Four of him, and only he knows which. All of them throw sickles.
+foe 520,0
+for 9
+0.8 r foe
+2.6 q foe
+4.6 r foe
+5.2 hit foe

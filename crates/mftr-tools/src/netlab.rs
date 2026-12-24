@@ -68,6 +68,8 @@ pub struct LabResult {
     /// The largest snapshot packet, in bytes, and the most units kits had made at once.
     pub snapshot_max: usize,
     pub summons_max: usize,
+    /// Champion-seconds spent as light inside a friend or in their hands.
+    pub ridden: f64,
     /// The server's recording of the session (M2 slice 5).
     pub replay: mftr_server::Replay,
     /// Wall polygons of each client's map and of the server's (a custom map downloaded and
@@ -124,6 +126,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
     let (mut fog_violations, mut fog_hidden) = (0u64, 0u64);
     let (mut tick_cost, mut tick_max, mut ticks_timed) = (0.0f64, 0.0f64, 0u64);
     let (mut snapshot_max, mut summons_max) = (0usize, 0usize);
+    let mut ridden = 0u64;
     let mut measuring = cfg.warmup <= 0.0;
     while t < cfg.warmup + cfg.seconds {
         if !measuring && t >= cfg.warmup {
@@ -161,6 +164,8 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                 ticks_timed += 1;
             }
             summons_max = summons_max.max(server.world().units().iter().filter(|u| u.summon.is_some()).count());
+            let now = mftr_sim::SimTime::end_of(server.world().tick());
+            ridden += server.world().units().iter().filter(|u| u.state.kit.riding(now)).count() as u64;
             let mut allowed: [Option<std::collections::BTreeSet<mftr_sim::UnitId>>; 2] = [None, None];
             for (to, bytes) in &packets {
                 let (Some(team), Ok((_, ServerMessage::Snapshot(_)))) = (server.team_of(*to), decode_server(bytes))
@@ -245,6 +250,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
         tick_ms_max: tick_max,
         snapshot_max,
         summons_max,
+        ridden: ridden as f64 / mftr_sim::TICK_HZ as f64,
         replay: server.game().replay(),
         client_walls: clients.iter().map(|c| c.session.map().walls.len()).collect(),
         server_walls: server.world().map().walls.len(),
@@ -501,6 +507,34 @@ mod tests {
             assert!(s.corr_per_min_over_15 < 12.0, "{}", s.row());
             assert_eq!(r.fog_violations, 0);
         }
+    }
+
+    /// Riding a friend, being called and being thrown (25 §3.9) at 80 ms: two a side, both ends
+    /// of it are clients who predict themselves.
+    #[test]
+    fn riding_a_friend_is_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        let r = run(&LabConfig {
+            champions: &[C::Lumen, C::Lumen, C::Rook, C::Ember],
+            profile: LinkProfile::MID,
+            clients: 4,
+            seconds: 180.0,
+            seed: 11,
+            fps: 60.0,
+            warmup: 5.0,
+            scenario: Scenario::Duel,
+            proxies: true,
+            reaction: 0.25,
+            margin_override: None,
+            augments: None,
+            map: None,
+        });
+        let s = &r.summary;
+        println!("{}\nridden {:.0} s", s.row(), r.ridden);
+        assert!(r.ridden > 30.0, "they hardly rode: {:.0} s", r.ridden);
+        assert_eq!(s.hard_resets, 0, "{}", s.row());
+        assert!(s.visible_mean < 2.0, "{}", s.row());
+        assert_eq!(r.fog_violations, 0);
     }
 
     /// M3 slice 1: ARAM: Mayhem over a lossy link. Every client drafts augments with predicted

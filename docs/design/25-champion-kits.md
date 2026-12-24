@@ -325,6 +325,12 @@ rank them like minions, and bones are nothing anyone can hit: a champion walks o
 What a kit does to other people is in `bonds.rs`: the strings, a soul and its tearing, the mark
 that raises the dead, riding in an ally, calling and throwing one, and a stolen ultimate.
 
+Someone who rides, or was called, has no body: nothing can target them, and the client draws a
+small sun that flies to its host and circles them while the host shines (`kit_light.gd`), for both
+teams alike, since who carries whom is what the enemy has to know. Whoever is held may press Stop
+to get off: nobody is carried against their will. A throw is never in the air for less than the
+dodge rule (D10) needs to see its mark and leave it.
+
 ### 4.7 Nobody is told (the honest double)
 
 An enemy's client must not be *able* to know which Shade is real, or a changed client would.
@@ -364,7 +370,10 @@ would meet somebody, a trinket to shoot at, mist beside a wall when focused, and
 until it's full, its time is up or the last one in it is leaving. `hooks.rs` has a guard
 held up for the ability they see coming, a form at the start of a real fight and its bank let go for
 a kill or at its end, a double left behind or sent ahead, a trade to get out or to get in, and
-follow-ups struck on the beat (learners mash). They don't spend abilities on a raised guard. They dodge a curving or speeding shot where it will be, not
+follow-ups struck on the beat (learners mash). For friends it has a wave through whoever is
+hurt, a ride with one who's in a fight or when in trouble, the burst set off from inside, a call
+out of danger or into a fight, and a throw at whoever stands closest together; and everyone picks
+up a mote when they've a use for it. They don't spend abilities on a raised guard. They dodge a curving or speeding shot where it will be, not
 along a straight line, and step out of strikes while they're wound up.
 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a

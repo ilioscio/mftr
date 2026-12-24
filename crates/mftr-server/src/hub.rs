@@ -468,6 +468,11 @@ impl Hub {
         self.instances.iter().map(|i| i.core.next_tick_due()).min_by(f64::total_cmp)
     }
 
+    /// The first match's core, for a director (`demo`).
+    pub fn first_core(&mut self) -> Option<&mut ServerCore> {
+        self.instances.first_mut().map(|i| &mut i.core)
+    }
+
     /// Step every instance whose tick is due (spread over the workers), then stop those
     /// nobody plays for any more (13 §5).
     pub fn step(&mut self, now: f64) -> Vec<(ClientKey, Vec<u8>)> {
