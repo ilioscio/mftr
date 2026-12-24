@@ -118,7 +118,7 @@ static func champion_label(what: String) -> String:
 
 ## What Play starts, in a line.
 func summary() -> String:
-	return "%s  ·  %s  ·  %s bots  ·  %s" % [mode_info(mode).name, map_name(), TIERS[tier], champion_label(champion)]
+	return "%s  ·  %s  ·  %s bots  ·  %s" % [mode_info(mode).name, map_name(), TIERS[tier], "Random" if champion == "" else champion_label(champion)]
 
 
 ## ---- The server ----------------------------------------------------------------------------

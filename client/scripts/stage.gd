@@ -497,7 +497,7 @@ func _process(delta: float) -> void:
 			_rig.life.tick(_rig.skeleton, _elapsed)
 	if _air != null:
 		# The motes stay past the champion: one a hand from the lens is a grey disc.
-		_air.update(_elapsed, _spot * Vector3(0.0, 0.0, -17.0))
+		_air.update(_elapsed, _spot * Vector3(0.0, 0.0, -24.0))
 	_elapsed = 0.0
 	_port.render_target_update_mode = SubViewport.UPDATE_ONCE if _dirty > 0 or not layered else SubViewport.UPDATE_DISABLED
 	if layered:

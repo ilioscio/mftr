@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 	if stage == null:
 		return
 	# Random: another of the roster every few seconds, never the same twice running.
-	if solo.champion == "" and page in ["home", "play"]:
+	if solo.champion == "" and not page in ["champions", "result"]:
 		_random_in -= delta
 		if _random == "" or _random_in <= 0.0:
 			_random_in = RANDOM_S
@@ -446,6 +446,7 @@ func _show_maps() -> void:
 	if list.size() == 1:
 		var note := _label("Maps you draw in the workshop for this mode show up here.", "HintLabel")
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.add_theme_color_override("font_color", UiTheme.TEXT)
 		_outline(note)
 		_maps.add_child(note)
 
