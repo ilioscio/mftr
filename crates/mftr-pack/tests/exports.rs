@@ -369,7 +369,7 @@ fn committed_sounds_decode_and_cover_the_kit() {
     // A4c: the library has footstep variants and the hard-CC accent; Vesper voices her kit.
     let events = |rel: &str| -> Vec<String> {
         let loaded = mftr_pack::load_file(&art(rel)).unwrap();
-        assert!(loaded.sounds.iter().all(|s| s.rate == 22_050 && s.channels == 1 && !s.pcm.is_empty()));
+        assert!(loaded.sounds.iter().all(|s| s.rate >= 22_050 && !s.pcm.is_empty()));
         loaded.sounds.into_iter().flat_map(|s| s.spec.events).collect()
     };
     let lib = events("library/biped/export/biped_library.glb");

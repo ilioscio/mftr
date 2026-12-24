@@ -507,6 +507,13 @@ name = "mftr-sim"
 version = "0.24.0"
 
 [[package]]
+name = "mftr-synth"
+version = "0.24.0"
+dependencies = [
+ "nanoserde",
+]
+
+[[package]]
 name = "mftr-tools"
 version = "0.24.0"
 dependencies = [
@@ -518,6 +525,7 @@ dependencies = [
  "mftr-pack",
  "mftr-server",
  "mftr-sim",
+ "mftr-synth",
  "nanoserde",
  "sha2",
  "vorbis_rs",

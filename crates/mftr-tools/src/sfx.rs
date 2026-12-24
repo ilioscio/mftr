@@ -1,271 +1,41 @@
-//! The SFX build (A4c, 05 §7): renders hand-written `sounds.ron` recipes with a small layered
-//! synthesizer (sfxr-style voices plus PS1-era crunch), encodes them as Ogg Vorbis and writes a
-//! pack's `export/<id>.sfx.ron` and `export/sfx/*.ogg`. Deterministic: the same recipe gives the
-//! same bytes, so a diff in `export/` always means a real change.
+//! The SFX build (26, D89): renders every `sounds.ron` recipe with [`mftr_synth`], encodes the
+//! takes as Ogg Vorbis and writes a pack's `export/<id>.sfx.ron` and `export/sfx/*.ogg`. The same
+//! recipe gives the same bytes on the same machine, so a diff in `export/` means a real change.
 //!
-//! A recipe:
-//!
-//! ```ron
-//! (
-//!     pack: "vesper",                     // writes export/vesper.sfx.ron
-//!     sounds: [(
-//!         name: "bow_draw", events: ["attack.cast"], volume: 0.5, pitch: 0.05,
-//!         crush: (bits: 10, hold: 2),  // optional: bit depth, sample-and-hold factor
-//!         echo: (delay: 0.07, feedback: 0.3),
-//!         layers: [(wave: "noise", freq: (1800.0, 600.0), env: (0.2, 0.0, 0.1), gain: 0.6,
-//!                   lowpass: (3000.0, 900.0))],
-//!     )],
-//! )
-//! ```
-//!
-//! Waves: `sine`, `triangle`, `square` (with `duty`), `saw`, `noise` (a new random value `freq`
-//! times a second: hiss high, rumble low) and `metal` (a short 7-step LFSR clocked at `freq`:
-//! tonal, metallic noise). `freq` slides from start to end exponentially, `env` is
-//! (attack, sustain, decay) in seconds, `delay` starts a layer late, `punch` boosts its attack,
-//! `vibrato` is (semitones, Hz), `lowpass` sweeps (start, end) Hz, `highpass` is a fixed corner
-//! and `drive` saturates.
+//! Also what stands in for ears: [`report`] measures built sounds (`sfx report`), [`page`] writes
+//! one HTML file to audition them by name, old next to new (`sfx page`), and [`wavs`] exports them
+//! for a sound editor (`sfx wav`).
 
-use std::f32::consts::TAU;
 use std::num::{NonZeroU8, NonZeroU32};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mftr_pack::sfx::{SfxFile, decode_trusted, parse, source_hash};
+use mftr_synth::RATE;
+use mftr_synth::dsp::{Buf, db, limit, loudness};
+use mftr_synth::measure;
+use mftr_synth::recipe::{PEAK, Recipe, Sound, render};
 use nanoserde::DeRon;
 
-/// Every sound renders at 22.05 kHz mono: enough for crunchy SFX, and half the size.
-pub const RATE: u32 = 22_050;
-const QUALITY: f32 = 0.3;
-const PEAK: f32 = 0.89;
+/// Vorbis quality: about 70 kbit/s mono and 110 stereo. Noise-like sounds fall apart below it.
+const QUALITY: f32 = 0.35;
 
-#[derive(Clone, Debug, DeRon)]
-pub struct Recipe {
-    pub pack: String,
-    pub sounds: Vec<SoundRecipe>,
-}
-
-#[derive(Clone, Debug, DeRon)]
-pub struct SoundRecipe {
-    pub name: String,
-    pub events: Vec<String>,
-    pub volume: f32,
-    #[nserde(default)]
-    pub pitch: f32,
-    #[nserde(default)]
-    pub crush: Option<Crush>,
-    #[nserde(default)]
-    pub echo: Option<Echo>,
-    pub layers: Vec<Layer>,
-}
-
-#[derive(Clone, Copy, Debug, DeRon)]
-pub struct Crush {
-    pub bits: u32,
-    pub hold: u32,
-}
-
-#[derive(Clone, Copy, Debug, DeRon)]
-pub struct Echo {
-    pub delay: f32,
-    pub feedback: f32,
-}
-
-#[derive(Clone, Debug, DeRon)]
-pub struct Layer {
-    pub wave: String,
-    pub freq: (f32, f32),
-    pub env: (f32, f32, f32),
-    pub gain: f32,
-    #[nserde(default)]
-    pub delay: f32,
-    #[nserde(default)]
-    pub punch: f32,
-    #[nserde(default)]
-    pub duty: Option<f32>,
-    #[nserde(default)]
-    pub vibrato: Option<(f32, f32)>,
-    #[nserde(default)]
-    pub lowpass: Option<(f32, f32)>,
-    #[nserde(default)]
-    pub highpass: Option<f32>,
-    #[nserde(default)]
-    pub drive: f32,
-}
-
-/// A deterministic xorshift generator.
-struct Rng(u32);
-
-impl Rng {
-    fn new(seed: &str, salt: usize) -> Rng {
-        let h = seed.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
-        Rng((h ^ (salt as u32).wrapping_mul(0x9e37_79b9)) | 1)
-    }
-
-    fn next(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 >> 8) as f32 / (1u32 << 23) as f32 - 1.0
-    }
-}
-
-fn check_layer(l: &Layer) -> Result<(), String> {
-    const WAVES: &[&str] = &["sine", "triangle", "square", "saw", "noise", "metal"];
-    if !WAVES.contains(&l.wave.as_str()) {
-        return Err(format!("wave `{}` (allowed: {})", l.wave, WAVES.join(", ")));
-    }
-    let hz = |f: f32| (1.0..=RATE as f32).contains(&f);
-    if !hz(l.freq.0) || !hz(l.freq.1) {
-        return Err("freq 1 Hz to the sample rate".into());
-    }
-    if [l.env.0, l.env.1, l.env.2, l.delay].iter().any(|&t| !(0.0..=3.0).contains(&t)) {
-        return Err("env and delay 0–3 s".into());
-    }
-    Ok(())
-}
-
-/// Renders one sound to mono samples in -1..1 at [`RATE`].
-pub fn render(s: &SoundRecipe) -> Result<Vec<f32>, String> {
-    if s.layers.is_empty() {
-        return Err(format!("{}: no layers", s.name));
-    }
-    let sr = RATE as f32;
-    let mut len = 0.0f32;
-    for l in &s.layers {
-        check_layer(l).map_err(|e| format!("{}: {e}", s.name))?;
-        len = len.max(l.delay + l.env.0 + l.env.1 + l.env.2);
-    }
-    if let Some(e) = s.echo {
-        // Enough tail for the echoes to fall under -48 dB.
-        let repeats = (0.004f32.ln() / e.feedback.clamp(0.01, 0.9).ln()).ceil();
-        len += e.delay * repeats;
-    }
-    let n = ((len.min(max_seconds()) * sr) as usize).max(1);
-    let mut mix = vec![0.0f32; n];
-    for (li, l) in s.layers.iter().enumerate() {
-        let mut rng = Rng::new(&s.name, li);
-        let (mut phase, mut held, mut lfsr, mut clock) = (0.0f32, rng.next(), 0x7fu8, 0.0f32);
-        let (mut lp1, mut lp2, mut hp) = (0.0f32, 0.0f32, 0.0f32);
-        let start = (l.delay * sr) as usize;
-        let (a, h, d) = l.env;
-        let body = a + h + d;
-        for (i, out) in mix.iter_mut().enumerate().skip(start) {
-            let t = (i - start) as f32 / sr;
-            if t >= body {
-                break;
-            }
-            let u = t / body.max(1e-4);
-            // Exponential slide; vibrato on top.
-            let mut f = l.freq.0 * (l.freq.1 / l.freq.0).powf(u);
-            if let Some((depth, rate)) = l.vibrato {
-                f *= 2f32.powf(depth / 12.0 * (TAU * rate * t).sin());
-            }
-            phase = (phase + f / sr).fract();
-            clock += f / sr;
-            let x = match l.wave.as_str() {
-                "sine" => (TAU * phase).sin(),
-                "triangle" => 1.0 - 4.0 * (phase - 0.5).abs(),
-                "square" => {
-                    if phase < l.duty.unwrap_or(0.5) {
-                        1.0
-                    } else {
-                        -1.0
-                    }
-                }
-                "saw" => 2.0 * phase - 1.0,
-                "noise" => {
-                    while clock >= 1.0 {
-                        clock -= 1.0;
-                        held = rng.next();
-                    }
-                    held
-                }
-                _ => {
-                    // "metal": NES-style short-mode noise.
-                    while clock >= 1.0 {
-                        clock -= 1.0;
-                        let bit = (lfsr ^ (lfsr >> 6)) & 1;
-                        lfsr = (lfsr >> 1) | (bit << 6);
-                    }
-                    if lfsr & 1 == 1 { 1.0 } else { -1.0 }
-                }
-            };
-            let env = if t < a {
-                t / a.max(1e-4) * (1.0 + l.punch)
-            } else if t < a + h {
-                1.0 + l.punch * (1.0 - (t - a) / h.max(1e-4))
-            } else {
-                let k = 1.0 - (t - a - h) / d.max(1e-4);
-                k * k
-            };
-            let mut y = x;
-            if let Some((c0, c1)) = l.lowpass {
-                let fc = (c0 * (c1 / c0).powf(u)).min(sr * 0.45);
-                let k = 1.0 - (-TAU * fc / sr).exp();
-                lp1 += k * (y - lp1);
-                lp2 += k * (lp1 - lp2);
-                y = lp2;
-            }
-            if let Some(fc) = l.highpass {
-                let k = 1.0 - (-TAU * fc.min(sr * 0.45) / sr).exp();
-                hp += k * (y - hp);
-                y -= hp;
-            }
-            if l.drive > 0.0 {
-                y = (y * (1.0 + l.drive * 4.0)).tanh();
-            }
-            *out += y * env * l.gain;
-        }
-    }
-    if let Some(e) = s.echo {
-        let d = ((e.delay * sr) as usize).max(1);
-        for i in d..n {
-            mix[i] += mix[i - d] * e.feedback.clamp(0.0, 0.9);
-        }
-    }
-    if let Some(c) = s.crush {
-        let hold = c.hold.clamp(1, 8) as usize;
-        let steps = (1u32 << c.bits.clamp(4, 16).saturating_sub(1)) as f32;
-        let mut last = 0.0;
-        for (i, v) in mix.iter_mut().enumerate() {
-            if i % hold == 0 {
-                last = (*v * steps).round() / steps;
-            }
-            *v = last;
-        }
-    }
-    let peak = mix.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    if peak <= 1e-6 {
-        return Err(format!("{}: silent", s.name));
-    }
-    for v in &mut mix {
-        *v *= PEAK / peak;
-    }
-    // Trim the silent tail, then a 5 ms fade so the end never clicks.
-    let keep = mix.iter().rposition(|v| v.abs() > 0.001).map_or(1, |i| i + 1);
-    mix.truncate(keep);
-    let fade = ((0.005 * sr) as usize).min(mix.len());
-    let len = mix.len();
-    for (k, v) in mix[len - fade..].iter_mut().enumerate() {
-        *v *= 1.0 - (k + 1) as f32 / fade as f32;
-    }
-    Ok(mix)
-}
-
-/// Sounds are capped by the pack format.
-fn max_seconds() -> f32 {
-    mftr_pack::sfx::MAX_SECONDS - 0.01
-}
-
-/// Encodes mono samples as Ogg Vorbis with a fixed stream serial (deterministic).
-pub fn encode(samples: &[f32], serial: i32) -> Result<Vec<u8>, String> {
+/// Encodes a sound as Ogg Vorbis with a fixed stream serial (deterministic).
+pub fn encode(b: &Buf, stereo: bool, serial: i32) -> Result<Vec<u8>, String> {
     let rate = NonZeroU32::new(RATE).ok_or("rate")?;
-    let mono = NonZeroU8::new(1).ok_or("channels")?;
-    let mut builder = vorbis_rs::VorbisEncoderBuilder::new_with_serial(rate, mono, Vec::new(), serial);
+    let channels = NonZeroU8::new(if stereo { 2 } else { 1 }).ok_or("channels")?;
+    let mut builder = vorbis_rs::VorbisEncoderBuilder::new_with_serial(rate, channels, Vec::new(), serial);
     builder.bitrate_management_strategy(vorbis_rs::VorbisBitrateManagementStrategy::QualityVbr {
         target_quality: QUALITY,
     });
     let mut enc = builder.build().map_err(|e| e.to_string())?;
-    for block in samples.chunks(4096) {
-        enc.encode_audio_block([block]).map_err(|e| e.to_string())?;
+    for i in (0..b.len()).step_by(4096) {
+        let r = i..(i + 4096).min(b.len());
+        if stereo {
+            enc.encode_audio_block([&b.l[r.clone()], &b.r[r]]).map_err(|e| e.to_string())?;
+        } else {
+            enc.encode_audio_block([&b.l[r]]).map_err(|e| e.to_string())?;
+        }
     }
     enc.finish().map_err(|e| e.to_string())
 }
@@ -275,95 +45,330 @@ pub struct Built {
     pub binding: PathBuf,
     pub sounds: usize,
     pub bytes: usize,
+    pub seconds: f32,
+    /// Sounds that whistle without a stated reason, and ones that can't reach their level.
+    pub notes: Vec<String>,
 }
 
-/// Builds the recipe at `recipe` (a `sounds.ron`) into `<dir>/export/`.
-pub fn build(recipe: &Path) -> Result<Built, String> {
+struct Take {
+    name: String,
+    volume: f32,
+    ogg: Vec<u8>,
+    seconds: f32,
+    note: Option<String>,
+}
+
+/// The names a sound's takes go by.
+fn take_names(s: &Sound) -> Vec<String> {
+    if s.takes <= 1 { vec![s.name.clone()] } else { (1..=s.takes).map(|k| format!("{}_{k}", s.name)).collect() }
+}
+
+fn make(s: &Sound, take: u32, name: String) -> Result<Take, String> {
+    let mut b = render(s, take)?;
+    let mut has = loudness(&b);
+    // The binding's volume only turns down. A short, spiky sound asked to be louder than its peak
+    // allows is pushed into the limiter, up to 8 dB.
+    let push = (s.level - has).clamp(0.0, 8.0);
+    if push > 0.0 {
+        b.scale(db(push));
+        limit(&mut b, PEAK);
+        has = loudness(&b);
+    }
+    let volume = db(s.level - has);
+    let mut note = None;
+    if volume > 1.12 {
+        note = Some(format!("{name}: {:.1} dB short of its level", s.level - has));
+    }
+    let m = measure::report(&b);
+    if s.sings.is_none() && (m.whistles() || m.beeps()) {
+        note = Some(format!("{name} whistles or beeps: {}", m.line()));
+    }
+    let serial = name.bytes().fold(0x4d46_i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)));
+    let ogg = encode(&b, s.stereo, serial)?;
+    Ok(Take { name, volume: volume.min(1.0), ogg, seconds: b.len() as f32 / RATE as f32, note })
+}
+
+/// Builds the recipe at `recipe` (a `sounds.ron`) into `<dir>/export/`, on `threads` threads.
+pub fn build(recipe: &Path, threads: usize) -> Result<Built, String> {
     let text = std::fs::read_to_string(recipe).map_err(|e| format!("{}: {e}", recipe.display()))?;
     let r = Recipe::deserialize_ron(&text).map_err(|e| format!("{}: {e}", recipe.display()))?;
     let export = recipe.parent().unwrap_or(Path::new(".")).join("export");
     let out_dir = export.join("sfx");
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+    let jobs: Vec<(usize, u32, String)> = r
+        .sounds
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| take_names(s).into_iter().enumerate().map(move |(k, n)| (i, k as u32, n)))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let mut takes: Vec<(usize, Result<Take, String>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads.max(1))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let j = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((i, take, name)) = jobs.get(j) else { break out };
+                        out.push((j, make(&r.sounds[*i], *take, name.clone())));
+                    }
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
+    });
+    takes.sort_by_key(|(j, _)| *j);
+    if takes.len() != jobs.len() {
+        return Err(format!("{}: a render crashed", recipe.display()));
+    }
     let mut binding = format!(
         "// Generated by `mftr-tools sfx build` from ../sounds.ron. Don't edit: change the recipe.\n(\n    source: \"{}\",\n    sounds: [\n",
-        mftr_pack::sfx::source_hash(&text)
+        source_hash(&text)
     );
-    let mut bytes = 0;
-    for (i, s) in r.sounds.iter().enumerate() {
-        let ogg = encode(&render(s)?, 0x4d46_0000 + i as i32)?;
-        bytes += ogg.len();
-        std::fs::write(out_dir.join(format!("{}.ogg", s.name)), &ogg).map_err(|e| e.to_string())?;
+    let (mut bytes, mut seconds, mut notes) = (0, 0.0, Vec::new());
+    let mut kept = Vec::new();
+    for (j, t) in takes {
+        let t = t.map_err(|e| format!("{}: {e}", recipe.display()))?;
+        let s = &r.sounds[jobs[j].0];
+        bytes += t.ogg.len();
+        seconds += t.seconds;
+        notes.extend(t.note);
+        let path = out_dir.join(format!("{}.ogg", t.name));
+        // Unchanged files keep their dates, and with them the forge's cache.
+        if std::fs::read(&path).ok().as_deref() != Some(&t.ogg) {
+            std::fs::write(&path, &t.ogg).map_err(|e| e.to_string())?;
+        }
         let events: Vec<String> = s.events.iter().map(|e| format!("\"{e}\"")).collect();
         binding.push_str(&format!(
-            "        (name: \"{}\", events: [{}], volume: {:.2}, pitch: {:.2}),\n",
-            s.name,
+            "        (name: \"{}\", events: [{}], volume: {:.3}, pitch: {:.3}{}),\n",
+            t.name,
             events.join(", "),
-            s.volume,
-            s.pitch
+            t.volume,
+            s.pitch,
+            if s.looped.is_some() { ", looped: true" } else { "" }
         ));
+        kept.push(t.name);
     }
     binding.push_str("    ],\n)\n");
     // Sounds the recipe no longer has.
     for e in std::fs::read_dir(&out_dir).map_err(|e| e.to_string())?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let keep = name.strip_suffix(".ogg").is_some_and(|stem| r.sounds.iter().any(|s| s.name == stem));
-        if !keep {
+        if !name.strip_suffix(".ogg").is_some_and(|stem| kept.iter().any(|k| k == stem)) {
             std::fs::remove_file(e.path()).map_err(|e| e.to_string())?;
         }
     }
     let path = export.join(format!("{}.sfx.ron", r.pack));
-    std::fs::write(&path, binding).map_err(|e| e.to_string())?;
-    Ok(Built { binding: path, sounds: r.sounds.len(), bytes })
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(&binding) {
+        std::fs::write(&path, binding).map_err(|e| e.to_string())?;
+    }
+    Ok(Built { binding: path, sounds: kept.len(), bytes, seconds, notes })
 }
 
 /// Every `sounds.ron` under `dir`, in name order.
 pub fn find_recipes(dir: &Path, out: &mut Vec<PathBuf>) {
+    find(dir, &|n| n == "sounds.ron", out);
+}
+
+fn find(dir: &Path, wanted: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
     for p in paths {
         if p.is_dir() {
-            find_recipes(&p, out);
-        } else if p.file_name().is_some_and(|n| n == "sounds.ron") {
+            find(&p, wanted, out);
+        } else if p.file_name().and_then(|n| n.to_str()).is_some_and(wanted) {
             out.push(p);
         }
     }
+}
+
+/// A built pack's sounds: each binding with its Ogg bytes.
+pub struct Pack {
+    pub id: String,
+    pub sounds: Vec<(mftr_pack::sfx::SoundSpec, Vec<u8>)>,
+}
+
+/// Every built sound under `dir`.
+pub fn packs(dir: &Path) -> Result<Vec<Pack>, String> {
+    let mut files = Vec::new();
+    find(dir, &|n| n.ends_with(".sfx.ron"), &mut files);
+    files
+        .iter()
+        .map(|p| {
+            let file: SfxFile = parse(&std::fs::read_to_string(p).map_err(|e| e.to_string())?)?;
+            let sfx = p.with_file_name("sfx");
+            let sounds = file
+                .sounds
+                .into_iter()
+                .map(|s| {
+                    let f = sfx.join(format!("{}.ogg", s.name));
+                    std::fs::read(&f).map(|b| (s, b)).map_err(|e| format!("{}: {e}", f.display()))
+                })
+                .collect::<Result<_, _>>()?;
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            Ok(Pack { id: name.trim_end_matches(".sfx.ron").to_string(), sounds })
+        })
+        .collect()
+}
+
+/// A built sound at the synthesizer's rate (older ones were half of it).
+pub fn decoded(ogg: &[u8]) -> Result<Buf, String> {
+    let (rate, channels, pcm) = decode_trusted(ogg)?;
+    let c = channels as usize;
+    let side = |k: usize| -> Vec<f32> {
+        let v: Vec<f32> = pcm.iter().skip(k).step_by(c).map(|s| f32::from(*s) / 32768.0).collect();
+        if rate == RATE {
+            return v;
+        }
+        let step = rate as f32 / RATE as f32;
+        (0..(v.len() as f32 / step) as usize)
+            .map(|i| {
+                let x = i as f32 * step;
+                let (j, f) = (x as usize, x.fract());
+                v[j] * (1.0 - f) + v.get(j + 1).copied().unwrap_or(0.0) * f
+            })
+            .collect()
+    };
+    Ok(Buf { l: side(0), r: side(c - 1) })
+}
+
+/// A line for each built sound under `dir` whose `pack/name` contains `filter`.
+pub fn report(dir: &Path, filter: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let (mut n, mut whistles, mut beeps, mut bytes, mut seconds) = (0, 0, 0, 0, 0.0);
+    for p in packs(dir)? {
+        for (s, ogg) in &p.sounds {
+            let name = format!("{}/{}", p.id, s.name);
+            if !name.contains(filter) {
+                continue;
+            }
+            let b = decoded(ogg)?;
+            let m = measure::report(&b);
+            n += 1;
+            whistles += usize::from(m.whistles());
+            beeps += usize::from(m.beeps());
+            bytes += ogg.len();
+            seconds += m.seconds;
+            let level = m.loudness + 20.0 * s.volume.max(1e-4).log10();
+            out += &format!("{name:32} plays {level:6.1}  {}\n", m.line());
+        }
+    }
+    out += &format!("{n} sounds, {seconds:.0} s, {:.2} MB, {whistles} whistle, {beeps} beep\n", bytes as f32 / 1e6);
+    Ok(out)
+}
+
+/// Every built sound as `<out>/<pack>/<name>.wav`, 16 bit.
+pub fn wavs(dir: &Path, filter: &str, out: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    for p in packs(dir)? {
+        for (s, ogg) in &p.sounds {
+            if !format!("{}/{}", p.id, s.name).contains(filter) {
+                continue;
+            }
+            let (rate, channels, pcm) = decode_trusted(ogg)?;
+            let folder = out.join(&p.id);
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            let size = pcm.len() as u32 * 2;
+            let mut w = Vec::with_capacity(size as usize + 44);
+            w.extend_from_slice(b"RIFF");
+            w.extend_from_slice(&(size + 36).to_le_bytes());
+            w.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0");
+            w.extend_from_slice(&u16::from(channels).to_le_bytes());
+            w.extend_from_slice(&rate.to_le_bytes());
+            w.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+            w.extend_from_slice(&(u16::from(channels) * 2).to_le_bytes());
+            w.extend_from_slice(b"\x10\0data");
+            w.extend_from_slice(&size.to_le_bytes());
+            pcm.iter().for_each(|v| w.extend_from_slice(&v.to_le_bytes()));
+            std::fs::write(folder.join(format!("{}.wav", s.name)), w).map_err(|e| e.to_string())?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len() * 4 / 3 + 4);
+    for c in b.chunks(3) {
+        let v = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            s.push(if k <= c.len() { A[(v >> (18 - 6 * k)) as usize & 63] as char } else { '=' });
+        }
+    }
+    s
+}
+
+/// One HTML file to audition every sound: by pack and event, new next to the `old` art folder's
+/// sound for the same event, with whole abilities played in their timing.
+pub fn page(new: &Path, old: Option<&Path>) -> Result<String, String> {
+    let mut data = String::from("[");
+    for (which, dir) in [("new", Some(new)), ("old", old)] {
+        let Some(dir) = dir else { continue };
+        for p in packs(dir)? {
+            for (s, ogg) in &p.sounds {
+                let m = measure::report(&decoded(ogg)?);
+                let events: Vec<String> = s.events.iter().map(|e| format!("\"{e}\"")).collect();
+                data += &format!(
+                    "{{which:\"{which}\",pack:\"{}\",name:\"{}\",events:[{}],volume:{:.3},pitch:{:.3},loop:{},secs:{:.2},whistle:{},ogg:\"{}\"}},\n",
+                    p.id,
+                    s.name,
+                    events.join(","),
+                    s.volume,
+                    s.pitch,
+                    s.looped,
+                    m.seconds,
+                    m.whistles(),
+                    base64(ogg)
+                );
+            }
+        }
+    }
+    data.push(']');
+    Ok(include_str!("sfx_page.html").replace("/*SOUNDS*/[]", &data))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn blip() -> SoundRecipe {
-        SoundRecipe::deserialize_ron(
-            r#"(name: "blip", events: ["q.cast"], volume: 0.5,
-                crush: (bits: 8, hold: 2), echo: (delay: 0.05, feedback: 0.3),
-                layers: [
-                    (wave: "square", freq: (880.0, 440.0), env: (0.005, 0.02, 0.1), gain: 0.5),
-                    (wave: "noise", freq: (8000.0, 2000.0), env: (0.0, 0.0, 0.05), gain: 0.3, lowpass: (6000.0, 1500.0)),
-                    (wave: "metal", freq: (3000.0, 3000.0), env: (0.0, 0.01, 0.05), gain: 0.2, delay: 0.02, highpass: 500.0),
-                ])"#,
-        )
+    fn knock(takes: u32) -> Sound {
+        Sound::deserialize_ron(&format!(
+            r#"(name: "knock", events: ["q.cast"], level: -24, takes: {takes}, room: (of: "field", wet: -14), layers: [
+                (strike: (of: "wood", size: 1.5)),
+                (gain: -6, thump: (from: 160, to: 60, t60: 0.15)),
+                (at: 0.02, gain: -14, grains: (of: "wood", count: 8, size: (0.1, 0.4), over: 0.2)),
+            ])"#
+        ))
         .unwrap()
     }
 
     #[test]
-    fn rendering_and_encoding_are_deterministic_and_decodable() {
-        let a = render(&blip()).unwrap();
-        assert_eq!(a, render(&blip()).unwrap());
-        let peak = a.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        assert!((peak - PEAK).abs() < 0.01, "{peak}");
-        let ogg = encode(&a, 7).unwrap();
-        assert_eq!(ogg, encode(&a, 7).unwrap());
-        let (rate, ch, pcm) = mftr_pack::sfx::decode(&ogg).unwrap();
-        assert_eq!((rate, ch), (RATE, 1));
-        assert_eq!(pcm.len(), a.len());
+    fn takes_are_deterministic_decodable_and_at_their_level() {
+        let s = knock(2);
+        let a = make(&s, 0, "knock_1".into()).unwrap();
+        assert_eq!(a.ogg, make(&s, 0, "knock_1".into()).unwrap().ogg);
+        assert_ne!(a.ogg, make(&s, 1, "knock_2".into()).unwrap().ogg);
+        let b = decoded(&a.ogg).unwrap();
+        let plays = loudness(&b) + 20.0 * a.volume.log10();
+        assert!((plays + 24.0).abs() < 0.7, "{plays}");
+        assert!(b.peak() <= 1.0);
+        assert!(a.note.is_none(), "{:?}", a.note);
     }
 
     #[test]
-    fn bad_layers_are_named() {
-        let mut s = blip();
-        s.layers[0].wave = "laser".into();
-        assert!(render(&s).unwrap_err().contains("wave `laser`"));
+    fn mistakes_are_named() {
+        let mut s = knock(1);
+        s.layers[0].strike.as_mut().unwrap().of = "cheese".into();
+        assert!(make(&s, 0, "knock".into()).err().unwrap().contains("knock: layer 1: material `cheese`"));
+        s.layers[0].strike = None;
+        assert!(make(&s, 0, "knock".into()).err().unwrap().contains("exactly one source"));
+    }
+
+    #[test]
+    fn base64_is_right() {
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"M"), "TQ==");
     }
 }
