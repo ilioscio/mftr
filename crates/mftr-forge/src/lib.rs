@@ -339,6 +339,7 @@ impl Catalog {
     pub fn forge_at_rest(&self, looks: &Looks) -> Result<Model, String> {
         let (mut model, _) = self.dressed(looks)?;
         self.settle(&mut model, looks);
+        finish::apply(&mut model);
         Ok(model)
     }
 
