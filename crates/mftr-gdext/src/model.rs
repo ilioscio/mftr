@@ -745,6 +745,9 @@ impl MftrAnimator {
             dead: flag("dead"),
             hit: flag("hit"),
             ready: flag("formed"),
+            flying: unit
+                .get("flying")
+                .is_some_and(|v| v.try_to::<bool>().unwrap_or_else(|_| v.try_to::<f64>().is_ok_and(|left| left > 0.0))),
             action: kind.map(|kind| Action { kind, phase, progress: progress.map(|p| p as f32) }),
         };
         let pose = self.animator.advance(&self.pack.library, &drive);

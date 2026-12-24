@@ -449,6 +449,7 @@ func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> 
 	var p := Vector2(body.position.x, body.position.z) / U
 	if _thrown.has(id):
 		_breach(id, p)
+	_skimming(id, body, p, dashing)
 	var up := FLIGHT if flying else 0.0
 	var fast := delta * (6.0 if flying or up == 0.0 else 9.0)
 	for node in _fixtures.values():
@@ -664,3 +665,62 @@ func hit(c: Dictionary) -> void:
 	var p = main._unit_world_pos(int(c.target))
 	if p != null:
 		main._vfx_play(champ, action, "impact", Vector3(p.x, 0.9, p.z), Vector3.ZERO, 0.0, "hit%d_%d" % [c.source, c.target])
+
+
+## The ability whose kick is throwing `body` back, or "": the last blow it wound up, if that kicks.
+func kick_of(body: Node3D) -> String:
+	var at: Array = body.get_meta("kick", ["", -9.0])
+	return at[0] if _now() - float(at[1]) < 1.0 else ""
+
+
+## A dash that takes a wall and runs along it, told once: where its way first bends.
+func _skimming(id: int, body: Node3D, p: Vector2, dashing: bool) -> void:
+	var s: Dictionary = main.own_status if body == main.own_body else main.remote_info.get(id, {})
+	var champ: String = s.get("champion", "")
+	var wound: String = s.get("windup_action", "")
+	if wound != "" and main.client.action_info(champ, wound).get("kick", false):
+		body.set_meta("kick", [wound, _now()])
+	if not dashing or int(body.get_meta("dash_slot", -1)) < 0:
+		body.remove_meta("skim")
+		return
+	var action: String = "qwerdf"[int(body.get_meta("dash_slot"))]
+	if not body.has_meta("skim"):
+		if main.client.action_info(champ, action).get("skim", false):
+			body.set_meta("skim", {"last": p, "dir": Vector2.ZERO, "said": false})
+		return
+	var k: Dictionary = body.get_meta("skim")
+	var step: Vector2 = p - k.last
+	if k.said or step.length() < 12.0:
+		return
+	k.last = p
+	var dir := step.normalized()
+	if k.dir != Vector2.ZERO and dir.dot(k.dir) < 0.97:
+		k.said = true
+		main._vfx_play(champ, action, "wall", _ground(p, 0.9), Vector3(dir.x, 0, dir.y))
+	elif k.dir == Vector2.ZERO:
+		k.dir = dir
+
+
+## A cloud of mist forming or gone: every cloud has its smoke, one of them the sound.
+func mist(node: Node3D, v: Dictionary, gone: bool) -> void:
+	if not gone:
+		var champ := _champion_of(int(v.owner))
+		var action := ""
+		for a in ["q", "w", "e", "r"]:
+			if champ != "" and main.client.action_info(champ, a).get("shape", "") == "mist":
+				action = a
+		if action == "":
+			return
+		node.set_meta("mist", [champ, action, int(v.owner), float(v.radius) * U])
+	if not node.has_meta("mist"):
+		return
+	var m: Array = node.get_meta("mist")
+	var phase := "expire" if gone else "rise"
+	var key := "mist%d%s" % [m[2], phase]
+	if _now() - float(_legs_at.get(key, -9.0)) > 1.5:
+		_legs_at[key] = _now()
+		main._vfx_play(m[0], m[1], phase, node.global_position, Vector3.ZERO, m[3])
+		return
+	for e in main._effects(m[0], m[1], phase):
+		if e.kit in main.PARTICLE_KITS:
+			main.vfx.play(e, node.global_position, Vector3.ZERO, m[3])

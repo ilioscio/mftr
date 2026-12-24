@@ -1919,7 +1919,12 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		var champ: String = info.get("champion", "")
 		var slot := int(body.get_meta("dash_slot", -1))
 		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
-		_vfx_play(champ, action, "start" if dashing else "land", body.global_position)
+		# Thrown back by a blow of their own: its start was told with the press.
+		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
+		if kicked != "":
+			action = kicked
+		if kicked == "" or not dashing:
+			_vfx_play(champ, action, "start" if dashing else "land", body.global_position)
 		if dashing:
 			for e in _effects(champ, action, "travel"):
 				vfx.follow(body, e)
@@ -1964,6 +1969,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		elif e.begins_with("fire:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
+			body.set_meta("wound_" + e, Time.get_ticks_msec())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	info["dashing"] = dashing
 	if rig.get("life") != null and not info.get("dead", false):
@@ -2009,6 +2015,8 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 		"strike":
 			# Under the weapon: a circle's middle, a ram's far end, around the body for a sweep.
 			var out := clampf(float(info.reach) - float(info.radius), 0.0, 1.9)
+			if float(info.get("angle", 360.0)) < 120.0:
+				out = 0.7   # a narrow cone goes off at the weapon and opens outward
 			_vfx_play(champion, action, phase, ground + fwd * out + Vector3(0, 0.1, 0), fwd)
 		"melee", "line", "area", "wall", "tunnel":
 			_vfx_play(champion, action, phase, ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
@@ -3854,6 +3862,7 @@ func _update_beams() -> void:
 			node.set_meta("strikes", 0)
 			var owner_body = _body_of(b.owner)
 			var from: Vector3 = _socket_world(owner_body, "socket_projectile") if owner_body != null else start + Vector3(0, 1.2, 0)
+			node.set_meta("of", [champ, action, from])
 			_vfx_play(champ, action, "release", from, dir)
 		# The ground strip: a missile body whose head sits at the stop point and whose trail runs
 		# back to the caster.
@@ -3884,6 +3893,7 @@ func _update_beams() -> void:
 			_vfx_play(champ, action, "impact", b3 - Vector3(0, 0.7, 0), dir)
 	for key in beam_nodes.keys():
 		if not seen.has(key):
+			sounds.beam_over.callv(beam_nodes[key].get_meta("of"))
 			beam_nodes[key].queue_free()
 			beam_nodes.erase(key)
 
@@ -3934,8 +3944,16 @@ func _update_areas() -> void:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
 				# A thrown area's release (a nova around the caster has its cast sound, and what a
 				# bolt or a boulder bursts into was never thrown).
-				if owner != null and client.action_info(champ, action).get("shape", "") == "area":
+				var opens: String = client.action_info(champ, action).get("shape", "") if owner != null else ""
+				if opens == "area":
 					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
+					# Its mark on the ground, for whoever stands there to hear.
+					if _sfx_table(champ).has(action + ".start"):
+						_sfx_play(champ, [action + ".start"], center)
+				elif opens == "nova" and _sfx_table(champ).has(action + ".cast") \
+						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
+					# It gathers around the caster from the press, with no windup to be heard in.
+					_sfx_play(champ, [action + ".cast"], center)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)
 			vfx.land(tag.hash())
@@ -3979,7 +3997,9 @@ func _update_veils() -> void:
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			node.material_override = mat
 			add_child(node)
+			node.position = center
 			veil_nodes[owner] = node
+			terrain_fx.mist(node, v, false)
 			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.8), Color(0.3, 0.28, 0.38, 0.5), Color(0.15, 0.14, 0.2, 0.0)])
 			vfx.play({"kit": "dust", "ramp": ramp, "count": 28, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
 		# A low dome on the ground: billows in, holds, thins out at the end, with smoke drifting
@@ -3999,6 +4019,7 @@ func _update_veils() -> void:
 			vfx.play({"kit": "dust", "ramp": smoke, "count": 6, "speed": 0.8, "size": 1.6, "lifetime": 1.6}, at)
 	for owner in veil_nodes.keys():
 		if not live.has(owner):
+			terrain_fx.mist(veil_nodes[owner], {}, true)
 			veil_nodes[owner].queue_free()
 			veil_nodes.erase(owner)
 	# Allies hidden in their veils show faded: remotes by the server's flag, our own champion

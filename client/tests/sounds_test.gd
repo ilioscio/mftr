@@ -89,6 +89,15 @@ func _run() -> void:
 	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing
 	fails += 0 if cut else 1
 	print("%s  a boulder's burst ends its own roll" % ("PASS" if cut else "FAIL"))
+	# So does a beam cut short, but not the echo of one that ran its time.
+	var roar = sfx.play("Quill/r.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	sfx.hush_near("Quill/r.release", Vector3(1, 0, 0), 60.0)
+	await create_timer(0.3).timeout
+	var stays: bool = roar != null and roar.playing
+	sounds.beam_over("Quill", "r", Vector3(1, 0, 0))
+	await create_timer(0.3).timeout
+	fails += 0 if stays and not roar.playing else 1
+	print("%s  a beam cut short takes its roar with it" % ("PASS" if stays and not roar.playing else "FAIL"))
 	_aimed()
 	print("sounds: %d failures" % fails)
 	# A stream still playing when the engine quits is reported as leaked.

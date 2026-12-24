@@ -42,10 +42,6 @@
         ]),
 
         // W, Duskline: mist breathes out along the stone and settles.
-        (name: "mist_gathers", events: ["w.cast"], level: -29, takes: 2, layers: [
-            (whoosh: (of: "cloth", over: 0.32, peak: 0.4)),
-            (gain: -4, env: (0.1, 0.05, 0.2), noise: (band: [(0, 1400), (0.3, 500)], q: 0.7, color: "pink")),
-        ]),
         (name: "duskline", events: ["w.rise"], level: -22, stereo: true, takes: 2, room: (of: "ether", wet: -8), layers: [
             (env: (0.12, 0.25, 1.1), noise: (band: [(0, 1900), (0.5, 800), (1.4, 300)], q: 0.7, color: "pink", gust: (0.4, 5), wide: true)),
             (gain: -5, env: (0.18, 0.3, 1.0), tone: (of: "breath", notes: [110, 164.8, 220], glide: [(0, 0), (1.2, -2)])),
@@ -72,10 +68,6 @@
         ]),
 
         // R, On the Wing: great wings take one, two beats and the ground falls away.
-        (name: "wings_open", events: ["r.cast"], level: -23, takes: 2, layers: [
-            (whoosh: (of: "cloth", over: 0.3, peak: 0.6, size: 1.6)),
-            (gain: -2, whoosh: (of: "heavy", over: 0.36, peak: 0.7)),
-        ]),
         (name: "on_the_wing", events: ["r.empower"], level: -17, stereo: true, room: (of: "field", wet: -9), layers: [
             (thump: (from: 120, to: 48, fall: 0.05, t60: 0.28), again: (3, 0.24, 2)),
             (gain: 1, whoosh: (of: "body", over: 0.28, peak: 0.35, speed: 1.2), again: (3, 0.24, 2)),
