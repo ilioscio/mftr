@@ -2546,7 +2546,7 @@ impl World {
                             aim = pos + to * (travel / len);
                         }
                     }
-                    let ctx = CastContext { roster: &[], hidden: &[], fired: &mut Vec::new() };
+                    let ctx = CastContext { roster: &[], hidden: &[], fixtures: &[], fired: &mut Vec::new() };
                     try_cast(unit, 0, aim, s0, 0, map, ctx, events);
                 }
                 _ => {}
@@ -2609,7 +2609,12 @@ impl World {
                 // Commands while dead are dropped, except the ones that don't act in the world:
                 // ranking up, shopping, drafts, and setting up spells and items (as in LoL).
                 for c in mine.iter().filter(|c| works_while_dead(c.kind)) {
-                    let ctx = CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                    let ctx = CastContext {
+                        roster: &roster,
+                        hidden: &hidden[unit.team as usize],
+                        fixtures,
+                        fired: &mut fired,
+                    };
                     apply_command(unit, c, SimTime::at(k, c.sub), map, &rules, ctx, events);
                 }
                 continue;
@@ -2643,15 +2648,24 @@ impl World {
                         && st.kit.stage_opens(b.slot, t).is_none()
                     {
                         unit.state.buffered = None;
-                        let ctx =
-                            CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                        let ctx = CastContext {
+                            roster: &roster,
+                            hidden: &hidden[unit.team as usize],
+                            fixtures,
+                            fired: &mut fired,
+                        };
                         try_cast(unit, b.slot, b.target.to_vec2(), t, b.seq, map, ctx, events);
                     }
                 }
                 while let Some(c) = mine.get(next_cmd)
                     && SimTime::at(k, c.sub) == t
                 {
-                    let ctx = CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                    let ctx = CastContext {
+                        roster: &roster,
+                        hidden: &hidden[unit.team as usize],
+                        fixtures,
+                        fired: &mut fired,
+                    };
                     apply_command(unit, c, t, map, &rules, ctx, events);
                     next_cmd += 1;
                 }
@@ -3502,6 +3516,7 @@ fn fire_due(
 struct CastContext<'a> {
     roster: &'a [Target],
     hidden: &'a [UnitId],
+    fixtures: &'a [crate::terrain::Fixture],
     fired: &'a mut Vec<Fired>,
 }
 
@@ -3538,6 +3553,7 @@ fn apply_command(
             st.buffered = None;
             st.hop_off(q.to_vec2(), unit.collision_radius, map);
             st.set_order(Order::MoveTo(q), map);
+            geo::enter_tunnels(unit, ctx.fixtures, t, map, events);
         }
         CommandKind::AttackMove(q) => {
             st.cancel_attack(t);

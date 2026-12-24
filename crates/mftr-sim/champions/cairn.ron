@@ -23,7 +23,7 @@ Champion(
         (
             name: "Rolling Stone",
             cooldown_ms: 8000,
-            effect: Line(windup_ms: 250, speed: 350, radius: 60, range: 2200, damage: (kind: Magic, base: 70, ap_ratio: 0.5), flight: (accel: 700, walls: Stop, burst: (radius: 190, share: 1, cc: Slow(pct: 40, ms: 1500), wall_cc: Knockup(ms: 750)))),
+            effect: Line(windup_ms: 250, speed: 400, radius: 60, range: 2200, damage: (kind: Magic, base: 70, ap_ratio: 0.5), flight: (accel: 650, walls: Stop, burst: (radius: 190, share: 1, cc: Slow(pct: 40, ms: 1500), wall_cc: Knockup(ms: 750)))),
             reaction: HardCc,
             per_rank: (damage: 35, cooldown_ms: 500),
             transforms: [Echo, Wide],

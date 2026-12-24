@@ -43,7 +43,7 @@ Champion(
             effect: Dash(range: 300, speed: 1100, hop: true),
             reaction: None,
             per_rank: (cooldown_ms: 1200),
-            recast: (window_ms: 2000, gap_ms: 0, steps: [Dash(range: 300, speed: 1100, hop: true), Dash(range: 300, speed: 1100, hop: true)]),
+            recast: (window_ms: 2000, gap_ms: 100, steps: [Dash(range: 300, speed: 1100, hop: true), Dash(range: 300, speed: 1100, hop: true)]),
             blurb: "A hop. Land beside anyone at all, friend, foe or minion, and you can hop again, up to three hops.",
         ),
         (
