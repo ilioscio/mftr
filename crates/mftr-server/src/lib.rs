@@ -2726,6 +2726,38 @@ mod tests {
         assert_eq!(core.connected_humans(), 2);
     }
 
+    /// 13 §9: on the player's own server, any champion can be picked in the all-random modes, even
+    /// a bot teammate's, and the match starts as soon as they're ready.
+    #[test]
+    fn a_solo_player_picks_in_every_mode_and_starts_at_once() {
+        for scenario in [Scenario::Aram, Scenario::Mayhem, Scenario::Hyper, Scenario::Horde, Scenario::Classic] {
+            for want in [ChampionId::ALL[0], ChampionId::ALL[9]] {
+                let seats = if scenario == Scenario::Horde { mftr_sim::horde::PLAYERS } else { 10 };
+                let mut core = ServerCore::new(
+                    ServerConfig {
+                        max_players: seats,
+                        bots: seats,
+                        lobby: true,
+                        coop: true,
+                        pick: true,
+                        ready_seconds: 0.0,
+                        scenario,
+                        ..Default::default()
+                    },
+                    0.0,
+                );
+                let l = lobby_of(&send(&mut core, 1, hello_msg(0, false), 0.0)).unwrap();
+                assert!(l.pick);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Take(want)), 0.0);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Ready(true)), 0.0);
+                let mut t = 0.0;
+                run_until(&mut core, &[1], &mut t, 0.5);
+                let world = core.world();
+                assert!(world.units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(want)), "{scenario:?}");
+            }
+        }
+    }
+
     /// Spectators see every unit (no fog), have no unit and don't take a player slot.
     #[test]
     fn spectators_see_everything() {
