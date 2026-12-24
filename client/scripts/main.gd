@@ -1805,6 +1805,8 @@ func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, di
 ## Plays a champion's sound for the first of `keys` it (or else the game's bank) binds, at `pos`
 ## (26 §6).
 func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
+	if champion == "":
+		return   # minions and monsters: `sounds.gd` speaks for them
 	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
 	var t := _sfx_table(champion)
 	for key in keys:

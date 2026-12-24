@@ -339,6 +339,55 @@ pub fn page(new: &Path, old: Option<&Path>) -> Result<String, String> {
     Ok(include_str!("sfx_page.html").replace("/*SOUNDS*/[]", &data))
 }
 
+/// All but the pings play on the bus the others duck under (26 §7): about this much, dB.
+const DUCK: f32 = 5.0;
+/// Sounds a player must never miss, by event.
+const VITAL: &[&str] =
+    &["cc.hard", "turret.warn", "hit.own", "ping.danger", "ping.alert", "death.own", "kill.own", "level.up", "gold.gain"];
+
+/// How much of each vital sound the loud ones cover when both play at their level in the game:
+/// the worst first, over the packs of these recipes. Each row is a vital sound, what covers it most, and the share covered.
+pub fn masking(recipes: &[PathBuf]) -> Result<Vec<(String, String, f32)>, String> {
+    let mut vital = Vec::new();
+    let mut loud = Vec::new();
+    let mut built = Vec::new();
+    for r in recipes {
+        built.extend(packs(&r.with_file_name("export"))?);
+    }
+    for p in built {
+        for (s, ogg) in &p.sounds {
+            let is_vital = s.events.iter().any(|e| VITAL.contains(&e.as_str()));
+            let shared = p.id == "game" || p.id == "ambience";
+            let fight = !shared || s.events.iter().any(|e| ["*", "turret", "hit", "structure"].contains(&e.split('.').next().unwrap()));
+            if !is_vital && !fight {
+                continue;
+            }
+            let b = decoded(ogg)?;
+            let gain = 20.0 * s.volume.max(1e-4).log10();
+            let level = measure::report(&b).loudness + gain;
+            let name = format!("{}/{}", p.id, s.name);
+            if is_vital {
+                let duck = if s.events[0].starts_with("ping") { 0.0 } else { DUCK };
+                vital.push((name, b, gain + duck));
+            } else if level > -23.0 {
+                loud.push((name, b, gain));
+            }
+        }
+    }
+    let mut out: Vec<(String, String, f32)> = vital
+        .iter()
+        .map(|(n, a, ga)| {
+            let (by, share) = loud
+                .iter()
+                .map(|(m, b, gb)| (m, measure::masked(a, *ga, b, *gb)))
+                .fold((n, 0.0), |x, y| if y.1 > x.1 { y } else { x });
+            (n.clone(), by.clone(), share)
+        })
+        .collect();
+    out.sort_by(|a, b| b.2.total_cmp(&a.2));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +423,32 @@ mod tests {
         assert!(make(&s, 0, "knock".into()).err().unwrap().contains("knock: layer 1: material `cheese`"));
         s.layers[0].strike = None;
         assert!(make(&s, 0, "knock".into()).err().unwrap().contains("exactly one source"));
+    }
+
+    /// What's committed keeps the promises of 26 §3: nothing whistles or beeps without a reason
+    /// (`sings`), and no big sound buries one a player must hear.
+    #[test]
+    fn committed_sounds_neither_whistle_nor_bury_what_matters() {
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let mut recipes = Vec::new();
+        find_recipes(&art, &mut recipes);
+        assert!(recipes.len() >= 4, "{recipes:?}");
+        for path in &recipes {
+            let recipe = Recipe::deserialize_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
+            for p in packs(&path.with_file_name("export")).unwrap() {
+                for (s, ogg) in &p.sounds {
+                    let from = recipe.sounds.iter().find(|r| {
+                        s.name == r.name || s.name.rsplit_once('_').is_some_and(|(base, n)| base == r.name && n.parse::<u32>().is_ok())
+                    });
+                    let from = from.unwrap_or_else(|| panic!("{}/{} isn't in its recipe", p.id, s.name));
+                    let m = measure::report(&decoded(ogg).unwrap());
+                    assert!(from.sings.is_some() || !(m.whistles() || m.beeps()), "{}/{}: {}", p.id, s.name, m.line());
+                }
+            }
+        }
+        for (name, by, share) in masking(&recipes).unwrap() {
+            assert!(share < 0.6, "{name} is {:.0}% covered by {by}", share * 100.0);
+        }
     }
 
     #[test]

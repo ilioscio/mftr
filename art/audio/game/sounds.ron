@@ -40,8 +40,10 @@
             (gain: -5, env: (0.002, 0.012, 0.16), noise: (band: [(0, 5200), (0.12, 1300)], q: 0.7)),
         ]),
         // Us, being hit: felt more than heard, under whatever hit us.
-        (name: "hurt", events: ["hit.own"], level: -27, pitch: 0.05, takes: 3, layers: [
-            (strike: (of: "flesh", size: 1.5, hard: 0.35, rough: 0.4)),
+        (name: "hurt", events: ["hit.own"], level: -23, pitch: 0.05, takes: 3, layers: [
+            (strike: (of: "flesh", size: 1.1, hard: 0.75, rough: 0.6)),
+            (gain: -2, strike: (of: "leather", size: 1.0, hard: 0.9, rough: 0.7)),
+            (gain: -5, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
             (gain: -2, thump: (from: 120, to: 48, fall: 0.03, t60: 0.2, knock: 0.6)),
         ]),
 
@@ -212,7 +214,7 @@
 
         // ==== Structures ========================================================================
         // A turret has picked you: stone turning, and a low swell that means move.
-        (name: "turret_warn", events: ["turret.warn"], level: -22, room: (of: "field", wet: -10), layers: [
+        (name: "turret_warn", events: ["turret.warn"], level: -20, room: (of: "field", wet: -10), layers: [
             (scrape: (of: "stone", size: 4, rate: [(0, 60), (0.3, 130)], over: 0.32, rough: 0.8, grit: 0.7)),
             (gain: 1, env: (0.2, 0.08, 0.35), tone: (of: "beam", notes: [73.4, 110], glide: [(0, -3), (0.25, 0)])),
         ]),
@@ -253,7 +255,7 @@
 
         // ==== Rewards ===========================================================================
         // A last hit's gold: two or three coins in a purse, dull enough to hear a hundred times.
-        (name: "gold", events: ["gold.gain"], level: -31, pitch: 0.05, takes: 4, sings: "coins, for a tenth of a second", layers: [
+        (name: "gold", events: ["gold.gain"], level: -28, pitch: 0.05, takes: 4, sings: "coins, for a tenth of a second", layers: [
             (low: [(0, 6500)], grains: (of: "coin", count: 3, size: (1.0, 1.7), over: 0.05, ring: 0.5, hard: 0.6)),
             (gain: -5, strike: (of: "leather", size: 1.1, hard: 0.4)),
         ]),
@@ -263,7 +265,7 @@
             (gain: -5, thump: (from: 140, to: 70, fall: 0.02, t60: 0.15)),
         ]),
         // A level: a drum, and a breath that opens upward.
-        (name: "level_up", events: ["level.up"], level: -22, stereo: true, room: (of: "hall", wet: -9), layers: [
+        (name: "level_up", events: ["level.up"], level: -20, stereo: true, room: (of: "hall", wet: -9), layers: [
             (strike: (of: "kettle", note: 73.4, hard: 0.4, ring: 0.7)),
             (gain: -2, env: (0.05, 0.15, 0.7), tone: (of: "brass", notes: [146.8, 220]), low: [(0, 500), (0.15, 2400), (0.7, 700)]),
             (at: 0.13, gain: -2, env: (0.04, 0.22, 0.9), tone: (of: "brass", notes: [220, 293.7]), low: [(0, 600), (0.15, 2800), (0.8, 700)]),

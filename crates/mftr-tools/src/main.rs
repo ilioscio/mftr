@@ -9,6 +9,7 @@
 //!   mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...
 //!   mftr-tools sfx build [sounds.ron|DIR...] [--threads N]   (default: art; doc 26)
 //!   mftr-tools sfx report [--art DIR] [--filter TEXT]        (each built sound, measured)
+//!   mftr-tools sfx mask [--art DIR]                          (what covers the cues that matter)
 //!   mftr-tools sfx wav --out DIR [--art DIR] [--filter TEXT]
 //!   mftr-tools sfx page --out FILE.html [--art DIR] [--old DIR]   (a page to listen to them all)
 //!   mftr-tools map svg open|arena|bridge|crossroads|FILE.mftrmap   (an SVG of the layout, on stdout)
@@ -380,7 +381,7 @@ fn main() {
                 "       mftr-tools botmatch [--horde|--mayhem|--hyper|--classic] [--champion-file FILE.champion.ron,...] [--team NAME,...] [--seed N] [--seeds N] [--minutes N] [--items] [--shuffle-builds] [--tier|--blue|--red recruit|veteran|elite|nightmare|legacy]"
             );
             eprintln!("       mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...");
-            eprintln!("       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | wav --out DIR | page --out FILE");
+            eprintln!("       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE");
             eprintln!("       mftr-tools map svg open|arena|bridge|crossroads");
             eprintln!("       mftr-tools release-key FILE");
             eprintln!("       mftr-tools release-manifest DIR");
@@ -425,6 +426,14 @@ fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             print!("{}", mftr_tools::sfx::report(Path::new(&art), &filter)?);
             Ok(())
         }
+        Some("mask") => {
+            let mut recipes = Vec::new();
+            mftr_tools::sfx::find_recipes(Path::new(&art), &mut recipes);
+            for (name, by, share) in mftr_tools::sfx::masking(&recipes)? {
+                println!("{:3.0}% of {name} covered by {by}", share * 100.0);
+            }
+            Ok(())
+        }
         Some("wav") => {
             let out = get("--out").ok_or("sfx wav needs --out DIR")?;
             println!("{} files", mftr_tools::sfx::wavs(Path::new(&art), &filter, Path::new(&out))?);
@@ -437,7 +446,7 @@ fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             println!("{out}");
             Ok(())
         }
-        _ => Err("usage: mftr-tools sfx build|report|wav|page (see the top of main.rs)".into()),
+        _ => Err("usage: mftr-tools sfx build|report|mask|wav|page (see the top of main.rs)".into()),
     }
 }
 
