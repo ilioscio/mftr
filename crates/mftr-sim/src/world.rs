@@ -743,7 +743,7 @@ impl UnitState {
     }
 
     /// An attack windup cancelled by a new order resets the attack timer, with no damage (02 §7).
-    fn cancel_attack(&mut self, at: SimTime) {
+    pub(crate) fn cancel_attack(&mut self, at: SimTime) {
         if self.attack.take().is_some() {
             self.attack_ready_at = at;
         }
@@ -776,7 +776,7 @@ impl UnitState {
     }
 
     /// Face along `dir` (ignored when zero).
-    fn face(&mut self, dir: Vec2) {
+    pub(crate) fn face(&mut self, dir: Vec2) {
         let n = dir.normalize_or_zero();
         if n != Vec2::ZERO {
             self.facing = n;
@@ -1191,6 +1191,14 @@ impl Unit {
         self.ability(slot).map(|a| a.at(variant))
     }
 
+    /// What everything that picks targets takes it for: a double for a champion.
+    pub fn seeming(&self) -> UnitKind {
+        match self.summon {
+            Some(s) if s.kind == SummonKind::Effigy => UnitKind::Champion,
+            _ => self.kind,
+        }
+    }
+
     pub fn attack_spec(&self) -> Option<AttackSpec> {
         self.attack
     }
@@ -1525,6 +1533,19 @@ pub enum SimEvent {
         unit: UnitId,
         at: SimTime,
     },
+    /// `unit` and its effigy `with` traded places (told to their own side only).
+    Traded {
+        unit: UnitId,
+        with: UnitId,
+        at: SimTime,
+    },
+    /// A kit's unit is gone. The simulation says `Died`; viewers hear this instead
+    /// (`mask::Masks::event`), so nobody takes a double's end for a champion's.
+    Faded {
+        unit: UnitId,
+        kind: SummonKind,
+        at: SimTime,
+    },
     /// In a world in prediction mode the id is 0.
     MissileSpawned(Missile),
     MissileHit {
@@ -1730,6 +1751,7 @@ struct Target {
 }
 
 /// Something that fired during phase 2, created in phase 3.
+#[derive(Clone)]
 enum Fired {
     Missile(Missile),
     Area(Area),
@@ -1788,8 +1810,19 @@ enum Fired {
         slot: u8,
         spec: crate::ability::Effigy,
         seq: u32,
+        from: Vec2,
         center: Vec2,
         dir: Vec2,
+        at: SimTime,
+    },
+    /// The owner's effigies cast along with it.
+    Mirror {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        point: Vec2,
+        fire_at: SimTime,
+        mobile: bool,
         at: SimTime,
     },
     /// The owner took an effigy's place: the effigy goes to where the owner was.
@@ -1797,6 +1830,7 @@ enum Fired {
         owner: UnitId,
         with: UnitId,
         to: Vec2,
+        at: SimTime,
     },
     /// Claim's true damage on its target.
     Claim {
@@ -2429,10 +2463,11 @@ impl World {
         }
 
         // Phase 2: per-unit timelines against start-of-tick positions (order-independent).
+        let kin = |u: &Unit| u.summon.map_or(u.id, |s| s.owner);
         let starts: Vec<(UnitId, UnitKind, Team, Obstacle)> = units
             .iter()
             .filter(|u| u.collision_radius > 0.0 && u.state.alive() && u.state.dash.is_none())
-            .map(|u| (u.id, u.kind, u.team, Obstacle { pos: u.state.pos, radius: u.collision_radius }))
+            .map(|u| (kin(u), u.kind, u.team, Obstacle { pos: u.state.pos, radius: u.collision_radius }))
             .collect();
         let roster: Vec<Target> = units
             .iter()
@@ -2442,7 +2477,7 @@ impl World {
                 team: u.team,
                 pos: u.state.pos,
                 radius: u.gameplay_radius,
-                kind: u.kind,
+                kind: u.seeming(),
                 range: u.attack.map_or(0.0, |a| a.range),
                 max_health: u.stats.max_health,
                 summon: u.summon.map(|s| (s.kind, s.owner)),
@@ -2465,11 +2500,12 @@ impl World {
                 continue;
             }
             let here = unit.state.pos;
-            let (kind, team) = (unit.kind, unit.team);
+            // Summons and their owner walk through each other.
+            let (kind, team, own) = (unit.kind, unit.team, kin(unit));
             let obstacles: Vec<Obstacle> = starts
                 .iter()
                 .filter(|(id, k, t, o)| {
-                    *id != unit.id && blocks(kind, team, *k, *t) && (o.pos - here).length_sq() < BROADPHASE * BROADPHASE
+                    *id != own && blocks(kind, team, *k, *t) && (o.pos - here).length_sq() < BROADPHASE * BROADPHASE
                 })
                 .map(|(_, _, _, o)| *o)
                 .collect();
@@ -2548,6 +2584,17 @@ impl World {
         // Phase 3: effects.
         let mut melee: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();
         let mut direct: Vec<Fired> = Vec::new();
+        // Missiles from bodies that could be each other get their ids in the order of the ids
+        // enemies know them by: which came first tells nobody who's real (25 §4.7).
+        if units.iter().any(|u| u.state.kit.worn != UnitId(0)) {
+            let worn = |id: UnitId| units.iter().find(|u| u.id == id).map_or(id, crate::kit::worn_id);
+            let at: Vec<usize> = (0..fired.len()).filter(|&i| matches!(fired[i], Fired::Missile(_))).collect();
+            let mut shots: Vec<Fired> = at.iter().map(|&i| fired[i].clone()).collect();
+            shots.sort_by_key(|f| if let Fired::Missile(m) = f { worn(m.owner) } else { UnitId(0) });
+            for (i, f) in at.into_iter().zip(shots) {
+                fired[i] = f;
+            }
+        }
         for f in fired {
             if let Fired::Melee { owner, target, power, at } = f {
                 melee.push((owner, target, power, at));
@@ -2559,15 +2606,35 @@ impl World {
                 }
                 continue;
             }
-            if let Fired::Effigy { owner, slot, spec, seq, center, dir, at } = f {
+            if let Fired::Effigy { owner, slot, spec, seq, from, center, dir, at } = f {
                 if !prediction {
-                    crate::kit::raise_effigies(units, next_unit, map, rng, owner, slot, &spec, seq, center, dir, at);
+                    crate::kit::raise_effigies(
+                        units,
+                        next_unit,
+                        bolts,
+                        map,
+                        rng,
+                        owner,
+                        slot,
+                        &spec,
+                        seq,
+                        (from, center, dir),
+                        at,
+                        events,
+                    );
                 }
                 continue;
             }
-            if let Fired::Traded { owner, with, to } = f {
+            if let Fired::Mirror { owner, slot, variant, point, fire_at, mobile, at } = f {
                 if !prediction {
-                    crate::kit::traded(units, owner, with, to);
+                    let cast = Cast { slot, dir: Vec2::ZERO, point, fire_at, seq: 0, mobile, variant };
+                    crate::kit::mirror(units, owner, cast, at, s1, events);
+                }
+                continue;
+            }
+            if let Fired::Traded { owner, with, to, at } = f {
+                if !prediction {
+                    crate::kit::traded(units, bolts, owner, with, to, at, events);
                 }
                 continue;
             }
@@ -2627,6 +2694,7 @@ impl World {
                 | Fired::ItemSupport { .. }
                 | Fired::Ward { .. }
                 | Fired::Effigy { .. }
+                | Fired::Mirror { .. }
                 | Fired::Traded { .. } => {}
             }
         }
@@ -2647,7 +2715,7 @@ impl World {
             bulwark(units, &held, events);
             gear::after_damage(units, events, first_event);
             crate::kit::after_damage(units, events, first_event);
-            crate::kit::unmask(units);
+            crate::kit::unmask(units, hidden);
             crate::kit::settle(units, areas, next_missile, events, first_event, s1);
             let had_winner = game.winner.is_some();
             crate::jungle::aggro(units, &events[first_event..], map);
@@ -2951,7 +3019,10 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
     let tf = ability.transforms;
     let wide = d.wide && tf.accepts(Transforms::WIDE.0);
     let fundamentals = c.slot < 3 && augments::mods(&unit.state.progress.augments).fundamentals;
-    let scale = if echo { augments::ECHO_POWER } else { 1.0 }
+    // An effigy throws along with its owner, for a share.
+    let mirrored = if unit.summon.is_some() { crate::kit::mirror_share(&ability) } else { 1.0 };
+    let scale = mirrored
+        * if echo { augments::ECHO_POWER } else { 1.0 }
         * if fundamentals { augments::FUNDAMENTALS_AMP } else { 1.0 }
         * crate::kit::beat_amp(&ability, c.variant);
     // A form's bank goes out with the ability that releases it.
@@ -3099,7 +3170,7 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
             // A summon's blow is its owner's, for a share, with nothing on top.
             if let Some(s) = unit.summon {
                 fired.push(Fired::Nip {
-                    owner: s.owner,
+                    owner: id,
                     slot: s.slot,
                     target: w.target,
                     power: power * s.share_pct as f32 / 100.0,
@@ -3761,6 +3832,7 @@ fn use_item(
                     r.team == team
                         && r.id != uid
                         && r.kind == UnitKind::Champion
+                        && r.summon.is_none()
                         && (r.pos - here).length() <= range + r.radius
                         && (r.pos - aim).length() <= SUPPORT_PICK + r.radius
                 })
@@ -3934,6 +4006,7 @@ fn try_cast(
                         r.team == team
                             && r.id != id
                             && r.kind == UnitKind::Champion
+                            && r.summon.is_none()
                             && (r.pos - st.pos).length() <= sup.range + r.radius
                             && (r.pos - target).length() <= SUPPORT_PICK + r.radius
                     })
@@ -3996,12 +4069,12 @@ fn try_cast(
             }
         }
         Effect::Effigy(e) => {
-            let mut center = st.pos;
+            let from = st.pos;
+            let mut center = from;
             let dir = if dir == Vec2::ZERO { st.facing } else { dir };
             if e.scatter > 0.0 {
                 // A ring of them, the caster somewhere in it: only its own client knows where.
                 st.cancel_attack(t);
-                let from = st.pos;
                 center = crate::kit::ring_center(map, from, target, e.range, radius);
                 let n = e.count + 1;
                 st.pos = crate::kit::ring_place(map, center, dir, e.scatter, n, crate::kit::own_place(seq, n), radius);
@@ -4010,7 +4083,7 @@ fn try_cast(
                 st.set_order(Order::Idle, map);
                 events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
             }
-            ctx.fired.push(Fired::Effigy { owner: id, slot, spec: e, seq, center, dir, at: t });
+            ctx.fired.push(Fired::Effigy { owner: id, slot, spec: e, seq, from, center, dir, at: t });
         }
         Effect::Trade(tr) => {
             // One's own effigy nearest the cursor.
@@ -4029,7 +4102,7 @@ fn try_cast(
             st.stuck = 0;
             st.set_order(Order::Idle, map);
             st.kit.from_the_dark(own, t);
-            ctx.fired.push(Fired::Traded { owner: id, with: e.id, to: from });
+            ctx.fired.push(Fired::Traded { owner: id, with: e.id, to: from, at: t });
             events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
         }
         Effect::Release => {}
@@ -4091,6 +4164,18 @@ fn try_cast(
             }
             Rider::Haste { pct, duration } if stage == 0 => {
                 st.fx.hasten(pct, t.plus(duration), 0, t);
+            }
+            Rider::Mirror { .. } => {
+                let mobile = timing.mobile;
+                ctx.fired.push(Fired::Mirror {
+                    owner: id,
+                    slot,
+                    variant,
+                    point: target,
+                    fire_at: done_at,
+                    mobile,
+                    at: t,
+                });
             }
             _ => {}
         }
@@ -4717,7 +4802,7 @@ fn resolve_direct(
     for f in direct.iter() {
         match *f {
             Fired::Nip { owner, slot, target, power, at } => {
-                let by = Hitter::find(units, owner, at);
+                let by = Hitter { id: owner, ..Hitter::find(units, crate::kit::credit(units, owner), at) };
                 if let Some(u) = units.iter_mut().find(|u| u.id == target) {
                     deal_damage(u, &by, DamageOrigin::Ability(slot), power, DamageKind::Physical, at, events);
                 }
@@ -5015,8 +5100,14 @@ fn damage_with(
             UnitKind::Turret | UnitKind::Base | UnitKind::Summon => SimTime(u64::MAX),
             _ => at.plus(MINION_RESPAWN),
         };
-        *st =
-            UnitState { respawn_at: Some(respawn_at), progress: st.progress, ..UnitState::new(st.pos, st.move_speed) };
+        // Enemies go on knowing the body by the id they knew.
+        let kit = Kit { worn: st.kit.worn, ..Kit::NONE };
+        *st = UnitState {
+            respawn_at: Some(respawn_at),
+            progress: st.progress,
+            kit,
+            ..UnitState::new(st.pos, st.move_speed)
+        };
         events.push(SimEvent::Died { unit: u.id, killer: source, at, respawn_at });
     }
     dealt
@@ -5029,6 +5120,7 @@ fn note_outcomes(units: &[Unit], game: &mut MatchState, events: &[SimEvent], s1:
     for e in events {
         match *e {
             SimEvent::Damage { source, target, at, .. } => {
+                let source = crate::kit::credit(units, source);
                 if let (Some((UnitKind::Champion, a)), Some((UnitKind::Champion, v))) = (kind(source), kind(target))
                     && a != v
                 {
@@ -5057,6 +5149,7 @@ fn rewards(units: &mut [Unit], game: &MatchState, tick_events: &[SimEvent], even
     let mut pay: Vec<(UnitId, f32, u32, SimTime)> = Vec::new();
     for e in tick_events {
         let SimEvent::Died { unit, killer, at, .. } = *e else { continue };
+        let killer = crate::kit::credit(units, killer);
         let Some(victim) = units.iter().find(|u| u.id == unit) else { continue };
         let (vteam, vpos) = (victim.team, victim.state.pos);
         let enemy_champ = |id: UnitId| {

@@ -314,6 +314,21 @@ pub struct Burst {
 }
 
 impl Summon {
+    /// What a client knows of one, for its prediction.
+    pub fn proxy(kind: SummonKind, owner: UnitId) -> Summon {
+        Summon {
+            kind,
+            owner,
+            slot: 0,
+            until: SimTime(u64::MAX),
+            tied: UnitId(0),
+            share_pct: 0,
+            frail_pct: 100,
+            worn: UnitId(0),
+            burst: None,
+        }
+    }
+
     pub fn hash_into(&self, h: &mut impl StateSink) {
         h.write_u8(0xC0 | self.kind as u8);
         h.write_u32(self.owner.0);
@@ -401,7 +416,7 @@ use crate::ability::Effigy;
 use crate::map::Map;
 use crate::math::Vec2;
 use crate::rng::Pcg32;
-use crate::world::{Area, Brain, Order, Path, Team, UnitState};
+use crate::world::{Area, Bolt, Brain, Cast, Order, Path, Team, UnitState};
 
 /// Cosine and sine of a full turn over `n` places (written out: no platform-dependent math in
 /// the sim).
@@ -441,7 +456,7 @@ pub fn ring_center(map: &Map, from: Vec2, aim: Vec2, range: f32, body: f32) -> V
 }
 
 /// Whose own a unit's id on the enemy's wire is.
-fn worn_id(u: &Unit) -> UnitId {
+pub fn worn_id(u: &Unit) -> UnitId {
     let w = u.summon.map_or(u.state.kit.worn, |s| s.worn);
     if w == UnitId(0) { u.id } else { w }
 }
@@ -459,15 +474,16 @@ fn wear(u: &mut Unit, id: UnitId) {
 pub(crate) fn raise_effigies(
     units: &mut Vec<Unit>,
     next_unit: &mut u32,
+    bolts: &mut [Bolt],
     map: &Map,
     rng: &mut Pcg32,
     owner: UnitId,
     slot: u8,
     e: &Effigy,
     seq: u32,
-    center: Vec2,
-    dir: Vec2,
+    (from, center, dir): (Vec2, Vec2, Vec2),
     at: SimTime,
+    events: &mut Vec<SimEvent>,
 ) {
     let Some(o) = units.iter().find(|u| u.id == owner && u.state.alive()).cloned() else { return };
     let ability = o.ability(slot);
@@ -526,13 +542,17 @@ pub(crate) fn raise_effigies(
             burst: Some(burst),
         });
         new.push(id);
+        if e.scatter > 0.0 {
+            // As its owner did a moment ago, so that all of them arrive the same way.
+            events.push(SimEvent::Blinked { unit: id, from, to: pos, at });
+        }
         units.push(u);
     }
     // Who enemies take for whom: a single double steps into its owner's shoes; a ring of them
     // is dealt out blind, any older effigies included.
     if e.scatter <= 0.0 {
         if let Some(&id) = new.first() {
-            trade_names(units, owner, id);
+            trade_names(units, bolts, owner, id);
         }
         return;
     }
@@ -546,8 +566,88 @@ pub(crate) fn raise_effigies(
     for i in (1..names.len()).rev() {
         names.swap(i, (rng.next_u32() % (i as u32 + 1)) as usize);
     }
+    // Whoever was after a body goes on after the one that has its id now.
+    let was: Vec<(UnitId, UnitId)> = bodies.iter().map(|&i| (worn_id(&units[i]), units[i].id)).collect();
+    let mut moved = Vec::new();
     for (&i, id) in bodies.iter().zip(names) {
         wear(&mut units[i], id);
+        if let Some((_, before)) = was.iter().find(|(n, _)| *n == id) {
+            moved.push((*before, units[i].id));
+        }
+    }
+    retarget(units, bolts, &moved);
+}
+
+/// Enemies chasing or shooting at one body now have the other.
+fn retarget(units: &mut [Unit], bolts: &mut [Bolt], moved: &[(UnitId, UnitId)]) {
+    let now = |id: &mut UnitId| {
+        if let Some((_, to)) = moved.iter().find(|(from, _)| from == id) {
+            *id = *to;
+        }
+    };
+    let Some(team) = moved.first().and_then(|(id, _)| units.iter().find(|u| u.id == *id)).map(|u| u.team) else {
+        return;
+    };
+    for u in units.iter_mut().filter(|u| u.team != team) {
+        if let Order::Attack(id) = &mut u.state.order {
+            now(id);
+        }
+        if let Some(a) = &mut u.state.attack {
+            now(&mut a.target);
+        }
+        if let Some((id, _)) = u.state.dash.as_mut().and_then(|d| d.strike.as_mut()) {
+            now(id);
+        }
+    }
+    for b in bolts.iter_mut().filter(|b| b.team != team) {
+        now(&mut b.target);
+    }
+}
+
+/// Who gets the credit for what `id` did: a summon's owner.
+pub fn credit(units: &[Unit], id: UnitId) -> UnitId {
+    units.iter().find(|u| u.id == id).and_then(|u| u.summon).map_or(id, |s| s.owner)
+}
+
+/// How much of its owner's damage an effigy's mirrored cast deals.
+pub fn mirror_share(a: &Ability) -> f32 {
+    a.riders
+        .iter()
+        .find_map(|r| if let Rider::Mirror { share_pct } = r { Some(*share_pct as f32 / 100.0) } else { None })
+        .unwrap_or(1.0)
+}
+
+/// `owner`'s effigies start the same cast at the same point, each from where it stands.
+pub(crate) fn mirror(
+    units: &mut [Unit],
+    owner: UnitId,
+    cast: Cast,
+    at: SimTime,
+    s1: SimTime,
+    events: &mut Vec<SimEvent>,
+) {
+    for u in units.iter_mut().filter(|u| is_effigy_of(u, owner) && u.state.alive()) {
+        let st = &mut u.state;
+        if st.cast.is_some() || st.hard_locked(at) {
+            continue;
+        }
+        let dir = (cast.point - st.pos).normalize_or_zero();
+        let dir = if dir == Vec2::ZERO { st.facing } else { dir };
+        // Its own timeline for this tick is over: it can fire from the next on.
+        let fire_at = cast.fire_at.max(SimTime(s1.0 + 1));
+        st.cancel_attack(at);
+        st.face(dir);
+        st.cast = Some(Cast { dir, fire_at, ..cast });
+        events.push(SimEvent::CastStarted {
+            unit: u.id,
+            slot: cast.slot,
+            at,
+            dir,
+            point: cast.point,
+            fire_at,
+            seq: 0,
+            variant: cast.variant,
+        });
     }
 }
 
@@ -555,7 +655,7 @@ pub fn is_effigy_of(u: &Unit, owner: UnitId) -> bool {
     u.summon.is_some_and(|s| s.kind == SummonKind::Effigy && s.owner == owner)
 }
 
-fn trade_names(units: &mut [Unit], a: UnitId, b: UnitId) {
+fn trade_names(units: &mut [Unit], bolts: &mut [Bolt], a: UnitId, b: UnitId) {
     let name = |units: &[Unit], id: UnitId| units.iter().find(|u| u.id == id).map(worn_id);
     let (Some(na), Some(nb)) = (name(units, a), name(units, b)) else { return };
     for (id, n) in [(a, nb), (b, na)] {
@@ -563,11 +663,20 @@ fn trade_names(units: &mut [Unit], a: UnitId, b: UnitId) {
             wear(u, n);
         }
     }
+    retarget(units, bolts, &[(a, b), (b, a)]);
 }
 
 /// `owner` took the place of its effigy `with`, which stands at `to` now. On the enemy's wire
 /// each body keeps its place and its id: nothing happened.
-pub(crate) fn traded(units: &mut [Unit], owner: UnitId, with: UnitId, to: Vec2) {
+pub(crate) fn traded(
+    units: &mut [Unit],
+    bolts: &mut [Bolt],
+    owner: UnitId,
+    with: UnitId,
+    to: Vec2,
+    at: SimTime,
+    events: &mut Vec<SimEvent>,
+) {
     let Some(o) = units.iter().find(|u| u.id == owner) else { return };
     let facing = o.state.facing;
     let Some(e) = units.iter_mut().find(|u| u.id == with) else { return };
@@ -577,7 +686,8 @@ pub(crate) fn traded(units: &mut [Unit], owner: UnitId, with: UnitId, to: Vec2) 
     e.state.detour = None;
     e.state.attack = None;
     e.state.facing = facing;
-    trade_names(units, owner, with);
+    trade_names(units, bolts, owner, with);
+    events.push(SimEvent::Traded { unit: owner, with, at });
 }
 
 /// An effigy turns on an enemy this close; a puppet looks this far for one, and stays this
@@ -630,9 +740,11 @@ pub(crate) fn settle(
     from: usize,
     s1: SimTime,
 ) {
+    // Summons don't outlive their owner.
+    let living: Vec<UnitId> = units.iter().filter(|u| u.summon.is_none() && u.state.alive()).map(|u| u.id).collect();
     for u in units.iter_mut().filter(|u| u.state.alive()) {
         if let Some(s) = u.summon
-            && s.until <= s1
+            && (s.until <= s1 || !living.contains(&s.owner))
         {
             u.state.respawn_at = Some(SimTime(u64::MAX));
             events.push(SimEvent::Died { unit: u.id, killer: u.id, at: s1, respawn_at: SimTime(u64::MAX) });
@@ -687,10 +799,19 @@ pub(crate) fn settle(
     }
 }
 
-/// Back to one's own id once the last effigy is gone and nobody could mix them up any more.
-pub(crate) fn unmask(units: &mut [Unit]) {
+/// Back to one's own id once the last effigy is gone and no enemy is looking. The dead keep it:
+/// the news of the death goes by it, and a respawn starts afresh.
+pub(crate) fn unmask(units: &mut [Unit], hidden: &[Vec<UnitId>; 3]) {
     for i in 0..units.len() {
-        if units[i].state.kit.worn != UnitId(0) && !units.iter().any(|u| is_effigy_of(u, units[i].id)) {
+        let u = &units[i];
+        if u.state.kit.worn == UnitId(0)
+            || !u.state.alive()
+            || units.iter().any(|e| is_effigy_of(e, u.id) && e.state.alive())
+        {
+            continue;
+        }
+        let foe = if u.team == Team::Blue { Team::Red } else { Team::Blue };
+        if hidden[foe as usize].binary_search(&u.id).is_ok() {
             units[i].state.kit.worn = UnitId(0);
         }
     }

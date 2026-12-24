@@ -22,6 +22,7 @@ pub mod lane;
 pub mod limits;
 pub mod map;
 pub mod mapspec;
+pub mod mask;
 pub mod math;
 pub mod ping;
 pub mod projectile;

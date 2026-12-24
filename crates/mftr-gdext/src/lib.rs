@@ -967,6 +967,20 @@ impl MatchClient {
                     d.set("unit", unit.0 as i64);
                     d.set("killer", killer.0 as i64);
                 }
+                Notice::Faded { unit, kind } => {
+                    d.set("kind", "faded");
+                    d.set("unit", unit.0 as i64);
+                    d.set("summon", summon_key(kind));
+                }
+                Notice::Blocked { unit } => {
+                    d.set("kind", "blocked");
+                    d.set("unit", unit.0 as i64);
+                }
+                Notice::Traded { unit, with } => {
+                    d.set("kind", "traded");
+                    d.set("unit", unit.0 as i64);
+                    d.set("with", with.0 as i64);
+                }
                 Notice::Respawned { unit } => {
                     d.set("kind", "respawned");
                     d.set("unit", unit.0 as i64);

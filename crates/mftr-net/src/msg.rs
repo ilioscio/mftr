@@ -1049,6 +1049,18 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             w.write_u32(unit.0);
             write_time(w, *at);
         }
+        SimEvent::Traded { unit, with, at } => {
+            w.write(40, EVENT_BITS);
+            w.write_u32(unit.0);
+            w.write_u32(with.0);
+            write_time(w, *at);
+        }
+        SimEvent::Faded { unit, kind, at } => {
+            w.write(41, EVENT_BITS);
+            w.write_u32(unit.0);
+            w.write(*kind as u64, 3);
+            write_time(w, *at);
+        }
         SimEvent::MissileSpawned(m) => {
             w.write(1, EVENT_BITS);
             write_missile(w, m);
@@ -1234,6 +1246,12 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
             fire_at: read_time(r)?,
             seq: r.read_u32()?,
             variant: r.read(3)? as u8,
+        },
+        40 => SimEvent::Traded { unit: unit(r)?, with: unit(r)?, at: read_time(r)? },
+        41 => SimEvent::Faded {
+            unit: unit(r)?,
+            kind: SummonKind::from_wire(r.read(3)? as u8).ok_or(DecodeError::Invalid("summon"))?,
+            at: read_time(r)?,
         },
         24 => SimEvent::Blocked { unit: unit(r)?, at: read_time(r)? },
         1 => SimEvent::MissileSpawned(read_missile(r)?),

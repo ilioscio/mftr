@@ -912,7 +912,11 @@ impl ServerCore {
                 conn.inspected_at = now;
                 let header = Self::header(conn);
                 let team = (!conn.spectator).then_some(conn.team);
-                if let Some(info) = inspect::unit_info(&self.game.world, unit, team) {
+                let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+                let real = team.map_or(unit, |t| masks.real(t, unit));
+                if let Some(info) =
+                    inspect::unit_info(&self.game.world, real, team).map(|i| msg::UnitInfo { unit, ..i })
+                {
                     let bytes = msg::encode_server(&header, &ServerMessage::Inspect(Box::new(info)));
                     self.stats.bytes_out += bytes.len() as u64;
                     out.push((from, bytes));
@@ -1356,6 +1360,16 @@ impl ServerCore {
         }
         let (mut due, later): (Vec<Command>, Vec<Command>) = self.queue.drain(..).partition(|c| c.tick <= k);
         self.queue = later;
+        // Players name the units they see; behind a name may stand another (25 §4.7).
+        let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+        if !masks.is_empty() {
+            for c in &mut due {
+                let team = self.game.world.units().iter().find(|u| u.owner == Some(c.player)).map(|u| u.team);
+                if let (mftr_sim::CommandKind::Attack(id), Some(team)) = (&mut c.kind, team) {
+                    *id = masks.real(team, *id);
+                }
+            }
+        }
         due.extend(self.bots.think(&self.game.world, k));
         let (events, fog) = self.game.step(due);
         self.bots.observe(&self.game.world, &events, &fog.visions);
@@ -1492,13 +1506,27 @@ impl ServerCore {
                 ended: self.game.world.game().winner.is_some(),
             }
         });
+        // Doubles (25 §4.7): what each side is told about who's who.
+        let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+        let traded: Vec<UnitId> = events
+            .iter()
+            .filter_map(|e| if let SimEvent::Traded { unit, .. } = e { Some(*unit) } else { None })
+            .collect();
+        // Trading places looks like nothing at all from the other side.
+        let traded_away = |e: &SimEvent, view: Option<Team>| {
+            matches!(*e, SimEvent::Blinked { unit, .. } if traded.contains(&unit)
+                && self.game.world.unit(unit).is_some_and(|u| view.is_some_and(|v| v != u.team)))
+        };
         // Per team: the events it may receive, in order (the per-client parts follow).
         let mut team_events: [Vec<SimEvent>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for (i, list) in team_events.iter_mut().enumerate() {
             let seen_i = if i == 2 { &seen_all } else { &seen[i] };
             let knows = |i: usize, unit: UnitId| i == 2 || knows(i, unit);
+            let view = [Some(Team::Blue), Some(Team::Red), None][i];
             for e in &events {
                 let ok = match *e {
+                    SimEvent::Traded { .. } => true, // its own side only: the masks see to it
+                    SimEvent::Blocked { unit, .. } => knows(i, unit),
                     SimEvent::CastStarted { unit, .. }
                     | SimEvent::ItemUsed { unit, .. }
                     | SimEvent::AttackLaunched(mftr_sim::Bolt { owner: unit, .. }) => seen_i.contains(&unit),
@@ -1514,11 +1542,11 @@ impl ServerCore {
                     SimEvent::MatchEnded { .. } | SimEvent::HordeWon { .. } => true,
                     _ => false,
                 };
-                if !ok {
+                if !ok || traded_away(e, view) {
                     continue;
                 }
                 // A blink or dash seen only at its end doesn't reveal where it started.
-                list.push(match *e {
+                let told = match *e {
                     SimEvent::Blinked { unit, from, to, at } if !sees(i, from) => {
                         SimEvent::Blinked { unit, from: to, to, at }
                     }
@@ -1527,7 +1555,11 @@ impl ServerCore {
                         SimEvent::Dashed { unit, from: start, to, at, end_at }
                     }
                     other => other,
-                });
+                };
+                list.extend(masks.event(view, self.game.world.units(), &told));
+            }
+            if i < 2 {
+                masks.level(list);
             }
         }
 
@@ -1537,7 +1569,8 @@ impl ServerCore {
             while conn.reports.front().is_some_and(|(at, _)| k.0.saturating_sub(at.0) > REPORT_REPEAT_TICKS) {
                 conn.reports.pop_front();
             }
-            let own = units.iter().find(|(id, _, _)| *id == conn.unit).map(|(id, s, _)| (*id, *s));
+            let own =
+                units.iter().find(|(id, _, _)| *id == conn.unit).map(|(id, s, _)| (*id, masks.state(conn.team, s)));
             let ti = if conn.spectator { 2 } else { (conn.team == Team::Red) as usize };
             let seen_ti = if ti == 2 { &seen_all } else { &seen[ti] };
             // Missiles and areas a client gets at spawn: its team's, or all for a spectator.
@@ -1554,6 +1587,9 @@ impl ServerCore {
                 push(conn, *e);
             }
             // Own-team missiles and areas: at spawn, unmodified. Rewards: only to the earner.
+            let view = (!conn.spectator).then_some(conn.team);
+            let all = self.game.world.units();
+            let tell = |e: SimEvent| masks.event(view, all, &e).unwrap_or(e);
             for e in &events {
                 match *e {
                     SimEvent::Reward { unit, .. } if unit == conn.unit => push(conn, *e),
@@ -1583,14 +1619,14 @@ impl ServerCore {
                 let at = [a, b].into_iter().find(|&t| sees(ti, m.position_at(t)));
                 if let Some(t) = at {
                     conn.revealed.insert(m.id);
-                    push(conn, SimEvent::MissileSpawned(rebase(m, t)));
+                    push(conn, tell(SimEvent::MissileSpawned(rebase(m, t))));
                 }
             }
             // Enemy areas: the telegraph shows once its center is in vision.
             for a in self.areas.values() {
                 if !at_spawn(a.team) && !conn.revealed.contains(&a.id) && sees(ti, a.center) {
                     conn.revealed.insert(a.id);
-                    push(conn, SimEvent::AreaSpawned(*a));
+                    push(conn, tell(SimEvent::AreaSpawned(*a)));
                 }
             }
             // Enemy beams: shown once any part of the line is in vision (its caster may not be).
@@ -1601,7 +1637,7 @@ impl ServerCore {
                     && [0.0, 0.25, 0.5, 0.75, 1.0].iter().any(|f| sees(ti, c.origin + c.dir * (c.spec.range * f)))
                 {
                     conn.revealed.insert(c.id);
-                    push(conn, SimEvent::BeamStarted(*c));
+                    push(conn, tell(SimEvent::BeamStarted(*c)));
                 }
             }
             // Ends: only for things this client knows about.
@@ -1613,7 +1649,7 @@ impl ServerCore {
                 | SimEvent::AttackLanded { id, .. } = *e
                     && conn.revealed.remove(&id)
                 {
-                    push(conn, *e);
+                    push(conn, tell(*e));
                 }
             }
             // Other units as deltas against what the client last reconstructed (03b §6).
@@ -1624,8 +1660,15 @@ impl ServerCore {
             let base_map = baseline.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
             let ticks = baseline.as_ref().map_or(0, |(t, _)| k.0 - t.0);
             let own_pos = own.map_or(Vec2::ZERO, |(_, st)| st.pos);
-            let mut visible: Vec<&RemoteUnit> =
-                units.iter().filter(|(id, _, _)| *id != conn.unit && seen_ti.contains(id)).map(|(_, _, r)| r).collect();
+            let mut visible: Vec<RemoteUnit> = units
+                .iter()
+                .zip(all)
+                .filter(|((id, _, _), _)| *id != conn.unit && seen_ti.contains(id))
+                .map(|((_, _, r), u)| {
+                    let (kind, summon) = mftr_sim::mask::seems(u, view);
+                    RemoteUnit { id: masks.id(view, r.id), kind, summon, ..*r }
+                })
+                .collect();
             // Most important first (champions, then nearest), so a size cut drops the least useful.
             visible.sort_by(|a, b| {
                 let key = |r: &RemoteUnit| {
@@ -1642,7 +1685,7 @@ impl ServerCore {
             });
             let mut updates: Vec<UnitUpdate> = Vec::new();
             let mut records: BTreeMap<UnitId, RemoteUnit> = BTreeMap::new();
-            for r in visible {
+            for r in &visible {
                 let (u, rec) = delta::diff(base_map.get(&r.id), r, ticks);
                 updates.extend(u);
                 records.insert(r.id, rec);

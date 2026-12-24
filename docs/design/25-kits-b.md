@@ -3,17 +3,17 @@
 Goes into [25](25-champion-kits.md) as sections 3.6–3.10 and 4.4–4.7. Numbers are *(start)*
 values at rank 1.
 
-### 3.6 Shade: which one is she?
+### 3.6 Shade: which one is he?
 
-*Strong when nobody's sure where she is; weak once the doubles are gone and everyone knows.*
+*Strong when nobody's sure where he is; weak once the doubles are gone and everyone knows.*
 
-- **From the Dark** (passive). For 2 s after she leaves stealth or trades places, her first hit on
+- **From the Dark** (passive). For 2 s after he leaves stealth or trades places, his first hit on
   a champion deals 25 (+40% bonus AD) more.
 - **Q Crossing Sickle.** A sickle flies out along the aim. **Every effigy throws one too**, from
   where it stands, at the same point, for half damage. Where two paths cross, both hit.
-- **W Straw Double.** She slips out of sight for 1.5 s, 20% faster, and a double walks on along
-  her path in her place. To enemies it *is* her: name, health, level, everything. It fights the
-  next champion it meets, falls quickly, and bursts into straw when it does, slowing around it.
+- **W Shadow Double.** He slips out of sight for 1.5 s, 20% faster, and a double walks on along
+  his path in his place. To enemies it *is* him: name, health, level, everything. It fights the
+  next champion it meets, falls quickly, and bursts into cold smoke when it does, slowing around it.
   Recast within 5 s: **trade places** with it.
 - **E Veil Step.** A dash that leaves a cloud of dark to hide in.
 - **R Four in the Field.** Three effigies at once: four Shades stand in a ring, and one of them,
@@ -22,7 +22,7 @@ values at rank 1.
 
 *Decision:* is the double bait, or the way out? *Skill:* placing the double so two sickles cross on
 somebody. *Counterplay:* doubles take double damage: one area ability finds the real one. A
-double walks where she was going and fights badly; the one that dodges well is her.
+double walks where he was going and fights badly; the one that dodges well is him.
 
 ### 3.7 Rook: strike on the toll
 
@@ -30,14 +30,14 @@ double walks where she was going and fights badly; the one that dodges well is h
 
 - **Resonance** (passive). His abilities leave a ring on the champions they hit, up to 3. His next
   basic attack spends them all: 12 (+15% bonus AD) more each.
-- **Q Three Tolls.** Three swings of the bell on one button: a **sweep** in front, a **reach**
+- **Q Three Tolls.** Three swings of the maul on one button: a **sweep** in front, a **reach**
   forward, and an **overhead** that throws up whoever is under it. Each may follow the last within
-  4 s, and the bell swings at its own pace: a blow struck **on the beat**, 0.55 to 0.95 s after
+  4 s, and the maul swings at its own pace: a blow struck **on the beat**, 0.55 to 0.95 s after
   the last one, hits 30% harder, and hits on champions bring Follow the Weight back sooner.
-- **W Counter-Toll.** For 0.9 s he holds the bell up. The next enemy ability that would touch him
+- **W Counter-Toll.** For 0.9 s he holds the maul up. The next enemy ability that would touch him
   does nothing, and the bell answers: everyone within 325 u is stunned for a second.
-- **E Follow the Weight.** He throws the bell's weight at an enemy and goes with it.
-- **R The Great Bell.** For 10 s the bell is as big as he is: 75 u more reach, wider tolls, and a
+- **E Follow the Weight.** He throws the maul's weight at an enemy and goes with it.
+- **R The Great Bell.** For 10 s the maul is as big as he is and rings like a bell tower: 75 u more reach, wider tolls, and a
   quarter of all he deals to champions rings on inside it. Recast, **Knell**: all of it leaves in
   one wave along the ground.
 
@@ -133,13 +133,13 @@ owner's, without on-hit effects.
 
 An enemy's client must not be *able* to know which Shade is real, or a changed client would.
 
-- **She's not sent while she's unseen.** Stealth goes through the same vision rules as brush and
+- **He's not sent while he's unseen.** Stealth goes through the same vision rules as brush and
   veils: no snapshot, no event, nothing.
-- **A double is sent as a champion**, with her name, health, level and augments; the kind of unit
-  and its owner are only for her own team.
+- **A double is sent as a champion**, with his name, health, level and augments; the kind of unit
+  and its owner are only for his own team.
 - **Ids belong to places, not people.** Every unit has the id its enemies know it by. When a
-  double takes over her walk, it takes over her id too; she comes back under the double's. When
-  she trades places, the ids stay where they are: on the other side nothing happened at all. The
+  double takes over his walk, it takes over his id too; he comes back under the double's. When
+  he trades places, the ids stay where they are: on the other side nothing happened at all. The
   ultimate deals the ids out at random.
 - **Everything else an enemy hears is translated** the same way: casts, hits, missiles, healing,
   death. The mirrored sickles all look alike: same wind-up, same speed, no hint of the damage.

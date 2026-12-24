@@ -28,6 +28,7 @@ pub struct ChampionId(u16);
 pub const REGISTRY_CAPACITY: usize = 4096;
 
 /// The official champions' files, in id order.
+#[cfg(not(test))]
 const OFFICIAL: [&str; 10] = [
     include_str!("../champions/ember.ron"),
     include_str!("../champions/vesper.ron"),
@@ -39,6 +40,23 @@ const OFFICIAL: [&str; 10] = [
     include_str!("../champions/cairn.ron"),
     include_str!("../champions/marrow.ron"),
     include_str!("../champions/wren.ron"),
+];
+
+/// This crate's own unit tests check the engine, against kits that never change: the first ten,
+/// which had one plain shape on every button (before 25). They also prove that champion files
+/// from back then still read. Today's kits are tested in `tests/kits.rs`.
+#[cfg(test)]
+const OFFICIAL: [&str; 10] = [
+    include_str!("../champions/classic/ember.ron"),
+    include_str!("../champions/classic/vesper.ron"),
+    include_str!("../champions/classic/bastion.ron"),
+    include_str!("../champions/classic/rook.ron"),
+    include_str!("../champions/classic/lumen.ron"),
+    include_str!("../champions/classic/shade.ron"),
+    include_str!("../champions/classic/quill.ron"),
+    include_str!("../champions/classic/cairn.ron"),
+    include_str!("../champions/classic/marrow.ron"),
+    include_str!("../champions/classic/wren.ron"),
 ];
 
 static SLOTS: [OnceLock<&'static ChampionDef>; REGISTRY_CAPACITY] = [const { OnceLock::new() }; REGISTRY_CAPACITY];

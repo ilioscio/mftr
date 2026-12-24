@@ -108,6 +108,8 @@ impl RemoteTrack {
         let radii = (collision, self.gameplay_radius());
         let mut u = Unit::new(self.latest.id, self.latest.kind, self.latest.team, pos, radii, stats);
         u.protected = self.latest.protected;
+        // Enough for prediction to trade places with our effigies and walk through them.
+        u.summon = self.latest.summon.map(|(kind, owner)| mftr_sim::kit::Summon::proxy(kind, owner));
         u
     }
 }
@@ -205,6 +207,20 @@ pub enum Notice {
         winner: Team,
     },
     HordeWon,
+    /// A kit's unit is gone (an effigy bursts, a puppet falls apart).
+    Faded {
+        unit: UnitId,
+        kind: mftr_sim::kit::SummonKind,
+    },
+    /// A guard took an ability whole.
+    Blocked {
+        unit: UnitId,
+    },
+    /// We traded places with an effigy, or an ally did.
+    Traded {
+        unit: UnitId,
+        with: UnitId,
+    },
     /// Gold and experience the own champion earned.
     Reward {
         gold: f32,
@@ -1418,6 +1434,9 @@ impl ClientSession {
                     self.notices.push(Notice::Died { unit, killer });
                 }
                 SimEvent::Respawned { unit, .. } => self.notices.push(Notice::Respawned { unit }),
+                SimEvent::Faded { unit, kind, .. } => self.notices.push(Notice::Faded { unit, kind }),
+                SimEvent::Blocked { unit, .. } => self.notices.push(Notice::Blocked { unit }),
+                SimEvent::Traded { unit, with, .. } => self.notices.push(Notice::Traded { unit, with }),
                 SimEvent::Healed { unit, amount, .. } => self.combat_text.push(CombatText {
                     target: unit,
                     source: unit,
