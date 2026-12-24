@@ -58,6 +58,7 @@ func _catalog(main: Node, front: Control) -> void:
 	var page: Control = front._catalog
 	for who in main.roster:
 		page._pick(who)
+		check(page._tiles[who].button_pressed and page._tiles.values().filter(func(b): return b.button_pressed).size() == 1, "%s's tile is the lit one" % who)
 		for i in 6:
 			page._show(i)
 			check(page._body.get_child_count() > 0, "%s's page %d says something" % [who, i])
