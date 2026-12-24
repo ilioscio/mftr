@@ -7010,12 +7010,12 @@ func _show_menu(error: String, page := "") -> void:
 	menu_panel = preload("res://scripts/front.gd").new()
 	menu_panel.setup(self, stage)
 	menu_panel.error = error
-	overlay.get_parent().add_child(menu_panel)
 	if page == "" and _menu_page != "":
 		page = _menu_page
 		_menu_page = ""
 	if page != "" and (page != "result" or not _last_match.is_empty()):
-		menu_panel.go(page)
+		menu_panel.first = page
+	overlay.get_parent().add_child(menu_panel)
 	if _menu_auto_join and _load_servers().size() > 0:
 		_menu_auto_join = false
 		var last: Dictionary = _load_servers()[0]

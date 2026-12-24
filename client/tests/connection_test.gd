@@ -106,7 +106,9 @@ func _run() -> void:
 	check(await _until(func(): return main.lifeline.shown(), 8.0) >= 0, "a server that stopped: the player is told")
 	check(await _until(func(): return not Lifeline.again.is_empty(), 10.0) >= 0, "it's tried again")
 	check(await _until(func(): return Lifeline.again.is_empty() and current_scene != null and current_scene.get("menu_panel") != null, 30.0) >= 0, "then home")
-	check(current_scene.menu_panel.find_children("*", "Label", true, false).any(func(l): return "was lost" in l.text), "with why")
+	await create_timer(1.5).timeout          # still there once the page has settled
+	check(current_scene.menu_panel.page == "join", "on the Join page")
+	check(current_scene.menu_panel._now.find_children("*", "Label", true, false).any(func(l): return "was lost" in l.text), "with why")
 	_wipe(cache)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Main.servers_path))
 	print("connection: %d failures" % fails)

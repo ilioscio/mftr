@@ -31,6 +31,7 @@ var host                                 # main.gd
 var solo
 var stage                                # stage.gd, or null (headless, tests)
 var error := ""                          # said once, on the first page shown
+var first := "home"                     # the page it opens on; Esc from there: home
 
 var _canvas: Control
 var _left: TextureRect
@@ -72,7 +73,9 @@ func _ready() -> void:
 	host.portraits.rendered.connect(_on_portrait)
 	host.portraits.prepare(Array(host.roster))
 	if page == "":
-		go("home")
+		_open(first, 1.0)
+	if first != "home":
+		_trail = ["home"]
 
 
 func _shade(from: Vector2, to: Vector2, stops: Array) -> TextureRect:
