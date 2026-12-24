@@ -358,6 +358,16 @@ pub struct ChampionDef {
     pub about: About,
 }
 
+/// What one-lane modes (ARAM and its kin) make of a champion's damage: (dealt, taken) factors
+/// (25 §7). For a champion the budget can't bring near the others there; 1 for everybody else.
+/// Not part of a kit, so it costs no budget and no player-made champion can ask for it.
+pub fn one_lane(c: ChampionId) -> (f32, f32) {
+    match c {
+        ChampionId::Bastion => (1.35, 0.72),
+        _ => (1.0, 1.0),
+    }
+}
+
 /// A kit's resource (01 §9, 20 §8.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -460,7 +470,7 @@ mod tests {
     #[test]
     fn attack_timers_are_exact_subticks() {
         let a = ChampionId::Vesper.def().attack;
-        assert_eq!(a.period().0, 2824); // 1 / 0.68 s
+        assert_eq!(a.period().0, 3310); // 1 / 0.58 s
         assert_eq!(a.windup().0, 432); // 15.3% of it
         assert_eq!(ChampionId::by_name("ember"), Some(ChampionId::Ember));
         assert_eq!(ChampionId::from_u8(1), Some(ChampionId::Vesper));

@@ -264,6 +264,8 @@ void light() {
 		// own color (the moon's at night). It keeps most of itself in shadow: it's there to be read.
 		float side = smoothstep(-0.15, 0.75, NORMAL.y * 0.8 + NORMAL.x * 0.35);
 		float edge = smoothstep(0.3, 0.8, 1.0 - nv) * side * edge_light;
+		// Not on the feet: from a standing eye's height a boot's whole top lies at a slant, and it turned pale.
+		edge *= mix(0.12, 1.0, smoothstep(0.06, 0.3, body_y / max(body_height, 0.1)));
 		SPECULAR_LIGHT += (ALBEDO * 1.1 + 0.09) * edge * LIGHT_COLOR * mix(0.55, 1.0, ATTENUATION * sun);
 		if (slot == 1) {
 			// Cloth: a soft nap that catches light at a slant.

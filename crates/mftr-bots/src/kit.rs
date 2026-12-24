@@ -322,6 +322,12 @@ pub fn rank(u: &Unit, slot: u8, known: bool) -> u8 {
 /// `rank`: its strike, plus half of a lingering area's or beam's further strikes (targets walk
 /// out of them).
 pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
+    let (kind, raw) = kit_damage(a, caster, rank);
+    (kind, raw * caster.mode_amp.0)
+}
+
+/// [`raw_damage`] before what the mode makes of it.
+fn kit_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
     let (ad, ap) = (caster.stats.attack_damage, caster.stats.ability_power);
     let bonus = a.bonus_damage_at(rank);
     match a.effect {
@@ -356,6 +362,7 @@ pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
 
 /// `raw` damage of `kind` after `target`'s resistances.
 pub fn mitigated(kind: DamageKind, raw: f32, target: &Unit) -> f32 {
+    let raw = raw * target.mode_amp.1;
     match kind {
         DamageKind::Physical => raw * resist_multiplier(target.stats.armor),
         DamageKind::Magic => raw * resist_multiplier(target.stats.magic_resist),
@@ -365,7 +372,7 @@ pub fn mitigated(kind: DamageKind, raw: f32, target: &Unit) -> f32 {
 
 /// A basic attack's damage on `target` (physical; on-hit passives aside).
 pub fn attack_damage(attacker: &Unit, target: &Unit) -> f32 {
-    attacker.stats.attack_damage * resist_multiplier(target.stats.armor)
+    attacker.stats.attack_damage * attacker.mode_amp.0 * target.mode_amp.1 * resist_multiplier(target.stats.armor)
 }
 
 /// How long `u` can't move from `now` (hard crowd control, a wind-up, a channel, a recall).

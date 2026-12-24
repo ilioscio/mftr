@@ -1594,6 +1594,7 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
                 Some(Effect::Throw(t)) => ("area", t.radius, t.range),
                 Some(Effect::Ride(r)) => ("ride", 0.0, r.range),
@@ -1617,6 +1618,16 @@ impl MatchClient {
                 |e| matches!(e, Effect::Strike(s) if matches!(s.cc, mftr_sim::ability::Cc::Push { through: true, .. })),
             );
         d.set("through", through);
+        // A strike whose kick throws its owner back, and how wide a cone opens.
+        let strike = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .and_then(|e| if let Effect::Strike(s) = e { Some(s) } else { None });
+        d.set("kick", strike.is_some_and(|s| s.kick > 0.0));
+        if let Some(mftr_sim::strike::Shape::Cone { angle, .. }) = strike.map(|s| s.shape) {
+            d.set("angle", angle);
+        }
+        let dash = variant::of_action(&action.to_string()).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)));
+        d.set("skim", matches!(dash, Some(Effect::Dash(x)) if x.skim > 0.0));
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
@@ -2870,6 +2881,18 @@ fn effect_text(e: &mftr_net::msg::InfoEffect) -> (&'static str, String, String, 
         }
         K::Stacks => ("stacks", format!("Spellhunger ×{v}"), format!("+{v} ability power from stacks."), "good"),
         K::Dead => ("dead", "Dead".into(), "Respawns when the timer runs out.".into(), "bad"),
+        K::ModeDealt => (
+            "mode_dealt",
+            "One lane".into(),
+            format!("In this mode this champion's attacks and abilities deal {v}% damage."),
+            if v < 100 { "bad" } else { "good" },
+        ),
+        K::ModeTaken => (
+            "mode_taken",
+            "One lane".into(),
+            format!("In this mode this champion takes {v}% damage from champions' attacks and abilities."),
+            if v > 100 { "bad" } else { "good" },
+        ),
         K::Boss => ("boss", "Horde boss".into(), "This wave's boss: defeat it to clear the wave.".into(), ""),
     }
 }

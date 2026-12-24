@@ -74,14 +74,14 @@ and any minion stops it; his tunnel is yours too; walk around the end of a stone
 
 *Strong wherever there are walls, and right after his ultimate; weak at range and in the open.*
 
-- **Shatter** (passive). An enemy champion he drives into a wall takes 30 (+6 a level) more magic
-  damage and freezes a shield onto him for as much and half again.
+- **Shatter** (passive). An enemy champion he drives into a wall takes 40 (+9 a level) more magic
+  damage and freezes a shield onto him for 1.3 times that.
 - **Q Chainhook.** His chain flies 900 u. It drags the first **enemy** it meets to his fists. If
   it meets a **wall** first, it drags *him* to the wall.
-- **W Rimeguard.** For 2 s he braces: 35% less damage, and he stores what hits him. Recast, or
-  the end, bursts it out around him: base damage and 60% of what he stored, and a slow.
-- **E Haymaker.** A heavy punch in front of him that knocks enemies back 350 u. Whoever hits a
-  wall is stunned for a second.
+- **W Rimeguard.** For 2 s he braces: 40% less damage, and he stores what hits him. Recast, or
+  the end, bursts it out around him: base damage and 80% of what he stored, and a slow.
+- **E Haymaker.** A heavy punch in front of him that knocks enemies back 325 u. Whoever hits a
+  wall is stunned for 0.9 s.
 - **R Breakthrough.** A long wind-up, then a punch that carries the first champion it lands on
   800 u, **through** any wall, with him behind them. The blow sheds his outer stone: for 8 s
   he's **Unbound**, faster and hitting harder, with a third less armor and magic resistance.
@@ -132,8 +132,8 @@ shoot at it.
 
 *Strong next to terrain and late; weak where there's none, and fragile when found.*
 
-- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 75 u farther. In the open
-  her reach is short for a marksman (425 u): the walls make it a long one.
+- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 50 u farther: 550 u
+  instead of 500. She pays for that reach with slow, light shots.
 - **Q Thermal.** An arrow through everything in its line. Over walls it rides the air: that
   distance costs only a fifth of its range.
 - **W Duskline.** Mist runs along the wall nearest the cursor, following its contour, for 5 s.
@@ -141,7 +141,7 @@ shoot at it.
 - **E Skim.** A dash. If it meets a wall she skims along it, around its corners, up to three times
   as far.
 - **R On the Wing.** For 6 s she flies: over walls and units, 15% faster, attacking 15% faster and
-  75 u farther.
+  50 u farther.
 
 *Decision:* flying over a wall is brilliant until the six seconds are over. *Skill:* planning a
 skim along a wall that ends where you want to be. *Counterplay:* fight her away from walls, sweep
@@ -384,3 +384,41 @@ shot where it will be, not along a straight line, and step out of strikes while 
 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a
 game, its recasts, and where the damage came from. That table is how a kit's numbers are set.
+
+## 7. Factors for one lane
+
+A correction from outside the kit, for a champion the budget can't bring near the others in
+one-lane games. `champion::one_lane` holds factors on the
+damage champions' attacks and abilities deal, for the one who deals it and the one who takes it,
+in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). Item and passive damage keeps
+its numbers. Whoever inspects the champion reads the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
+Use it only after the kit's own numbers have been tried inside the budget.
+
+**Bastion deals 35% more and takes 28% less** *(start)*. As he was, he won 19% of 180 Veteran ARAM
+games. Fighting near enemies he took 4,241 champion damage a minute and dealt 1,636 (Quill: 2,097
+and 4,495), and he had somebody in reach 29% of that time: he pays with much health for little damage.
+
+Tried first, 60 to 180 games each (at 60 games the noise is about 11 points either way, at 180
+about 6):
+
+| Tried | Won |
+|---|---|
+| Bots choosing targets by the time to catch them | 25%, against 25% without (90 games) |
+| Bots not going in ahead of their team | 21%, against 19% without |
+| More gold for assists | 23–27% |
+| Any one ability, or Q and R, never cast | 18–28% |
+| 380 move speed; 43% more health; faster and harder basic attacks | 28%; 28%; 23% |
+| Higher ability numbers within the budget; the same with less growth | 26%; 27% |
+| A battlemage's items | 20%, with four more deaths a game |
+| Numbers well over the budget (124 points against a cap of 110) | 33% |
+| Factors 1.25 dealt, 0.8 taken | 36% (120 games) |
+| Factors 1.4 dealt, 0.7 taken | 54% (120 games) |
+| Factors 1.3 dealt, 0.75 taken, bots reckoning with them | 38% |
+| **Factors 1.35 dealt, 0.72 taken, bots reckoning with them** | **40%** |
+
+So no single cause was found. The last row is in use.
+
+**It isn't the bridge.** The obvious reason, too few walls in one lane, doesn't hold: in Classic,
+with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
+with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
+finds the walls better than they do may find him too strong in one lane. Playtests decide.

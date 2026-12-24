@@ -474,7 +474,9 @@ pub fn attack(a: &mut Agent, c: &Ctx, t: &Unit, chase: bool) -> Option<CommandKi
     let me = c.me;
     let st = &me.state;
     if a.p.strategy >= 1 && humans_kill(c, t) {
-        return None;
+        // An order given before the human's goes on shooting until it's taken back.
+        let swinging = matches!(st.order, mftr_sim::Order::Attack(id) if id == t.id);
+        return swinging.then_some(CommandKind::Stop);
     }
     let d = st.pos.distance(t.state.pos);
     let my_range = me.attack.map_or(150.0, |s| s.range);

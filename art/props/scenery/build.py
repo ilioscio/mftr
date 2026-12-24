@@ -123,10 +123,10 @@ def rock_group(p, kind):
         for i, (x, y, w, h, tx) in enumerate(((0, 0, 1.4, 0.4, 0.06), (0.5, 0.25, 0.9, 0.32, -0.2), (-0.45, 0.4, 0.7, 0.28, 0.25))):
             p.boulder((x, y, 0.05 * i), (w, w * 0.75, h), c(), None, rough=0.08, cuts=7, subdiv=2, tilt=(tx, 0.1 * i))
     elif kind == 3:
-        # Standing stones: a tall one and two leaning against it.
-        p.boulder((0, 0, 0), (0.55, 0.5, 1.9), c(), None, rough=0.12, cuts=7)
-        p.boulder((0.5, 0.2, 0), (0.42, 0.38, 1.15), c(), None, rough=0.12, cuts=6, subdiv=2, tilt=(0.0, 0.25))
-        p.boulder((-0.42, 0.32, 0), (0.36, 0.34, 0.85), c(), None, rough=0.12, cuts=6, subdiv=2, tilt=(0.2, -0.2))
+        # A broken crag: a broad block, wider than it's tall, and what split off either side.
+        p.boulder((0, 0, 0), (1.25, 1.0, 0.85), c(), None, rough=0.1, cuts=5)
+        p.boulder((0.62, 0.22, 0), (0.75, 0.65, 0.55), c(), None, rough=0.1, cuts=5, subdiv=2)
+        p.boulder((-0.55, -0.25, 0), (0.62, 0.55, 0.4), c(), None, rough=0.1, cuts=5, subdiv=2)
     elif kind == 4:
         # One large boulder that leans on a cliff's face.
         p.boulder((0, 0, 0), (1.7, 1.4, 1.5), c(), None, rough=0.18, cuts=9, tilt=(0.12, 0.0))

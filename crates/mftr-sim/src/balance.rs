@@ -109,7 +109,7 @@ pub fn hit_chance(a: &Ability) -> f32 {
         }
         Effect::Strike(s) => skillshot(secs(s.windup) + 0.15, s.shape.half_width()) * 0.8,
         Effect::Raise(r) => skillshot(secs(r.windup) + secs(r.delay), r.radius),
-        Effect::Brace(_) => 0.6,
+        Effect::Brace(_) => 0.45,
         Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => 1.0,
         Effect::Area(s) if s.range == 0.0 => {
             // A nova: the target must be close, and a delayed one can be walked out of.
@@ -247,8 +247,10 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.mobility += 120.0 * secs(m.duration) / cd;
                 }
                 Effect::Brace(b) => {
-                    f.protection += (b.reduction as f32 * 2.2 * secs(b.duration)) / cd;
-                    f.damage += (dmg(b.damage) + b.cap * 0.35) * p / cd;
+                    // Estimated from bot games: at the damage he takes in fights a brace keeps about
+                    // 60 off, and a cast deals about 60, half of what its base promises.
+                    f.protection += (b.reduction as f32 * 0.75 * secs(b.duration)) / cd;
+                    f.damage += (dmg(b.damage) + b.cap * 0.1) * p / cd;
                     f.control += cc_value(b.cc) * p / cd;
                 }
                 Effect::Area(s) => {

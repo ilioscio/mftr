@@ -159,6 +159,46 @@ glowing parts are left alone, and hair only gets a soft depth. It takes about 0.
 takes seconds, and the result is cached with the forge. It must come out the same to the last bit
 every time (tested).
 
+### 4.9 Champions up close
+
+The menus show a champion at full screen height, four times nearer than the match does. Looked at
+there, the ten had crumpled boots, torn hems and skirts drawn in between the legs. The causes, and
+what was done:
+
+- **Clothes go onto a body as one shape.** Fitting moved each vertex by the bit of skin nearest it,
+  so a boot followed five toes at once. Now the moves are averaged over each piece, wider below the
+  hips, and a small hard piece (a knee plate, a buckle) is moved and weighted whole
+  ([22 §4.2](22-body-and-wardrobe.md#42-fitting-at-build-time)).
+- **Boots have feet.** Six boots share one authored foot (`plates.foot`): a flat sole, a heel, a
+  rounded toe. The ranger's boots were the skin of the toes, blown up.
+- **What hangs together swings together.** A jacket's skirt under Rook's tabard takes the tabard's
+  weights, and flecks of skin or lining up to 1.5 cm through a garment are hidden at the forge.
+- **A shoulder guard hides nothing under it.** It moves with the shoulder, not the sleeve, so the
+  cloth cut away under Shade's showed as a hole when his arm went up.
+- **Skin enclosed by clothes goes too.** An armpit's crease faces the arm, not the sleeve, so it
+  wasn't "covered", and came through a raised sleeve (`wardrobe::hide_enclosed`).
+- **Rook's tabard** is cut from straight panels, each on two chains, one over each leg, and ends
+  above the knee.
+- **The edge light leaves the feet alone.** From eye height the top of a boot lies at a slant, and
+  the rim light turned black boots tan.
+
+Look at a new item with every base before it's done: the fitted copy should look like the authored
+one.
+
+### 4.10 Light on snow
+
+Light added to white is white, so whatever a kit draws in light has to cover on snow, in a deeper color.
+`vfx.gd`'s `snowy` says whether this view's ground is white (the catalog's is summer even in December):
+rings then cover in their ramp's own colors, and Lumen's motes are drawn in deeper gold.
+Trails behind things that fly are ribbons (`light_trail.gd`), which cover in every season.
+Whoever Lumen throws is light all through, with a halo and such a trail; so is the small sun she rides as.
+
+### 4.11 Rook's rings, spent
+
+The blow that spends his rings strikes a bell (`bell_toll.gd`): bronze light around the one who was hit,
+swinging from the blow, that holds for half a second and fades over 0.4 s. Each ring that was spent
+rolls out as a wave, so three rings are three waves. The waves show no area: only the one inside is hurt.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)
