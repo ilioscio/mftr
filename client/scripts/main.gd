@@ -1999,13 +1999,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE:
 		cam.drag(event.is_pressed(), (event as InputEventMouseButton).position)
 		return
-	if event is InputEventMouseButton and event.is_pressed() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
-		# The quick-buy strip: buys the goal's next part, or opens the shop where that can't be done.
+	if event is InputEventMouseButton and event.is_pressed() and client.can_shop() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
+		# The quick-buy strip: buys the goal's next part. Only where we can shop: anywhere else
+		# it's a note, and a click there is the fight's, like any other.
 		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			if client.can_shop():
-				shop.quick_buy()
-			else:
-				_toggle_shop()
+			shop.quick_buy()
 		return
 	if blind_panel != null and blind_panel.visible:
 		return  # rating between rounds: the game ignores input
@@ -7356,6 +7354,7 @@ func _update_draft(playing: bool) -> void:
 	if key != _draft_shown:
 		_draft_shown = key
 		for c in draft_box.get_children():
+			draft_box.remove_child(c)
 			c.queue_free()
 		var title := Label.new()
 		title.text = "Choose a %s augment" % offer[0].tier
@@ -7387,8 +7386,12 @@ func _update_draft(playing: bool) -> void:
 		hint.text = "Drag this window anywhere: your abilities' tooltips stay in reach."
 		hint.theme_type_variation = "HintLabel"
 		draft_box.add_child(hint)
+	# Its texts ask for more height while they're still narrow, and a container never shrinks by
+	# itself. The shop covers the middle of the screen: the draft waits behind it.
+	draft_panel.size = draft_panel.get_combined_minimum_size()
+	draft_panel.visible = not shop.visible
 	# Low on the screen, above the ability bar, so the fight stays visible (or where it was put).
-	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 150.0)
+	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 196.0)
 	Windows.place(draft_panel, "augments", settings, default, overlay.size)
 
 
@@ -7415,6 +7418,7 @@ func _update_anvil(playing: bool) -> void:
 		_anvil_shown = key
 		var box: VBoxContainer = anvil_panel.get_meta("box")
 		for c in box.get_children():
+			box.remove_child(c)
 			c.queue_free()
 		var title := Label.new()
 		title.text = "%s Stat Anvil: keep one" % offer[0].tier
@@ -7434,7 +7438,9 @@ func _update_anvil(playing: bool) -> void:
 			var choice := i
 			card.pressed.connect(func(): client.pick_anvil(choice))
 			row.add_child(card)
-	var default := Vector2((overlay.size.x - anvil_panel.size.x) / 2.0, overlay.size.y - anvil_panel.size.y - 150.0)
+	anvil_panel.size = anvil_panel.get_combined_minimum_size()
+	anvil_panel.visible = not shop.visible
+	var default := Vector2((overlay.size.x - anvil_panel.size.x) / 2.0, overlay.size.y - anvil_panel.size.y - 196.0)
 	Windows.place(anvil_panel, "anvil", settings, default, overlay.size)
 
 
