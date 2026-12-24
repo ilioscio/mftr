@@ -108,6 +108,8 @@ pub struct Drive {
     pub hit: bool,
     /// Stands ready while idle, as just after a fight: a form is on (25).
     pub ready: bool,
+    /// In the air over walls and units (25).
+    pub flying: bool,
     pub action: Option<Action>,
 }
 
@@ -141,6 +143,8 @@ pub struct Animator {
     idle_ready: Option<usize>,
     fidgets: Vec<usize>,
     walk: Option<usize>,
+    /// Held in the air, moving or not (25: a form that flies); a pack without it runs on air.
+    fly: Option<usize>,
     run: Option<usize>,
     run_fast: Option<usize>,
     /// The kit's dash clips per slot: `(slot, <slot>_start, <slot>_travel, <slot>_land)`.
@@ -215,6 +219,7 @@ impl Animator {
             idle_ready: lib.clip("idle_ready"),
             fidgets: ["idle_fidget_1", "idle_fidget_2"].iter().filter_map(|n| lib.clip(n)).collect(),
             walk: lib.clip("walk"),
+            fly: lib.clip("fly"),
             run: lib.clip("run"),
             run_fast: lib.clip("run_fast"),
             dashes,
@@ -471,6 +476,15 @@ impl Animator {
     }
 
     fn locomotion(&mut self, lib: &Library, d: &Drive, dt: f32) -> Loco {
+        if d.flying
+            && !d.dashing
+            && let Some(c) = self.fly
+        {
+            self.move_w = approach(self.move_w, 1.0, dt / LOCO_BLEND);
+            self.loco_phase = (self.loco_phase + dt / lib.clips[c].length.max(1e-3)).fract();
+            self.loco = (Some(c), Some(c));
+            return (Some(c), Some((c, self.loco_phase * lib.clips[c].length)));
+        }
         let moving = d.dashing || d.speed >= MOVING;
         self.move_w = approach(self.move_w, if moving { 1.0 } else { 0.0 }, dt / LOCO_BLEND);
         // run_fast above the midpoint between the two cycles' stride speeds (haste, 10 §5.1).
