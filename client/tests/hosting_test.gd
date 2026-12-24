@@ -75,7 +75,7 @@ func _run() -> void:
 	var pid: int = Solo.server.pid()
 	check(Solo.is_hosting() and not Solo.active(), "it's hosting, not a match by ourselves")
 	await create_timer(0.6).timeout
-	check(main.client.lobby_state().starts_in > 1e6 and _says(main.lobby_panel, "WAITING FOR FRIENDS"), "nothing counts down before the host is ready")
+	check(main.client.lobby_state().starts_in > 1e6 and _says(main.lobby_panel, "ONCE YOU'RE READY"), "nothing counts down before the host is ready")
 	check(_says(main._hosting_card, "HOSTING FOR FRIENDS") and _says(main._hosting_card, Hosting.to_give()), "the screen says so, with the address")
 
 	# A friend: another client of the same game.
@@ -103,9 +103,15 @@ func _run() -> void:
 	again.close()
 	friend.queue_free()
 
+	# Friends against each other: no bots' tier to vote on, as there's no team of bots.
+	current_scene.solo.mode = "aram"
+	current_scene.solo.map = ""
+	current_scene.solo.versus = true
+
 	# Killed, it says so instead of leaving us with nothing.
 	current_scene._start_solo(true)
 	check(await _until(func(): return current_scene.client.phase() == "lobby", 20.0), "hosting again")
+	check(await _until(func(): return not current_scene.client.lobby_state().is_empty(), 5.0) and current_scene.client.lobby_state().get("bots", {}).is_empty(), "on both teams")
 	OS.kill(Solo.server.pid())
 	check(await _until(func(): return _menu_is("host") and _says(current_scene.menu_panel._now, "stopped working"), 20.0), "a server that died is said")
 	Solo.server = null

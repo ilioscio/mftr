@@ -713,7 +713,7 @@ func _host_foot(v: VBoxContainer) -> void:
 	var notes := _card(foot, 14)
 	notes.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	notes.add_theme_constant_override("separation", 5)
-	var firewall := "Windows may ask whether MFTR's server may use the network. Friends can join if you allow it on private networks." \
+	var firewall := "Windows may ask whether mftr-server may use the network: allow it on private networks, or friends can't join. It asks only once; the hosting guide says how to change the answer." \
 		if OS.get_name() == "Windows" else "If this computer has a firewall, friends need UDP port %d." % Solo.port
 	for t in [
 		"Friends open Join a server: your game shows up there, or they type the address that you see next.",
@@ -721,7 +721,7 @@ func _host_foot(v: VBoxContainer) -> void:
 		"Everybody on your network can join, and nobody from outside it. It stops when you leave.",
 	]:
 		notes.add_child(_text(t))
-	var guide := _button("Friends far away? The hosting guide", func(): OS.shell_open(GUIDE))
+	var guide := _button("The hosting guide, also for friends far away", func(): OS.shell_open(GUIDE))
 	guide.tooltip_text = GUIDE
 	guide.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	notes.add_child(guide)

@@ -8,7 +8,32 @@ authoritative and needs no database, accounts or other services. This guide gets
 a fresh Linux machine (a VPS or a spare PC).
 
 To play against bots by yourself you need none of this: **Play** in the game's menu runs its
-own server ([13 §9](design/13-server-instances.md#9-play-vs-bots-the-players-own-server)).
+own server ([13 §9](design/13-server-instances.md#9-play-vs-bots-the-players-own-server)). For friends
+on the same home network there's a button too, next.
+
+## Friends on your home network
+
+**Host for friends** in the game's menu: choose the mode, the map and the bots, and press **Host**.
+Friends open **Join a server** on their own computers and see your game under "On your network"; if it
+isn't there, they type the address your screen shows. The match starts once you're ready, bots take the
+empty places, and it stops when you press **Stop hosting**, leave or quit.
+
+Only computers on your network can join, even if your router forwards the port. That is everybody on
+the network, so think twice on a café's or a school's. For friends elsewhere, run a server as described
+below.
+
+**If Windows asks** whether `mftr-server` may use the network, allow it on **private networks**. If you
+refused or closed the question, Windows blocks it from then on without asking again. To change that:
+Windows Security → Firewall & network protection → Allow an app through firewall → Change settings →
+tick `mftr-server` and **Private**. Your network itself has to be a private one too: Settings →
+Network & internet → your connection's properties → Private network. MFTR changes neither for you.
+
+**If a friend can't join:**
+- You have to be hosting at that moment, and they need the address shown on your screen. With several
+  network adapters there's a list below it: the right one usually starts like theirs (`192.168.1.`…).
+- You both have to be on the same network. Guest Wi-Fi is often kept apart, and a VPN can get in the way.
+- "It runs MFTR …, you have …": both need the same version; the game offers the update.
+- "Port 7777 is in use by another program": press Host again, and it uses the next one.
 
 > **Status:** M4 in progress (ARAM, ARAM: Mayhem and Hyper on The Bridge; Classic 5v5 on Crossroads; ten champions, bots). Every packet is encrypted and
 > authenticated (D40), and the server has a key that players' clients pin (see [The server key](#the-server-key)).
@@ -197,6 +222,7 @@ that key over the same way, without `adoptKeyFrom`.
 | Option | Default | Meaning |
 |---|---|---|
 | `--bind ADDR` | `0.0.0.0:7777` | Address and UDP port to listen on. |
+| `--home` | | What **Host for friends** starts: hears only the home network, waits for the player on this computer in champion select, and ends when its standard input closes. |
 | `--key FILE` | `server.key` | The server's key, created on first start (see below). |
 | `--fingerprint` | | Print the key's fingerprint and exit. |
 | `--modes LIST` | `aram,mayhem,hyper,classic,horde` | What players can pick: the existing modes offer Versus and Co-op, or one side with a suffix. `horde`/`horde-coop`: [Mayhem: Horde](horde.md), five champions defending against 20 waves, then endless survival, co-op only. `aram`: The Bridge. `mayhem`: ARAM with augment drafts. `hyper`: Mayhem with faster basic abilities and attacks. `classic`: Classic 5v5 on Crossroads. |

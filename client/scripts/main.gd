@@ -6426,7 +6426,7 @@ func _update_lobby(delta: float, phase: String) -> void:
 	var until := Label.new()
 	until.text = "IN PROGRESS  ·  YOU TAKE OVER A BOT'S SEAT WHEN READY" if midgame else "THE MATCH STARTS WHEN EVERYONE IS READY"
 	if waits:
-		until.text = "WAITING FOR FRIENDS  ·  IT STARTS ONCE YOU'RE READY" if Solo.is_hosting() else "WAITING FOR THE HOST TO BE READY"
+		until.text = "THE MATCH STARTS ONCE YOU'RE READY" if Solo.is_hosting() else "WAITING FOR THE HOST TO BE READY"
 	until.theme_type_variation = "HintLabel"
 	until.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	clock.add_child(until)
@@ -7554,7 +7554,7 @@ func _toggle_pause_menu() -> void:
 		pause_panel.visible = not pause_panel.visible
 		_center(pause_panel)
 		return
-	var made := _panel(320)
+	var made := _panel(400 if Solo.is_hosting() else 320)
 	pause_panel = made[0]
 	var v: VBoxContainer = made[1]
 	var title := Label.new()

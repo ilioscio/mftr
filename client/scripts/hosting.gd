@@ -133,9 +133,9 @@ static func badge() -> Label:
 	var l := Label.new()
 	l.name = "HostingBadge"
 	l.text = "●  Hosting for friends  ·  %s" % to_give() if to_give() != "" else "●  Hosting for friends"
-	l.theme_type_variation = "HintLabel"
-	l.add_theme_color_override("font_color", UiTheme.GOLD)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	l.add_theme_font_size_override("font_size", 15)
+	l.add_theme_color_override("font_color", UiTheme.GOLD.lightened(0.25))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	l.add_theme_constant_override("outline_size", 5)
 	l.position = Vector2(16, 12)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
