@@ -456,7 +456,8 @@ mod tests {
             champions: &[],
             profile: LinkProfile::MID,
             clients: 2,
-            seconds: 300.0,
+            // (Ember throws short jabs now: long enough for a fair count of near-misses.)
+            seconds: 600.0,
             seed: 3,
             fps: 144.0,
             warmup: 5.0,

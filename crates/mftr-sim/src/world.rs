@@ -2146,7 +2146,7 @@ impl World {
         let now = SimTime::end_of(self.tick);
         let Some(u) = self.unit_mut(id) else { return };
         if let Some(items::Passive::Furnace { stacks, ms }) = u.champion.map(|c| c.def().passive) {
-            (u.state.kit.heat, u.state.kit.heat_until) = (stacks, now.plus(SimDuration::from_millis(ms as u64)));
+            (u.state.kit.heat, u.state.kit.heat_until) = (stacks, now.plus(SimDuration::from_millis(ms)));
         }
     }
 
