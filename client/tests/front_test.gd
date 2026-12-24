@@ -40,7 +40,7 @@ func _run() -> void:
 		await process_frame
 	var main := current_scene
 	var front: Control = main.menu_panel
-	main._last_match = {"won": true, "title": "VICTORY", "rows": [], "seconds": 754.0, "champion": main.roster[0]}
+	main._last_match = {"won": true, "title": "VICTORY", "rows": [], "items": {}, "what": "ARAM", "seconds": 754.0, "champion": main.roster[0]}
 	await _frames(3)
 	check(front.page == "home", "the game opens on home")
 	check(root.gui_get_focus_owner() != null and root.gui_get_focus_owner().get_meta("name", "") == "PLAY", "home starts on Play")

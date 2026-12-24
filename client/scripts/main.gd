@@ -4095,7 +4095,7 @@ func _update_combat_text(delta: float) -> void:
 			if Solo.active():
 				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "How it went, shortly")
 				var won: bool = n.won or horde_status.get("won", false)
-				_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "seconds": _match_s, "champion": own_champion}
+				_keep_last_match(won)
 			match_banner_age = 0.0
 			continue
 		elif n.kind == "blinked":
@@ -6984,6 +6984,12 @@ static var _solo_started := false       # …done already (it survives the leave
 var _menu_page := ""                    # `--menu-page NAME`, `--play-screen`: the page the menu opens on
 static var _last_match := {}            # how our last match went, for the menu's result page
 var _match_s := 0.0                     # how long we've been playing it
+
+
+## The menu shows it after this scene is gone, items and all.
+func _keep_last_match(won: bool) -> void:
+	_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "items": _catalog.duplicate(),
+		"what": solo.summary(), "seconds": _match_s, "champion": own_champion}
 static var roster := PackedStringArray()  # the game's own champions (files add to the client's)
 static var splash := Splashes.roll()    # what MFTR stands for today
 static var _menu_notice := ""           # what the menu says when we're back in it

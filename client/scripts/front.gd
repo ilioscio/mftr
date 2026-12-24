@@ -795,6 +795,7 @@ func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, p
 func _page_result() -> void:
 	var r: Dictionary = host._last_match
 	host.portraits.prepare(r.rows.map(func(x): return x.champion))
+	host._catalog = r.items              # a match fills its own when it starts
 	var m := _whole(36)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
@@ -807,7 +808,7 @@ func _page_result() -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if r.won else Color(0.95, 0.5, 0.42))
 	_outline(title)
 	v.add_child(title)
-	var sub := _label("%s  ·  %d:%02d" % [solo.summary(), int(r.seconds) / 60, int(r.seconds) % 60])
+	var sub := _label("%s  ·  %d:%02d" % [r.what, int(r.seconds) / 60, int(r.seconds) % 60])
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub)
 	v.add_child(sub)
