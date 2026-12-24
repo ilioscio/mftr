@@ -7270,16 +7270,16 @@ func _toggle_pause_menu() -> void:
 	pause_panel = made[0]
 	var v: VBoxContainer = made[1]
 	var title := Label.new()
-	title.text = "Paused"
+	title.text = "Menu"
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = solo.summary() if Solo.active() else "%s   ·   %s" % [_server_address, client.game_type()]
+	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
 	var resume := Button.new()
-	resume.text = "Resume"
+	resume.text = "Back to the match"
 	resume.theme_type_variation = "PrimaryButton"
 	resume.pressed.connect(func(): pause_panel.visible = false)
 	v.add_child(resume)
