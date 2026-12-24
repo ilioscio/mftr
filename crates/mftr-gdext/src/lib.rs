@@ -421,8 +421,15 @@ impl MatchClient {
                 "Every match of this kind is full and the server runs as many as it can. Waiting for room…".into()
             }
             Some(RejectReason::NothingToWatch) => "Nobody is playing this yet. Waiting for a match to watch…".into(),
+            Some(RejectReason::Closing) => "The match is over: its host stopped hosting.".into(),
             None => self.last_error.clone(),
         }
+    }
+
+    /// Whether the host stopped the server we're on (13 §10): it said so before it went.
+    #[func]
+    fn server_closed(&self) -> bool {
+        self.session.rejected() == Some(mftr_net::msg::RejectReason::Closing)
     }
 
     /// The server's queues (13 §1): `[{ mode, coop, map, humans, matches }]`, `mode` being

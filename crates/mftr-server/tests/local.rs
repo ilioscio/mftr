@@ -1,6 +1,11 @@
 //! The game's own server (13 §9), started and ended as the client does it.
 
 use mftr_client::localserver::{LocalServer, Status};
+use mftr_net::lan;
+use mftr_net::msg::{self, ClientMessage, RejectReason, ServerMessage};
+use mftr_net::packet::PacketHeader;
+use mftr_net::secure::{self, Identity, SecureClient};
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -76,4 +81,112 @@ fn a_map_is_played_in_modes_of_its_kind() {
     for name in ["fits", "wrong"] {
         let _ = std::fs::remove_file(log(name));
     }
+}
+
+/// A player's game, as far as a server sees it: the secure transport and hellos.
+struct Player {
+    socket: UdpSocket,
+    secure: SecureClient,
+}
+
+impl Player {
+    fn join(at: &str) -> Player {
+        let (at, key) = secure::parse_address(at).unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(at).unwrap();
+        socket.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
+        Player { socket, secure: SecureClient::new(&Identity::generate(), key) }
+    }
+
+    fn say(&mut self, message: &ClientMessage) {
+        for d in self.secure.seal(&msg::encode_client(&PacketHeader::default(), message)) {
+            let _ = self.socket.send(&d);
+        }
+    }
+
+    /// Keep saying `message` until `wanted` finds what it looks for in an answer.
+    fn until<T>(&mut self, message: &ClientMessage, wanted: impl Fn(&ServerMessage) -> Option<T>) -> T {
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut buf = [0u8; 2048];
+        while Instant::now() < end {
+            self.say(message);
+            while let Ok(n) = self.socket.recv(&mut buf) {
+                if let Some(p) = self.secure.receive(&buf[..n])
+                    && let Ok((_, m)) = msg::decode_server(&p)
+                    && let Some(found) = wanted(&m)
+                {
+                    return found;
+                }
+                for d in self.secure.take_outgoing() {
+                    let _ = self.socket.send(&d);
+                }
+            }
+        }
+        panic!("never came");
+    }
+}
+
+fn hello() -> ClientMessage {
+    ClientMessage::Hello {
+        protocol: mftr_net::PROTOCOL_VERSION,
+        client_time_us: 0,
+        champion: None,
+        resume: 0,
+        spectate: false,
+        queue: None,
+        roster: 0,
+    }
+}
+
+/// Hosting for friends (13 §10), on loopback alone here: the host's game and a friend's meet in
+/// champion select, which waits for the host; the Join page's question is answered; the port and
+/// key are what was asked for; and when it ends everyone is told, and nothing is left.
+#[test]
+fn a_match_for_friends_waits_for_the_host_and_says_goodbye() {
+    let key = std::env::temp_dir().join(format!("mftr-home-{}.key", std::process::id()));
+    let args = ["--home", "--bind", "127.0.0.1:0", "--key", key.to_str().unwrap(), "--modes", "aram-coop", "--pick"];
+    let mut s = start("home", &args);
+    let at = address(&mut s);
+    let host_port = at.split('#').next().unwrap().to_string();
+    let mut host = Player::join(&at);
+    let lobby = |m: &ServerMessage| match m {
+        ServerMessage::Lobby(l) => Some((l.starts_in_ms, l.slots.iter().filter(|s| !s.bot).count())),
+        _ => None,
+    };
+    assert_eq!(host.until(&hello(), lobby), (u32::MAX, 1), "no countdown before the host is ready");
+    let mut friend = Player::join(&at);
+    assert_eq!(friend.until(&hello(), lobby), (u32::MAX, 2));
+
+    let asker = UdpSocket::bind("127.0.0.1:0").unwrap();
+    asker.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    // Longer than anything we send: ignored, and no harm done (Windows calls it an error).
+    asker.send_to(&[1; 4000], &host_port).unwrap();
+    asker.send_to(&lan::ask(5), &host_port).unwrap();
+    let mut buf = [0u8; 512];
+    let n = asker.recv(&mut buf).unwrap();
+    let game = lan::Game::read(&buf[..n], 5).unwrap();
+    assert_eq!((game.mode.as_str(), game.humans, game.seats, game.playing), ("ARAM", 2, 5, false));
+
+    // The port is taken now: another says so.
+    let mut second =
+        start("home2", &["--home", "--bind", &host_port, "--key", key.to_str().unwrap(), "--modes", "aram"]);
+    let port = host_port.rsplit(':').next().unwrap();
+    assert_eq!(settled(&mut second), Status::Lost(format!("port {port} is taken by another program")));
+
+    // The host's game stops it: the friend hears so, and it's gone with its port.
+    let started = Instant::now();
+    s.stop();
+    assert!(started.elapsed() < Duration::from_millis(1000), "{:?}", started.elapsed());
+    let bye = |m: &ServerMessage| matches!(m, ServerMessage::Reject { reason: RejectReason::Closing }).then_some(());
+    friend.until(&hello(), bye);
+    UdpSocket::bind(&host_port).unwrap();
+
+    // The next time it has the same key, which friends' games remember.
+    let mut again = start("home", &args);
+    assert_eq!(address(&mut again).split('#').nth(1), at.split('#').nth(1));
+    drop(again);
+    for name in ["home", "home2"] {
+        let _ = std::fs::remove_file(log(name));
+    }
+    let _ = std::fs::remove_file(key);
 }

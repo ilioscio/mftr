@@ -604,6 +604,8 @@ pub enum RejectReason {
     ServerBusy = 2,
     /// A spectator asked to watch a queue nobody is playing.
     NothingToWatch = 3,
+    /// Whoever hosts this server has stopped (13 §10). The only one sent to players already in.
+    Closing = 4,
 }
 
 // ---- encoding helpers -------------------------------------------------------------------
@@ -3181,6 +3183,7 @@ pub fn decode_server(bytes: &[u8]) -> Result<(PacketHeader, ServerMessage), Deco
                 1 => RejectReason::ServerFull,
                 2 => RejectReason::ServerBusy,
                 3 => RejectReason::NothingToWatch,
+                4 => RejectReason::Closing,
                 _ => return Err(DecodeError::Invalid("reject reason")),
             },
         },
@@ -4151,7 +4154,7 @@ mod tests {
             },
         ]);
         assert_eq!(decode_server(&encode_server(&hdr(), &msg)).unwrap().1, msg);
-        for reason in [RejectReason::ServerBusy, RejectReason::NothingToWatch] {
+        for reason in [RejectReason::ServerBusy, RejectReason::NothingToWatch, RejectReason::Closing] {
             let msg = ServerMessage::Reject { reason };
             assert_eq!(decode_server(&encode_server(&hdr(), &msg)).unwrap().1, msg);
         }

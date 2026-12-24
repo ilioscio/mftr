@@ -34,6 +34,7 @@ pub mod blind;
 pub mod cliffs;
 pub mod effects;
 pub mod ground;
+pub mod lan;
 pub mod localserver;
 pub mod materials;
 pub mod missiles;
@@ -1251,7 +1252,7 @@ impl ClientSession {
             }
             ServerMessage::Inspect(info) => self.inspected = Some(*info),
             ServerMessage::Reject { reason } => {
-                if matches!(self.phase, Phase::Connecting | Phase::Queues) {
+                if reason == msg::RejectReason::Closing || matches!(self.phase, Phase::Connecting | Phase::Queues) {
                     self.rejected = Some(reason);
                 }
             }
