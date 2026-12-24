@@ -11,8 +11,10 @@
 //!   breaks the sim or the screen. They are not balance: the balance budget (CR7) prices
 //!   everything inside them.
 
-use crate::ability::{Ability, Cc, Damage, Effect, ReactionClass, Transforms};
+use crate::ability::{Ability, Cc, Damage, Effect, FormSpec, ReactionClass, Rider, Transforms};
 use crate::champion::{AttackSpec, ChampionDef, Stats};
+use crate::flight::{Flight, WallRule};
+use crate::strike::Shape;
 use crate::time::{SUBTICKS_PER_SECOND, SimDuration};
 
 fn ms(d: SimDuration) -> f32 {
@@ -54,6 +56,10 @@ impl Check<'_> {
                 self.range("cc slow %", pct as f32, 5.0, 80.0);
                 self.time("cc slow", duration, 250.0, 4000.0);
             }
+            Cc::Push { distance, wall, .. } => {
+                self.range("cc push distance", distance as f32, 50.0, 1000.0);
+                self.time("cc push into a wall", wall, 0.0, 1500.0);
+            }
         }
     }
 }
@@ -89,6 +95,85 @@ fn attack(c: &mut Check, a: &AttackSpec) {
     }
 }
 
+fn secs(d: SimDuration) -> f32 {
+    d.0 as f32 / SUBTICKS_PER_SECOND as f32
+}
+
+/// The first hard CC among them, else the first of any kind.
+fn hardest(ccs: [Cc; 3]) -> Cc {
+    ccs.into_iter().find(|c| c.is_hard()).or(ccs.into_iter().find(|c| *c != Cc::None)).unwrap_or(Cc::None)
+}
+
+/// A form, an ability's own or taken along with one.
+fn form(c: &mut Check, f: &FormSpec, slot: usize) {
+    c.time("duration", f.duration, 3000.0, 20_000.0);
+    c.range("reach", f.reach, 0.0, 400.0);
+    c.range("attack_damage %", f.attack_damage_pct as f32, 0.0, 40.0);
+    c.range("attack_speed %", f.attack_speed_pct as f32, 0.0, 60.0);
+    c.range("resist %", f.resist_pct as f32, 0.0, 60.0);
+    c.range("speed %", f.speed_pct as f32, 0.0, 40.0);
+    c.range("wide %", f.wide_pct as f32, 0.0, 60.0);
+    c.range("bank %", f.bank_pct as f32, 0.0, 50.0);
+    if slot != 3 {
+        c.fail("a form is an ultimate's");
+    }
+    c.range("frail %", f.frail_pct as f32, 0.0, 60.0);
+}
+
+/// A skillshot's flight (25 §4.2).
+fn flight(c: &mut Check, f: &Flight) {
+    c.range("flight.bow", f.bow, 0.0, 500.0);
+    c.range("flight.accel", f.accel, 0.0, 2000.0);
+    match f.walls {
+        WallRule::Ignore | WallRule::Stop => {}
+        WallRule::Bank { times, refill, amp } => {
+            c.range("flight.walls.times", times as f32, 1.0, 4.0);
+            c.range("flight.walls.refill", refill, 0.0, 1.0);
+            c.range("flight.walls.amp", amp, 0.5, 1.6);
+        }
+        WallRule::Soar { cost } => c.range("flight.walls.cost", cost, 0.1, 1.0),
+    }
+    if f.split.range > 0.0 {
+        c.range("flight.split.range", f.split.range, 100.0, 1500.0);
+        c.range("flight.split.share", f.split.share, 0.0, 1.5);
+    }
+    if f.chain.count > 0 {
+        c.range("flight.chain.count", f.chain.count as f32, 1.0, 8.0);
+        c.range("flight.chain.reach", f.chain.reach, 100.0, 800.0);
+        c.range("flight.chain.share", f.chain.share, 0.0, 1.0);
+    }
+    if f.burst.radius > 0.0 {
+        c.range("flight.burst.radius", f.burst.radius, 50.0, 400.0);
+        c.range("flight.burst.share", f.burst.share, 0.0, 1.5);
+        c.cc(f.burst.cc);
+        c.cc(f.burst.wall_cc);
+    }
+    if f.bow > 0.0 && (f.accel > 0.0 || f.minds_walls()) {
+        c.fail("flight: an arc can't also gather speed or mind walls");
+    }
+}
+
+fn shape(c: &mut Check, s: Shape) {
+    match s {
+        Shape::Rect { from, to, half_width } => {
+            c.range("shape.from", from, 0.0, 500.0);
+            c.range("shape.to", to, 80.0, 700.0);
+            c.range("shape.half_width", half_width, 25.0, 250.0);
+            if to <= from {
+                c.fail("shape: ends before it starts");
+            }
+        }
+        Shape::Cone { radius, angle } => {
+            c.range("shape.radius", radius, 80.0, 700.0);
+            c.range("shape.angle", angle, 10.0, 180.0);
+        }
+        Shape::Circle { ahead, radius } => {
+            c.range("shape.ahead", ahead, 0.0, 600.0);
+            c.range("shape.radius", radius, 40.0, 400.0);
+        }
+    }
+}
+
 fn ability(c: &mut Check, a: &Ability, slot: usize) {
     let ult = slot == 3;
     c.time("cooldown", a.cooldown, 1000.0, if ult { 180_000.0 } else { 60_000.0 });
@@ -106,14 +191,59 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
     if a.transforms.0 & !allowed.0 != 0 {
         c.fail("transforms: this effect doesn't take them (D44)");
     }
-    match a.effect {
+    for r in a.riders {
+        match r {
+            Rider::None | Rider::Bank => {}
+            Rider::Form(f) => form(c, &f, slot),
+            Rider::Stealth { duration, haste_pct } => {
+                c.time("stealth", duration, 500.0, 3000.0);
+                c.range("stealth haste %", haste_pct as f32, 0.0, 50.0);
+            }
+            Rider::Haste { pct, duration } => {
+                c.range("haste %", pct as f32, 5.0, 60.0);
+                c.time("haste", duration, 250.0, 4000.0);
+            }
+            Rider::Mirror { share_pct } => c.range("mirror %", share_pct as f32, 10.0, 100.0),
+            Rider::Refund { slot, duration } => {
+                c.range("refund slot", slot as f32, 0.0, 2.0);
+                c.time("refund", duration, 250.0, 4000.0);
+            }
+        }
+    }
+    let r = &a.recast;
+    if r.count() > 0 {
+        c.time("recast.window", r.window, 1000.0, 12_000.0);
+        c.time("recast.gap", r.gap, 100.0, 2000.0);
+        if r.steps[0].is_none() {
+            c.fail("recast.steps: the first is missing");
+        }
+        if r.gap.0 >= r.window.0 {
+            c.fail("recast.gap: must be shorter than the window");
+        }
+        if r.has_beat() {
+            c.range("recast.beat amp", r.beat_amp, 1.0, 1.6);
+            if !(r.gap.0 <= r.beat_from.0 && r.beat_from.0 < r.beat_to.0 && r.beat_to.0 <= r.window.0) {
+                c.fail("recast.beat: must lie between the gap and the window's end");
+            }
+        }
+    }
+    // Each of its effects must respect the rules on its own.
+    for (_, effect) in a.effects() {
+        self::effect(c, a, effect, slot);
+    }
+}
+
+/// One effect of an ability: the base, a recast stage or the empowered one.
+fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
+    match effect {
         Effect::Line(s) => {
             c.time("windup", s.windup, 0.0, 1500.0);
             c.range("speed", s.speed, 400.0, 3000.0);
             c.range("radius", s.radius, 20.0, 150.0);
-            c.range("range", s.range, 300.0, 2000.0);
+            c.range("range", s.range, 300.0, if s.flight.walls == WallRule::Stop { 3000.0 } else { 2000.0 });
             c.damage(&s.damage);
             c.cc(s.cc);
+            flight(c, &s.flight);
         }
         Effect::Area(s) => {
             c.time("windup", s.windup, 0.0, 1500.0);
@@ -138,6 +268,12 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
             if d.veil.some() {
                 c.range("veil.radius", d.veil.radius, 100.0, 400.0);
                 c.time("veil", d.veil.duration, 500.0, 6000.0);
+            }
+            if d.skim > 0.0 {
+                c.range("skim", d.skim, d.range, 1500.0);
+            }
+            if d.hop && a.recast.count() == 0 && effect == a.effect {
+                c.fail("hop: a hop needs a recast to hop on with");
             }
         }
         Effect::Blink(b) => c.range("range", b.range, 100.0, 600.0),
@@ -173,30 +309,136 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
             c.time("every", b.every, 100.0, 1000.0);
             c.damage(&b.damage);
             c.cc(b.cc);
+            c.range("recoil", b.recoil, 0.0, 600.0);
         }
+        Effect::Strike(s) => {
+            c.time("windup", s.windup, 0.0, 1500.0);
+            shape(c, s.shape);
+            c.damage(&s.damage);
+            c.cc(s.cc);
+            if let Some(w) = s.sweet {
+                shape(c, w.shape);
+                c.range("sweet.amp", w.amp, 1.0, 2.5);
+                c.cc(w.cc);
+            }
+            c.range("step", s.step, 0.0, 400.0);
+            c.range("kick", s.kick, 0.0, 600.0);
+        }
+        Effect::Raise(r) => {
+            c.time("windup", r.windup, 0.0, 1500.0);
+            c.range("range", r.range, 0.0, 1200.0);
+            c.range("length", r.length, 150.0, 2000.0);
+            c.range("radius", r.radius, 25.0, 100.0);
+            // Clients learn of a wall this long before it stands (25 §4.1).
+            c.time("delay", r.delay, 250.0, 2000.0);
+            c.time("duration", r.duration, 500.0, 8000.0);
+            c.range("sections", r.sections as f32, 1.0, 8.0);
+            c.time("stagger", r.stagger, 0.0, 500.0);
+            if r.ride && (!r.along || r.sections < 2 || r.stagger.0 == 0) {
+                c.fail("ride: only a wall that runs along the aim in sections can be ridden");
+            }
+            c.damage(&r.damage);
+            c.cc(r.cc);
+        }
+        Effect::Passage(p) => {
+            c.time("windup", p.windup, 0.0, 1500.0);
+            c.range("range", p.range, 300.0, 1500.0);
+            c.range("radius", p.radius, 60.0, 200.0);
+            c.time("delay", p.delay, 250.0, 2000.0);
+            c.time("duration", p.duration, 1000.0, 15_000.0);
+            c.range("speed", p.speed, 500.0, 2500.0);
+            c.range("shield", p.shield, 0.0, 250.0);
+        }
+        Effect::Mirror(m) => {
+            c.time("windup", m.windup, 0.0, 1000.0);
+            c.range("range", m.range, 0.0, 1200.0);
+            c.range("radius", m.radius, 40.0, 200.0);
+            c.time("delay", m.delay, 250.0, 2000.0);
+            c.time("duration", m.duration, 500.0, 10_000.0);
+            c.range("reach", m.reach, 200.0, 1200.0);
+            c.range("amp", m.amp, 0.5, 2.0);
+            c.range("uses", m.uses as f32, 1.0, 10.0);
+        }
+        Effect::Mist(m) => {
+            c.range("range", m.range, 0.0, 1200.0);
+            c.range("reach", m.reach, 0.0, 600.0);
+            c.range("clouds", m.clouds as f32, 1.0, 7.0);
+            c.range("gap", m.gap, 80.0, 400.0);
+            c.range("radius", m.radius, 80.0, 400.0);
+            c.time("duration", m.duration, 500.0, 6000.0);
+        }
+        Effect::Brace(b) => {
+            c.time("duration", b.duration, 500.0, 4000.0);
+            c.range("reduction", b.reduction as f32, 0.0, 60.0);
+            c.range("stored", b.stored, 0.0, 1.0);
+            c.range("cap", b.cap, 0.0, 600.0);
+            c.range("radius", b.radius, 50.0, 500.0);
+            c.damage(&b.damage);
+            c.cc(b.cc);
+        }
+        Effect::Guard(g) => {
+            c.time("duration", g.duration, 300.0, 2500.0);
+            c.range("radius", g.radius, 100.0, 500.0);
+            c.damage(&g.damage);
+            c.cc(g.cc);
+        }
+        Effect::Form(f) => form(c, &f, slot),
+        Effect::Effigy(e) => {
+            c.range("range", e.range, 0.0, 800.0);
+            c.range("count", e.count as f32, 1.0, 4.0);
+            c.range("scatter", e.scatter, 0.0, 400.0);
+            if e.count > 1 && e.scatter < 100.0 {
+                c.fail("scatter: more than one effigy needs room");
+            }
+            c.time("duration", e.duration, 1000.0, 10_000.0);
+            c.range("radius", e.radius, 50.0, 400.0);
+            c.damage(&e.damage);
+            c.cc(e.cc);
+        }
+        Effect::Trade(t) => c.range("range", t.range, 200.0, 1500.0),
+        Effect::Release => {}
         Effect::Claim(_) => c.fail("Claim is a utility spell, not a champion ability"),
     }
     // D36 and D10: hard CC must be dodgeable, and dodge-intended shapes must be.
-    let (cc, dodgeable) = match a.effect {
-        Effect::Line(s) => (s.cc, true),
+    let (cc, dodgeable) = match effect {
+        Effect::Line(s) => (hardest([s.cc, s.flight.burst.cc, s.flight.burst.wall_cc]), true),
+        // A strike's shape is shown for its windup.
+        Effect::Strike(s) => (hardest([s.cc, s.sweet.map_or(Cc::None, |w| w.cc), Cc::None]), s.windup.0 > 0),
+        Effect::Raise(r) => (r.cc, true),
+        Effect::Brace(b) => (b.cc, false),
         Effect::Area(s) => (s.cc, s.range > 0.0 || s.delay.0 > 0),
         Effect::Beam(s) => (s.cc, true),
         Effect::Lunge(l) => (l.cc, false),
+        // Whoever used an ability on the guard chose to; a burst's answer must leave them be.
+        Effect::Guard(_) => (Cc::None, true),
+        Effect::Effigy(e) => (e.cc, false),
         _ => (Cc::None, false),
     };
     if cc.is_hard() && !dodgeable {
         c.fail("hard CC on an effect you can't dodge (D36)");
     }
-    let skillshot =
-        matches!(a.effect, Effect::Line(_) | Effect::Beam(_)) || matches!(a.effect, Effect::Area(s) if s.range > 0.0);
-    if skillshot && cc.is_hard() != (a.reaction == ReactionClass::HardCc) {
+    let skillshot = matches!(effect, Effect::Line(_) | Effect::Beam(_) | Effect::Strike(_) | Effect::Raise(_))
+        || matches!(effect, Effect::Area(s) if s.range > 0.0);
+    // With several effects the class is the hardest one's, and each is checked by its own CC.
+    let several = a.effects().count() > 1;
+    let hard = a.reaction == ReactionClass::HardCc;
+    if skillshot && (cc.is_hard() && !hard || !cc.is_hard() && hard && !several) {
         c.fail("reaction: hard-CC skillshots are classed HardCc, and only they are");
     }
+    // In an ability of several effects, the one the class is for must be dodgeable; a short blow
+    // on the way to it needn't be.
+    if several && hard && !cc.is_hard() {
+        return;
+    }
     if let Some(frac) = a.reaction.range_fraction() {
-        let (have, need) = match a.effect {
+        let (have, need) = match effect {
             Effect::Line(s) => (s.reaction_time(frac * s.range), s.reaction_needed()),
             Effect::Area(s) => (s.reaction_time(), s.reaction_needed()),
             Effect::Beam(s) => (s.reaction_time(), s.reaction_needed()),
+            // At the edge of its reach: an arm's length out (from behind it there's no time).
+            Effect::Strike(s) => (s.reaction_time() + 0.35, s.reaction_needed()),
+            Effect::Raise(r) => (secs(r.windup) + secs(r.delay), crate::ability::reaction_needed(r.radius)),
+            _ if several => return,
             _ => {
                 c.fail("reaction: only skillshots and areas are dodge-intended");
                 return;
@@ -300,6 +542,54 @@ fn passive(c: &mut Check, p: &crate::items::Passive) {
         Passive::Warmth { max_hp, after_ms } => {
             c.range("max_hp", max_hp, 0.0, 0.05);
             c.range("after_ms", ms(after_ms), 3000.0, 15_000.0);
+        }
+        Passive::Bedrock { reach, cut } => {
+            c.range("passive.reach", reach, 100.0, 500.0);
+            c.range("passive.cut", cut, 0.02, 0.2);
+        }
+        Passive::Shatter { base, per_level, shield } => {
+            c.range("passive.base", base, 10.0, 80.0);
+            c.range("passive.per_level", per_level, 0.0, 12.0);
+            c.range("passive.shield", shield, 0.0, 2.0);
+        }
+        Passive::Trajectory { near, far, amp } => {
+            c.range("passive.near", near, 200.0, 1000.0);
+            c.range("passive.far", far, near + 100.0, 2000.0);
+            c.range("passive.amp", amp, 0.05, 0.4);
+        }
+        Passive::Ricochet { reach, share, .. } => {
+            c.range("passive.reach", reach, 200.0, 600.0);
+            c.range("passive.share", share, 0.1, 0.6);
+        }
+        Passive::Vantage { reach, bonus } => {
+            c.range("passive.reach", reach, 100.0, 400.0);
+            c.range("passive.bonus", bonus, 25.0, 150.0);
+        }
+        Passive::FromTheDark { base, bonus_ad, ms: d } => {
+            c.range("base", base, 0.0, 120.0);
+            c.range("bonus_ad", bonus_ad, 0.0, 1.0);
+            c.range("ms", ms(d), 500.0, 4000.0);
+        }
+        Passive::Resonance { base, bonus_ad, stacks, ms: d } => {
+            c.range("base", base, 0.0, 60.0);
+            c.range("bonus_ad", bonus_ad, 0.0, 0.6);
+            c.range("stacks", stacks as f32, 1.0, 5.0);
+            c.range("ms", ms(d), 1000.0, 8000.0);
+        }
+        Passive::Remains { radius, most, ms: d } => {
+            c.range("radius", radius, 300.0, 1500.0);
+            c.range("most", most as f32, 1.0, 12.0);
+            c.range("ms", ms(d), 3000.0, 60_000.0);
+        }
+        Passive::Motes { every_ms, heal, ability_power, most } => {
+            c.range("every_ms", ms(every_ms), 4000.0, 60_000.0);
+            c.range("heal", heal, 0.0, 80.0);
+            c.range("ability_power", ability_power, 0.0, 3.0);
+            c.range("most", most as f32, 0.0, 100.0);
+        }
+        Passive::Furnace { stacks, ms: d } => {
+            c.range("stacks", stacks as f32, 2.0, 5.0);
+            c.range("ms", ms(d), 3000.0, 20_000.0);
         }
         other => c.fail(format!("{other:?} isn't a champion passive")),
     }

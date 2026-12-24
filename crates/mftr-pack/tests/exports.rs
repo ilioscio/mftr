@@ -366,25 +366,46 @@ fn too_many_effects_on_one_event_are_rejected() {
 
 #[test]
 fn committed_sounds_decode_and_cover_the_kit() {
-    // A4c: the library has footstep variants and the hard-CC accent; Vesper voices her kit.
+    // The game's bank has what every champion falls back on; Vesper voices her kit.
     let events = |rel: &str| -> Vec<String> {
         let loaded = mftr_pack::load_file(&art(rel)).unwrap();
-        assert!(loaded.sounds.iter().all(|s| s.rate == 22_050 && s.channels == 1 && !s.pcm.is_empty()));
+        assert!(loaded.sounds.iter().all(|s| s.rate >= 22_050 && !s.pcm.is_empty()));
         loaded.sounds.into_iter().flat_map(|s| s.spec.events).collect()
     };
-    let lib = events("library/biped/export/biped_library.glb");
+    let mut lib = Vec::new();
+    for id in ["game", "ambience"] {
+        let (sounds, _, problems) = mftr_pack::sfx::load_bank(&art(&format!("audio/{id}/export")), id);
+        assert!(problems.is_empty(), "{id}: {problems:?}");
+        assert!(sounds.iter().all(|s| s.rate == 44_100 && !s.pcm.is_empty()));
+        lib.extend(sounds.into_iter().flat_map(|s| s.spec.events));
+    }
     assert!(lib.iter().filter(|e| *e == "unit.foot").count() >= 2, "footstep variants");
-    for event in ["cc.hard", "unit.death", "unit.respawn", "*.impact", "*.cast"] {
-        assert!(lib.iter().any(|e| e == event), "library lacks {event}");
+    for event in ["cc.hard", "unit.death", "unit.respawn", "structure.fall", "air.day", "weather.rain", "match.defeat"]
+    {
+        assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
+    }
+    // Not `fire`: an animation passes that marker as something else already sounds.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+        assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
+    }
+    for ping in mftr_pack::sfx::PING_EVENTS {
+        assert!(lib.contains(&format!("ping.{ping}")), "no sound for the ping {ping}");
     }
     let vesper = events("champions/old/vesper/export/vesper.glb");
-    for action in ["attack", "q", "w", "r"] {
-        for phase in ["cast", "release"] {
-            let event = format!("{action}.{phase}");
-            assert!(vesper.contains(&event), "vesper lacks {event}");
-        }
-    }
-    for event in ["attack.impact", "q.impact", "w.detonate", "e.start", "e.land", "r.impact"] {
+    for event in [
+        "attack.cast",
+        "attack.release",
+        "attack.impact",
+        "q.cast",
+        "q.release",
+        "q.impact",
+        "w.cast",
+        "w.rise",
+        "e.start",
+        "e.land",
+        "r.cast",
+        "r.start",
+    ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
 }
@@ -393,7 +414,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
 fn generated_sounds_are_built_from_the_current_recipe() {
     // Edit a `sounds.ron` and forget `mftr-tools sfx build`, and this fails.
     for (recipe, binding) in [
-        ("library/biped/sounds.ron", "library/biped/export/biped_library.sfx.ron"),
+        ("audio/game/sounds.ron", "audio/game/export/game.sfx.ron"),
+        ("audio/ambience/sounds.ron", "audio/ambience/export/ambience.sfx.ron"),
         ("champions/old/vesper/sounds.ron", "champions/old/vesper/export/vesper.sfx.ron"),
         ("champions/old/rook/sounds.ron", "champions/old/rook/export/rook.sfx.ron"),
         ("champions/old/ember/sounds.ron", "champions/old/ember/export/ember.sfx.ron"),
@@ -406,7 +428,7 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
-        let file = mftr_pack::sfx::parse(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
+        let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
         assert_eq!(
             file.source.as_deref(),
             Some(mftr_pack::sfx::source_hash(&text).as_str()),

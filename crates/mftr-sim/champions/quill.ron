@@ -1,46 +1,59 @@
-// Quill: Artillery mage.
-// Artillery mage: long-range poke from behind the line, a slowing field, a hop back, and a
-// channeled lance of starlight that burns the first enemy in its path.
+// Quill: Artillery. Nothing she fires goes straight, and her biggest gun throws her backwards over walls.
+// Its hook and how it plays: docs/design/25-champion-kits.md §3.
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
-// numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
-// milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
+// numbers are rank 1, and `per_rank` adds to them each rank. Durations are in milliseconds. The
+// format is in `crates/mftr-sim/src/data.rs`.
 Champion(
     format: 0,
     name: "Quill",
     class: Artillery,
+    about: (
+        hook: "Nothing she fires goes straight, and her biggest gun throws her backwards over walls.",
+        difficulty: 3,
+        passive: "Trajectory",
+        passive_text: "Her abilities deal more the farther away their target is, up to 30%.",
+        playing: ["Split the star level with somebody hiding behind their minions.", "Crescent swings out to your left: aim it around things.", "Recoil is your damage up close and your only escape.", "Put a wall behind you before you fire the Lance."],
+        against: ["Crescent always comes from the same side: dodge forward.", "Hiding behind minions does not save you from the split.", "Once she has used Recoil, get on her.", "A stun ends the Lance and drops her where she is."],
+    ),
     stats: (max_health: 540, health_regen: 1.3, armor: 20, magic_resist: 30, attack_damage: 48, ability_power: 70, move_speed: 325),
     growth: (max_health: 86, health_regen: 0.08, armor: 3.9, magic_resist: 1.3, attack_damage: 2.6),
     attack: (range: 550, attack_speed: 0.62, windup_fraction: 0.22, bolt_speed: 1500),
+    passive: Trajectory(near: 500, far: 1300, amp: 0.3),
     abilities: [
         (
-            name: "Arc Shot",
-            cooldown_ms: 5000,
-            effect: Area(windup_ms: 250, range: 1300, radius: 120, delay_ms: 800, damage: (kind: Magic, base: 60, ap_ratio: 0.5)),
+            name: "Forked Star",
+            cooldown_ms: 6500,
+            effect: Line(windup_ms: 250, speed: 1300, radius: 50, range: 1100, damage: (kind: Magic, base: 70, ap_ratio: 0.55), flight: (split: (range: 650, share: 0.9))),
             reaction: Poke,
-            per_rank: (damage: 30, cooldown_ms: 400),
+            per_rank: (damage: 30, cooldown_ms: 500),
             transforms: [Echo, Wide],
+            recast: (window_ms: 1100, gap_ms: 300, steps: [Release()]),
+            blurb: "Fires a star. When it hits, or when you press again, it splits into two that fly off to both sides.",
         ),
         (
-            name: "Static Field",
-            cooldown_ms: 12000,
-            effect: Area(windup_ms: 250, range: 900, radius: 220, delay_ms: 600, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 35, ms: 1500)),
-            reaction: None,
-            per_rank: (damage: 20, cooldown_ms: 800),
-            transforms: [Echo, Wide],
+            name: "Crescent",
+            cooldown_ms: 11000,
+            effect: Line(windup_ms: 250, speed: 1100, radius: 55, range: 1150, damage: (kind: Magic, base: 40, ap_ratio: 0.3), flight: (pierce: true, bow: 320, to_point: true, burst: (radius: 170, share: 1.2, cc: Slow(pct: 35, ms: 1500)))),
+            reaction: Poke,
+            per_rank: (damage: 25, cooldown_ms: 800),
+            transforms: [Wide],
+            blurb: "Lobs a star that always swings out to your left, through everything, and bursts exactly where you aimed, slowing.",
         ),
         (
             name: "Recoil",
-            cooldown_ms: 12000,
-            effect: Dash(range: 300, speed: 1200),
+            cooldown_ms: 14000,
+            effect: Strike(windup_ms: 150, shape: Cone(radius: 330, angle: 80), damage: (kind: Magic, base: 50, ap_ratio: 0.4), cc: Slow(pct: 40, ms: 1250), kick: 400),
             reaction: None,
-            per_rank: (cooldown_ms: 1000),
+            per_rank: (damage: 25, cooldown_ms: 1000),
+            blurb: "Fires the staff at your feet: enemies in front are hurt and slowed, and the kick throws you backwards, over any wall.",
         ),
         (
             name: "Starfall Lance",
-            cooldown_ms: 80000,
-            effect: Beam(windup_ms: 850, range: 1800, radius: 70, duration_ms: 1500, every_ms: 250, damage: (kind: Magic, base: 280, ap_ratio: 1.1)),
+            cooldown_ms: 90000,
+            effect: Beam(windup_ms: 850, range: 1700, radius: 70, duration_ms: 1500, every_ms: 250, damage: (kind: Magic, base: 270, ap_ratio: 1), recoil: 280),
             reaction: Burst,
-            per_rank: (damage: 140, cooldown_ms: 15000),
+            per_rank: (damage: 135, cooldown_ms: 15000),
+            blurb: "A beam that burns the first enemy in its path. Its recoil lifts you off your feet: all the while you fly slowly backwards, over walls too.",
         ),
     ],
 )

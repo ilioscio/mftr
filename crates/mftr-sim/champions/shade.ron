@@ -1,5 +1,6 @@
 // Shade: Assassin (melee).
-// Assassin: a lunge in, a slowing fan of blades, a quick dash out, and a lunging execution.
+// Which one is he? A double that walks on in his place, four of him in a ring, and a blade that
+// flies from every one of them (25 §3.6).
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
 // numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
 // milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
@@ -10,34 +11,60 @@ Champion(
     stats: (max_health: 590, health_regen: 1.5, armor: 28, magic_resist: 32, attack_damage: 70, move_speed: 345),
     growth: (max_health: 95, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 3.9),
     attack: (range: 125, attack_speed: 0.72, windup_fraction: 0.25),
+    passive: FromTheDark(base: 25, bonus_ad: 0.4, ms: 2000),
+    about: (
+        hook: "Which one is he? A perfect double walks, fights and trades places with him.",
+        passive: "From the Dark",
+        passive_text: "For 2 s after Shade leaves stealth or trades places, his first hit on a champion strikes harder.",
+        difficulty: 3,
+        playing: [
+            "Cast Shadow Double while walking: the double keeps walking, and you go elsewhere.",
+            "Stand so that your blade and your double's cross on the same enemy.",
+            "Trading places puts you behind them, with your next hit from the dark.",
+            "In Four in the Field, stand still for a moment. Whoever dodges first is found out.",
+        ],
+        against: [
+            "Doubles take double damage. One area ability tells you who's real.",
+            "A double walks on where he was going, and attacks whoever comes near.",
+            "When he goes out of sight, step away from the double: he can come back through it.",
+        ],
+    ),
     abilities: [
         (
-            name: "Shadow Step",
-            cooldown_ms: 9000,
-            effect: Lunge(range: 600, speed: 1800, damage: (kind: Physical, base: 60, ad_ratio: 0.8)),
-            reaction: None,
-            per_rank: (damage: 30, cooldown_ms: 800),
+            name: "Crossing Sickle",
+            cooldown_ms: 6000,
+            effect: Line(windup_ms: 250, speed: 1500, radius: 45, range: 850, damage: (kind: Physical, base: 60, ad_ratio: 0.75)),
+            reaction: Poke,
+            per_rank: (damage: 28, cooldown_ms: 500),
+            transforms: [Multishot, Echo, Wide],
+            riders: [Mirror(share_pct: 50)],
+            blurb: "Every double of his throws one too, at the same point, for half the damage.",
         ),
         (
-            name: "Fan of Blades",
-            cooldown_ms: 7000,
-            effect: Area(windup_ms: 150, radius: 275, damage: (kind: Physical, base: 50, ad_ratio: 0.6), cc: Slow(pct: 25, ms: 1000)),
+            name: "Shadow Double",
+            cooldown_ms: 16000,
+            effect: Effigy(count: 1, duration_ms: 5000, radius: 225, damage: (kind: Physical, base: 30, ad_ratio: 0.3), cc: Slow(pct: 35, ms: 1250)),
             reaction: None,
-            per_rank: (damage: 25, cooldown_ms: 500),
+            per_rank: (damage: 15, cooldown_ms: 1250),
+            recast: (window_ms: 5000, gap_ms: 300, steps: [Trade(range: 1100)]),
+            riders: [Stealth(duration_ms: 1500, haste_pct: 20)],
+            blurb: "Shade slips out of sight and a double walks on in his place, bursting when it falls. Enemies can't tell it from him. Again: trade places with it.",
         ),
         (
             name: "Veil Step",
-            cooldown_ms: 12000,
-            effect: Dash(range: 400, speed: 1400, veil: (radius: 300, duration_ms: 5000)),
+            cooldown_ms: 15000,
+            effect: Dash(range: 400, speed: 1400, veil: (radius: 300, duration_ms: 4000)),
             reaction: None,
-            per_rank: (cooldown_ms: 1000),
+            per_rank: (cooldown_ms: 1250),
         ),
         (
-            name: "Execution",
-            cooldown_ms: 60000,
-            effect: Lunge(range: 500, speed: 2000, damage: (kind: Physical, base: 150, ad_ratio: 1.2)),
+            name: "Four in the Field",
+            cooldown_ms: 90000,
+            effect: Effigy(range: 350, count: 3, scatter: 250, duration_ms: 8000, radius: 225, damage: (kind: Physical, base: 60, ad_ratio: 0.4), cc: Slow(pct: 35, ms: 1000)),
             reaction: None,
-            per_rank: (damage: 100, cooldown_ms: 10000),
+            per_rank: (damage: 40, cooldown_ms: 12000),
+            recast: (window_ms: 8000, gap_ms: 500, steps: [Trade(range: 1400)]),
+            blurb: "Three doubles rise in a ring, and Shade stands in one of the four places. All of them throw sickles. Again: trade places with the double nearest the cursor.",
         ),
     ],
 )

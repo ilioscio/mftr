@@ -101,7 +101,7 @@ fn upper_body_casts_leave_the_legs_to_locomotion() {
     let lib = library();
     let mut walking = Animator::new(&lib);
     let mut casting = Animator::new(&lib);
-    let cast = Action { kind: ActionKind::Cast { slot: 0 }, phase: Phase::Windup, progress: Some(0.9) };
+    let cast = Action { kind: ActionKind::Cast { slot: 0, variant: 0 }, phase: Phase::Windup, progress: Some(0.9) };
     let (mut a, mut b) = (Pose::new(), Pose::new());
     for _ in 0..30 {
         a = walking.update(&lib, &Drive { dt: 0.016, speed: 330.0, ..Default::default() });
@@ -116,7 +116,7 @@ fn upper_body_casts_leave_the_legs_to_locomotion() {
 fn a_cut_action_frees_the_legs_first_and_death_holds() {
     let lib = library();
     let mut anim = Animator::new(&lib);
-    let cast = Action { kind: ActionKind::Cast { slot: 4 }, phase: Phase::FollowThrough, progress: None };
+    let cast = Action { kind: ActionKind::Cast { slot: 4, variant: 0 }, phase: Phase::FollowThrough, progress: None };
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cast), ..Default::default() });
     assert!(anim.action_time().is_some());
     for _ in 0..11 {
@@ -171,7 +171,7 @@ fn continue_keeps_the_action_showing_and_is_nothing_alone() {
     let cont = Action { kind: ActionKind::Continue, phase: Phase::FollowThrough, progress: Some(0.5) };
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cont), ..Default::default() });
     assert!(anim.action_time().is_none(), "nothing to continue");
-    let cast = Action { kind: ActionKind::Cast { slot: 0 }, phase: Phase::Windup, progress: Some(1.0) };
+    let cast = Action { kind: ActionKind::Cast { slot: 0, variant: 0 }, phase: Phase::Windup, progress: Some(1.0) };
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cast), ..Default::default() });
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cont), ..Default::default() });
     let (clip, t) = anim.action_time().unwrap();
@@ -233,9 +233,9 @@ fn vespers_own_clips_win_over_the_shared_ones() {
     let lib = vesper();
     let c = Animator::action_clip(&lib, ActionKind::Attack { variant: 2 }).unwrap();
     assert_eq!(lib.clips[c].name, "attack_2");
-    let c = Animator::action_clip(&lib, ActionKind::Cast { slot: 3 }).unwrap();
+    let c = Animator::action_clip(&lib, ActionKind::Cast { slot: 3, variant: 0 }).unwrap();
     assert_eq!(lib.clips[c].name, "r");
-    let c = Animator::action_clip(&lib, ActionKind::Cast { slot: 4 }).unwrap();
+    let c = Animator::action_clip(&lib, ActionKind::Cast { slot: 4, variant: 0 }).unwrap();
     assert_eq!(lib.clips[c].name, "cast_utility", "utility spells use the shared clip");
 }
 
@@ -258,9 +258,9 @@ fn running_steps_twice_a_cycle_and_actions_announce_their_start() {
         dashing += anim.events.len();
     }
     assert_eq!(dashing, 0);
-    let cast = Action { kind: ActionKind::Cast { slot: 0 }, phase: Phase::Windup, progress: Some(0.1) };
+    let cast = Action { kind: ActionKind::Cast { slot: 0, variant: 0 }, phase: Phase::Windup, progress: Some(0.1) };
     anim.update(&lib, &Drive { dt: 0.016, action: Some(cast), ..Default::default() });
-    assert_eq!(anim.events, vec![AnimEvent::Start(ActionKind::Cast { slot: 0 })]);
+    assert_eq!(anim.events, vec![AnimEvent::Start(ActionKind::Cast { slot: 0, variant: 0 })]);
     anim.update(&lib, &Drive { dt: 0.016, action: Some(Action { progress: Some(0.3), ..cast }), ..Default::default() });
     assert!(anim.events.is_empty());
 }
@@ -333,7 +333,7 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
     assert_eq!(n, 1, "one blow, one fire");
 
     // A cast whose follow-through is skipped (the caster walks on) still fired at its windup's end.
-    let cleave = ActionKind::Cast { slot: 0 };
+    let cleave = ActionKind::Cast { slot: 0, variant: 0 };
     let mut anim = Animator::new(&lib);
     for i in 0..10 {
         let action = Action { kind: cleave, phase: Phase::Windup, progress: Some(i as f32 / 10.0 + 0.05) };
@@ -342,15 +342,15 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
     anim.update(&lib, &Drive { dt: 0.02, speed: 340.0, ..Default::default() });
     assert_eq!(anim.events, vec![AnimEvent::Fire(cleave)]);
 
-    // An instant cast (Second Wind) pulses: its clip plays from `fire` and fires in the next update.
-    let wind = ActionKind::Cast { slot: 1 };
+    // An instant cast (Counter-Toll) pulses: its clip plays from `fire` and fires in the next update.
+    let wind = ActionKind::Cast { slot: 1, variant: 0 };
     let mut anim = Animator::new(&lib);
     anim.pulse(&lib, wind);
     anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
     assert_eq!(anim.events, vec![AnimEvent::Fire(wind)]);
     let clip = lib.clip("w").unwrap();
     assert!(anim.action_time().is_some_and(|(c, t)| c == clip && t >= lib.clips[clip].fire()));
-    for _ in 0..60 {
+    for _ in 0..120 {
         anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
     }
     assert!(anim.action_time().is_none(), "the pulse played out and blended away");
@@ -358,9 +358,17 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
 
 #[test]
 fn a_kit_with_several_dashes_plays_each_ones_clips() {
-    // A10: Shade has three (Shadow Step, Veil Step, Execution); the drive's slot picks the set.
+    // A10: a kit may have a dash on every key; the drive's slot picks the set. (No official one has
+    // two today: Shade's Veil Step stands in for the others under their names.)
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/old/shade/export/shade.glb");
-    let lib = mftr_pack::load_file(&path).unwrap().library;
+    let mut lib = mftr_pack::load_file(&path).unwrap().library;
+    for slot in ["q", "r"] {
+        for part in ["start", "travel", "land"] {
+            let mut clip = lib.clips[lib.clip(&format!("e_{part}")).unwrap()].clone();
+            clip.name = format!("{slot}_{part}");
+            lib.clips.push(clip);
+        }
+    }
     for (slot, name) in [(0u8, "q_start"), (2, "e_start"), (3, "r_start")] {
         let mut anim = Animator::new(&lib);
         anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
@@ -430,4 +438,34 @@ fn four_attacks_chain_only_where_a_pack_has_them() {
     // The counter's low two bits: 1, 2, 3, 0, …
     assert_eq!([1, 2, 3, 0].map(|v| name(&rook(), v)), ["attack_1", "attack_2", "attack_3", "attack_4"]);
     assert_eq!([1, 2, 3, 0].map(|v| name(&vesper(), v)), ["attack_1", "attack_2", "attack_1", "attack_2"]);
+}
+
+/// An instant cast in the middle of an attack's follow-through (Counter-Toll after a swing) plays
+/// out, and the swing doesn't land a second time.
+#[test]
+fn a_pulse_during_a_follow_through_plays_out_and_fires_nothing_twice() {
+    let lib = library();
+    let mut anim = Animator::new(&lib);
+    let attack = ActionKind::Attack { variant: 1 };
+    let cast = ActionKind::Cast { slot: 4, variant: 0 };
+    let drive = |phase, progress| Drive {
+        dt: 1.0 / 60.0,
+        action: Some(Action { kind: attack, phase, progress: Some(progress) }),
+        ..Default::default()
+    };
+    for i in 0..=20 {
+        anim.update(&lib, &drive(Phase::Windup, i as f32 / 20.0));
+    }
+    anim.update(&lib, &drive(Phase::FollowThrough, 0.1));
+    anim.pulse(&lib, cast);
+    let mut fired = Vec::new();
+    for i in 0..60 {
+        anim.update(&lib, &drive(Phase::FollowThrough, 0.1 + i as f32 / 70.0));
+        if i == 3 {
+            let clip = anim.action_time().unwrap().0;
+            assert_ne!(Some(clip), lib.clip("attack_1"), "the cast isn't cut off");
+        }
+        fired.extend(anim.events.iter().copied().filter(|e| matches!(e, AnimEvent::Fire(_))));
+    }
+    assert_eq!(fired, vec![AnimEvent::Fire(cast)]);
 }

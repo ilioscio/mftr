@@ -36,6 +36,8 @@ const ICONS := {
 	"knockup": '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 2l7 8h-4.2v7H9.2v-7H5z" fill="#ffd24a" stroke="#7a5a00" stroke-width="1.2" stroke-linejoin="round"/><path d="M3 21h18" stroke="#c9a46a" stroke-width="2.4" stroke-linecap="round"/></svg>',
 	# A hook pulling inward.
 	"pull": '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M20 4v9a6 6 0 0 1-12 0v-2" fill="none" stroke="#ffd24a" stroke-width="2.8" stroke-linecap="round"/><path d="M4 12l4-4 4 4" fill="none" stroke="#ffd24a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+	# An arrow into a wall.
+	"push": '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 9.5h8V5l7 7-7 7v-4.5H2z" fill="#ffd24a" stroke="#7a5a00" stroke-width="1.2" stroke-linejoin="round"/><path d="M20.5 3v18" stroke="#c9a46a" stroke-width="3" stroke-linecap="round"/></svg>',
 	# Down-pointing chevrons.
 	"slow": '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 5l7 6 7-6M5 12l7 6 7-6" fill="none" stroke="#8fd8ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 	"shield": '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="#c6d4e2" stroke="#55606c" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 5v14" stroke="#ffffff" stroke-width="1.6" opacity=".7"/></svg>',
@@ -146,9 +148,11 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 	var facts := []
 	if info.get("range", 0.0) > 0.0:
 		facts.append("Range %d" % roundi(info.range))
-	if info.has("radius") and info.kind in ["area", "nova"]:
+	if info.kind == "strike" and info.get("cone", false):
+		pass  # a fan: its indicator shows how wide
+	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy"]:
 		facts.append("Radius %d" % roundi(info.radius))
-	elif info.has("radius"):
+	elif info.has("radius") and info.kind != "wall":
 		facts.append("Width %d" % roundi(info.radius * 2.0))
 	if info.get("speed", 0.0) > 0.0:
 		facts.append("Speed %d" % roundi(info.speed))
@@ -161,7 +165,12 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 
 	# What it does.
 	t.append_text("\n\n")
+	if info.get("text", "") != "":
+		t.append_text("%s\n\n" % info.text)
 	_describe(info, now)
+	_riders(info, false)
+	_stages(info, now)
+	_riders(info, true)
 
 	# Every rank, and what the next one changes.
 	if ranked and max_rank > 1:
@@ -170,7 +179,7 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 			rows.append(["Damage", _per_rank(info.damage.base, now, "", 0, _damage_color(info.damage.kind))])
 		if info.has("heal"):
 			rows.append(["Heal", _per_rank(info.heal.base, now, "", 0, C_HEAL)])
-		if info.has("shield") and info.kind == "support":
+		if info.has("shield") and info.kind in ["support", "tunnel"]:
 			rows.append(["Shield", _per_rank(info.shield.base, now, "", 0, C_SHIELD)])
 		rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
 		t.append_text("\n")
@@ -184,7 +193,7 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 				changes.append("learn it")
 			else:
 				for pair in [["damage", "Damage"], ["heal", "Heal"], ["shield", "Shield"]]:
-					if info.has(pair[0]) and (pair[0] != "shield" or info.kind == "support"):
+					if info.has(pair[0]) and (pair[0] != "shield" or info.kind in ["support", "tunnel"]):
 						var base: PackedFloat32Array = info[pair[0]].base
 						if not is_equal_approx(base[cur], base[nxt]):
 							changes.append("%s %s → [color=#%s]%s[/color]" % [pair[1], _num(base[cur], 0), C_UP, _num(base[nxt], 0)])
@@ -201,12 +210,14 @@ func _describe(info: Dictionary, now: int) -> void:
 	var t := _text
 	match info.kind:
 		"line":
-			t.append_text("Fires a missile that stops at the first enemy it hits")
+			var f: Dictionary = info.get("flight", {})
+			t.append_text("Fires a missile that goes through every enemy it hits" if f.get("pierce", false) else "Fires a missile that stops at the first enemy it hits")
 			if info.has("damage"):
 				t.append_text(", dealing ")
 				_damage(info.damage, now)
 			_cc(info, "it", info.has("damage"))
 			t.append_text(".")
+			_flight(f)
 		"area", "nova":
 			var where := "around you" if info.kind == "nova" else "at the target point"
 			t.append_text("Marks a circle %s that erupts after [color=#%s]%s s[/color], dealing " % [where, C_NUM, _num(info.delay, 2)])
@@ -231,15 +242,85 @@ func _describe(info: Dictionary, now: int) -> void:
 			t.append_text(")")
 			_cc(info, "it", true)
 			t.append_text(". You can't move while channeling; being stunned, knocked up or pulled ends it.")
+			if info.get("recoil", 0.0) > 0.0:
+				t.append_text(" Its recoil carries you [color=#%s]%d[/color] backwards, over walls." % [C_NUM, roundi(info.recoil)])
 		"lunge":
 			t.append_text("Dashes onto the enemy nearest the cursor and strikes it for ")
 			_damage(info.damage, now)
 			_cc(info, "it", true)
 			t.append_text(". Needs an enemy in range.")
 		"dash":
-			t.append_text("Dashes toward the cursor, through units, sliding along walls.")
+			if info.get("skim", 0.0) > 0.0:
+				t.append_text("Dashes toward the cursor. Along a wall it goes on for up to [color=#%s]%d[/color], round the corners." % [C_NUM, roundi(info.skim)])
+			elif info.get("through", false):
+				t.append_text("Dashes toward the cursor, through walls and units.")
+			elif info.get("hop", false):
+				t.append_text("Hops toward the cursor, over units.")
+			else:
+				t.append_text("Dashes toward the cursor, through units, sliding along walls.")
+			if info.has("veil_radius"):
+				t.append_text(" Where it ends, a cloud [color=#%s]%d[/color] across hangs for [color=#%s]%s s[/color]: inside it enemies can't see you, except for a moment when you attack or cast." % [C_NUM, roundi(info.veil_radius * 2.0), C_NUM, _num(info.veil_seconds, 1)])
 		"blink":
 			t.append_text("Teleports toward the cursor, landing short of walls.")
+		"strike":
+			t.append_text("Strikes %s in front of you, dealing " % ("the first enemy champion" if info.first else "everyone"))
+			_damage(info.damage, now)
+			_cc(info, "it" if info.first else "them", true)
+			t.append_text(".")
+			if info.get("follow", false):
+				t.append_text(" You go after whoever it hits.")
+			if info.get("kick", 0.0) > 0.0:
+				t.append_text(" It kicks you [color=#%s]%d[/color] backwards, over walls." % [C_NUM, roundi(info.kick)])
+			if info.has("sweet"):
+				t.append_text(" The outer edge hits for [color=#%s]%d%%[/color]" % [C_NUM, roundi(info.sweet.amp * 100.0)])
+				_cc(info.sweet, "them", true)
+				t.append_text(".")
+		"wall":
+			t.append_text("Raises a wall [color=#%s]%d[/color] long after [color=#%s]%s s[/color]. It stands for [color=#%s]%s s[/color]" % [C_NUM, roundi(info.length), C_NUM, _num(info.delay, 2), C_NUM, _num(info.duration, 1)])
+			t.append_text(" and stops enemy missiles." if info.stops_shots else ".")
+			if info.has("damage"):
+				t.append_text(" Enemies it comes up under take ")
+				_damage(info.damage, now)
+				_cc(info, "them", true)
+				t.append_text(".")
+			if info.ride:
+				t.append_text(" You ride its crest until you give a move order.")
+		"tunnel":
+			t.append_text("The tunnel stays open for [color=#%s]%s s[/color] and goes one way. Enemies can use it too." % [C_NUM, _num(info.duration, 1)])
+			if info.has("shield"):
+				t.append_text(" You and your allies come out with ")
+				t.add_image(icon("shield"), 17, 17)
+				t.append_text(" [color=#%s]%s[/color] shield for %s s." % [C_SHIELD, _num(info.shield.base[now], 0), _num(info.shield.seconds, 1)])
+		"mirror":
+			t.append_text("Hangs in the air for [color=#%s]%s s[/color]. Up to [color=#%s]%d[/color] of your bolts that touch it turn on the nearest enemy champion within %d, dealing [color=#%s]%d%%[/color] of their damage." % [C_NUM, _num(info.duration, 1), C_NUM, info.uses, roundi(info.reach), C_NUM, roundi(info.amp * 100.0)])
+		"mist":
+			t.append_text("Lays [color=#%s]%d[/color] clouds along the wall for [color=#%s]%s s[/color]. With no wall near the cursor it is a single cloud." % [C_NUM, info.clouds, C_NUM, _num(info.duration, 1)])
+		"brace":
+			t.append_text("For up to [color=#%s]%s s[/color] you take [color=#%s]%d%%[/color] less damage and store [color=#%s]%d%%[/color] of what gets through, up to [color=#%s]%d[/color]. The burst deals " % [C_NUM, _num(info.duration, 1), C_NUM, info.reduction_pct, C_NUM, info.stored_pct, C_NUM, roundi(info.cap)])
+			_damage(info.damage, now)
+			t.append_text(" plus what you stored")
+			_cc(info, "them", true)
+			t.append_text(".")
+		"guard":
+			t.append_text("For up to [color=#%s]%s s[/color] the next enemy ability that would hit you is stopped." % [C_NUM, _num(info.duration, 2)])
+			if info.has("damage"):
+				t.append_text(" Stopping one bursts around you for ")
+				_damage(info.damage, now)
+				_cc(info, "them", true)
+				t.append_text(".")
+		"form":
+			_form(info, "For")
+		"effigy":
+			t.append_text("Leaves %s standing for up to [color=#%s]%s s[/color]." % ["a double of you" if info.count == 1 else "%d doubles of you" % info.count, C_NUM, _num(info.duration, 1)])
+			if info.has("damage"):
+				t.append_text(" When one goes it bursts for ")
+				_damage(info.damage, now)
+				_cc(info, "them", true)
+				t.append_text(".")
+		"trade":
+			t.append_text("Trades places with your double nearest the cursor.")
+		"release":
+			t.append_text("Lets it go.")
 		"claim":
 			t.append_text("Strikes the monster or enemy minion nearest the cursor for ")
 			_damage(info.damage, now)
@@ -272,6 +353,102 @@ func _describe(info: Dictionary, now: int) -> void:
 					t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(s.total, 0)])
 				t.append_text(" for %s s" % _num(s.seconds, 1))
 			t.append_text(".")
+
+
+## What a missile does besides flying straight, one short sentence each.
+func _flight(f: Dictionary) -> void:
+	if f.is_empty():
+		return
+	var t := _text
+	var n := func(v: Variant) -> String: return "[color=#%s]%s[/color]" % [C_NUM, v]
+	if f.get("accel", 0.0) > 0.0:
+		t.append_text(" It gathers speed as it goes.")
+	if absf(f.get("bow", 0.0)) > 0.0:
+		t.append_text(" It flies in an arc%s." % (" and ends where you aimed" if f.get("to_point", false) else ""))
+	match f.get("walls", ""):
+		"stop":
+			t.append_text(" Walls stop it%s." % (", and it drags you there" if f.get("grapple", false) else ""))
+		"bank":
+			t.append_text(" It banks off walls up to %s times, each time dealing %s of its damage and getting back %s of its range." % [n.call(f.banks), n.call("%d%%" % roundi(f.amp * 100.0)), n.call("%d%%" % roundi(f.refill * 100.0))])
+		"soar":
+			t.append_text(" Over walls it uses only %s of its range." % n.call("%d%%" % roundi(f.cost * 100.0)))
+	if f.has("split_range"):
+		t.append_text(" The two halves fly %s to either side and deal %s of its damage." % [n.call(roundi(f.split_range)), n.call("%d%%" % roundi(f.split_share * 100.0))])
+	if f.has("jumps"):
+		t.append_text(" It jumps up to %s times to an enemy within %s, dealing %s of the last hit each time." % [n.call(f.jumps), n.call(roundi(f.jump_reach)), n.call("%d%%" % roundi(f.jump_share * 100.0))])
+	if f.has("burst_radius"):
+		t.append_text(" It bursts in a radius of %s for %s of its damage" % [n.call(roundi(f.burst_radius)), n.call("%d%%" % roundi(f.burst_share * 100.0))])
+		if f.has("burst_cc"):
+			_cc({"cc": f.burst_cc}, "them", true)
+		t.append_text(".")
+		if f.has("wall_cc"):
+			t.append_text(" Against a wall, the burst hits")
+			_cc({"cc": f.wall_cc}, "them", false)
+			t.append_text(".")
+	if f.get("returns", false):
+		t.append_text(" Then it comes back to you.")
+
+
+## What pressing the button again does, and what a white-hot cast does.
+func _stages(info: Dictionary, now: int) -> void:
+	var t := _text
+	var steps: Array = info.get("steps", [])
+	if not steps.is_empty():
+		var r: Dictionary = info.recast
+		var same := true
+		for s in steps:
+			same = same and s.kind == info.kind and s.get("damage", {}) == info.get("damage", {})
+		t.append_text("\n\n[color=#%s]Press again[/color] [color=#%s](within %s s)[/color] " % [C_UP, C_DIM, _num(r.window, 1)])
+		if steps[0].kind == "release":
+			t.append_text("to let it go early.")
+		elif same:
+			t.append_text("for the same again, up to [color=#%s]%d[/color] more %s." % [C_NUM, steps.size(), "time" if steps.size() == 1 else "times"])
+		else:
+			for i in steps.size():
+				t.append_text("" if i == 0 else "\n[color=#%s]Then:[/color] " % C_UP)
+				_describe(steps[i], now)
+		if r.has("beat_amp"):
+			t.append_text(" Pressed on the beat, [color=#%s]%s[/color] to [color=#%s]%s s[/color] after the last, it deals [color=#%s]%d%%[/color] damage." % [C_NUM, _num(r.beat_from, 2), C_NUM, _num(r.beat_to, 2), C_NUM, roundi(r.beat_amp * 100.0)])
+	if info.has("hot"):
+		t.append_text("\n\n[color=#%s]Empowered:[/color] " % C_CC)
+		_describe(info.hot, now)
+
+
+## What comes along with a cast; `last`: what the press that ends it does.
+func _riders(info: Dictionary, last: bool) -> void:
+	var t := _text
+	for r in info.get("riders", []):
+		if (r.kind == "bank") != last:
+			continue
+		t.append_text("\n")
+		match r.kind:
+			"stealth":
+				t.append_text("You vanish for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 2)])
+				t.append_text(", moving [color=#%s]%d%%[/color] faster." % [C_NUM, r.haste_pct] if r.haste_pct > 0 else ".")
+			"haste":
+				t.append_text("You move [color=#%s]%d%%[/color] faster for [color=#%s]%s s[/color]." % [C_NUM, r.haste_pct, C_NUM, _num(r.seconds, 2)])
+			"mirror":
+				t.append_text("Your doubles cast it too, for [color=#%s]%d%%[/color] of its damage." % [C_NUM, r.share_pct])
+			"bank":
+				t.append_text("It adds all the damage you have stored, and ends the form.")
+			"form":
+				_form(r, "Afterwards, for")
+			"refund":
+				t.append_text("Hitting a champion brings %s back [color=#%s]%s s[/color] sooner." % ["QWER"[clampi(int(r.slot), 0, 3)], C_NUM, _num(r.seconds, 1)])
+
+
+## "For 8 s: +25% attack damage, +15% speed, -33% armor and magic resist."
+func _form(f: Dictionary, lead: String) -> void:
+	var parts := []
+	for p in [["attack_damage_pct", "+%d%% attack damage"], ["attack_speed_pct", "+%d%% attack speed"], ["speed_pct", "+%d%% movement speed"], ["resist_pct", "+%d%% armor and magic resist"],
+			["frail_pct", "−%d%% armor and magic resist"], ["wide_pct", "areas and strikes %d%% larger"], ["bank_pct", "%d%% of the damage you deal to champions is stored"]]:
+		if f.has(p[0]):
+			parts.append("[color=#%s]%s[/color]" % [C_NUM, p[1] % f[p[0]]])
+	if f.get("reach", 0.0) > 0.0:
+		parts.append("[color=#%s]+%d attack range[/color]" % [C_NUM, roundi(f.reach)])
+	if f.get("flying", false):
+		parts.append("[color=#%s]flight[/color] over walls and units" % C_NUM)
+	_text.append_text("%s [color=#%s]%s s[/color]: %s." % [lead, C_NUM, _num(f.duration, 1), ", ".join(parts)])
 
 
 ## "80 (+60% AP) magic damage", with an icon, in the damage type's color.
@@ -307,6 +484,12 @@ func _cc(info: Dictionary, obj: String, after_damage: bool) -> void:
 			t.append_text(" [color=#%s]knocking %s up[/color] for %s s" % [C_CC, obj, secs])
 		"pull":
 			t.append_text(" [color=#%s]pulling %s[/color] to you" % [C_CC, obj])
+		"push":
+			t.append_text(" [color=#%s]knocking %s back[/color] %d" % [C_CC, obj, cc.distance])
+			if cc.through:
+				t.append_text(", through any wall")
+			elif cc.seconds > 0.0:
+				t.append_text(". Meeting a wall [color=#%s]stuns[/color] for %s s" % [C_CC, secs])
 		"slow":
 			t.append_text(" [color=#%s]slowing[/color] %s by [color=#%s]%d%%[/color] for %s s" % [C_SLOW, obj, C_SLOW, cc.pct, secs])
 

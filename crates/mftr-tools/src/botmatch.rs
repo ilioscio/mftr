@@ -349,7 +349,8 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
     // relics, health share at a relic summed, minutes played, games won.
     let mut personas: Vec<(&'static str, [f64; 10])> = Vec::new();
     // Per champion: games, won, kills, deaths, damage dealt a minute (summed).
-    let mut by_champion: std::collections::BTreeMap<String, [f64; 5]> = std::collections::BTreeMap::new();
+    let mut by_champion: std::collections::BTreeMap<String, ([f64; 5], mftr_server::ItemLog)> =
+        std::collections::BTreeMap::new();
     let mut kills = 0u32;
     let games = cfg.seeds * if paired { 2 } else { 1 };
     let mut report = ItemReport::default();
@@ -407,6 +408,16 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
         cost.3 += m.cost.ticks as u64;
         for c in &m.champions {
             let e = by_champion.entry(format!("{:?}", c.champion)).or_default();
+            for s in 0..4 {
+                e.1.casts[s] += c.item_log.casts[s];
+                for r in 0..3 {
+                    e.1.recasts[s][r] += c.item_log.recasts[s][r];
+                }
+            }
+            for (sum, d) in e.1.dealt.iter_mut().zip(c.item_log.dealt) {
+                *sum += d;
+            }
+            let e = &mut e.0;
             e[0] += 1.0;
             e[1] += m.winner.is_some_and(|(t, _)| t == c.team) as u8 as f64;
             e[2] += c.kills as f64;
@@ -517,7 +528,7 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
                 if v[6] > 0.0 { v[7] / v[6] * 100.0 } else { 0.0 }
             );
         }
-        for (name, v) in &by_champion {
+        for (name, (v, log)) in &by_champion {
             let n = v[0].max(1.0);
             println!(
                 "  champion {:<8} {:>4} games  won {:>4}  ({:.0}%)  K/D {:.1}/{:.1}  damage/min {:.0}",
@@ -529,6 +540,17 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
                 v[3] / n,
                 v[4] / n
             );
+            // How the kit is used: casts a game (recasts, on the beat), and where the damage is.
+            let all = log.dealt.iter().sum::<f32>().max(1.0);
+            let part = |i: usize| 100.0 * log.dealt[i] / all;
+            let slots: Vec<String> = (0..4)
+                .map(|s| {
+                    let [a, b, beat] = log.recasts[s].map(|x| x as f64 / n);
+                    let more = if a > 0.0 { format!(" ({a:.0}+{b:.0}, {beat:.0} on beat)") } else { String::new() };
+                    format!("{} {:.0}{more} {:.0}%", ["Q", "W", "E", "R"][s], log.casts[s] as f64 / n, part(s))
+                })
+                .collect();
+            println!("      {}  attacks {:.0}%  other {:.0}%", slots.join("  "), part(4), part(5));
         }
         let t = cost.3.max(1) as f64;
         println!("  bots {:.1} µs a tick (worst {:.0} µs), simulation {:.1} µs", cost.0 / t, cost.1, cost.2 / t);

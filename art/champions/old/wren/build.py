@@ -357,15 +357,13 @@ def q(armature):
 
 
 def w(armature):
-    # Caltrops: sown like seed, underhand, on a twist, and he's already looking elsewhere.
-    scoop = merge(plant((0.12, 0.14, 0, 0.5), (0.15, -0.16, 50)), body(52, lean=20, side=8, hips=0.6, curl=8), gun(0.24, 0.22, 1.26, (0.1, 0.1, 1.0), (0.3, 1.0, 0.0)),
-                  arm("l", 0.45, -0.75, -0.55, 0.20, -0.80, -0.45), cape(2, 6))
-    toss = merge(plant((0.13, 0.34, 8), (0.14, -0.16, 20, 0.9)), body(-30, lean=6, side=-6, hips=0.6, look=0), gun(0.36, -0.02, 1.28, (0.4, -0.2, 1.0), (0.3, 1.0, 0.0)),
-                 arm("l", 0.25, 0.92, 0.10, 0.10, 0.92, 0.40), cape(18, -8))
-    out = merge(toss, body(-50, lean=2, side=-10, hips=0.6, look=-30), arm("l", 0.75, 0.50, 0.35, 0.65, 0.35, 0.65), cape(12, -10))
-    keys = [(0, READY, DOWN), (3, scoop, hips(0.22, -0.03, 0.03), "strike"), (6, toss, hips(0.10, 0.10, -0.02), "snap"), (9, out, hips(0.08, 0.09, -0.04), "settle"),
-            (13, merge(out, cape(4, -3)), hips(0.09, 0.08, -0.04)), (22, READY, DOWN)]
-    return _clip(armature, "w", 22, keys, markers={"fire": 6})
+    # Shiny (`fire` 3): out of his sleeve and off his thumb before anyone sees it, straight up,
+    # and he follows it with his whole head like a bird does.
+    palm = merge(plant((0.12, 0.16, 6, 0.3), (0.15, -0.16, 50)), body(20, lean=22, side=5, hips=0.6, curl=10, nod=6), gun(0.24, 0.16, 1.10, (0.1, 0.4, 0.9), (0.3, 0.9, 0.2)), arm("l", 0.35, 0.35, -0.85, -0.10, 0.80, -0.30), cape(4, 4))
+    flick = merge(plant((0.12, 0.20, 6, 0.9), (0.14, -0.14, 40, 0.9)), body(-14, lean=-10, side=-3, hips=0.6, curl=-10, nod=-24), gun(0.34, 0.02, 1.10, (0.3, 0.2, 1.0), (0.3, 1.0, 0.0)), arm("l", 0.18, 0.62, 0.75, 0.05, 0.30, 0.95), {"fingers_l": (-35, 0, 0)}, cape(16, -4))
+    admire = merge(flick, plant((0.12, 0.18, 6, 0.5), (0.14, -0.14, 44, 0.6)), body(-22, lean=-13, side=-8, hips=0.6, curl=-10, nod=-28, tilt=14), arm("l", 0.70, 0.40, 0.15, 0.40, 0.20, 0.85), cape(5, -2))
+    keys = [(0, palm, hips(0.20, 0.02), "strike"), (3, flick, hips(-0.03, 0.02), "settle"), (9, admire, hips(0.02, 0.01)), (15, admire, hips(0.03, 0.01)), (24, READY, DOWN)]
+    return _clip(armature, "w", 24, keys, markers={"fire": 3})
 
 
 FOURS = merge(feet((0.15, 0.10), (0.15, -0.18)), hand("l", at(0.22, 0.48, 0.12, "l"), aim=at(0.1, 0.4, -1, "l")),
@@ -373,38 +371,40 @@ FOURS = merge(feet((0.15, 0.10), (0.15, -0.18)), hand("l", at(0.22, 0.48, 0.12, 
 
 
 def e_start(armature):
-    # Pounce: a low crouch, then the spring.
-    coil = merge(FOURS, {"spine_01": (44, 0, 0)}, cape(4))
-    spring = merge(arm("l", 0.3, 0.9, 0.0, 0.2, 1, 0.1), aim_bow((0, -1, -0.1)), sym("thigh", 10, 0, 0), sym("calf", 10, 0, 0), sym("foot", 30, 0, 0),
-                   {"spine_01": (24, 0, 0), "head": (-24, 0, 0)}, cape(30))
-    return _clip(armature, "e_start", 5, [(0, coil, {"pelvis": (0, 0, -0.42)}, "snap"), (2, spring, {"pelvis": (0, -0.1, -0.10)}), (5, spring, {"pelvis": (0, -0.1, 0.0)})],
-                 markers={"fire": 2})
+    # Skip: a hopscotch off one foot, knee up, the free arm thrown up after it.
+    dip = merge(plant((0.12, 0.16, 6), (0.14, -0.12, 40, 0.8)), body(16, lean=26, hips=0.6, curl=14), gun(0.26, 0.10, 0.96, (0.2, 0.8, 0.3), (0.3, 0.9, 0.2)), WING, cape(2))
+    off = merge({"thigh_l": (-88, 0, 0), "calf_l": (96, 0, 0), "foot_l": (24, 0, 0), "thigh_r": (24, 0, 0), "calf_r": (16, 0, 0), "foot_r": (46, 0, 0)}, body(-18, lean=6, hips=0.6, curl=-8, nod=-10),
+                gun(0.36, 0.00, 1.14, (0.4, 0.3, 0.9), (0.3, 1.0, 0.0)), arm("l", 0.45, 0.55, 0.70, 0.20, 0.45, 0.90), cape(30))
+    return _clip(armature, "e_start", 4, [(0, dip, hips(0.26), "snap"), (4, off, hips(-0.14))], markers={"fire": 1})
 
 
 def e_travel(armature):
-    air = merge(arm("l", 0.3, 0.9, 0.1, 0.2, 1, 0.0), aim_bow((0, -1, -0.2)), {"thigh_l": (-70, 0, 0), "thigh_r": (-40, 0, 0), "calf_l": (100, 0, 0), "calf_r": (80, 0, 0),
-                                                                              "spine_01": (20, 0, 0), "head": (-22, 0, 0)}, cape(50))
-    return _clip(armature, "e_travel", 10, [(0, air, {"pelvis": (0, 0, 0.0)}), (5, merge(air, cape(60)), {"pelvis": (0, 0, 0.04)})], loop=True)
+    # Hanging at the top of the hop, both knees tucked, the cape a tail; the arms row for balance.
+    def air(k):
+        return merge({"thigh_l": (-84, 0, 0), "calf_l": (104, 0, 0), "foot_l": (30, 0, 0), "thigh_r": (-34, 0, 0), "calf_r": (92, 0, 0), "foot_r": (36, 0, 0)}, body(8 * k, lean=14, side=5 * k, hips=0.6, curl=8, nod=-8),
+                     gun(0.52, 0.02, 1.26 + 0.06 * k, (0.8, 0.4, 0.4), (0.3, 1.0, 0.0)), arm("l", 0.85, -0.10, 0.35 - 0.2 * k, 0.75, 0.10, 0.50 - 0.2 * k), cape(46 + 6 * k, 5 * k))
+    return _clip(armature, "e_travel", 8, [(0, air(1.0), hips(-0.24)), (4, air(-1.0), hips(-0.28))], loop=True)
 
 
 def e_land(armature):
-    # On all fours, held, then up.
-    keys = [(0, FOURS, {"pelvis": (0, -0.04, -0.46)}, "settle"), (5, merge(FOURS, cape(14)), {"pelvis": (0, -0.04, -0.44)}), (12, READY, DOWN)]
-    return _clip(armature, "e_land", 12, keys)
+    # On one toe, arms out, perfectly and suddenly still; only then the other foot.
+    perch = merge(plant((0.06, 0.06, 8, 0.9), (0.10, -0.10, 30, 0.9, 0.30)), body(14, lean=20, side=4, hips=0.6, curl=10, nod=-4), gun(0.56, 0.08, 1.12, (0.9, 0.4, 0.2), (0.3, 1.0, 0.0)), arm("l", 0.95, 0.0, 0.05, 0.90, 0.15, 0.25), cape(-6))
+    keys = [(0, perch, hips(0.20, 0.03), "settle"), (3, merge(perch, body(12, lean=12, side=3, hips=0.6, curl=4, nod=-4), cape(10)), hips(0.06, 0.02)), (8, merge(perch, body(11, lean=12, side=3, hips=0.6, curl=4, nod=-6), cape(4)), hips(0.06, 0.02)), (14, READY, DOWN)]
+    return _clip(armature, "e_land", 14, keys)
 
 
 def r(armature):
-    # Hail of Arrows: down on his heels, the crossbow at the sky, three shots, each one pushing
-    # him lower and laughing.
-    def sky(lean, up, back, tilt):
-        return merge(plant((0.22, 0.24, 20), (0.20, -0.20, 40, 0.6)), body(-24, lean=lean, hips=0.6, curl=-10, nod=-22, tilt=tilt),
-                     both(gun(0.10, 0.30 - back, 1.36 + up, (0.0, 0.42 - back, 1.0), (0.0, 1.0, 0.3), (1.0, 0.1, -0.5))))
-    a, k = sky(-10, 0.08, 0.0, 0), sky(-20, -0.06, 0.16, 6)
-    keys = [(0, READY, DOWN), (3, merge(READY, body(-10, lean=26, hips=0.6, curl=12), both(gun(0.20, 0.24, 0.98, (0.0, 0.8, 0.5), UPRIGHT)), cape(0)), hips(0.26)),
-            (7, merge(a, cape(8)), hips(0.10), "snap"), (8, merge(a, cape(8)), hips(0.10), "snap"), (9, merge(k, cape(14)), hips(0.17, -0.03)), (12, merge(a, cape(6)), hips(0.13), "snap"),
-            (13, merge(k, cape(14)), hips(0.20, -0.03)), (16, merge(a, cape(6)), hips(0.16), "snap"), (17, merge(k, cape(16)), hips(0.24, -0.04), "settle"),
-            (22, merge(k, cape(6)), hips(0.23, -0.03)), (32, READY, DOWN)]
-    return _clip(armature, "r", 32, keys, markers={"fire": 8})
+    # Magpie's Due (`fire` 12): a full twirl of the crossbow over the back of his hand while he
+    # turns once on his heel, everybody watching, and then it's level and it's gone, and he's
+    # bowing before it has finished with them.
+    wind = merge(plant((0.12, 0.10, 20, 0.4), (0.14, -0.12, 50, 0.8)), body(48, lean=8, side=6, hips=0.6, nod=-6), gun(0.30, 0.10, 1.34, (0.2, 0.1, 1.0), (0.3, 1.0, 0.0)), arm("l", 0.80, -0.30, 0.20, 0.60, -0.40, 0.65), cape(6, 8))
+    mid = merge({"thigh_l": (-30, 0, 0), "calf_l": (70, 0, 0), "foot_l": (20, 0, 0)}, plant((0.08, 0.06, 10, 1.0, 0.16), (0.08, -0.02, 20, 1.0)), body(0, lean=2, hips=0.6, nod=-8), gun(0.32, 0.04, 1.70, (0.9, 0.0, 0.5), (0.0, 1.0, 0.3)), arm("l", 0.95, 0.0, 0.20, 0.80, 0.0, 0.60), cape(34, 12))
+    level = merge(plant((0.18, 0.46, 8), (0.18, -0.30, 56)), body(-56, lean=16, side=2, hips=0.6, curl=4, nod=4, tilt=-10), gun(0.10, 0.62, 1.34, (0.0, 1.0, 0.0), UPRIGHT, (1.0, 0.0, -0.4)), WING, cape(26, 6))
+    kick = merge(level, plant((0.18, 0.40, 8, 0.0, 0.08), (0.19, -0.34, 56, 0.6)), body(-70, lean=-12, side=-3, hips=0.6, nod=0), gun(0.26, 0.24, 1.70, (0.2, 0.4, 1.0), UPRIGHT), cape(34, 4))
+    bow_ = merge(plant((0.10, 0.34, 4), (0.20, -0.22, 56)), body(24, lean=54, hips=0.5, curl=20, nod=20), gun(0.52, -0.28, 1.08, (0.5, -0.8, 0.4), (0.3, 0.6, 0.8)), arm("l", 0.55, 0.60, -0.40, -0.70, 0.55, -0.10), cape(-6))
+    keys = [(0, READY, DOWN), (3, wind, hips(0.20), "snap"), (5, spin(mid, 120), hips(-0.05), "snap"), (7, spin(mid, 250), hips(-0.05), "snap"), (10, spin(level, 360), hips(0.20, 0.08), "snap"), (12, spin(level, 360), hips(0.21, 0.09), "snap"),
+            (14, spin(kick, 360), hips(0.10, -0.12), "settle"), (20, spin(bow_, 360), hips(0.18), "settle"), (30, spin(bow_, 360), hips(0.19)), (40, spin(READY, 360), DOWN)]
+    return _clip(armature, "r", 40, keys, markers={"fire": 12}, jolts=[(12, 0.5)])
 
 
 KNEEL = merge({"ik_foot_l": ik(at(0.14, 0.26, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},

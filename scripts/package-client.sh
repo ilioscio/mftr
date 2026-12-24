@@ -53,12 +53,13 @@ fi
 copy_packs() {
   local dest="$1"
   rm -rf "$dest"
-  for d in art/library/*/export art/champions/*/export art/champions/old/*/export art/minions/*/export art/monsters/*/export art/shopkeepers/*/export art/props/*/export art/items/*/export art/items/icons art/creator/*/export; do
+  for d in art/audio/*/export art/library/*/export art/champions/*/export art/champions/old/*/export art/minions/*/export art/monsters/*/export art/shopkeepers/*/export art/props/*/export art/items/*/export art/items/icons art/creator/*/export; do
     [ -d "$d" ] || continue
     mkdir -p "$dest/${d#art/}"
     cp -R "$d/." "$dest/${d#art/}/"
   done
   [ -f "$dest/library/biped/export/biped_library.glb" ] || { echo "packs missing from $dest" >&2; exit 1; }
+  [ -f "$dest/audio/game/export/game.sfx.ron" ] || { echo "the sound banks are missing from $dest" >&2; exit 1; }
   # The official champions' recipes (doc 22): the game forges the redesigns from them (the
   # hand-made originals in champions/old ship only for the clips, effects and sounds they lend).
   for f in art/champions/*/*.champion.ron; do

@@ -430,10 +430,13 @@ pub fn read(v: Value, at: &str) -> Result<Looks, DataError> {
 
 /// A champion file's looks, if it has any.
 pub fn of_champion_file(text: &str) -> Result<Option<Looks>, DataError> {
-    match data::read_champion_and_looks(text)?.1 {
-        Some((v, at)) => read(v, &at).map(Some),
-        None => Ok(None),
+    let (kit, looks) = data::read_champion_and_looks(text)?;
+    let Some((v, at)) = looks else { return Ok(None) };
+    let mut looks = read(v, &at)?;
+    if let Some(m) = &mut looks.moves {
+        m.kept_up(&kit);
     }
+    Ok(Some(looks))
 }
 
 /// `looks: (...)` as a champion file's field (indented four spaces, ending in a comma).

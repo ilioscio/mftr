@@ -68,8 +68,8 @@ pub fn update(veils: &mut Vec<Veil>, events: &[SimEvent], s1: SimTime) {
     for e in events {
         match *e {
             SimEvent::Veiled { unit, team, center, radius, from, until } => {
-                // One cloud per caster: a new one replaces the old.
-                veils.retain(|v| v.owner != unit);
+                // One cast's clouds per caster: new ones replace the old.
+                veils.retain(|v| v.owner != unit || v.from == from);
                 veils.push(Veil { owner: unit, team, center, radius, from, until, revealed_until: SimTime(0) });
             }
             SimEvent::CastStarted { unit, at, .. } | SimEvent::ItemUsed { unit, at, .. } => show(veils, unit, at),

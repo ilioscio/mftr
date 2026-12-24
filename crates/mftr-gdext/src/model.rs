@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use godot::classes::audio_stream_wav::Format;
+use godot::classes::audio_stream_wav::{Format, LoopMode};
 use godot::classes::image::Format as ImageFormat;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::{
@@ -17,6 +17,7 @@ use godot::classes::{
 use godot::prelude::*;
 use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, Drive, Phase};
 use mftr_pack::pose::Trs;
+use mftr_sim::ability::variant;
 
 #[derive(GodotClass)]
 #[class(base = RefCounted, no_init)]
@@ -26,6 +27,40 @@ pub struct MftrModel {
     /// The creator's preview: each vertex carries its face region in UV2 (21 §3.2), which the
     /// shader lights under the cursor. Game models don't.
     regions: bool,
+}
+
+/// The game's sound banks being decoded, with what was wrong with them.
+type Banks = std::thread::JoinHandle<(Vec<mftr_pack::sfx::Sound>, Vec<String>)>;
+static BANKS: std::sync::Mutex<Option<Banks>> = std::sync::Mutex::new(None);
+
+/// Decoded sounds as `{name, events, volume, pitch, stream, loops}`.
+fn sounds_for_godot(sounds: &[mftr_pack::sfx::Sound]) -> VarArray {
+    let mut out = VarArray::new();
+    for s in sounds {
+        let mut stream = AudioStreamWav::new_gd();
+        stream.set_format(Format::FORMAT_16_BITS);
+        stream.set_mix_rate(s.rate as i32);
+        stream.set_stereo(s.channels == 2);
+        let mut bytes = Vec::with_capacity(s.pcm.len() * 2);
+        for v in s.pcm.iter() {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        stream.set_data(&PackedByteArray::from(bytes));
+        if s.spec.looped {
+            stream.set_loop_mode(LoopMode::FORWARD);
+            stream.set_loop_end((s.pcm.len() / s.channels.max(1) as usize) as i32);
+        }
+        let mut d = VarDictionary::new();
+        d.set("name", s.spec.name.as_str());
+        let events: PackedStringArray = s.spec.events.iter().map(|e| GString::from(e.as_str())).collect();
+        d.set("events", &events);
+        d.set("volume", s.spec.volume);
+        d.set("pitch", s.spec.pitch);
+        d.set("loops", s.spec.looped);
+        d.set("stream", &stream);
+        out.push(&d.to_variant());
+    }
+    out
 }
 
 /// The champion creator's catalog (CR2), loaded once from the art folder.
@@ -538,24 +573,43 @@ impl MftrModel {
     /// `[{ name, events: PackedStringArray, volume, pitch, stream: AudioStreamWAV }]`.
     #[func]
     fn sounds(&self) -> VarArray {
-        let mut out = VarArray::new();
-        for s in &self.pack.sounds {
-            let mut stream = AudioStreamWav::new_gd();
-            stream.set_format(Format::FORMAT_16_BITS);
-            stream.set_mix_rate(s.rate as i32);
-            stream.set_stereo(s.channels == 2);
-            let bytes: PackedByteArray = s.pcm.iter().flat_map(|v| v.to_le_bytes()).collect();
-            stream.set_data(&bytes);
-            let mut d = VarDictionary::new();
-            d.set("name", s.spec.name.as_str());
-            let events: PackedStringArray = s.spec.events.iter().map(|e| GString::from(e.as_str())).collect();
-            d.set("events", &events);
-            d.set("volume", s.spec.volume);
-            d.set("pitch", s.spec.pitch);
-            d.set("stream", &stream);
-            out.push(&d.to_variant());
+        sounds_for_godot(&self.pack.sounds)
+    }
+
+    /// Starts decoding the game's own sound banks, `<art>/audio/<id>/export` for each of `ids`
+    /// (26 §5), on a thread of their own. `bank_take` collects them.
+    #[func]
+    fn bank_start(art: GString, ids: PackedStringArray) {
+        let art = std::path::PathBuf::from(art.to_string());
+        let ids: Vec<String> = ids.as_slice().iter().map(|s| s.to_string()).collect();
+        let worker = std::thread::spawn(move || {
+            let (mut sounds, mut problems) = (Vec::new(), Vec::new());
+            for id in &ids {
+                let (s, _, p) = mftr_pack::sfx::load_bank(&art.join("audio").join(id).join("export"), id);
+                sounds.extend(s);
+                problems.extend(p);
+            }
+            (sounds, problems)
+        });
+        *BANKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
+    }
+
+    /// The banks' sounds, as `sounds()` gives a champion's, once they're decoded; nothing until
+    /// then, and nothing again after they've been taken.
+    #[func]
+    fn bank_take() -> VarArray {
+        let mut banks = BANKS.lock().unwrap_or_else(|e| e.into_inner());
+        if !banks.as_ref().is_some_and(|w| w.is_finished()) {
+            return VarArray::new();
         }
-        out
+        let Some(Ok((sounds, problems))) = banks.take().map(|w| w.join()) else {
+            godot_error!("MFTR: the sound banks couldn't be read");
+            return VarArray::new();
+        };
+        for p in problems {
+            godot_error!("MFTR sound bank: {p}");
+        }
+        sounds_for_godot(&sounds)
     }
 
     /// A new animator for one instance of this model.
@@ -587,8 +641,12 @@ impl MftrAnimator {
     /// An instant cast in `slot` (0 = q … 5 = f) or `-1` for an attack: play its clip from `fire`
     /// (A6; the drive never shows casts without a windup).
     #[func]
-    fn pulse(&mut self, slot: i64) {
-        let kind = if slot < 0 { ActionKind::Attack { variant: 1 } } else { ActionKind::Cast { slot: slot as u8 } };
+    fn pulse(&mut self, slot: i64, stage: i64) {
+        let kind = if slot < 0 {
+            ActionKind::Attack { variant: 1 }
+        } else {
+            ActionKind::Cast { slot: slot as u8, variant: stage as u8 }
+        };
         self.animator.pulse(&self.pack.library, kind);
     }
 
@@ -653,7 +711,8 @@ impl MftrAnimator {
     /// `remote_units()` entry (`dead`, `stunned`, `rooted`, `dashing` and the `anim_*` keys);
     /// `speed` is the displayed ground speed in u/s. Returns what happened, for sounds (A4c):
     /// `"foot"` for a footstep, `"attack"` or a slot's action (`"q"` … `"f"`) for a windup's start,
-    /// `"fire:<action>"` when that action passes its `fire` marker.
+    /// `"fire:<action>"` when that action passes its `fire` marker, and `"beat:<action>"` with it
+    /// when it was cast on the beat (25).
     #[func]
     fn drive(&mut self, mut skeleton: Gd<Skeleton3D>, unit: VarDictionary, speed: f32, dt: f32) -> PackedStringArray {
         let flag = |k: &str| unit.get(k).and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false);
@@ -662,7 +721,7 @@ impl MftrAnimator {
             |k: &str| unit.get(k).and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()).unwrap_or_default();
         let kind = match text("anim_action").as_str() {
             "attack" => Some(ActionKind::Attack { variant: int("anim_variant") as u8 }),
-            "cast" => Some(ActionKind::Cast { slot: int("anim_slot") as u8 }),
+            "cast" => Some(ActionKind::Cast { slot: int("anim_slot") as u8, variant: int("anim_stage") as u8 }),
             "continue" => Some(ActionKind::Continue),
             _ => None,
         };
@@ -678,6 +737,7 @@ impl MftrAnimator {
             rooted: flag("rooted"),
             dead: flag("dead"),
             hit: flag("hit"),
+            ready: flag("formed"),
             action: kind.map(|kind| Action { kind, phase, progress: progress.map(|p| p as f32) }),
         };
         let pose = self.animator.advance(&self.pack.library, &drive);
@@ -701,19 +761,28 @@ impl MftrAnimator {
         }
         last.clear();
         last.extend(pose.iter().map(|p| (p.t, p.s)));
-        const SLOTS: [&str; 6] = ["q", "w", "e", "r", "d", "f"];
         let action = |k: &ActionKind| match k {
             ActionKind::Attack { .. } => Some("attack"),
-            ActionKind::Cast { slot } => SLOTS.get(*slot as usize).copied(),
+            ActionKind::Cast { slot, variant } => Some(variant::action(*slot, *variant)).filter(|a| !a.is_empty()),
             ActionKind::Continue => None,
         };
         self.animator
             .events
             .iter()
-            .filter_map(|e| match e {
-                AnimEvent::Foot => Some("foot".to_string()),
-                AnimEvent::Start(k) => action(k).map(str::to_string),
-                AnimEvent::Fire(k) => action(k).map(|a| format!("fire:{a}")),
+            .flat_map(|e| {
+                // A blow struck on the beat says so too (25).
+                let beat = match e {
+                    AnimEvent::Fire(k @ ActionKind::Cast { variant: v, .. }) if v & variant::ON_BEAT != 0 => {
+                        action(k).map(|a| format!("beat:{a}"))
+                    }
+                    _ => None,
+                };
+                let name = match e {
+                    AnimEvent::Foot => Some("foot".to_string()),
+                    AnimEvent::Start(k) => action(k).map(str::to_string),
+                    AnimEvent::Fire(k) => action(k).map(|a| format!("fire:{a}")),
+                };
+                name.into_iter().chain(beat)
             })
             .map(|s| GString::from(s.as_str()))
             .collect()

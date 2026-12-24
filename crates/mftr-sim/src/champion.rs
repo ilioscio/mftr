@@ -315,6 +315,29 @@ impl Class {
     }
 }
 
+/// How a champion is told to players (the catalog, 25 §5): never read by the simulation. Empty
+/// strings mean "not written".
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct About {
+    /// The one weird thing the kit is built on, in a sentence.
+    pub hook: &'static str,
+    /// 1 (easy) to 3 (hard); 0 unknown.
+    pub difficulty: u8,
+    /// The passive's name and text.
+    pub passive: &'static str,
+    pub passive_text: &'static str,
+    pub playing: [&'static str; TIPS],
+    pub against: [&'static str; TIPS],
+}
+
+/// Tips a champion may have on each side.
+pub const TIPS: usize = 4;
+
+impl About {
+    pub const NONE: About =
+        About { hook: "", difficulty: 0, passive: "", passive_text: "", playing: [""; TIPS], against: [""; TIPS] };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChampionDef {
     pub name: &'static str,
@@ -332,6 +355,7 @@ pub struct ChampionDef {
     /// innate. `Passive::None` for the official ten for now. Unique as items' are: an item of the
     /// same kind counts instead only if it's stronger.
     pub passive: crate::items::Passive,
+    pub about: About,
 }
 
 /// A kit's resource (01 §9, 20 §8.1).

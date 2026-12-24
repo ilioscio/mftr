@@ -21,6 +21,7 @@ const ItemCell := preload("res://scripts/item_cell.gd")
 const ItemCard := preload("res://scripts/item_card.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 
+signal refused                            # it couldn't be done (sounds.gd says so)
 signal bought                             # something was bought (the shopkeeper reacts)
 
 const SIZE_MOST := Vector2(1320, 876)
@@ -1238,6 +1239,8 @@ func _show() -> void:
 
 ## A word in the header: what a click did, or why it did nothing.
 func _say(text: String, problem := true) -> void:
+	if problem:
+		refused.emit()
 	if _notice == null:
 		return
 	_notice.text = text

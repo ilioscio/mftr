@@ -308,8 +308,27 @@ def attack_2(armature):
 
 
 def q(armature):
-    # Arc Shot, the mortar: the staff's foot stamped down, its star at the sky, and she turns her
-    # face away with a finger in her ear.
+    # Forked Star: the piece laid flat along her cheek, an eye down the line, back foot dug in;
+    # the shot slides it back through her hands, and she holds the line to see it split.
+    lay = merge(plant((0.18, 0.40, 10), (0.22, -0.30, 56)), body(-46, lean=14, side=-3, hips=0.55, curl=6, nod=4, tilt=-8), held((0.28, 0.02, 1.30), (-0.14, 1.0, 0.03), left=0.50, pole=(1.0, -0.6, 0.0)), coat(3))
+    kick = merge(plant((0.18, 0.36, 10), (0.23, -0.38, 58)), body(-58, lean=2, side=-6, hips=0.55, curl=2, nod=2, tilt=-6), held((0.36, -0.26, 1.24), (-0.16, 1.0, 0.16), left=0.62, pole=(1.0, -0.6, 0.0)), coat(24))
+    see = merge(kick, body(-40, lean=10, side=-2, hips=0.55, nod=-6), held((0.32, -0.10, 1.16), (-0.12, 1.0, 0.10), left=0.54, pole=(1.0, -0.6, 0.0)), coat(6))
+    keys = [(0, READY, DOWN), (4, lay, hips(0.17, 0.06), "whip"), (8, merge(lay, body(-48, lean=15, side=-3, hips=0.55, curl=7, nod=5, tilt=-9)), hips(0.18, 0.07), "snap"), (10, kick, hips(0.20, -0.12), "settle"),
+            (16, see, hips(0.17, -0.06)), (22, see, hips(0.165, -0.06)), (31, READY, DOWN)]
+    return _clip(armature, "q", 31, keys, markers={"fire": 8}, jolts=[(8, 0.5)])
+
+
+def q2(armature):
+    # The word to split: the free hand comes off the staff, two fingers, and is flicked apart.
+    pinch = merge(READY, body(-20, lean=10, hips=0.55), arm("l", 0.20, 0.80, 0.10, -0.40, 0.75, 0.55))
+    part = merge(READY, body(-6, lean=4, side=3, hips=0.55, nod=-4), arm("l", 0.75, 0.55, 0.25, 0.85, 0.40, 0.35), {"fingers_l": (-30, 0, 0)}, coat(7))
+    keys = [(0, pinch, None, "strike"), (3, part, None, "settle"), (9, part, None), (18, READY, None)]
+    return _clip(armature, "q2", 18, keys, layer="upper", markers={"fire": 3})
+
+
+def w(armature):
+    # Crescent, the mortar: the staff's foot stamped down, its star at the sky, and she turns her
+    # face away with a finger in her ear. It goes out to her left, so that's where she looks.
     ear = hand("l", at(0.13, 0.04, 1.36, "l"), aim=at(-0.6, 0.1, 0.8, "l"), pole=(1.0, 0.4, 0.3))
     lift = merge(plant((0.18, 0.22, 10), (0.20, -0.18, 40)), body(-10, lean=-4, hips=0.55, nod=-10), held((0.28, 0.36, 1.18), (0.02, 0.35, 1.0), left=0.24), coat(3))
     fire_ = merge(plant((0.28, 0.20, 26), (0.24, -0.30, 50, 0.6)), body(26, lean=24, side=12, hips=0.5, curl=14, look=62, nod=14), held((0.12, 0.58, 0.72), (0.0, 0.42, 1.0)), ear, coat(8, 6))
@@ -317,48 +336,22 @@ def q(armature):
     see = merge(fire_, body(10, lean=8, side=4, hips=0.5, curl=0, look=0, nod=-22), held((0.14, 0.54, 0.70), (0.0, 0.42, 1.0)), arm("l", 0.55, 0.45, 0.10, -0.55, 0.30, 0.80), coat(5))
     keys = [(0, READY, DOWN), (3, lift, hips(0.02), "strike"), (7, fire_, hips(0.33, -0.06, 0.05)), (8, fire_, hips(0.33, -0.06, 0.05), "snap"), (10, thump, hips(0.38, -0.12, 0.06), "settle"),
             (17, see, hips(0.24, -0.06, 0.03)), (22, see, hips(0.23, -0.06, 0.03)), (32, READY, DOWN)]
-    return _clip(armature, "q", 32, keys, markers={"fire": 8}, jolts=[(9, 0.9)])
+    return _clip(armature, "w", 32, keys, markers={"fire": 8}, jolts=[(9, 0.9)])
 
 
-def w(armature):
-    # Static Field: a conductor's downbeat. The staff cracks on the floor and the free hand draws
-    # the field out of it.
-    lift = merge(plant((0.17, 0.20, 10, 0.5), (0.18, -0.16, 40, 0.7)), body(-26, lean=-8, side=-5, hips=0.55, curl=-6, nod=-6), held((0.34, 0.24, 1.44), (0.02, -0.05, 1.0)), arm("l", 0.35, 0.60, 0.65, -0.35, 0.30, 0.85), coat(1))
-    crack = merge(plant((0.20, 0.34, 12), (0.20, -0.24, 44, 0.4)), body(22, lean=20, side=4, hips=0.55, curl=8), held((0.32, 0.42, 0.74), (0.04, 0.05, 1.0)), arm("l", 0.70, 0.35, -0.60, 0.60, 0.60, -0.45), coat(10))
-    draw = merge(crack, body(38, lean=12, side=6, hips=0.55), arm("l", 0.95, 0.25, 0.10, 0.90, 0.30, 0.30), coat(6, 5))
-    keys = [(0, READY, DOWN), (4, lift, hips(-0.02, -0.02), "strike"), (8, crack, hips(0.25, 0.08, 0.01), "settle"), (13, draw, hips(0.19, 0.06, 0.03)), (17, draw, hips(0.185, 0.06, 0.03)), (26, READY, DOWN)]
-    return _clip(armature, "w", 26, keys, markers={"fire": 8}, jolts=[(8, 0.6)])
+FIRE_E = 5      # her blast leaves after 150 ms (4.5 frames)
 
 
-def e_start(armature):
-    # Recoil, a starlight slip (not a vault): she sweeps the staff back so the orrery flares
-    # behind her, flings the left hand ahead with the fingers spread, and rises off her toes.
-    gather = merge(feet((0.16, 0.14), (0.15, -0.16)), staff(at(0.42, -0.55, 1.45, "r"), at(0.32, 0.55, 0.95, "r")),
-                   arm("l", 0.25, 0.9, 0.0, 0.05, 1.0, 0.1), {"fingers_l": (-25, 0, 0), "thumb_l": (-20, 0, 0)},
-                   {"spine_01": (18, 0, 0), "head": (-12, 0, 0)}, coat(-8))
-    return _clip(armature, "e_start", 4, [(0, gather, {"pelvis": (0, 0, -0.12)}, "snap"), (4, merge(gather, coat(-30)), {"pelvis": (0, 0.0, 0.08)})],
-                 markers={"fire": 2})
-
-
-TRAVEL = merge(staff(at(0.40, -1.45, 1.30, "r"), at(0.34, 0.30, 1.05, "r")), arm("l", 0.2, 1.0, 0.15, 0.0, 1.0, 0.15),
-               {"fingers_l": (-25, 0, 0), "thumb_l": (-20, 0, 0), "thigh_l": (-14, 0, 0), "thigh_r": (-24, 0, 0), "calf_l": (24, 0, 0), "calf_r": (40, 0, 0),
-                "spine_01": (20, 0, 0), "head": (-16, 0, 0)}, coat(-55))
-
-
-def e_travel(armature):
-    # Gliding a hand's breadth off the ground, legs trailing, the orrery behind her like a
-    # comet's head and the coat streaming; a slow float, not a run.
-    keys = [(0, TRAVEL, {"pelvis": (0, 0.0, 0.22)}), (5, merge(TRAVEL, coat(-62), {"spine_01": (22, 0, 0)}), {"pelvis": (0, 0.0, 0.26)})]
-    return _clip(armature, "e_travel", 10, keys, loop=True)
-
-
-def e_land(armature):
-    # Touches down light on the toes, low, the left hand sweeping down to steady her; the staff
-    # swings back upright in front without touching the ground; held.
-    touch = merge(feet((0.18, 0.24), (0.16, -0.18)), staff(at(0.38, 0.45, 1.95, "r"), at(0.30, 0.15, 0.55, "r")), arm("l", 0.7, 0.4, -0.4, 0.6, 0.6, -0.6),
-                  {"fingers_l": (-10, 0, 0), "spine_01": (14, 0, 0), "head": (-10, 0, 0)}, coat(12))
-    keys = [(0, touch, {"pelvis": (0, 0.02, -0.20)}, "settle"), (6, merge(touch, coat(4)), {"pelvis": (0, 0.02, -0.18)}), (12, READY, DOWN)]
-    return _clip(armature, "e_land", 12, keys)
+def e(armature):
+    # Recoil (a cone, and she's thrown back over whatever is behind her): the piece is loaded far
+    # too full and she knows it. She levels it at the hip, both feet already leaving the ground
+    # as it goes off, folds round the shove, and comes down skidding with it across her knees.
+    level = merge(plant((0.20, 0.34, 10), (0.22, -0.22, 50)), body(-30, lean=24, hips=0.55, curl=12, nod=8), held((0.30, 0.06, 0.94), (-0.10, 1.0, 0.06), left=0.46), coat(4))
+    blown = merge(plant((0.20, 0.46, 6, 0.0, 0.30), (0.22, 0.10, 20, 0.2, 0.34)), body(-20, lean=30, side=-4, hips=0.5, curl=34, nod=-16), held((0.28, 0.40, 1.30), (-0.06, 0.92, 0.40), left=0.44), coat(-46))
+    skid = merge(plant((0.24, 0.40, 16), (0.26, -0.34, 56, 0.5)), body(-44, lean=34, side=-6, hips=0.55, curl=18, nod=-8), held((0.38, 0.06, 0.88), (-0.30, 0.95, 0.12), left=0.42), coat(-14, 6))
+    keys = [(0, READY, DOWN), (3, level, hips(0.22, 0.06), "whip"), (FIRE_E, merge(level, body(-32, lean=27, hips=0.55, curl=14, nod=10)), hips(0.25, 0.08), "snap"), (FIRE_E + 3, blown, hips(-0.12, -0.16), "settle"),
+            (FIRE_E + 7, merge(blown, coat(-58)), hips(-0.10, -0.18)), (FIRE_E + 11, skid, hips(0.38, -0.12), "settle"), (FIRE_E + 17, merge(skid, coat(4)), hips(0.36, -0.11)), (FIRE_E + 27, READY, DOWN)]
+    return _clip(armature, "e", FIRE_E + 27, keys, markers={"fire": FIRE_E}, jolts=[(FIRE_E, 0.8), (FIRE_E + 11, 0.7)])
 
 
 def r(armature):
@@ -457,7 +450,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, w, e_start, e_travel, e_land, r,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, q2, w, e, r,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

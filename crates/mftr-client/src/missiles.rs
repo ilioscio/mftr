@@ -12,6 +12,9 @@
 //! Ghost hits: for each enemy missile the client freezes what it *showed* (hit or dodge) when
 //! the input timeline passes the resolution point, then compares with the server's verdict.
 
+use mftr_sim::flight;
+use mftr_sim::map::Map;
+use mftr_sim::world::wall_turn;
 use mftr_sim::{Missile, SUBTICKS, SimTime, Tick, UnitId, UnitState, Vec2};
 use std::collections::BTreeMap;
 
@@ -50,7 +53,16 @@ pub struct Tracked {
     pub near_miss: bool,
     pub counted: bool,
     pub dodged_by_bot: bool,
+    /// Whose volley it is. The server doesn't say which cast an enemy's missile is from (a
+    /// double's have none), so it's told by what anyone can see: fired by the same caster at the
+    /// same instant, or sent on from such a one.
+    volley: (UnitId, SimTime, u8, u8, bool),
+    /// The wall it meets and how it goes on from there, worked out here so that it never flies
+    /// through one while the server's word is on its way.
+    pub turn: Turn,
 }
+
+pub type Turn = Option<(SimTime, Option<Missile>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MissileRender {
@@ -70,6 +82,13 @@ pub struct MissileRender {
     pub owner: UnitId,
     /// The item whose active fired it (0: an ability).
     pub item: u8,
+    /// The ability that fired it, and as which of its variants.
+    pub slot: u8,
+    pub variant: u8,
+    /// How often it has turned, split or been sent on.
+    pub leg: u8,
+    /// It broke on a wall (with `impact`).
+    pub wall: bool,
 }
 
 /// An enemy missile as the player sees it, for scripted dodgers (dodge rig bot).
@@ -116,7 +135,7 @@ pub struct MissileBook {
     pub tracked: BTreeMap<u32, Tracked>,
     /// Own casts predicted locally, keyed by cast command sequence.
     /// By (cast sequence, shot): Multishot and Echo fire several missiles per cast.
-    pub predicted_own: BTreeMap<(u32, u8), Missile>,
+    pub predicted_own: BTreeMap<(u32, u8), (Missile, Turn)>,
     pub stats: DodgeStats,
     pub own_display: OwnMissileDisplay,
 }
@@ -127,12 +146,33 @@ fn st(ticks: f64) -> f64 {
 }
 
 fn pos_at(m: &Missile, at_st: f64) -> Vec2 {
+    m.origin + flight::offset(m.dir, m.lean, m.bend, flown(m, at_st))
+}
+
+/// How far along its aim it is.
+fn flown(m: &Missile, at_st: f64) -> f32 {
     let secs = ((at_st - m.spawn_at.0 as f64) / (SUBTICKS as f64 * 30.0)).max(0.0) as f32;
-    m.origin + m.dir * (m.spec.speed * secs.min(m.spec.range / m.spec.speed))
+    let f = &m.spec.flight;
+    flight::travelled(m.spec.speed, f.accel, secs.min(flight::time_to(m.spec.speed, f.accel, m.spec.range)))
+}
+
+fn dir_at(m: &Missile, at_st: f64) -> Vec2 {
+    flight::heading(m.dir, m.lean, m.bend, flown(m, at_st))
 }
 
 impl MissileBook {
-    pub fn on_spawn(&mut self, m: Missile, own_unit: UnitId, own_team: mftr_sim::Team, now: f64) {
+    pub fn predict_own(&mut self, m: Missile, map: &Map) {
+        self.predicted_own.insert((m.cast_seq, m.shot), (m, wall_turn(&m, map)));
+    }
+
+    /// Walls came or went: missiles may meet other ones.
+    pub fn retrace(&mut self, map: &Map) {
+        for t in self.tracked.values_mut().filter(|t| t.end.is_none()) {
+            t.turn = wall_turn(&t.m, map);
+        }
+    }
+
+    pub fn on_spawn(&mut self, m: Missile, own_unit: UnitId, own_team: mftr_sim::Team, now: f64, map: &Map) {
         let side = if m.owner == own_unit {
             self.predicted_own.remove(&(m.cast_seq, m.shot));
             Side::Own
@@ -142,9 +182,11 @@ impl MissileBook {
             self.stats.enemy_missiles += 1;
             Side::Enemy
         };
+        let volley = self.volley_of(&m);
         self.tracked.insert(
             m.id,
             Tracked {
+                volley,
                 m,
                 side,
                 end: None,
@@ -153,8 +195,24 @@ impl MissileBook {
                 near_miss: false,
                 counted: false,
                 dodged_by_bot: false,
+                turn: wall_turn(&m, map),
             },
         );
+    }
+
+    fn volley_of(&self, m: &Missile) -> (UnitId, SimTime, u8, u8, bool) {
+        let echo = m.shot >= mftr_sim::augments::ECHO_SHOT;
+        let same = |o: &Tracked| {
+            (o.m.owner, o.m.slot, o.m.item, o.volley.4, o.m.leg + 1) == (m.owner, m.slot, m.item, echo, m.leg)
+        };
+        // A later leg starts where the one before it was.
+        let from = self
+            .tracked
+            .values()
+            .filter(|o| m.leg > 0 && same(o) && o.m.spawn_at <= m.spawn_at)
+            .map(|o| (o.m.position_at(m.spawn_at).distance(m.origin), o.volley))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        from.filter(|(d, _)| *d < 200.0).map_or((m.owner, m.spawn_at, m.slot, m.item, echo), |(_, v)| v)
     }
 
     pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>) {
@@ -215,12 +273,12 @@ impl MissileBook {
         last: Tick,
         interceptions: &BTreeMap<u32, SimTime>,
     ) -> BTreeMap<u32, SimTime> {
-        let mut first: BTreeMap<(UnitId, u32, bool), (Tick, u32, SimTime)> = BTreeMap::new();
+        let mut first: BTreeMap<_, (Tick, u32, SimTime)> = BTreeMap::new();
         for (id, t) in self.tracked.iter().filter(|(_, t)| t.side == Side::Enemy) {
             if let Some((k, at)) = Self::predicted_self_hit_in(&t.m, own_radius, history, last, 0.0)
                 && interceptions.get(id).is_none_or(|i| *i >= at)
             {
-                let e = first.entry(t.m.volley()).or_insert((k, *id, at));
+                let e = first.entry((t.volley, t.m.pass)).or_insert((k, *id, at));
                 if (k, *id) < (e.0, e.1) {
                     *e = (k, *id, at);
                 }
@@ -245,6 +303,11 @@ impl MissileBook {
         let now_st = st(t_input);
         let hits = self.self_hits(own_radius, history, last, interceptions);
         for (id, t) in self.tracked.iter_mut().filter(|(_, t)| t.side == Side::Enemy) {
+            if t.m.spec.flight.pierce {
+                // It flies on whether it hit or not, so there is no outcome to show or compare.
+                t.counted = true;
+                continue;
+            }
             if t.shown.is_none() {
                 let hit = hits.get(id).copied();
                 // The rest of a volley that already hit us passes through: not a near-miss.
@@ -305,7 +368,27 @@ impl MissileBook {
     ) -> Vec<MissileRender> {
         let mut out = Vec::new();
         let impact_st = st(IMPACT_SECONDS * 30.0);
-        let mut push = |key: u32, m: &Missile, side: Side, at: f64, end: Option<(SimTime, bool)>, unconfirmed: bool| {
+        let mut push = |key: u32,
+                        m: &Missile,
+                        turn: &Turn,
+                        side: Side,
+                        at: f64,
+                        end: Option<(SimTime, bool)>,
+                        unconfirmed: bool| {
+            // Past the wall it met: broken there, or on its next leg until the server's own
+            // missile takes over.
+            let mut wall = false;
+            let (m, end) = match turn {
+                Some((w, next)) if at >= w.0 as f64 && end.is_none_or(|(e, hit)| e >= *w && !hit) => match next {
+                    Some(n) if end.is_none() => (n, end),
+                    Some(_) => (m, end),
+                    None => {
+                        wall = true;
+                        (m, Some((*w, true)))
+                    }
+                },
+                _ => (m, end),
+            };
             if at < m.spawn_at.0 as f64 {
                 return;
             }
@@ -316,21 +399,40 @@ impl MissileBook {
                         key,
                         side,
                         pos: pos_at(m, end_at.0 as f64),
-                        dir: m.dir,
+                        dir: dir_at(m, end_at.0 as f64),
                         radius: m.spec.radius,
                         impact: true,
                         unconfirmed: false,
                         hard_cc: m.spec.cc.is_hard(),
                         owner: m.owner,
                         item: m.item,
+                        slot: m.slot,
+                        variant: m.variant,
+                        leg: m.leg,
+                        wall,
                     });
                 }
                 return;
             }
-            let (pos, dir, radius) = (pos_at(m, at), m.dir, m.spec.radius);
+            let (pos, dir, radius) = (pos_at(m, at), dir_at(m, at), m.spec.radius);
             let hard_cc = m.spec.cc.is_hard();
-            let (owner, item) = (m.owner, m.item);
-            out.push(MissileRender { key, side, pos, dir, radius, impact: false, unconfirmed, hard_cc, owner, item });
+            let (owner, item, slot, variant) = (m.owner, m.item, m.slot, m.variant);
+            out.push(MissileRender {
+                key,
+                side,
+                pos,
+                dir,
+                radius,
+                impact: false,
+                unconfirmed,
+                hard_cc,
+                owner,
+                item,
+                slot,
+                variant,
+                leg: m.leg,
+                wall: false,
+            });
         };
         let hits = self.self_hits(own_radius, history, last, interceptions);
         let option = self.own_display;
@@ -338,19 +440,18 @@ impl MissileBook {
             if option == OwnMissileDisplay::InputTimeline {
                 return st(t_input);
             }
-            let traveled =
-                ((st(t_input) - m.spawn_at.0 as f64) / (SUBTICKS as f64 * 30.0)).max(0.0) as f32 * m.spec.speed;
+            let traveled = flown(m, st(t_input));
             let w = ((traveled - OWN_BLEND_START) / (m.spec.range - OWN_BLEND_START).max(1.0)).clamp(0.0, 1.0) as f64;
             st(t_input - w * (t_input - t_interp))
         };
-        for (&(cast_seq, shot), m) in &self.predicted_own {
-            push(u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32), m, Side::Own, own_display(m), None, false);
+        for (&(cast_seq, shot), (m, turn)) in &self.predicted_own {
+            push(u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32), m, turn, Side::Own, own_display(m), None, false);
         }
         for (id, t) in &self.tracked {
             let server_end = t.end.map(|(e, tg)| (e, tg.is_some()));
             match t.side {
-                Side::Own => push(*id, &t.m, Side::Own, own_display(&t.m), server_end, false),
-                Side::Ally => push(*id, &t.m, Side::Ally, st(t_interp), server_end, false),
+                Side::Own => push(*id, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, false),
+                Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, false),
                 Side::Enemy => {
                     let at = st(t_input);
                     let predicted = hits.get(id).copied();
@@ -358,11 +459,11 @@ impl MissileBook {
                     match icpt {
                         // Predicted to hit someone else first: never hide the threat on a guess.
                         // Keep it moving, dimmed, until the server says what happened.
-                        Some(i) => push(*id, &t.m, Side::Enemy, at, server_end, at >= i.0 as f64),
+                        Some(i) => push(*id, &t.m, &t.turn, Side::Enemy, at, server_end, at >= i.0 as f64),
                         // Predicted hit on us ends it on our timeline; otherwise the server's end.
                         None => {
-                            let end = predicted.map(|p| (p, true)).or(server_end);
-                            push(*id, &t.m, Side::Enemy, at, end, false)
+                            let end = predicted.filter(|_| !t.m.spec.flight.pierce).map(|p| (p, true)).or(server_end);
+                            push(*id, &t.m, &t.turn, Side::Enemy, at, end, false)
                         }
                     }
                 }
@@ -386,7 +487,7 @@ impl MissileBook {
             .map(|(id, t)| Threat {
                 id: *id,
                 pos: pos_at(&t.m, st(t_input)),
-                dir: t.m.dir,
+                dir: dir_at(&t.m, st(t_input)),
                 radius: t.m.spec.radius,
                 predicted_hit: hits.get(id).copied(),
                 visible_for: now_local - t.seen_local,
@@ -398,7 +499,7 @@ impl MissileBook {
     /// re-simulation) and not older than `stale_before` (the server never confirmed them:
     /// a rejected cast).
     pub fn prune_predicted(&mut self, keep_through: SimTime, stale_before: SimTime) {
-        self.predicted_own.retain(|_, m| m.spawn_at <= keep_through && m.spawn_at >= stale_before);
+        self.predicted_own.retain(|_, (m, _)| m.spawn_at <= keep_through && m.spawn_at >= stale_before);
     }
 }
 
@@ -421,8 +522,10 @@ mod tests {
             range: 1500.0,
             damage: Damage { kind: DamageKind::Magic, base: 50.0, ad_ratio: 0.0, ap_ratio: 0.0 },
             cc: Cc::None,
+            flight: flight::Flight::NONE,
         };
         let missile = |id: u32, shot: u8, tick: u64| Missile {
+            variant: 0,
             id,
             owner: UnitId(9),
             team: Team::Red,
@@ -435,10 +538,14 @@ mod tests {
             shot,
             slot: 0,
             item: 0,
+            lean: 0.0,
+            bend: 0.0,
+            leg: 0,
+            pass: 0,
         };
         let mut book = MissileBook::default();
-        for (id, shot, tick) in [(10, 0, 1), (11, 1, 2), (12, mftr_sim::augments::ECHO_SHOT, 3)] {
-            book.on_spawn(missile(id, shot, tick), me, Team::Blue, 0.0);
+        for (id, shot, tick) in [(10, 0, 1), (11, 1, 1), (12, mftr_sim::augments::ECHO_SHOT, 3)] {
+            book.on_spawn(missile(id, shot, tick), me, Team::Blue, 0.0, &mftr_sim::map::MapId::Open.shared());
         }
         let standing = UnitState::new(Vec2::new(600.0, 0.0), 325.0);
         let history = |_: Tick| Some(standing);
@@ -448,5 +555,21 @@ mod tests {
         let icpt = BTreeMap::from([(10, SimTime(SUBTICKS as u64))]);
         let hits = book.self_hits(65.0, &history, Tick(60), &icpt);
         assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![11, 12]);
+
+        // The server doesn't number an enemy's casts. The next cast is still its own volley, and
+        // what a shot sends on from where it hit us stays part of the first.
+        let mut book = MissileBook::default();
+        let map = mftr_sim::map::MapId::Open.shared();
+        let half = |id: u32, y: f32| Missile {
+            leg: 1,
+            origin: Vec2::new(500.0, 0.0),
+            dir: Vec2::new(0.0, y),
+            ..missile(id, 0, 11)
+        };
+        for m in [missile(20, 0, 1), half(21, 1.0), half(22, -1.0), missile(23, 0, 20)] {
+            book.on_spawn(Missile { cast_seq: 0, ..m }, me, Team::Blue, 0.0, &map);
+        }
+        let hits = book.self_hits(65.0, &history, Tick(60), &BTreeMap::new());
+        assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![20, 23]);
     }
 }
