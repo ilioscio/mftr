@@ -26,6 +26,7 @@ use std::time::Instant;
 mod abilityinfo;
 mod creator;
 mod itemtext;
+mod lan;
 mod local;
 mod maps;
 mod model;
@@ -70,6 +71,8 @@ pub struct MatchClient {
     silent: f64,
     pumped: f64,
     last_error: GString,
+    /// Something has come from the server since we last connected.
+    heard: bool,
     champion_request: Option<ChampionId>,
     /// A requested champion's name not known yet (a server's custom one).
     champion_name: Option<String>,
@@ -150,6 +153,7 @@ impl INode for MatchClient {
             silent: 0.0,
             pumped: 0.0,
             last_error: GString::new(),
+            heard: false,
             champion_request: None,
             champion_name: None,
             resume: 0,
@@ -211,6 +215,7 @@ impl MatchClient {
                 self.next_hello = 0.0;
                 self.silent = 0.0;
                 self.last_error = GString::new();
+                self.heard = false;
                 true
             }
             Err(e) => {
@@ -424,6 +429,12 @@ impl MatchClient {
             Some(RejectReason::Closing) => "The match is over: its host stopped hosting.".into(),
             None => self.last_error.clone(),
         }
+    }
+
+    /// Whether nothing at all has come from the server yet: not even a refusal.
+    #[func]
+    fn unheard(&self) -> bool {
+        !self.heard
     }
 
     /// Whether the host stopped the server we're on (13 §10): it said so before it went.
@@ -2445,6 +2456,7 @@ impl MatchClient {
             match socket.recv(&mut buf) {
                 Ok(n) => {
                     packets.push(buf[..n].to_vec());
+                    self.heard = true;
                     if self.last_error == NO_ANSWER {
                         self.last_error = GString::new();
                     }
