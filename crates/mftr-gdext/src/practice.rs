@@ -127,7 +127,10 @@ impl MftrPractice {
         let name = champion.to_string();
         let own = self.shown.iter().copied().find(|c| c.def().name == name);
         let Some(c) = own.or_else(|| ChampionId::by_name(&name).filter(|c| c.is_official())) else { return false };
-        lock(&self.showing).ask = Some((c, slot.max(0) as usize));
+        let mut showing = lock(&self.showing);
+        showing.ask = Some((c, slot.max(0) as usize));
+        showing.t = 0.0;
+        drop(showing);
         true
     }
 

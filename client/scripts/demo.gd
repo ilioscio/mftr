@@ -5,7 +5,7 @@ extends Node
 ## over. Everything is there after `start`, a second of work spread over some frames.
 
 const FADE_S := 0.22                     # the dark before and after the cut between two scenes
-const MARGIN_U := 300.0                  # room around what happens, in game units
+const MARGIN_U := 250.0                  # room around what happens, in game units
 
 var view: TextureRect                    # what to put on screen
 var ready_ := false                      # the stage is there (a first scene may still be coming)
@@ -53,6 +53,8 @@ func start(files: PackedStringArray) -> void:
 ## Show `champion`'s ability `slot` (0 the passive, 1 to 4 Q W E R) from its start.
 func play(champion: String, slot: int) -> void:
 	_asked = [champion, slot]
+	on = {}
+	view.self_modulate.a = 0.0           # a cut
 	if not _practice.show_ability(champion, slot):
 		problem = "Nobody called %s is here" % champion
 
@@ -109,4 +111,4 @@ func _frame(delta: float) -> void:
 	var aspect := view.size.x / maxf(view.size.y, 1.0)
 	# The ground is seen at a slant: a little more of it fits up and down.
 	var zoom := minf(half * aspect / (_frame_now.size.x / 2.0 + MARGIN_U), half * 1.2 / (_frame_now.size.y / 2.0 + MARGIN_U))
-	_game.camera_zoom = clampf(zoom, 0.75, 1.9)
+	_game.camera_zoom = clampf(zoom, 0.75, 2.1)

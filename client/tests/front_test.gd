@@ -33,6 +33,54 @@ func _texts(at: Node) -> Array:
 	return at.find_children("*", "Control", true, false).filter(func(c): return c.is_visible_in_tree() and (c is Button or c is Label)).map(func(c): return c.text)
 
 
+func _key(k: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.pressed = true
+	root.push_input(e)
+
+
+## The champion catalog (28): everyone has their page, the keys open the abilities, Esc closes
+## them first; and a demonstration really plays.
+func _catalog(main: Node, front: Control) -> void:
+	front.go("champions")
+	await _frames(3)
+	var page: Control = front._catalog
+	for who in main.roster:
+		page._pick(who)
+		for i in 6:
+			page._show(i)
+			check(page._body.get_child_count() > 0, "%s's page %d says something" % [who, i])
+		check(page._named(5) != "", "%s's ultimate has a name" % who)
+	page._show(0)
+	_key(KEY_W)
+	await _frames(2)
+	check(page.tab == 3 and page._tabs[3].button_pressed and not page._tabs[0].button_pressed, "W opens W")
+	check(front.covers_stage(), "a demonstration covers the stage")
+	_esc()
+	await _frames(2)
+	check(front.page == "champions" and page.tab == 0, "Esc closes the ability first")
+	var demo: Node = load("res://scripts/demo.gd").new()
+	demo.setup(main)
+	root.add_child(demo)
+	demo.view.size = Vector2(640, 400)
+	root.add_child(demo.view)
+	demo.start(PackedStringArray())
+	for who in ["Bastion", "Quill"]:
+		demo.play(who, 1)
+		var until := Time.get_ticks_msec() + 20000
+		while Time.get_ticks_msec() < until and (float(demo.on.get("t", 0.0)) < 2.0 or demo.problem != ""):
+			await process_frame
+		check(demo.problem == "", "the demonstrations start: %s" % demo.problem)
+		check(int(demo.on.get("slot", -1)) == 1 and float(demo.on.t) >= 2.0, "%s's plays" % who)
+		check(demo._game.remote_info.values().any(func(u): return u.champion == who), "%s is in it" % who)
+	demo.view.free()
+	demo.free()
+	_esc()
+	await _frames(3)
+	check(front.page == "home", "Esc again: home")
+
+
 func _run() -> void:
 	load("res://scripts/main.gd")._back_to_menu = true  # the menu, whatever the arguments
 	change_scene_to_file("res://scenes/main.tscn")
@@ -77,6 +125,7 @@ func _run() -> void:
 	_esc()
 	await _frames(3)
 	check(front.page == "home" and main.menu_panel == front and main.pause_panel == null, "Esc at home does nothing")
+	await _catalog(main, front)
 	main._open_map_editor()
 	await _frames(3)
 	check(main.menu_panel == null, "the map editor takes the menu's place")

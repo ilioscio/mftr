@@ -2182,8 +2182,9 @@ impl World {
 
     /// Take everything off the map: units, and all that's in the air or on the ground.
     pub fn clear_field(&mut self) {
+        let now = SimTime::end_of(self.tick);
         self.units.clear();
-        self.missiles.clear();
+        self.events.extend(self.missiles.drain(..).map(|m| SimEvent::MissileExpired { id: m.id, at: now }));
         self.struck.clear();
         self.areas.clear();
         self.channels.clear();
@@ -2193,9 +2194,9 @@ impl World {
         self.swept.clear();
         self.impacts.clear();
         // Walls end now, so that the map without them is put back in the next step.
-        let now = SimTime::end_of(self.tick);
-        for f in &mut self.fixtures {
-            f.until = f.until.min(now);
+        for f in self.fixtures.iter_mut().filter(|f| f.until > now) {
+            f.until = now;
+            self.events.push(SimEvent::FixtureGone { id: f.id, at: now });
         }
     }
 
