@@ -460,8 +460,7 @@ mod tests {
         assert!(!roles.iter().enumerate().any(|(i, r)| i != 3 && *r == Role::Mid));
     }
 
-    /// Cairn's Monolith (a delayed knock-up around himself) only lands on what stands near him,
-    /// however it's aimed.
+    /// A delayed blast around the caster only lands on what stands near them, however it's aimed.
     #[test]
     fn a_delayed_nova_lands_only_near_the_caster() {
         let mut w = mftr_sim::World::new(1);
@@ -472,7 +471,9 @@ mod tests {
         let far =
             w.spawn_champion(mftr_sim::PlayerId(2), mftr_sim::Team::Red, ChampionId::Vesper, Vec2::new(5800.0, 5000.0));
         let (me, near, far) = (w.unit(cairn).unwrap(), w.unit(near).unwrap(), w.unit(far).unwrap());
-        let monolith = me.ability(3).unwrap();
+        let mut monolith = ChampionId::Ember.ability(1).unwrap();
+        let Effect::Area(area) = &mut monolith.effect else { panic!("Ember's W is an area") };
+        (area.range, area.radius, area.delay) = (0.0, 350.0, mftr_sim::SimDuration::from_millis(600));
         assert!(use_of(&monolith).nova && use_of(&monolith).skillshot);
         assert!(hit_chance(&monolith, me, near, mftr_sim::SimTime(0), false) > 0.5);
         assert_eq!(hit_chance(&monolith, me, far, mftr_sim::SimTime(0), false), 0.0);

@@ -75,7 +75,9 @@ pub fn reflex(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
                 // Against a hit that's coming: the damage of the last moment says it's on.
                 let hit = c.memory.damage_on(me.id, 1.2, now) / max;
                 let near = champions(c, b.radius + 250.0).count();
-                if near > 0 && (hit > 0.07 || (near >= 2 && champions(c, b.radius).next().is_some())) {
+                let close = champions(c, b.radius).count();
+                // Up close it's a blow of its own: any trade will do.
+                if near > 0 && (hit > 0.07 || (close > 0 && hit > 0.015) || (near >= 2 && close > 0)) {
                     return Some(cast(slot, st.pos));
                 }
             }
