@@ -35,8 +35,8 @@ const BODY := [
 	["pelvis", "spine_01", 0.13],
 	["upperarm_l", "forearm_l", 0.045],
 	["upperarm_r", "forearm_r", 0.045],
-	["thigh_l", "calf_l", 0.07],
-	["thigh_r", "calf_r", 0.07],
+	["thigh_l", "calf_l", 0.088],
+	["thigh_r", "calf_r", 0.088],
 	["calf_l", "foot_l", 0.05],
 	["calf_r", "foot_r", 0.05],
 ]

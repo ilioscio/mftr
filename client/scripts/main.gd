@@ -3083,6 +3083,7 @@ func _dress_sky(geo: Dictionary) -> void:
 	weather.current = settings.weather if settings.weather in weather.NAMES and demo_of == null else "clear"
 	var look: Dictionary = weather.dress(Seasons.get_season(geo.season))
 	Seasons.apply_light(look, world_env, sun)
+	vfx.snowy = Seasons.get_season(geo.season).get("snow", 0.0) > 0.3
 	if atmosphere != null:
 		atmosphere.queue_free()
 	atmosphere = preload("res://scripts/atmosphere.gd").new()

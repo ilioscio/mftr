@@ -247,6 +247,10 @@ Items carry **no** morph targets, so they cost nothing per slider.
    `armor` 12 mm.
 4. **Push-out:** any item vertex inside the body, or inside a lower layer, goes out along the
    body's normal to its layer's offset.
+5. **As one shape** (2026-12-24, [29 §4.9](29-visual-quality.md#49-champions-up-close)): the moves
+   of steps 1 and 4 are averaged over each connected piece (3 to 6 cm round, 14 cm below the hips,
+   where a hem spans both legs), pushed again until nothing is left inside, and a piece under 17 cm
+   long is moved whole and rides its bones' mean. `smooth` in `item.ron` overrides the width.
 
 ### 4.3 Fitting, at forge time (what the player does)
 
@@ -1455,7 +1459,7 @@ catalog's gauntlets, wool trousers, braided beard and maul. Shaved bald, as the 
 |---|---|---|
 | `torso.veteran_gambeson` | sewn: padded brown, a high round neck, long sleeves to the wrist, bound in dark leather | his gambeson, at the arms and the belly |
 | `shoulders.veteran_plate` | plates: an iron breastplate and a dark backplate, open at the sides, a brass-rimmed gorget, crimson-lacquered pauldrons domed over the shoulders with brass rims, two lames each; rigid | his barrel breastplate, gorget and slab pauldrons |
-| `waist.veteran_tabard` | sewn: crimson panels front and back to the knee from a band at the waist, open at the sides, a darker hem, lined; a chain down each panel | his long tabard |
+| `waist.veteran_tabard` | plates (sewn until 2026-12-24, when its hem was a sawtooth up close): crimson panels front and back to above the knee from a band at the waist, open at the sides, a darker hem; two chains down each panel | his long tabard |
 | `feet.veteran_boots` | plates: heavy leather from heel to toe and up to under the knee, two iron bands, an iron toe cap, thick soles, domed knee cops | his heavy boots and knee cops |
 
 Trousers dark, beard grey-brown. The plate is on the `shoulders` slot so the gambeson keeps the

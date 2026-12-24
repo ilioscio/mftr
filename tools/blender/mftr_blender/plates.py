@@ -152,6 +152,50 @@ def tube(bm, faces, tree, stations, up, sides, lift, color, smooth=4, caps=(True
     return verts
 
 
+# A boot's foot, heel to toes (the reference body's right foot, a finger's room round it): how far
+# back, its middle, its half-width, and its top.
+FOOT = [(0.118, 0.180, 0.027, 0.075), (0.100, 0.180, 0.042, 0.112), (0.055, 0.179, 0.050, 0.122),
+        (0.012, 0.197, 0.057, 0.120), (-0.022, 0.216, 0.062, 0.094), (-0.058, 0.227, 0.063, 0.070),
+        (-0.092, 0.229, 0.060, 0.056), (-0.124, 0.230, 0.049, 0.047), (-0.146, 0.229, 0.031, 0.036)]
+FOOT_TIP = (-0.155, 0.229, 0.014)
+# The ground under it, the sole's top edge, and where the sole lifts between heel and ball.
+FOOT_FLOOR, FOOT_WELT = -0.013, 0.011
+FOOT_ARCH = {2: 0.0, 3: 0.007, 4: 0.0}
+FOOT_OVER = 6   # quads over the upper, from welt to welt
+
+
+def foot(bm, faces, side, color, stations=FOOT, tip=FOOT_TIP, bulk=0.0):
+    """One closed boot foot on `side` (1 or -1): a flat sole with a heel, and an upper rounded over
+    from welt to welt, high at the ankle (inside the shaft) and coming down to the toes.
+    `color(i, part)` colors the quads from station i to i + 1 (the caps: the first's and the
+    last's), `part` one of "sole", "side" (the upper by the welt) and "top". `bulk` widens and
+    heightens it (m)."""
+    rows = []
+    for i, (y, cx, w, top) in enumerate(stations):
+        w += bulk
+        h = top + bulk - FOOT_WELT
+        ring = []
+        for k in range(FOOT_OVER + 1):
+            a = math.pi * k / FOOT_OVER
+            c, s = math.cos(a), math.sin(a)
+            ring.append((cx + w * math.copysign(abs(c) ** 0.75, c), FOOT_WELT + h * s ** 0.85))
+        low = FOOT_FLOOR + FOOT_ARCH.get(i, 0.0)
+        ring += [(cx - w - 0.002, low), (cx + w + 0.002, low)]
+        rows.append([bm.verts.new((side * x, y, z)) for x, z in ring])
+    n = len(rows[0])
+    part = ["side"] + ["top"] * (FOOT_OVER - 2) + ["side"] + ["sole"] * 3
+    for i in range(len(rows) - 1):
+        for k in range(n):
+            f = bm.faces.new((rows[i][k], rows[i][(k + 1) % n], rows[i + 1][(k + 1) % n], rows[i + 1][k]))
+            faces[f] = color(i, part[k])
+    last = len(rows) - 2
+    heel = bm.verts.new((side * stations[0][1], stations[0][0] + 0.007, 0.036))
+    toe = bm.verts.new((side * tip[1], tip[0], tip[2]))
+    for k in range(n):
+        faces[bm.faces.new((rows[0][k], rows[0][(k + 1) % n], heel))] = color(0, part[k])
+        faces[bm.faces.new((rows[-1][k], rows[-1][(k + 1) % n], toe))] = color(last, part[k])
+
+
 def ribbon(bm, faces, tree, path, width, lift, color, toward=(0.0, 1.0, 0.0)):
     """A strap laid on the body: `path` [(x, z)] as seen looking `toward` it (from the front, by
     default), each point cast onto the skin along `toward` and stood `lift` off it back along the
