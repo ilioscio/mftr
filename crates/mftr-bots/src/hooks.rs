@@ -168,10 +168,7 @@ fn strings(a: &Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
 }
 
 fn bonds_near(c: &Ctx, at: Vec2, reach: f32) -> usize {
-    made(c, SummonKind::Puppet)
-        .chain(made(c, SummonKind::Risen))
-        .filter(|u| u.state.pos.distance(at) <= reach)
-        .count()
+    made(c, SummonKind::Puppet).chain(made(c, SummonKind::Risen)).filter(|u| u.state.pos.distance(at) <= reach).count()
 }
 
 /// Raise the dead for a fight with `t`: under its feet when the bones lie there, else where the
@@ -221,9 +218,8 @@ pub fn tread(a: &Agent, c: &Ctx) -> Option<CommandKind> {
     if nearest_enemy(c, me) < 550.0 - 150.0 * c.persona.nerve {
         return None;
     }
-    let is = |u: &&Unit| {
-        u.state.alive() && u.team != c.me.team && u.summon.is_some_and(|s| s.kind == SummonKind::Bones)
-    };
+    let is =
+        |u: &&Unit| u.state.alive() && u.team != c.me.team && u.summon.is_some_and(|s| s.kind == SummonKind::Bones);
     c.b.world
         .units()
         .iter()

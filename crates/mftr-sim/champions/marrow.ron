@@ -33,7 +33,7 @@ Champion(
         (
             name: "Raise",
             cooldown_ms: 6500,
-            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 60, ap_ratio: 0.45)),
+            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 52, ap_ratio: 0.4)),
             reaction: Burst,
             per_rank: (damage: 28, cooldown_ms: 450),
             transforms: [Echo, Wide],
