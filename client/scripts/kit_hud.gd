@@ -39,6 +39,9 @@ static func icon_key(status: Dictionary, slot: int, kind: String) -> String:
 func box(ci: CanvasItem, status: Dictionary, slot: int, rect: Rect2, k: float) -> void:
 	if slot > 3:
 		return
+	# Nobody on the strings: there's nothing to pull.
+	if status.get("needs_puppets", -1) == slot and int(status.get("puppets", 0)) == 0:
+		ci.draw_rect(rect, Color(0.02, 0.02, 0.05, 0.62))
 	if stage(status, slot) == 0:
 		_windows[slot] = 0.0
 		if slot < 3 and status.get("hot", false):
@@ -98,10 +101,15 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 		if p[0] == "heat_left":
 			label = "White-hot" if status.get("hot", false) else "Heat %d / %d" % [status.heat, status.heat_max]
 		rows.append([label, left, p[2], _full[p[0]]])
+	for p in [["puppets", "Puppets", Color(1.0, 0.36, 0.78)], ["bones", "Bones", Color(0.85, 0.8, 0.66)]]:
+		if int(status.get(p[0], 0)) > 0:
+			rows.append(["%s %d" % [p[1], status[p[0]]], 0.0, p[2], 1.0])
+	if int(status.get("light", 0)) > 0:
+		rows.append(["Light +%d" % status.light, 0.0, Color(1.0, 0.9, 0.55), 1.0])
 	var x := at.x
 	var fs := roundi(13.0 * k)
 	for r in rows:
-		var text := "%s  %.1f" % [r[0], r[1]]
+		var text := "%s  %.1f" % [r[0], r[1]] if r[1] > 0.0 else String(r[0])
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 * k
 		var box := Rect2(x, at.y - 22.0 * k, w, 20.0 * k)
 		Hud.panel(ci, box, k, Color(0.05, 0.05, 0.08, 0.92), Color(r[2], 0.9))

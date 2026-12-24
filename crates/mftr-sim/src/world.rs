@@ -264,6 +264,8 @@ pub struct Progress {
     pub trinket_charges: u8,
     pub trinket_ready: SimTime,
     pub sweep_until: SimTime,
+    /// Ability power gathered from motes of light (`Passive::Motes`).
+    pub light: u8,
 }
 
 /// One buy or sell: the inventory before it and the gold it changed.
@@ -320,6 +322,7 @@ impl Progress {
         trinket_charges: 0,
         trinket_ready: SimTime(0),
         sweep_until: SimTime(0),
+        light: 0,
     };
 
     pub fn hash_into(&self, h: &mut impl StateSink) {
@@ -369,6 +372,9 @@ impl Progress {
             h.write_u8(c);
         }
         h.write_u8(self.anvils);
+        if self.light > 0 {
+            h.write_u8(self.light);
+        }
         for n in [self.kills, self.deaths, self.assists, self.cs] {
             h.write_u32(n as u32);
         }
@@ -406,6 +412,7 @@ impl Progress {
             anvil: self.anvil,
             insight: self.insight_until.0 != 0,
             tally: self.gear.tally,
+            light: self.light,
         };
         (self.level, self.items, self.augments, growth)
     }
@@ -545,7 +552,7 @@ impl Path {
         &self.points[self.next as usize..self.len as usize]
     }
 
-    fn goal(&self) -> Option<Vec2> {
+    pub(crate) fn goal(&self) -> Option<Vec2> {
         (self.len > 0).then(|| self.points[self.len as usize - 1])
     }
 }
@@ -741,6 +748,7 @@ impl UnitState {
             && self.dash.is_none()
             && self.stunned_until <= at
             && self.rooted_until <= at
+            && self.kit.ride == UnitId(0)
     }
 
     /// Whether `slot` could be cast at `at` (alive, not stunned, not busy, off cooldown).
@@ -751,7 +759,12 @@ impl UnitState {
             && self.cast.is_none()
             && self.dash.is_none()
             && self.stunned_until <= at
-            && (self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at) || self.kit.stage_at(slot, at) > 0)
+            && !self.kit.held
+            && match (slot, self.kit.stolen) {
+                // A stolen ultimate: once, whatever R's own cooldown.
+                (3, Some(_)) => self.kit.loaded(at) || self.kit.stage_at(3, at) > 0,
+                _ => self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at) || self.kit.stage_at(slot, at) > 0,
+            }
     }
 
     /// An attack windup cancelled by a new order resets the attack timer, with no damage (02 §7).
@@ -1180,7 +1193,7 @@ impl Unit {
         if slot == 3
             && let Some(from) = self.state.kit.stolen
         {
-            return from.ability(3);
+            return from.ability(3).map(crate::bonds::stolen);
         }
         match (self.champion, self.kind) {
             (Some(c), _) => c.ability(slot),
@@ -1835,6 +1848,7 @@ struct Target {
     max_health: f32,
     /// A summon's kind and owner.
     summon: Option<(SummonKind, UnitId)>,
+    champion: Option<ChampionId>,
 }
 
 /// Something that fired during phase 2, created in phase 3.
@@ -1918,6 +1932,30 @@ enum Fired {
         point: Vec2,
         fire_at: SimTime,
         mobile: bool,
+        at: SimTime,
+    },
+    /// The owner's puppets leap to a point (server).
+    Strings {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        spec: crate::bonds::Strings,
+        point: Vec2,
+        at: SimTime,
+    },
+    /// An ally is called to the owner, or thrown on (server).
+    Call {
+        owner: UnitId,
+        target: UnitId,
+        hold: SimDuration,
+        at: SimTime,
+    },
+    Throw {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        spec: crate::bonds::Throw,
+        point: Vec2,
         at: SimTime,
     },
     /// The owner took an effigy's place: the effigy goes to where the owner was.
@@ -2571,6 +2609,7 @@ impl World {
         }
         if !prediction {
             crate::kit::think(units, hidden, map);
+            crate::bonds::heel(units, hidden, map);
         }
         if !prediction && !map.layout.lanes.is_empty() {
             let seen: Vec<Seen> = units.iter().filter(|u| u.state.alive()).map(Seen::of).collect();
@@ -2613,6 +2652,7 @@ impl World {
                 range: u.attack.map_or(0.0, |a| a.range),
                 max_health: u.stats.max_health,
                 summon: u.summon.map(|s| (s.kind, s.owner)),
+                champion: u.champion,
             })
             .collect();
         let start_pos: Vec<(UnitId, Vec2)> = units.iter().map(|u| (u.id, u.state.pos)).collect();
@@ -2730,6 +2770,8 @@ impl World {
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
         }
 
+        crate::bonds::carry(units, s1);
+
         // Phase 3: effects.
         let mut melee: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();
         let mut direct: Vec<Fired> = Vec::new();
@@ -2792,6 +2834,28 @@ impl World {
                 }
                 continue;
             }
+            if let Fired::Call { owner, target, hold, at } = f {
+                if !prediction {
+                    crate::bonds::call(units, owner, target, hold, at, map);
+                }
+                continue;
+            }
+            // What lands together lands as an area.
+            let f = match f {
+                Fired::Strings { owner, slot, variant, spec, point, at } => {
+                    let area = (!prediction)
+                        .then(|| crate::bonds::pull(units, owner, slot, variant, &spec, point, at, s1, map, events));
+                    let Some(a) = area.flatten() else { continue };
+                    Fired::Area(a)
+                }
+                Fired::Throw { owner, slot, variant, spec, point, at } => {
+                    let area = (!prediction)
+                        .then(|| crate::bonds::throw(units, owner, slot, variant, &spec, point, at, map, events));
+                    let Some(a) = area.flatten() else { continue };
+                    Fired::Area(a)
+                }
+                f => f,
+            };
             if let Fired::Traded { owner, with, to, at } = f {
                 if !prediction {
                     crate::kit::traded(units, bolts, owner, with, to, at, events);
@@ -2864,6 +2928,9 @@ impl World {
                 | Fired::Ward { .. }
                 | Fired::Effigy { .. }
                 | Fired::Mirror { .. }
+                | Fired::Strings { .. }
+                | Fired::Call { .. }
+                | Fired::Throw { .. }
                 | Fired::Traded { .. } => {}
             }
         }
@@ -2878,6 +2945,7 @@ impl World {
             }
             on_hit(units, &landed, events);
             let mut held = resolve_direct(units, &mut direct, rng, s1, map, events);
+            let mut blasts: Vec<Area> = Vec::new();
             held.extend(resolve_effects(
                 units,
                 missiles,
@@ -2889,7 +2957,7 @@ impl World {
                 &start_pos,
                 s0,
                 s1,
-                Ground { map, fixtures, hidden, sweeps, swept, next_missile, splits },
+                Ground { map, fixtures, hidden, sweeps, swept, next_missile, splits, blasts: &mut blasts },
                 events,
             ));
             geo::resolve_impacts(units, impacts, first_event, s1, events);
@@ -2898,6 +2966,7 @@ impl World {
             crate::kit::after_damage(units, events, first_event);
             crate::kit::unmask(units, hidden);
             crate::kit::settle(units, areas, next_missile, events, first_event, s1);
+            crate::bonds::settle(units, next_unit, map, rng, &blasts, events, first_event, s0, s1);
             let had_winner = game.winner.is_some();
             crate::jungle::aggro(units, &events[first_event..], map);
             note_outcomes(units, game, &events[first_event..], s1);
@@ -3148,6 +3217,9 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
     let atk = unit.attack_spec()?;
     let (me, my_team) = (unit.id, unit.team);
     let st = &mut unit.state;
+    if st.kit.ride != UnitId(0) {
+        return None; // light has no hands
+    }
     if let Some(w) = st.attack {
         // Winding up: rooted; keep facing the committed target.
         let target = roster.iter().find(|r| r.id == w.target)?;
@@ -3597,6 +3669,9 @@ fn apply_command(
             st.end_soft_recovery(t);
             st.buffered = None;
             st.set_order(Order::Idle, map);
+            if st.kit.held {
+                st.kit.end_ride(); // nobody is carried against their will
+            }
         }
         CommandKind::UseTrinket(q) if map.layout.wards && st.alive() && unit.kind == UnitKind::Champion => {
             use crate::wards::*;
@@ -4133,6 +4208,7 @@ fn try_cast(
     // What a release releases: the ability it follows.
     let base = unit.ability(slot).map(|a| a.effect);
     let mut release = false;
+    let thieved = slot == 3 && unit.state.kit.stolen.is_some();
     let own = unit.champion.map_or(Passive::None, |c| c.def().passive);
     let mods = augments::mods(&unit.state.progress.augments);
     let passives = gear::of(unit);
@@ -4152,6 +4228,14 @@ fn try_cast(
     let st = &mut unit.state;
     if !st.can_cast(t, slot) {
         return;
+    }
+    if st.kit.ride != UnitId(0)
+        && matches!(
+            ability.effect,
+            Effect::Dash(_) | Effect::Lunge(_) | Effect::Blink(_) | Effect::Trade(_) | Effect::Effigy(_)
+        )
+    {
+        st.kit.end_ride(); // going somewhere on one's own feet
     }
     let cost = if stage > 0 { 0.0 } else { resource.cost(slot) }; // a recast is paid for
     if cost > 0.0 && resource.available(st.resource, st.health, st.progress.level) < cost {
@@ -4367,6 +4451,95 @@ fn try_cast(
             st.stuck = 0;
             st.route(map);
             events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            if b.left.some() {
+                let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+                let l = b.left;
+                ctx.fired.push(Fired::Area(Area {
+                    id: 0,
+                    owner: id,
+                    team,
+                    center: from,
+                    radius: l.radius,
+                    spawn_at: t,
+                    detonate_at: windup_end(t, l.delay),
+                    kind: l.damage.kind,
+                    power: l.damage.raw(stats.attack_damage, stats.ability_power) + ability.bonus_damage_at(rank),
+                    cast_seq: seq,
+                    cc: l.cc,
+                    shot: 0,
+                    slot,
+                    pulses: Pulses::NONE,
+                    lingering: false,
+                    variant,
+                }));
+            }
+        }
+        Effect::Strings(s) => {
+            let point = if len > s.range { st.pos + dir * s.range } else { target };
+            let any = ctx.roster.iter().any(|r| {
+                matches!(r.summon, Some((SummonKind::Puppet | SummonKind::Risen, o)) if o == id)
+                    && r.pos.distance(point) <= s.reach
+            });
+            if !any {
+                return;
+            }
+            st.face(dir);
+            done_at = t.plus(s.delay);
+            ctx.fired.push(Fired::Strings { owner: id, slot, variant, spec: s, point, at: t });
+        }
+        Effect::Ride(r) => {
+            let near = |a: &&Target| (a.pos - target).length() <= crate::bonds::PICK + a.radius;
+            let Some(a) = ally_near(ctx.roster, id, team, st.pos, target, r.range).filter(near) else { return };
+            st.cancel_attack(t);
+            st.set_order(Order::Idle, map);
+            (st.kit.ride, st.kit.ride_until, st.kit.held) = (a.id, t.plus(r.duration), false);
+            if r.shield > 0.0 {
+                let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+                let raw = r.shield + r.shield_ap * stats.ability_power + ability.bonus_damage_at(rank);
+                ctx.fired.push(Fired::Support {
+                    owner: id,
+                    target: a.id,
+                    heal: 0.0,
+                    heal_missing: 0.0,
+                    shield: raw * (1.0 + stats.heal_power),
+                    until: t.plus(r.duration),
+                    at: t,
+                });
+            }
+        }
+        Effect::Call(c) => {
+            let Some(a) = ally_near(ctx.roster, id, team, st.pos, target, c.range) else { return };
+            let flight = a.pos.distance(st.pos) / crate::bonds::CARRY_SPEED;
+            done_at = t.plus(SimDuration((flight * SUBTICKS_PER_SECOND as f32) as u64));
+            ctx.fired.push(Fired::Call { owner: id, target: a.id, hold: c.hold, at: t });
+        }
+        Effect::Throw(s) => {
+            st.face(dir);
+            ctx.fired.push(Fired::Throw { owner: id, slot, variant, spec: s, point: target, at: t });
+        }
+        Effect::Steal(s) => {
+            // The visible enemy champion nearest the cursor who has something to take.
+            let (robbed, until) = (st.kit.robbed, st.kit.robbed_until);
+            let pick = ctx
+                .roster
+                .iter()
+                .filter(|r| {
+                    r.team != team
+                        && r.kind == UnitKind::Champion
+                        && !ctx.hidden.contains(&r.id)
+                        && !(r.id == robbed && until > t)
+                        && (r.pos - st.pos).length() <= s.range + r.radius
+                        && (r.pos - target).length() <= crate::bonds::PICK + r.radius
+                        && r.champion.and_then(|c| c.ability(3)).is_some_and(|a| !matches!(a.effect, Effect::Steal(_)))
+                })
+                .min_by(|a, b| {
+                    (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id))
+                });
+            let Some(v) = pick else { return };
+            st.face((v.pos - st.pos).normalize_or_zero());
+            let k = &mut st.kit;
+            (k.stolen, k.stolen_until, k.spent) = (v.champion, t.plus(s.keep), false);
+            (k.robbed, k.robbed_until) = (v.id, t.plus(s.again));
         }
         Effect::Shield(s) => {
             st.shield = s.amount;
@@ -4422,6 +4595,14 @@ fn try_cast(
         }
         Effect::Release => match base {
             Some(Effect::Brace(_)) => release = true,
+            Some(Effect::Ride(r)) => {
+                let from = st.pos;
+                st.kit.end_ride();
+                st.pos = blink_landing(map, from, dir, len.min(r.step), radius);
+                st.detour = None;
+                st.stuck = 0;
+                events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            }
             Some(Effect::Line(s)) if s.flight.split.range > 0.0 => {
                 ctx.fired.push(Fired::Split { owner: id, slot, at: t });
             }
@@ -4469,6 +4650,11 @@ fn try_cast(
             | Effect::Form(_)
             | Effect::Effigy(_)
             | Effect::Trade(_)
+            | Effect::Strings(_)
+            | Effect::Ride(_)
+            | Effect::Call(_)
+            | Effect::Throw(_)
+            | Effect::Steal(_)
             | Effect::Release
     ) {
         events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq, variant });
@@ -4530,6 +4716,12 @@ fn try_cast(
         }
         return; // paid for, and the cooldown already runs
     }
+    if thieved {
+        // Cast once; what it still does (recasts, a form, what's in the air) remembers whose it is.
+        st.kit.spent = true;
+        st.kit.stolen_until = t.plus(crate::bonds::SPENT_FOR);
+        return;
+    }
     let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
     let mut cooldown = ability.cooldown_at(rank);
     if slot < 4 && haste > 0.0 {
@@ -4559,6 +4751,15 @@ fn try_cast(
     }
 }
 
+/// The allied champion nearest `target` within `range` of `from`.
+fn ally_near(roster: &[Target], me: UnitId, team: Team, from: Vec2, target: Vec2, range: f32) -> Option<&Target> {
+    roster
+        .iter()
+        .filter(|r| r.team == team && r.id != me && r.kind == UnitKind::Champion && r.summon.is_none())
+        .filter(|r| (r.pos - from).length() <= range + r.radius)
+        .min_by(|a, b| (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id)))
+}
+
 /// Where a blink toward `dir` lands: the farthest walkable, in-bounds point on the line, so a
 /// blink can cross a thin wall but never ends inside one.
 pub(crate) fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Vec2 {
@@ -4585,6 +4786,8 @@ struct Ground<'a> {
     next_missile: &'a mut u32,
     /// Splits asked for: whose missiles of which slot, and when.
     splits: Vec<(UnitId, u8, SimTime)>,
+    /// Areas that went off this tick, for what they wake (`bonds::settle`).
+    blasts: &'a mut Vec<Area>,
 }
 
 impl Ground<'_> {
@@ -4652,6 +4855,25 @@ fn resolve_effects(
             .filter_map(|&(id, _, r, q0, q1)| m.first_hit(a, b, s0, q0, q1, r).map(|at| (at, id)))
             .collect();
         hits.sort();
+        if let Some(heal) = crate::bonds::mend(units, m.owner, m.slot, m.variant) {
+            for u in units.iter_mut() {
+                let ally = u.kind == UnitKind::Champion && u.team == m.team && u.id != m.owner && u.targetable();
+                if !ally || struck.iter().any(|h| (h.owner, h.cast_seq, h.echo, h.pass) == volley && h.target == u.id) {
+                    continue;
+                }
+                let q0 = start_pos.iter().find(|(id, _)| *id == u.id).map_or(u.state.pos, |(_, p)| *p);
+                if let Some(at) = m.first_hit(a, b, s0, q0, u.state.pos, u.gameplay_radius) {
+                    struck.push(VolleyHit {
+                        owner: volley.0,
+                        cast_seq: volley.1,
+                        echo: volley.2,
+                        target: u.id,
+                        pass: volley.3,
+                    });
+                    gear::heal(u, heal, at, events);
+                }
+            }
+        }
         let mut end: Option<(SimTime, geo::End)> = None;
         for (at, target) in hits {
             // Still alive (an earlier effect this tick may have killed it).
@@ -4727,6 +4949,7 @@ fn resolve_effects(
         let frac = (a.detonate_at.0.saturating_sub(s0.0)) as f32 / SUBTICKS as f32;
         if !a.lingering {
             events.push(SimEvent::AreaDetonated { id: a.id, at: a.detonate_at });
+            ground.blasts.push(*a);
         }
         for &(id, team, r, q0, q1) in &motion {
             let reach = a.radius + r;
@@ -5568,8 +5791,8 @@ fn damage_with(
             UnitKind::Turret | UnitKind::Base | UnitKind::Summon => SimTime(u64::MAX),
             _ => at.plus(MINION_RESPAWN),
         };
-        // Enemies go on knowing the body by the id they knew.
-        let kit = Kit { worn: st.kit.worn, ..Kit::NONE };
+        // Enemies go on knowing the body by the id they knew; a doom outlives it (`bonds::settle`).
+        let kit = Kit { worn: st.kit.worn, doom_by: st.kit.doom_by, doom_until: st.kit.doom_until, ..Kit::NONE };
         *st = UnitState {
             respawn_at: Some(respawn_at),
             progress: st.progress,

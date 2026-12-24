@@ -267,7 +267,7 @@ backdoor protection) with the time left, and for anything but a champion, what i
 It follows the unit's health live; out of sight it keeps the last answer, dimmed. Esc or ✕
 closes it.
 
-**Ability tooltips:** hovering an ability on the bar shows what it does, its numbers at the current rank with their AD/AP scaling (colored by damage type; status effects with icons), every rank's values and what the next rank changes. They're generated from the sim's ability data, so they can't drift from the game.
+**Ability tooltips:** hovering an ability on the bar shows what it does, its numbers at the current rank with their AD/AP scaling (colored by damage type; status effects with icons), every rank's values and what the next rank changes. They're generated from the sim's ability data, so they can't drift from the game. It opens short: one sentence, the numbers, cooldown and range. Holding Shift shows every detail.
 
 **Cast modes** per key: Normal (press → show indicator → click), Quick cast (cast on press at the cursor), and Quick cast with indicator (cast on release). Ability **range indicators** use the true range and the true hitbox width.
 

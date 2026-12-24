@@ -1663,6 +1663,7 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
         w.write_u8(c);
     }
     w.write_u8(p.anvils);
+    w.write_u8(p.light);
     for n in [p.kills, p.deaths, p.assists, p.cs] {
         w.write(n as u64, 16);
     }
@@ -1769,8 +1770,12 @@ fn write_kit(w: &mut BitWriter, k: &Kit) {
     write_time0(w, k.flying_until);
     write_id0(w, k.ride);
     write_time0(w, k.ride_until);
+    w.write_bool(k.held);
     write_champion(w, k.stolen);
     write_time0(w, k.stolen_until);
+    w.write_bool(k.spent);
+    write_id0(w, k.robbed);
+    write_time0(w, k.robbed_until);
     w.write(k.rings as u64, 3);
     write_id0(w, k.rings_by);
     write_time0(w, k.rings_until);
@@ -1823,8 +1828,12 @@ fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
     k.flying_until = read_time0(r)?;
     k.ride = read_id0(r)?;
     k.ride_until = read_time0(r)?;
+    k.held = r.read_bool()?;
     k.stolen = read_champion(r)?;
     k.stolen_until = read_time0(r)?;
+    k.spent = r.read_bool()?;
+    k.robbed = read_id0(r)?;
+    k.robbed_until = read_time0(r)?;
     k.rings = r.read(3)? as u8;
     k.rings_by = read_id0(r)?;
     k.rings_until = read_time0(r)?;
@@ -2087,6 +2096,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
         *c = r.read_u8()?;
     }
     let anvils = r.read_u8()?;
+    let light = r.read_u8()?;
     let (kills, deaths, assists, cs) = (r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16);
     let (spell_f, camps) = (r.read(2)? as u8, r.read_u8()?);
     let (insight_until, cinder_until) = (read_time(r)?, read_time(r)?);
@@ -2133,6 +2143,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
         anvil,
         anvil_offer,
         anvils,
+        light,
         kills,
         deaths,
         assists,
@@ -3473,6 +3484,7 @@ mod tests {
                 anvil: [5, 0, 15, 0, 9, 0, 0, 0],
                 anvil_offer: [17, 21, 24],
                 anvils: 3,
+                light: 9,
                 kills: 12,
                 deaths: 3,
                 assists: 9,
@@ -3546,6 +3558,10 @@ mod tests {
                 ride_until: SimTime(76),
                 stolen: Some(ChampionId::ALL[4]),
                 stolen_until: SimTime(77),
+                held: true,
+                spent: true,
+                robbed: UnitId(13),
+                robbed_until: SimTime(81),
                 rings: 3,
                 rings_by: UnitId(10),
                 rings_until: SimTime(78),

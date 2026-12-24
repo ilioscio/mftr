@@ -1540,6 +1540,8 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Strings(s)) => ("area", s.radius, s.range),
+                Some(Effect::Throw(t)) => ("area", t.radius, t.range),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
@@ -2634,6 +2636,10 @@ impl MatchClient {
         d.set("stored", k.stored);
         let stolen = k.stolen.filter(|_| k.stolen_until > t).and_then(|c| c.ability(3));
         d.set("stolen", stolen.map_or("", |a| a.name));
+        let strings = (0..4u8)
+            .find(|i| champ.ability(*i).is_some_and(|a| matches!(a.effect, mftr_sim::ability::Effect::Strings(_))));
+        d.set("needs_puppets", strings.map_or(-1, |i| i as i64));
+        d.set("light", s.progress.light as i64);
         d.set("rings", if k.rings_until > t { k.rings as i64 } else { 0 });
     }
 }
@@ -2656,6 +2662,11 @@ fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Form(_) => "form",
         Effect::Effigy(_) => "effigy",
         Effect::Trade(_) => "trade",
+        Effect::Strings(_) => "strings",
+        Effect::Ride(_) => "ride",
+        Effect::Call(_) => "call",
+        Effect::Throw(_) => "throw",
+        Effect::Steal(_) => "steal",
         Effect::Release => "nova",
         Effect::Strike(_) => "strike",
         Effect::Raise(_) => "wall",

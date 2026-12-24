@@ -46,9 +46,15 @@ pub struct Kit {
     /// Riding inside this ally until then: untargetable, carried along.
     pub ride: UnitId,
     pub ride_until: SimTime,
-    /// Whose ultimate sits in R instead of the unit's own, until then.
+    /// Called, not gone in by itself: it can't act until it's let go (or stops).
+    pub held: bool,
+    /// Whose ultimate sits in R instead of the unit's own, until then; `spent` once it was cast.
     pub stolen: Option<ChampionId>,
     pub stolen_until: SimTime,
+    pub spent: bool,
+    /// Who was robbed last, and until when they can't be again.
+    pub robbed: UnitId,
+    pub robbed_until: SimTime,
     /// Rings left on this unit (`Passive::Resonance`), whose, until when.
     pub rings: u8,
     pub rings_by: UnitId,
@@ -83,8 +89,12 @@ impl Kit {
         flying_until: SimTime(0),
         ride: UnitId(0),
         ride_until: SimTime(0),
+        held: false,
         stolen: None,
         stolen_until: SimTime(0),
+        spent: false,
+        robbed: UnitId(0),
+        robbed_until: SimTime(0),
         rings: 0,
         rings_by: UnitId(0),
         rings_until: SimTime(0),
@@ -148,6 +158,15 @@ impl Kit {
         self.ride != UnitId(0) && self.ride_until > at
     }
 
+    pub fn end_ride(&mut self) {
+        (self.ride, self.ride_until, self.held) = (UnitId(0), SimTime(0), false);
+    }
+
+    /// A stolen ultimate waits in R: castable whatever R's own cooldown.
+    pub fn loaded(&self, at: SimTime) -> bool {
+        self.stolen.is_some() && !self.spent && self.stolen_until > at
+    }
+
     pub fn flying(&self, at: SimTime) -> bool {
         self.flying_until > at
     }
@@ -195,10 +214,14 @@ impl Kit {
             self.end_form();
         }
         if self.ride.0 != 0 && self.ride_until <= s1 {
-            (self.ride, self.ride_until) = (UnitId(0), SimTime(0));
+            self.end_ride();
         }
         if self.stolen.is_some() && self.stolen_until <= s1 {
-            (self.stolen, self.stolen_until) = (None, SimTime(0));
+            (self.stolen, self.stolen_until, self.spent) = (None, SimTime(0), false);
+            self.close_recast(3);
+        }
+        if self.robbed.0 != 0 && self.robbed_until <= s1 {
+            (self.robbed, self.robbed_until) = (UnitId(0), SimTime(0));
         }
         if self.rings > 0 && self.rings_until <= s1 {
             (self.rings, self.rings_by, self.rings_until) = (0, UnitId(0), SimTime(0));
@@ -259,6 +282,9 @@ impl Kit {
         h.write_u64(self.flying_until.0);
         h.write_u32(self.ride.0);
         h.write_u64(self.ride_until.0);
+        h.write_u8(self.held as u8 | (self.spent as u8) << 1);
+        h.write_u32(self.robbed.0);
+        h.write_u64(self.robbed_until.0);
         // By name: a custom champion's number differs from process to process.
         for b in self.stolen.map_or("", |c| c.def().name).bytes() {
             h.write_u8(b);

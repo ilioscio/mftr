@@ -665,7 +665,13 @@ fn rider(v: Value, at: &str) -> Result<Rider, DataError> {
         "Bank" => Rider::Bank,
         "Form" => Rider::Form(form(&mut f)?),
         "Refund" => Rider::Refund { slot: f.int("slot", 3)? as u8, duration: f.ms("ms")? },
-        other => return err(at, format!("`{other}`: expected Stealth, Haste, Mirror, Bank, Form or Refund")),
+        other => match crate::bonds::rider(other, &mut f)? {
+            Some(r) => r,
+            None => {
+                let more = crate::bonds::RIDERS.join(", ");
+                return err(at, format!("`{other}`: expected Stealth, Haste, Mirror, Bank, Form, Refund, {more}"));
+            }
+        },
     };
     f.done()?;
     Ok(out)
@@ -748,7 +754,7 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
             };
             Effect::Dash(d)
         }
-        "Blink" => Effect::Blink(Blink { range: f.f32("range")? }),
+        "Blink" => Effect::Blink(Blink { range: f.f32("range")?, left: crate::bonds::left(&mut f)? }),
         "Shield" => Effect::Shield(Shield { amount: f.f32("amount")?, duration: f.ms("duration_ms")? }),
         "Support" => Effect::Support(Support {
             range: f.f32_or("range", 0.0)?,
@@ -794,10 +800,11 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
         "Trade" => Effect::Trade(Trade { range: f.f32("range")? }),
         "Release" => Effect::Release,
         "Claim" => return err(at, "Claim is a utility spell, not a champion ability"),
-        other => match crate::shapes::effect(other, &mut f)? {
+        other => match crate::shapes::effect(other, &mut f)?.or(crate::bonds::effect(other, &mut f)?) {
             Some(e) => e,
             None => {
-                let kinds: Vec<&str> = EFFECT_KINDS.into_iter().chain(crate::shapes::EFFECTS).collect();
+                let kinds: Vec<&str> =
+                    EFFECT_KINDS.into_iter().chain(crate::shapes::EFFECTS).chain(crate::bonds::EFFECTS).collect();
                 return err(at, format!("`{other}`: expected one of {}", kinds.join(", ")));
             }
         },
@@ -1199,7 +1206,15 @@ pub(crate) fn write_effect(e: &Effect) -> String {
             l.yes("through", d.through).opt("skim", d.skim).yes("hop", d.hop);
             l.wrap("Dash")
         }
-        Effect::Blink(b) => Line::new().put("range", b.range).wrap("Blink"),
+        Effect::Blink(b) => {
+            let mut l = Line::new();
+            l.put("range", b.range);
+            crate::bonds::write_left(&mut l, &b.left);
+            l.wrap("Blink")
+        }
+        Effect::Strings(_) | Effect::Ride(_) | Effect::Call(_) | Effect::Throw(_) | Effect::Steal(_) => {
+            crate::bonds::write_effect(e).unwrap_or_default()
+        }
         Effect::Shield(s) => Line::new().put("amount", s.amount).put("duration_ms", ms_of(s.duration)).wrap("Shield"),
         Effect::Support(s) => Line::new()
             .opt("range", s.range)
@@ -1275,6 +1290,9 @@ fn write_rider(r: &Rider) -> Option<String> {
         Rider::Bank => "Bank".to_string(),
         Rider::Form(f) => write_form(&f),
         Rider::Refund { slot, duration } => Line::new().put("slot", slot).put("ms", ms_of(duration)).wrap("Refund"),
+        Rider::Wake { .. } | Rider::Doom { .. } | Rider::Soul { .. } | Rider::Mend { .. } => {
+            return crate::bonds::write_rider(r);
+        }
     })
 }
 

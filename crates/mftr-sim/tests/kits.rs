@@ -415,3 +415,144 @@ fn the_great_bell_rings_with_all_he_dealt() {
     };
     assert!(knell(true) > knell(false) + 5.0);
 }
+
+// --- Marrow (25 §3.8) ---------------------------------------------------------------------------
+
+impl Arena {
+    /// An enemy minion that falls dead at `at`.
+    fn fallen(&mut self, at: Vec2) {
+        let id = self.w.spawn_minion(mftr_sim::world::MinionKind::Caster, Team::Red, at, None);
+        self.w.unit_mut(id).unwrap().state.health = 0.5;
+        self.step(&[(ME, CommandKind::Attack(id))]);
+        for _ in 0..90 {
+            if !self.w.unit(id).is_some_and(|u| u.state.alive()) {
+                return;
+            }
+            self.step(&[]);
+        }
+        panic!("it wouldn't die");
+    }
+
+    /// `n` dead minions side by side at `at`, and no cooldown on anything.
+    fn graves(&mut self, at: Vec2, n: usize) {
+        for i in 0..n {
+            self.fallen(at + Vec2::new(0.0, 50.0 * i as f32));
+        }
+        self.step(&[(ME, CommandKind::Stop)]);
+    }
+}
+
+/// What dies near her leaves bones; Raise gets them up; they go for the enemy, and pulling three
+/// of them onto somebody roots them. One doesn't.
+#[test]
+fn marrows_dead_get_up_and_dance_on_her_strings() {
+    for n in [1usize, 3] {
+        let (mut a, me, foe) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 900.0);
+        let grave = Vec2::new(2420.0, 1950.0);
+        a.graves(grave, n);
+        assert_eq!(a.summons(SummonKind::Bones).len(), n);
+        a.cast(0, grave + Vec2::new(0.0, 50.0));
+        a.wait(1.4);
+        assert_eq!(a.summons(SummonKind::Bones).len(), 0, "they got up");
+        let puppets = a.summons(SummonKind::Puppet);
+        assert_eq!(puppets.len(), n);
+        for p in &puppets {
+            assert_eq!(a.w.unit(*p).unwrap().team, Team::Blue);
+        }
+        // On her own they walk at the enemy and hit it.
+        a.wait(2.0);
+        assert!(!a.damage_to(foe).is_empty(), "the puppets hit her enemy");
+        a.events.clear();
+        a.cast(1, a.pos(foe));
+        a.wait(1.2);
+        let strings = a.events.iter().find_map(|e| match e {
+            SimEvent::Damage { target, amount, origin: mftr_sim::world::DamageOrigin::Ability(1), .. }
+                if *target == foe =>
+            {
+                Some(*amount)
+            }
+            _ => None,
+        });
+        assert!(strings.is_some(), "they land together");
+        let st = &a.w.unit(foe).unwrap().state;
+        assert_eq!(st.rooted_until > a.now(), n >= 3, "{n} puppets");
+        for p in &puppets {
+            assert!(a.pos(*p).distance(a.pos(foe)) < 260.0, "they leapt there");
+        }
+        let _ = me;
+        // Eight seconds, and they fall apart.
+        a.wait(6.0);
+        assert_eq!(a.summons(SummonKind::Puppet).len(), 0);
+    }
+}
+
+/// Without puppets there's nothing to pull: no cast, no cooldown.
+#[test]
+fn strings_with_nobody_on_them_stay_in_her_hand() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 600.0);
+    a.cast(1, a.pos(foe));
+    a.wait(0.2);
+    assert_eq!(a.w.unit(me).unwrap().state.cooldowns[1], SimTime(0));
+}
+
+/// Enemy champions crush bones underfoot; her own side walks over them.
+#[test]
+fn walking_over_bones_breaks_them() {
+    let (mut a, me, _) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 900.0);
+    let grave = Vec2::new(2300.0, 2000.0);
+    a.graves(grave, 1);
+    a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(grave)))]);
+    a.wait(1.5);
+    assert!(a.pos(me).distance(grave) < 30.0);
+    assert_eq!(a.summons(SummonKind::Bones).len(), 1);
+    a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(Vec2::new(2000.0, 2000.0))))]);
+    a.wait(0.6);
+    a.step(&[(FOE, CommandKind::MoveTo(QPoint::from_vec2(grave)))]);
+    a.wait(2.0);
+    assert_eq!(a.summons(SummonKind::Bones).len(), 0);
+}
+
+/// The soul comes out beside her; hurting it hurts its owner; walking off tears it, and slows.
+#[test]
+fn a_soul_suffers_for_its_owner_until_its_torn() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 600.0);
+    a.cast(2, a.pos(foe));
+    a.wait(0.9);
+    let [soul] = a.summons(SummonKind::Soul)[..] else { panic!("one soul") };
+    assert!(a.pos(soul).distance(a.pos(me)) < 200.0, "set down beside her");
+    a.events.clear();
+    a.step(&[(ME, CommandKind::Attack(soul))]);
+    a.wait(1.0);
+    let (soul_took, owner_took) = (a.damage_to(soul), a.damage_to(foe));
+    assert!(!soul_took.is_empty());
+    // Two fifths of the blow itself, before armor (it's his own armor that takes it, once).
+    let ratio = owner_took[0] / soul_took[0];
+    assert!((0.2..=0.41).contains(&ratio), "{ratio}");
+    assert_eq!(a.w.unit(foe).unwrap().state.slow, 0);
+    a.step(&[(FOE, CommandKind::MoveTo(QPoint::from_vec2(Vec2::new(3400.0, 2000.0))))]);
+    a.wait(1.2);
+    assert_eq!(a.summons(SummonKind::Soul).len(), 0, "torn loose");
+    let st = &a.w.unit(foe).unwrap().state;
+    assert!(st.slow > 0 && st.slowed_until > a.now());
+}
+
+/// Whoever dies under the mark gets up on her side, looking like themselves, and falls again.
+#[test]
+fn curtain_call_raises_a_champion() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 500.0);
+    let _ = me;
+    a.cast(3, a.pos(foe));
+    a.wait(1.7);
+    assert!(a.w.unit(foe).unwrap().state.kit.doom_until > a.now());
+    a.w.unit_mut(foe).unwrap().state.health = 1.0;
+    a.step(&[(ME, CommandKind::Attack(foe))]);
+    a.wait(1.2);
+    assert!(!a.w.unit(foe).unwrap().state.alive());
+    let [risen] = a.summons(SummonKind::Risen)[..] else { panic!("one risen") };
+    let (r, f) = (a.w.unit(risen).unwrap(), a.w.unit(foe).unwrap());
+    assert_eq!((r.team, r.champion), (Team::Blue, Some(ChampionId::Rook)));
+    assert!((r.state.health / f.stats.max_health - 0.4).abs() < 0.02);
+    assert_eq!(a.summons(SummonKind::Bones).len(), 0, "it's using them");
+    a.wait(12.0);
+    assert_eq!(a.summons(SummonKind::Risen).len(), 0);
+}

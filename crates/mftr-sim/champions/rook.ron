@@ -46,7 +46,7 @@ Champion(
                 ],
             ),
             riders: [Refund(slot: 2, ms: 1000)],
-            blurb: "Three blows on one button: a sweep, a long reach, and an overhead that throws enemies up. Each one that hits a champion brings Follow the Weight back 1 s sooner.",
+            blurb: "Three blows on one button: a sweep, a long reach, and an overhead that throws enemies up.",
         ),
         (
             name: "Counter-Toll",
@@ -54,7 +54,7 @@ Champion(
             effect: Guard(duration_ms: 900, radius: 325, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Stun(ms: 1000)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1500),
-            blurb: "Holds the maul up. The next enemy ability that would touch you does nothing, and the bell answers, stunning everyone close by.",
+            blurb: "Stops the next enemy ability that would hit you, and stuns everyone close by.",
         ),
         (
             name: "Follow the Weight",
@@ -71,7 +71,7 @@ Champion(
             per_rank: (damage: 75, cooldown_ms: 12000),
             recast: (window_ms: 10000, gap_ms: 1500, steps: [Line(windup_ms: 500, speed: 1300, radius: 110, range: 900, damage: (kind: Physical, base: 100, ad_ratio: 0.5), cc: Slow(pct: 40, ms: 1500), flight: (pierce: true))]),
             riders: [Bank()],
-            blurb: "The maul grows: more reach, wider tolls, and a quarter of what you deal to champions rings on inside it. Again: Knell, a wave along the ground with all of it.",
+            blurb: "The maul grows, and stores part of the damage you deal. Again: let it all out in a wave.",
         ),
     ],
 )

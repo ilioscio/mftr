@@ -196,14 +196,17 @@ him while the Great Bell hums.
 
 - **Remains** (passive). An enemy that dies within 900 u of her leaves bones for 20 s, 6 at most.
   Enemy champions crush bones by walking over them.
-- **Q Raise.** Bone spikes break out of a patch of ground: damage, and all bones inside get up as
-  **puppets** that fight for 8 s.
-- **W Strings.** She pulls: every puppet leaps to the point. Three landing on one enemy root it.
+- **Q Raise.** Bone spikes break out of a patch of ground: damage, and all bones in it or up to 60 u
+  beside it get up as **puppets** that fight for 8 s. What the spikes kill gets up too.
+- **W Strings.** She pulls: every puppet within 1,000 u leaps to the point. They hit for more the
+  more of them there are, and three or more root whoever they land on for 1.25 s. The button is
+  dim while she has no puppets.
 - **E Pull the Soul.** A line that tears the soul out of the first champion it hits and drops it
   beside her for 4 s. 40% of what the soul suffers, its owner suffers. Walking 750 u away from it
   tears it: the owner is slowed.
-- **R Curtain Call.** A circle marks everyone in it for 6 s and raises every bone near it. A
-  champion who dies marked **rises as her puppet** for 12 s, with two fifths of their strength.
+- **R Curtain Call.** A circle marks everyone in it for 6 s, a skull on a string over each, and
+  raises every bone in it. A champion who dies marked **rises as her puppet** for 12 s, with two
+  fifths of their strength.
 
 *Decision:* spend the bones on the lane, or keep them for the fight. *Skill:* Strings from several
 sides at once. *Counterplay:* walk over the bones. Fight her where nothing has died. Stay by
@@ -316,7 +319,11 @@ when it's something. One bit on the wire when it's nothing.
 
 `Summon`: effigies, bones, puppets, the risen, souls and motes are ordinary units with an owner and
 an end, so targeting, sight, collision and snapshots need nothing new. Their damage is their
-owner's, without on-hit effects.
+owner's, without on-hit effects. Puppets fight whoever their owner fights, else what is nearest; turrets
+rank them like minions, and bones are nothing anyone can hit: a champion walks over them.
+
+What a kit does to other people is in `bonds.rs`: the strings, a soul and its tearing, the mark
+that raises the dead, riding in an ally, calling and throwing one, and a stolen ultimate.
 
 ### 4.7 Nobody is told (the honest double)
 

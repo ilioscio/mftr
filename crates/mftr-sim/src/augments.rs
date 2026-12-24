@@ -189,6 +189,8 @@ pub struct Growth {
     pub insight: bool,
     /// Tally stacks (an item's, 18 §5).
     pub tally: u8,
+    /// Ability power from motes of light (a champion's passive, 25).
+    pub light: u8,
 }
 
 impl Growth {
@@ -200,6 +202,7 @@ impl Growth {
         anvil: [0; 8],
         insight: false,
         tally: 0,
+        light: 0,
     };
 }
 
