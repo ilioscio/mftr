@@ -380,7 +380,7 @@ pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[boo
                 let of = |i: u32| -> Option<(V3, Bones)> {
                     let (at, j, w) =
                         (p.positions.get(i as usize)?, p.joints.get(i as usize)?, p.weights.get(i as usize)?);
-                    Some((*at, (0..4).filter(|&k| w[k] > 0.0).map(|k| (j[k] as u32, w[k])).collect()))
+                    Some((*at, (0..4).filter(|&k| w[k] > 0.0).map(|k| (j[k], w[k])).collect()))
                 };
                 if let [Some(a), Some(b), Some(c)] = t.map(of) {
                     tris.push([a.0, b.0, c.0]);
@@ -446,9 +446,9 @@ pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[boo
                 let (j, w) = (&mut p.joints[v], &mut p.weights[v]);
                 let mut mixed: Bones = there.iter().map(|&(j, x)| (j, x * k)).collect();
                 for i in 0..4 {
-                    match mixed.iter_mut().find(|(b, _)| *b == j[i] as u32) {
+                    match mixed.iter_mut().find(|(b, _)| *b == j[i]) {
                         Some((_, have)) => *have += w[i] * (1.0 - k),
-                        None => mixed.push((j[i] as u32, w[i] * (1.0 - k))),
+                        None => mixed.push((j[i], w[i] * (1.0 - k))),
                     }
                 }
                 // The four strongest.
