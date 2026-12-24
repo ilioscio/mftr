@@ -337,10 +337,10 @@ pub fn features(def: &ChampionDef) -> Features {
                 Rider::Haste { pct, duration } => f.mobility += secs(duration) * 3.5 * pct as f32 / cd,
                 Rider::Refund { duration, .. } => f.damage += secs(duration) * 4.0 / cd,
                 Rider::Form(g) => form(def, &mut f, &g, &st, ad, cd),
-                // Two puppets at a time, on somebody half the time.
+                // Two puppets when there are bones, on somebody a quarter of the time.
                 Rider::Wake { duration, share_pct } => {
                     let blow = 10.0 + 2.0 * LEVEL as f32 + ap * share_pct as f32 / 100.0;
-                    f.damage += blow * 0.8 * secs(duration) * 1.1 / cd;
+                    f.damage += blow * 0.8 * secs(duration) * 0.5 / cd;
                     f.protection += 90.0 / cd;
                 }
                 Rider::Doom { rise, share_pct, .. } => {
@@ -724,7 +724,8 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
     if reach >= 1300.0 {
         return Class::Artillery;
     }
-    if p.control / skills > 0.18 {
+    // Whoever raises the fallen stays where they fall.
+    if p.control / skills > 0.18 || matches!(def.passive, crate::items::Passive::Remains { .. }) {
         return Class::Battlemage;
     }
     // Hopping from unit to unit happens in the thick of it.

@@ -500,8 +500,9 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
     if cc.is_hard() && !dodgeable {
         c.fail("hard CC on an effect you can't dodge (D36)");
     }
-    let skillshot = matches!(effect, Effect::Line(_) | Effect::Beam(_) | Effect::Strike(_) | Effect::Raise(_))
-        || matches!(effect, Effect::Area(s) if s.range > 0.0);
+    let skillshot =
+        matches!(effect, Effect::Line(_) | Effect::Beam(_) | Effect::Strike(_) | Effect::Raise(_) | Effect::Strings(_))
+            || matches!(effect, Effect::Area(s) if s.range > 0.0);
     // With several effects the class is the hardest one's, and each is checked by its own CC.
     let several = a.effects().count() > 1;
     let hard = a.reaction == ReactionClass::HardCc;
@@ -521,6 +522,7 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
             // At the edge of its reach: an arm's length out (from behind it there's no time).
             Effect::Strike(s) => (s.reaction_time() + 0.35, s.reaction_needed()),
             Effect::Raise(r) => (secs(r.windup) + secs(r.delay), crate::ability::reaction_needed(r.radius)),
+            Effect::Strings(s) => (secs(s.delay), crate::ability::reaction_needed(s.radius)),
             _ if several => return,
             _ => {
                 c.fail("reaction: only skillshots and areas are dodge-intended");

@@ -355,6 +355,8 @@ pub(crate) fn throw(
 
 // --- Bones, puppets, souls, motes (server) ----------------------------------------------------
 
+/// Bones this far outside the circle still get up: nobody should have to aim at a bone's edge.
+const WAKE_BESIDE: f32 = 60.0;
 /// How near an enemy champion must come to crush bones, and an ally to take a mote.
 const CRUSH: f32 = 75.0;
 const TAKE: f32 = 105.0;
@@ -562,7 +564,7 @@ fn wake(units: &mut Vec<Unit>, next: &mut u32, blast: &Area, events: &mut Vec<Si
     let mut up = Vec::new();
     for u in units.iter_mut() {
         let bones = u.summon.is_some_and(|s| s.kind == SummonKind::Bones && s.owner == o.id) && u.state.alive();
-        if bones && room > 0 && u.state.pos.distance(blast.center) <= blast.radius + 30.0 {
+        if bones && room > 0 && u.state.pos.distance(blast.center) <= blast.radius + WAKE_BESIDE {
             room -= 1;
             up.push(u.state.pos);
             gone(u, blast.detonate_at, events);
