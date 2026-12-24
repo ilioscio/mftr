@@ -146,10 +146,8 @@ pub fn report(b: &Buf) -> Report {
             }
             // Against the median a third of an octave around it, its own lobe left out.
             let reach = (k / 8).max(7);
-            let mut near: Vec<f32> = (k.saturating_sub(reach)..(k + reach).min(N / 2))
-                .filter(|j| j.abs_diff(k) > 3)
-                .map(|j| f[j])
-                .collect();
+            let mut near: Vec<f32> =
+                (k.saturating_sub(reach)..(k + reach).min(N / 2)).filter(|j| j.abs_diff(k) > 3).map(|j| f[j]).collect();
             near.sort_by(f32::total_cmp);
             let median = near[near.len() / 2].max(1e-20);
             let peak: f32 = f[k - 2..=k + 2].iter().sum();
@@ -206,7 +204,13 @@ impl Report {
 
     pub fn line(&self) -> String {
         let w = self.whistle.map_or("-".into(), |w| {
-            format!("{:.0} Hz {:.0} ms {:.0} dB{}", w.hz, w.seconds * 1000.0, w.level, if self.whistles() { " !" } else { "" })
+            format!(
+                "{:.0} Hz {:.0} ms {:.0} dB{}",
+                w.hz,
+                w.seconds * 1000.0,
+                w.level,
+                if self.whistles() { " !" } else { "" }
+            )
         });
         format!(
             "{:5.2}s {:6.1} LUFS  crest {:4.1}  attack {:4.0} ms  centroid {:5.0}  flat {:.2}  tonal {:.2}  bands {:3.0} {:3.0} {:3.0} {:3.0} {:3.0}  whistle {w}{}",

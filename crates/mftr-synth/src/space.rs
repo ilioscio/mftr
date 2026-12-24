@@ -163,10 +163,7 @@ pub fn reflect(dry: &Buf, room: &Room) -> Result<Buf, String> {
             let low = damp.run(y);
             x[k] = low * *gl + (y - low) * *gh;
         }
-        let (a, b) = (
-            x[0] + x[2] - x[4] + x[6],
-            x[1] - x[3] + x[5] + x[7],
-        );
+        let (a, b) = (x[0] + x[2] - x[4] + x[6], x[1] - x[3] + x[5] + x[7]);
         out.l[i] += hl.run(tl.run(a)).high * 0.4 * p.late;
         out.r[i] += hr.run(tr.run(b)).high * 0.4 * p.late;
         // An 8-point Hadamard mix.

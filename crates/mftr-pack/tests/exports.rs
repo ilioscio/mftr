@@ -380,17 +380,32 @@ fn committed_sounds_decode_and_cover_the_kit() {
         lib.extend(sounds.into_iter().flat_map(|s| s.spec.events));
     }
     assert!(lib.iter().filter(|e| *e == "unit.foot").count() >= 2, "footstep variants");
-    for event in ["cc.hard", "unit.death", "unit.respawn", "structure.fall", "air.day", "weather.rain", "match.defeat"] {
+    for event in ["cc.hard", "unit.death", "unit.respawn", "structure.fall", "air.day", "weather.rain", "match.defeat"]
+    {
         assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
     }
-    for phase in mftr_pack::sfx::PHASES {
+    // Not `fire`: an animation passes that marker as something else already sounds.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
         assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
     }
     for ping in mftr_pack::sfx::PING_EVENTS {
         assert!(lib.contains(&format!("ping.{ping}")), "no sound for the ping {ping}");
     }
     let vesper = events("champions/old/vesper/export/vesper.glb");
-    for event in ["attack.cast", "attack.release", "attack.impact", "q.cast", "q.release", "q.impact", "w.cast", "w.rise", "e.start", "e.land", "r.cast", "r.start"] {
+    for event in [
+        "attack.cast",
+        "attack.release",
+        "attack.impact",
+        "q.cast",
+        "q.release",
+        "q.impact",
+        "w.cast",
+        "w.rise",
+        "e.start",
+        "e.land",
+        "r.cast",
+        "r.start",
+    ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
 }

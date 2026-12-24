@@ -460,7 +460,13 @@ fn read_effect(r: &mut R) -> Res<Effect> {
 
 fn read_sound(r: &mut R) -> Res<Sound> {
     Ok(Sound {
-        spec: SoundSpec { name: r.str()?, events: r.vec(|r| r.str())?, volume: r.f32()?, pitch: r.f32()?, looped: r.u8()? != 0 },
+        spec: SoundSpec {
+            name: r.str()?,
+            events: r.vec(|r| r.str())?,
+            volume: r.f32()?,
+            pitch: r.f32()?,
+            looped: r.u8()? != 0,
+        },
         rate: r.u32()?,
         channels: r.u8()?,
         pcm: Arc::new(r.vec(|r| {

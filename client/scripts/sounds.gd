@@ -139,10 +139,13 @@ func _others(remotes: Dictionary) -> void:
 		_units[id] = {"kind": u.kind, "minion_kind": u.minion_kind, "health": u.health, "max_health": u.max_health, "shield": u.shield,
 			"plates": u.plates, "recalling": u.recalling, "champion": u.champion, "ally": u.ally, "big": u.get("big", false),
 			"pos": pos if pos != null else (was.pos if was != null else Vector3.INF)}
-	for id in _units.keys():
-		if not remotes.has(id):
+	var gone := _units.keys().filter(func(id): return not remotes.has(id))
+	# Structures fall one at a time: when several go at once the match was reset.
+	var reset: bool = gone.filter(func(id): return _units[id].kind in ["turret", "gatehouse", "base"]).size() > 2
+	for id in gone:
+		if not reset:
 			_gone(_units[id])
-			_units.erase(id)
+		_units.erase(id)
 
 
 ## A unit we no longer see. Structures are always seen, so one that's gone fell; anything else

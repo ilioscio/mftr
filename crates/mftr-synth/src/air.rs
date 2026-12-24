@@ -109,8 +109,7 @@ pub fn whoosh(s: &Whoosh, rng: &mut Rng) -> Result<Buf, String> {
     })?;
     let n = samples(s.over);
     let base = e.hz * s.speed / s.size.max(0.05);
-    let (mut under, mut edge, mut edge2, mut hiss) =
-        (Svf::default(), Svf::default(), Svf::default(), Svf::default());
+    let (mut under, mut edge, mut edge2, mut hiss) = (Svf::default(), Svf::default(), Svf::default(), Svf::default());
     let (mut pink, mut roof) = (Pink::default(), Svf::default());
     let mut flap = Drift::new(if e.name == "cloth" { 34.0 } else { 55.0 }, rng.fork());
     let mut out = Buf::silent(n);
@@ -118,7 +117,11 @@ pub fn whoosh(s: &Whoosh, rng: &mut Rng) -> Result<Buf, String> {
     for i in 0..n {
         let u = i as f32 / n as f32;
         // Up to speed and away: quick in, quicker out for a peak past the middle.
-        let v = if u < peak { (u / peak * PI / 2.0).sin().powi(2) } else { ((1.0 - u) / (1.0 - peak) * PI / 2.0).sin().powi(2) };
+        let v = if u < peak {
+            (u / peak * PI / 2.0).sin().powi(2)
+        } else {
+            ((1.0 - u) / (1.0 - peak) * PI / 2.0).sin().powi(2)
+        };
         if i % 16 == 0 {
             // Doppler: falls as it passes.
             let hz = base * (0.35 + 0.65 * v) * if u > peak { 1.0 - 0.18 * (u - peak) / (1.0 - peak) } else { 1.0 };
@@ -166,7 +169,13 @@ pub fn boom(s: &Boom, rng: &mut Rng) -> Buf {
     let size = s.size.max(0.1);
     let len = (0.5 + 1.3 * size.sqrt() * (0.6 + 0.6 * s.rumble)).min(4.0);
     let n = samples(len);
-    let sub = thump(&Thump { from: 190.0 / size.sqrt(), to: 46.0 / size.powf(0.35), fall: 0.035 * size.sqrt(), t60: 0.42 * size.sqrt(), knock: 0.4 });
+    let sub = thump(&Thump {
+        from: 190.0 / size.sqrt(),
+        to: 46.0 / size.powf(0.35),
+        fall: 0.035 * size.sqrt(),
+        t60: 0.42 * size.sqrt(),
+        knock: 0.4,
+    });
     let side = |rng: &mut Rng, roll: Rng| -> Vec<f32> {
         let mut v = Vec::with_capacity(n);
         let (mut f, mut f2, mut low) = (Svf::default(), Svf::default(), Svf::at(150.0 / size.powf(0.3), 0.6));
@@ -177,7 +186,9 @@ pub fn boom(s: &Boom, rng: &mut Rng) -> Buf {
             let t = i as f32 / SR;
             if i % 16 == 0 {
                 let top = 1500.0 + 9000.0 * s.bright;
-                let hz = 170.0 / size.powf(0.4) + top * (-t / (0.035 * size.sqrt())).exp() + 700.0 * (-t / (0.16 * size)).exp();
+                let hz = 170.0 / size.powf(0.4)
+                    + top * (-t / (0.035 * size.sqrt())).exp()
+                    + 700.0 * (-t / (0.16 * size)).exp();
                 f.tune(hz, 0.6);
                 f2.tune(hz * 1.4, 0.6);
             }
@@ -264,7 +275,8 @@ pub fn fire(s: &Fire, len: f32, rng: &mut Rng) -> Buf {
         let mut lick = Drift::new(11.0 * s.flicker / size.sqrt(), flame.clone());
         let mut tongue = Drift::new(31.0 * s.flicker / size.sqrt(), rng.fork());
         let mut pink = Pink::default();
-        let (mut a, mut b, mut c) = (Svf::at(120.0 / size.sqrt(), 0.7), Svf::at(430.0 / size.sqrt(), 0.6), Svf::at(3400.0, 0.5));
+        let (mut a, mut b, mut c) =
+            (Svf::at(120.0 / size.sqrt(), 0.7), Svf::at(430.0 / size.sqrt(), 0.6), Svf::at(3400.0, 0.5));
         for _ in 0..n {
             let w = rng.bi();
             let p = pink.run(w) * 2.0;

@@ -381,7 +381,9 @@ fn main() {
                 "       mftr-tools botmatch [--horde|--mayhem|--hyper|--classic] [--champion-file FILE.champion.ron,...] [--team NAME,...] [--seed N] [--seeds N] [--minutes N] [--items] [--shuffle-builds] [--tier|--blue|--red recruit|veteran|elite|nightmare|legacy]"
             );
             eprintln!("       mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...");
-            eprintln!("       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE");
+            eprintln!(
+                "       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE"
+            );
             eprintln!("       mftr-tools map svg open|arena|bridge|crossroads");
             eprintln!("       mftr-tools release-key FILE");
             eprintln!("       mftr-tools release-manifest DIR");
@@ -402,7 +404,11 @@ fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             let mut roots: Vec<&str> = Vec::new();
             let mut rest = args[1..].iter();
             while let Some(a) = rest.next() {
-                if a == "--threads" { rest.next(); } else { roots.push(a) }
+                if a == "--threads" {
+                    rest.next();
+                } else {
+                    roots.push(a)
+                }
             }
             if roots.is_empty() {
                 roots.push("art");
@@ -416,7 +422,13 @@ fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
                 let b = mftr_tools::sfx::build(r, threads)?;
                 bytes += b.bytes;
                 flawed += b.notes.len();
-                println!("{}: {} sounds, {:.0} s, {:.0} KB", b.binding.display(), b.sounds, b.seconds, b.bytes as f32 / 1e3);
+                println!(
+                    "{}: {} sounds, {:.0} s, {:.0} KB",
+                    b.binding.display(),
+                    b.sounds,
+                    b.seconds,
+                    b.bytes as f32 / 1e3
+                );
                 b.notes.iter().for_each(|n| println!("  {n}"));
             }
             println!("{:.2} MB in all, {flawed} to look at", bytes as f32 / 1e6);

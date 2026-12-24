@@ -342,8 +342,17 @@ pub fn page(new: &Path, old: Option<&Path>) -> Result<String, String> {
 /// All but the pings play on the bus the others duck under (26 §7): about this much, dB.
 const DUCK: f32 = 5.0;
 /// Sounds a player must never miss, by event.
-const VITAL: &[&str] =
-    &["cc.hard", "turret.warn", "hit.own", "ping.danger", "ping.alert", "death.own", "kill.own", "level.up", "gold.gain"];
+const VITAL: &[&str] = &[
+    "cc.hard",
+    "turret.warn",
+    "hit.own",
+    "ping.danger",
+    "ping.alert",
+    "death.own",
+    "kill.own",
+    "level.up",
+    "gold.gain",
+];
 
 /// How much of each vital sound the loud ones cover when both play at their level in the game:
 /// the worst first, over the packs of these recipes. Each row is a vital sound, what covers it most, and the share covered.
@@ -358,7 +367,8 @@ pub fn masking(recipes: &[PathBuf]) -> Result<Vec<(String, String, f32)>, String
         for (s, ogg) in &p.sounds {
             let is_vital = s.events.iter().any(|e| VITAL.contains(&e.as_str()));
             let shared = p.id == "game" || p.id == "ambience";
-            let fight = !shared || s.events.iter().any(|e| ["*", "turret", "hit", "structure"].contains(&e.split('.').next().unwrap()));
+            let fight = !shared
+                || s.events.iter().any(|e| ["*", "turret", "hit", "structure"].contains(&e.split('.').next().unwrap()));
             if !is_vital && !fight {
                 continue;
             }
@@ -438,7 +448,10 @@ mod tests {
             for p in packs(&path.with_file_name("export")).unwrap() {
                 for (s, ogg) in &p.sounds {
                     let from = recipe.sounds.iter().find(|r| {
-                        s.name == r.name || s.name.rsplit_once('_').is_some_and(|(base, n)| base == r.name && n.parse::<u32>().is_ok())
+                        s.name == r.name
+                            || s.name
+                                .rsplit_once('_')
+                                .is_some_and(|(base, n)| base == r.name && n.parse::<u32>().is_ok())
                     });
                     let from = from.unwrap_or_else(|| panic!("{}/{} isn't in its recipe", p.id, s.name));
                     let m = measure::report(&decoded(ogg).unwrap());

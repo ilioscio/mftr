@@ -377,7 +377,7 @@ func _process(_delta: float) -> void:
 		return
 	var near := []
 	for l in _lamps:
-		var marker: Node3D = l[0]
+		var marker = l[0]   # untyped: a fallen structure's lamp may be freed
 		if not is_instance_valid(marker) or not marker.is_visible_in_tree():
 			continue
 		var at := marker.global_position
