@@ -137,7 +137,6 @@ fn main() {
                 trace: get("--trace").map(|p| p.parse().expect("--trace PLAYER")),
                 trace_falls: args.iter().any(|a| a == "--trace-falls"),
                 items: args.iter().any(|a| a == "--items"),
-                abilities: args.iter().any(|a| a == "--abilities"),
                 shuffle_builds: args.iter().any(|a| a == "--shuffle-builds"),
             };
             if !mftr_tools::botmatch::run(&cfg) {

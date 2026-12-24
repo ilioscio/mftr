@@ -87,7 +87,7 @@ pub fn reflex(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
                 let Some(m) = star else { continue };
                 let (at, dir) = (m.position_at(now), m.heading_at(now));
                 let across = Vec2::new(-dir.y, dir.x);
-                let meets = foes(c).filter(|e| e.kind == UnitKind::Champion).any(|e| {
+                let meets = foes(c).filter(|e| e.seeming() == UnitKind::Champion).any(|e| {
                     let d = (e.state.pos - at).dot(across).abs();
                     let p = aim::predict(e, now, d / m.speed_at(m.travelled_at(now)).max(1.0), a.p.lead);
                     let rel = p - at;
@@ -129,7 +129,7 @@ fn hide(c: &Ctx) -> Option<CommandKind> {
 
 /// In a fight with `t`: the terrain worth making first.
 pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
-    if t.kind != UnitKind::Champion {
+    if t.seeming() != UnitKind::Champion {
         return None;
     }
     let me = c.me;
@@ -265,5 +265,5 @@ pub fn escape(c: &Ctx, safe: Vec2, chaser: &Unit) -> Option<CommandKind> {
 /// Enemy champions in sight within `r` of us.
 fn champions<'a, 'w>(c: &'a Ctx<'a, 'w>, r: f32) -> impl Iterator<Item = &'w Unit> + 'a {
     let at = c.me.state.pos;
-    foes(c).filter(move |e| e.kind == UnitKind::Champion && e.state.pos.distance(at) <= r + e.gameplay_radius)
+    foes(c).filter(move |e| e.seeming() == UnitKind::Champion && e.state.pos.distance(at) <= r + e.gameplay_radius)
 }

@@ -168,14 +168,14 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
     for t in foes(c) {
         let d = me.state.pos.distance(t.state.pos);
         let reach = my_range + t.gameplay_radius;
-        let carry = t.kind == UnitKind::Champion && t.champion.is_some_and(|ch| Archetype::of(ch).back());
+        let carry = t.seeming() == UnitKind::Champion && t.champion.is_some_and(|ch| Archetype::of(ch).back());
         let dive = diver && carry && !crate::tier::off("dive");
         let limit =
             if chase { 1300.0 + 300.0 * c.persona.nerve + if dive { DIVE_REACH } else { 0.0 } } else { reach + 280.0 };
         if d > limit {
             continue;
         }
-        if t.kind == UnitKind::Champion && dive_unsafe(c, t) {
+        if t.seeming() == UnitKind::Champion && dive_unsafe(c, t) {
             continue;
         }
         let share = t.state.health / t.stats.max_health.max(1.0);
@@ -215,7 +215,7 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
         }
         score /= 1.0 + (d - reach).max(0.0) / if dive { 1500.0 } else { 500.0 };
         // Back-liners don't walk past the front line for a target behind it.
-        if back && t.kind == UnitKind::Champion {
+        if back && t.seeming() == UnitKind::Champion {
             let shielded = c.b.enemies.iter().any(|f| {
                 f.id != t.id
                     && f.state.pos.distance(me.state.pos) + 150.0 < d
@@ -225,7 +225,7 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
                 score *= 0.5;
             }
         }
-        if horde && t.kind != UnitKind::Champion {
+        if horde && t.seeming() != UnitKind::Champion {
             // The horde: siege minions outrange turrets, casters next; bosses take a while.
             let r = t.attack.map_or(0.0, |s| s.range);
             score *= match t.kind {
@@ -236,7 +236,7 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
             };
             score *= 0.6;
         }
-        if a.focus().is_some_and(|f| f == t.id) {
+        if a.focus().is_some_and(|f| f == mftr_sim::kit::worn_id(t)) {
             score *= 1.35;
         }
         if best.is_none_or(|(s, _)| score > s) {
@@ -284,7 +284,7 @@ pub fn needs_more(c: &Ctx, at: Vec2, share: f32) -> bool {
 /// A human teammate is finishing `t`: it's attacking it, in reach, and `t` is low.
 /// Bot allies leave the kill to them (17 §8: playing with humans).
 pub fn humans_kill(c: &Ctx, t: &Unit) -> bool {
-    if t.kind != UnitKind::Champion || t.state.health > t.stats.max_health * 0.25 {
+    if t.seeming() != UnitKind::Champion || t.state.health > t.stats.max_health * 0.25 {
         return false;
     }
     c.b.allies.iter().any(|ally| {
@@ -301,7 +301,7 @@ pub fn humans_kill(c: &Ctx, t: &Unit) -> bool {
 pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Option<(f32, CommandKind)> {
     let me = c.me;
     let now = c.now;
-    if a.p.strategy >= 1 && humans_kill(c, target) {
+    if a.p.strategy >= 1 && humans_kill(c, target) || crate::hooks::guarded(a, c, target) {
         return None;
     }
     let horde = c.b.world.rules().horde;
@@ -327,7 +327,14 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
             continue;
         }
         let rank = kit::rank(me, slot, true);
-        let ult = slot == 3;
+        // A form's bank goes out for a kill or at its end; until then it goes on ringing.
+        let bank = crate::hooks::bank(c, slot);
+        let ult = slot == 3 && bank.is_none();
+        if let Some(from) = crate::hooks::beat_wait(a, c, slot, target) {
+            a.wake_at(from);
+            continue;
+        }
+        let banked = bank.map_or(0.0, |b| b.0);
         let d = me.state.pos.distance(target.state.pos);
         let reach = kit::reach(&ab);
         // Lunges: to close the gap (when committed) or to finish.
@@ -357,14 +364,16 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         // Areas: wherever they catch the most.
         let value_of = |t: &Unit| -> f32 {
             let (kind, raw) = kit::raw_damage(&ab, me, rank);
-            let w = if t.kind == UnitKind::Champion {
+            let raw = raw + banked;
+            let w = if t.seeming() == UnitKind::Champion {
                 1.0
             } else if horde {
                 0.45
             } else {
                 0.08
             };
-            (kit::mitigated(kind, raw, t) + kit::cc_seconds(&ab) * dps * (t.kind == UnitKind::Champion) as u8 as f32)
+            (kit::mitigated(kind, raw, t)
+                + kit::cc_seconds(&ab) * dps * (t.seeming() == UnitKind::Champion) as u8 as f32)
                 * w
         };
         let (point, value, chance) = match ab.effect {
@@ -376,7 +385,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
                     let p = kit::hit_chance(&ab, me, t, now, false);
                     if p > 0.3 {
                         v += value_of(t) * p;
-                        hits_champion |= t.kind == UnitKind::Champion;
+                        hits_champion |= t.seeming() == UnitKind::Champion;
                     }
                 }
                 if !hits_champion && !horde {
@@ -439,8 +448,11 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         }
         // Ultimates: for a kill, a big chunk, or more than one champion.
         let (kind, raw) = kit::raw_damage(&ab, me, rank);
-        let on_target = kit::mitigated(kind, raw, target);
+        let on_target = kit::mitigated(kind, raw + banked, target);
         let kills = on_target * chance.max(0.6) + kit::attack_damage(me, target) >= target.state.health;
+        if bank.is_some_and(|(_, last)| !last) && !kills {
+            continue;
+        }
         if ult && !horde && !kills && value < target.stats.max_health * 0.3 && value < on_target * 1.8 {
             continue;
         }
@@ -528,20 +540,21 @@ pub fn fight(a: &mut Agent, c: &Ctx, chase: bool, prefer: Option<UnitId>) -> Opt
     let target = prefer
         .and_then(|id| c.b.unit(id))
         .filter(|t| t.targetable() && foes(c).any(|f| f.id == t.id))
-        .filter(|t| t.kind != UnitKind::Champion || !dive_unsafe(c, t))
+        .filter(|t| t.seeming() != UnitKind::Champion || !dive_unsafe(c, t))
         .or_else(|| pick_target(a, c, chase))?;
-    a.set_focus(target.id, c.now);
+    a.set_focus(mftr_sim::kit::worn_id(target), c.now);
     // Under its turret and still worth it: the dive is decided, its shots counted in.
     let dive = c.dive
-        || (target.kind == UnitKind::Champion && c.b.enemy_turrets_covering(target.state.pos, 120.0).next().is_some());
+        || (target.seeming() == UnitKind::Champion
+            && c.b.enemy_turrets_covering(target.state.pos, 120.0).next().is_some());
     let c = &Ctx { dive, ..*c };
-    if let Some(cmd) = crate::ground::fight(a, c, target) {
+    if let Some(cmd) = crate::hooks::fight(a, c, target).or_else(|| crate::ground::fight(a, c, target)) {
         return Some(cmd);
     }
     if let Some(cmd) = cast_best(a, c, target, true) {
         return Some(cmd);
     }
-    if target.kind == UnitKind::Champion
+    if target.seeming() == UnitKind::Champion
         && let Some(cmd) = close_in(a, c, target)
     {
         return Some(cmd);
@@ -668,7 +681,8 @@ pub fn actives(c: &Ctx, local: f32) -> Option<CommandKind> {
     let share = st.health / max;
     let hit = c.memory.damage_on(me.id, 2.0, now) / max;
     let (nerve, greed) = (c.persona.nerve, c.persona.greed);
-    let champs = |r: f32| foes(c).filter(move |e| e.kind == UnitKind::Champion && e.state.pos.distance(st.pos) <= r);
+    let champs =
+        |r: f32| foes(c).filter(move |e| e.seeming() == UnitKind::Champion && e.state.pos.distance(st.pos) <= r);
     let any_near = |r: f32| {
         foes(c)
             .chain(c.b.enemy_minions.iter().copied())

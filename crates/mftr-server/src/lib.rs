@@ -1894,12 +1894,10 @@ pub struct ItemLog {
     pub damage: Vec<(u8, f32)>,
     /// Q W E R cast (a cast started), for how bots use each move (CR7's leagues).
     pub casts: [u32; 4],
-    /// Of those, second presses (`ability::variant` 1 and 2).
-    pub recasts: [u32; 4],
-    /// Damage to enemy champions by Q W E R, by basic attacks and by the passive.
-    pub ability_damage: [f32; 4],
-    pub attack_damage: f32,
-    pub passive_damage: f32,
+    /// Of those, the first and second recasts, and recasts on the beat (25 §3).
+    pub recasts: [[u32; 3]; 4],
+    /// Damage to enemy champions by Q W E R, by attacks and by the rest (doubles' included).
+    pub dealt: [f32; 6],
     /// Basic attacks that hit an enemy champion, and how many crit.
     pub attacks: u32,
     pub crits: u32,
@@ -2060,7 +2058,30 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
             {
                 let i = log_of(&mut logs, *unit);
                 logs[i].1.casts[*slot as usize] += 1;
-                logs[i].1.recasts[*slot as usize] += matches!(variant, 1 | 2) as u32;
+                let stage = mftr_sim::ability::variant::effect(*variant);
+                let r = &mut logs[i].1.recasts[*slot as usize];
+                if (1..=2).contains(&stage) {
+                    r[stage as usize - 1] += 1;
+                }
+                r[2] += (*variant & mftr_sim::ability::variant::ON_BEAT != 0) as u32;
+            }
+            if let SimEvent::Damage { source, target, amount, absorbed, origin, .. } = e
+                && let units = core.game.world.units()
+                && let source = mftr_sim::kit::credit(units, *source)
+                && let (Some(s), Some(t)) = (core.game.world.unit(source), core.game.world.unit(*target))
+                && s.kind == UnitKind::Champion
+                && t.kind == UnitKind::Champion
+                && s.team != t.team
+            {
+                let i = log_of(&mut logs, source);
+                let part = match origin {
+                    mftr_sim::world::DamageOrigin::Ability(slot) => (*slot as usize).min(5),
+                    mftr_sim::world::DamageOrigin::Attack => 4,
+                    _ => 5,
+                };
+                logs[i].1.dealt
+                    [if part == 4 && !matches!(origin, mftr_sim::world::DamageOrigin::Attack) { 5 } else { part }] +=
+                    amount + absorbed;
             }
             if let SimEvent::Damage { source, target, amount, absorbed, origin, crit, .. } = e
                 && let (Some(s), Some(t)) = (core.game.world.unit(*source), core.game.world.unit(*target))
@@ -2075,12 +2096,7 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
                     mftr_sim::world::DamageOrigin::Item(item) if *item != mftr_sim::items::INNATE => {
                         bump(&mut log.damage, *item, amount + absorbed)
                     }
-                    mftr_sim::world::DamageOrigin::Ability(slot @ 0..4) => {
-                        log.ability_damage[*slot as usize] += amount + absorbed
-                    }
-                    mftr_sim::world::DamageOrigin::Passive => log.passive_damage += amount + absorbed,
                     mftr_sim::world::DamageOrigin::Attack => {
-                        log.attack_damage += amount + absorbed;
                         log.attacks += 1;
                         log.crits += *crit as u32;
                     }
