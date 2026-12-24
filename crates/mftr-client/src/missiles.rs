@@ -53,6 +53,10 @@ pub struct Tracked {
     pub near_miss: bool,
     pub counted: bool,
     pub dodged_by_bot: bool,
+    /// Whose volley it is. The server doesn't say which cast an enemy's missile is from (a
+    /// double's have none), so it's told by what anyone can see: fired by the same caster at the
+    /// same instant, or sent on from such a one.
+    volley: (UnitId, SimTime, u8, u8, bool),
     /// The wall it meets and how it goes on from there, worked out here so that it never flies
     /// through one while the server's word is on its way.
     pub turn: Turn,
@@ -178,9 +182,11 @@ impl MissileBook {
             self.stats.enemy_missiles += 1;
             Side::Enemy
         };
+        let volley = self.volley_of(&m);
         self.tracked.insert(
             m.id,
             Tracked {
+                volley,
                 m,
                 side,
                 end: None,
@@ -192,6 +198,21 @@ impl MissileBook {
                 turn: wall_turn(&m, map),
             },
         );
+    }
+
+    fn volley_of(&self, m: &Missile) -> (UnitId, SimTime, u8, u8, bool) {
+        let echo = m.shot >= mftr_sim::augments::ECHO_SHOT;
+        let same = |o: &Tracked| {
+            (o.m.owner, o.m.slot, o.m.item, o.volley.4, o.m.leg + 1) == (m.owner, m.slot, m.item, echo, m.leg)
+        };
+        // A later leg starts where the one before it was.
+        let from = self
+            .tracked
+            .values()
+            .filter(|o| m.leg > 0 && same(o) && o.m.spawn_at <= m.spawn_at)
+            .map(|o| (o.m.position_at(m.spawn_at).distance(m.origin), o.volley))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        from.filter(|(d, _)| *d < 200.0).map_or((m.owner, m.spawn_at, m.slot, m.item, echo), |(_, v)| v)
     }
 
     pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>) {
@@ -252,12 +273,12 @@ impl MissileBook {
         last: Tick,
         interceptions: &BTreeMap<u32, SimTime>,
     ) -> BTreeMap<u32, SimTime> {
-        let mut first: BTreeMap<(UnitId, u32, bool, u8), (Tick, u32, SimTime)> = BTreeMap::new();
+        let mut first: BTreeMap<_, (Tick, u32, SimTime)> = BTreeMap::new();
         for (id, t) in self.tracked.iter().filter(|(_, t)| t.side == Side::Enemy) {
             if let Some((k, at)) = Self::predicted_self_hit_in(&t.m, own_radius, history, last, 0.0)
                 && interceptions.get(id).is_none_or(|i| *i >= at)
             {
-                let e = first.entry(t.m.volley()).or_insert((k, *id, at));
+                let e = first.entry((t.volley, t.m.pass)).or_insert((k, *id, at));
                 if (k, *id) < (e.0, e.1) {
                     *e = (k, *id, at);
                 }
@@ -523,7 +544,7 @@ mod tests {
             pass: 0,
         };
         let mut book = MissileBook::default();
-        for (id, shot, tick) in [(10, 0, 1), (11, 1, 2), (12, mftr_sim::augments::ECHO_SHOT, 3)] {
+        for (id, shot, tick) in [(10, 0, 1), (11, 1, 1), (12, mftr_sim::augments::ECHO_SHOT, 3)] {
             book.on_spawn(missile(id, shot, tick), me, Team::Blue, 0.0, &mftr_sim::map::MapId::Open.shared());
         }
         let standing = UnitState::new(Vec2::new(600.0, 0.0), 325.0);
@@ -534,5 +555,21 @@ mod tests {
         let icpt = BTreeMap::from([(10, SimTime(SUBTICKS as u64))]);
         let hits = book.self_hits(65.0, &history, Tick(60), &icpt);
         assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![11, 12]);
+
+        // The server doesn't number an enemy's casts. The next cast is still its own volley, and
+        // what a shot sends on from where it hit us stays part of the first.
+        let mut book = MissileBook::default();
+        let map = mftr_sim::map::MapId::Open.shared();
+        let half = |id: u32, y: f32| Missile {
+            leg: 1,
+            origin: Vec2::new(500.0, 0.0),
+            dir: Vec2::new(0.0, y),
+            ..missile(id, 0, 11)
+        };
+        for m in [missile(20, 0, 1), half(21, 1.0), half(22, -1.0), missile(23, 0, 20)] {
+            book.on_spawn(Missile { cast_seq: 0, ..m }, me, Team::Blue, 0.0, &map);
+        }
+        let hits = book.self_hits(65.0, &history, Tick(60), &BTreeMap::new());
+        assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![20, 23]);
     }
 }

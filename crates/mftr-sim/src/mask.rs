@@ -139,6 +139,8 @@ impl Masks {
                 SimEvent::Died { unit: id(unit), killer, at, respawn_at }
             }
             SimEvent::CastStarted { unit, slot, at, dir, point, fire_at, seq, variant } => {
+                // A double's casts have no command behind them: its enemies aren't told of one.
+                let seq = if foe(unit) { 0 } else { seq };
                 SimEvent::CastStarted { unit: id(unit), slot, at, dir, point, fire_at, seq, variant }
             }
             SimEvent::Blocked { unit, at } => SimEvent::Blocked { unit: id(unit), at },
@@ -170,6 +172,7 @@ impl Masks {
             SimEvent::Shielded { unit, amount, at, until } => SimEvent::Shielded { unit: id(unit), amount, at, until },
             SimEvent::Healed { unit, amount, at } => SimEvent::Healed { unit: id(unit), amount, at },
             SimEvent::ItemUsed { unit, item, at, point, seq } => {
+                let seq = if foe(unit) { 0 } else { seq };
                 SimEvent::ItemUsed { unit: id(unit), item, at, point, seq }
             }
             SimEvent::Veiled { unit, team: t, center, radius, from, until } => {

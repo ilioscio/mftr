@@ -3372,6 +3372,10 @@ mod tests {
                     assert_eq!((told(u), numbers(u)), (told(&shades[0]), numbers(&shades[0])), "tick {i}");
                 }
                 assert!(!s.events.iter().any(|(_, e)| matches!(e, SimEvent::Traded { .. })));
+                // Only he has commands behind his casts, so nobody is told of one.
+                let numbered =
+                    |e: &SimEvent| matches!(e, SimEvent::CastStarted { unit, seq, .. } if *unit != rook && *seq != 0);
+                assert!(i <= 11 || !s.events.iter().any(|(_, e)| numbered(e)), "tick {i}");
                 // While he can't be seen, nothing stands where he is.
                 let real = core.game.world.unit(shade).unwrap();
                 if real.state.kit.stealth_until > SimTime::end_of(s.tick) && i > 30 {
