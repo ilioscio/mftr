@@ -72,6 +72,45 @@ impl DodgeBot {
     }
 }
 
+/// Presses everything a kit has (25), every stage of it, at the nearest enemy or past them, and
+/// keeps close: what prediction has to keep up with.
+pub struct KitBot {
+    rng: mftr_sim::rng::Pcg32,
+    next: f64,
+}
+
+impl KitBot {
+    pub fn new(seed: u64) -> Self {
+        Self { rng: mftr_sim::rng::Pcg32::new(seed, 0x6b69_7473), next: 0.5 }
+    }
+
+    pub fn act(&mut self, session: &mut ClientSession, now: f64, elapsed: f64) -> bool {
+        use mftr_sim::Vec2;
+        let (Some(st), Some(own)) = (session.own_state_now(), session.own_render_position(now)) else { return false };
+        if elapsed < self.next || !st.alive() {
+            return false;
+        }
+        self.next = elapsed + self.rng.range_f32(0.1, 0.5) as f64;
+        for slot in 0..4 {
+            session.level_up(slot, now);
+        }
+        let team = session.team();
+        let foe = session
+            .remote_render_units(now)
+            .into_iter()
+            .filter(|r| r.team != team && r.kind == mftr_sim::UnitKind::Champion)
+            .map(|r| (r.id, r.pos))
+            .min_by(|a, b| a.1.distance(own).total_cmp(&b.1.distance(own)));
+        let around = Vec2::new(self.rng.range_f32(-350.0, 350.0), self.rng.range_f32(-350.0, 350.0));
+        let at = foe.map_or(Vec2::new(2000.0, 1500.0), |f| f.1) + around;
+        match (self.rng.next_u32() % 8, foe) {
+            (slot @ 0..=3, _) => session.cast(slot as u8, at, now).is_some(),
+            (4, Some((id, _))) => session.attack(id, now).is_some(),
+            _ => session.move_to(at, now).is_some(),
+        }
+    }
+}
+
 /// Tracks visible jumps in a rendered position: movement beyond what speed allows in one frame.
 /// Also integrates the visible correction offset over time (03 §1 "mean visible position
 /// correction during normal play").

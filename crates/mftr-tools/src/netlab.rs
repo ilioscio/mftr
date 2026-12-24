@@ -1,7 +1,7 @@
 //! Headless Netcode Lab (03 §14): one server and N scripted clients over link-conditioned
 //! links, in deterministic virtual time. Same seed → same result, so it's usable in CI.
 
-use crate::report::{ClickBot, DodgeBot, DuelBot, JumpMeter, Summary};
+use crate::report::{ClickBot, DodgeBot, DuelBot, JumpMeter, KitBot, Summary};
 use mftr_client::{ClientSession, Phase};
 use mftr_net::conditioner::{LinkProfile, SimLink};
 use mftr_net::msg::{ServerMessage, decode_server};
@@ -29,6 +29,8 @@ pub struct LabConfig {
     /// Stress tests: every champion holds these augments (granted on the server, so the
     /// recording no longer re-simulates).
     pub augments: Option<[u8; mftr_sim::augments::SLOTS]>,
+    /// The clients' champions in turn, each played by a `KitBot` (empty: the scenario's own).
+    pub champions: &'static [mftr_sim::ChampionId],
     /// A custom map's text for the server to host (12 §4): clients download it.
     pub map: Option<std::sync::Arc<str>>,
 }
@@ -37,6 +39,7 @@ enum Bot {
     Click(ClickBot),
     Dodge(DodgeBot),
     Duel(DuelBot),
+    Kit(KitBot),
 }
 
 struct LabClient {
@@ -90,11 +93,15 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                     let mut s = ClientSession::new();
                     s.set_collision_proxies(cfg.proxies);
                     s.set_margin_override(cfg.margin_override);
+                    if !cfg.champions.is_empty() {
+                        s.set_champion_request(Some(cfg.champions[i % cfg.champions.len()]));
+                    }
                     s
                 },
                 up: SimLink::new(cfg.profile, s * 2 + 1),
                 down: SimLink::new(cfg.profile, s * 2 + 2),
                 bot: match cfg.scenario {
+                    _ if !cfg.champions.is_empty() => Bot::Kit(KitBot::new(s)),
                     Scenario::DodgeRig => Bot::Dodge(DodgeBot::new(s, cfg.reaction)),
                     Scenario::Duel | Scenario::Aram | Scenario::Mayhem | Scenario::Hyper | Scenario::Classic => {
                         Bot::Duel(DuelBot::new(s, cfg.reaction))
@@ -159,7 +166,9 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                 // visible to its team.
                 let set = allowed[(team == Team::Red) as usize].get_or_insert_with(|| server.visible_to(team));
                 let known = server.last_sent(*to);
-                fog_violations += known.iter().filter(|id| !set.contains(id)).count() as u64;
+                // (Behind a double's name stands another, 25 §4.7.)
+                let masks = mftr_sim::mask::Masks::of(server.world().units());
+                fog_violations += known.iter().filter(|id| !set.contains(&masks.real(team, **id))).count() as u64;
                 fog_hidden += (server.world().units().len() - 1).saturating_sub(known.len()) as u64;
             }
             for (to, bytes) in packets {
@@ -199,6 +208,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                         Bot::Click(b) => b.act(&mut c.session, local, t),
                         Bot::Dodge(b) => b.act(&mut c.session, local, t),
                         Bot::Duel(b) => b.act(&mut c.session, local, t),
+                        Bot::Kit(b) => b.act(&mut c.session, local, t),
                     };
                     if c.session.should_send(local) {
                         let p = c.session.input_packet(local);
@@ -243,6 +253,7 @@ mod tests {
 
     fn lab_in(profile: LinkProfile, seconds: f64, scenario: Scenario, proxies: bool) -> LabResult {
         run(&LabConfig {
+            champions: &[],
             profile,
             clients: 6,
             seconds,
@@ -266,6 +277,7 @@ mod tests {
     fn perfect_link_predicts_exactly_or_nearly_when_alone() {
         let solo_perfect = |scenario| {
             run(&LabConfig {
+                champions: &[],
                 profile: LinkProfile::PERFECT,
                 clients: 1,
                 seconds: 60.0,
@@ -315,6 +327,7 @@ mod tests {
 
     fn solo(scenario: Scenario, proxies: bool) -> LabResult {
         run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 1,
             seconds: 900.0,
@@ -346,6 +359,7 @@ mod tests {
 
     fn dodge_rig(profile: LinkProfile, reaction: f64, margin_override: Option<f64>) -> Summary {
         run(&LabConfig {
+            champions: &[],
             profile,
             clients: 6,
             seconds: 600.0,
@@ -381,6 +395,7 @@ mod tests {
     #[test]
     fn fog_audit_never_leaks_hidden_units() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::TYPICAL,
             clients: 10,
             seconds: 300.0,
@@ -413,6 +428,7 @@ mod tests {
     #[test]
     fn duel_is_playable_end_to_end() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 2,
             seconds: 300.0,
@@ -438,11 +454,49 @@ mod tests {
         assert!((s.dodge.phantom_hits as f64) <= 0.03 * s.dodge.near_misses as f64, "{}", s.dodge_row());
     }
 
+    /// Today's kits (25) at 80 ms: hammering on every ability, recasts, trades, forms and all,
+    /// prediction stays within the same limits as walking about.
+    #[test]
+    fn todays_kits_are_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        const PAIRS: [[C; 2]; 5] = [
+            [C::Shade, C::Rook],
+            [C::Marrow, C::Ember],
+            [C::Lumen, C::Wren],
+            [C::Vesper, C::Quill],
+            [C::Bastion, C::Cairn],
+        ];
+        for champions in &PAIRS {
+            let r = run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 2,
+                seconds: 180.0,
+                seed: 9,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Duel,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            });
+            let s = &r.summary;
+            println!("{champions:?}\n{}", s.row());
+            assert_eq!(s.hard_resets, 0, "{}", s.row());
+            assert!(s.visible_mean < 1.0, "{}", s.row());
+            assert!(s.corr_per_min_over_15 < 12.0, "{}", s.row());
+            assert_eq!(r.fog_violations, 0);
+        }
+    }
+
     /// M3 slice 1: ARAM: Mayhem over a lossy link. Every client drafts augments with predicted
     /// picks, prediction stays stable, and the server's recording re-simulates exactly.
     #[test]
     fn mayhem_drafts_are_predicted_and_replayed() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 4,
             seconds: 90.0,
@@ -483,6 +537,7 @@ mod tests {
     #[test]
     fn hyper_multishot_stress_stays_within_budgets() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 10,
             seconds: 60.0,
@@ -517,6 +572,7 @@ mod tests {
     fn a_custom_map_downloads_and_plays() {
         let text = mftr_sim::map::CROSSROADS_SPEC.replace("name Crossroads", "name Downloaded");
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 4,
             seconds: 20.0,
@@ -543,6 +599,7 @@ mod tests {
     #[test]
     fn aram_bridge_runs_cleanly() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 6,
             seconds: 240.0,
