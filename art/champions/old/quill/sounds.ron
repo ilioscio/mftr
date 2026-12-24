@@ -1,55 +1,129 @@
-// Quill's sounds (A11): starlight and static. Bright arcane zaps for her bolts, Arc Shot's
-// rising whistle and starburst, Static Field's crackle and hum, a quick hop for Recoil, and
-// Starfall Lance's long gathering hum and searing release. Footsteps, death and respawn come from
-// the library. A recipe for `mftr-tools sfx build`.
+// Quill's sounds (docs 25 §3.4, 26 §5): glass, brass rings, the thin air high up, a deep recoil.
+// Register: high and clear above, a body below. Motif: a brass click, then something small thrown
+// very far. No held notes: her beam is torn air, never a tone.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "quill",
     sounds: [
-        (name: "zap", events: ["attack.release"], volume: 0.4, pitch: 0.08, layers: [
-            (wave: "square", freq: (1600.0, 800.0), env: (0.0, 0.01, 0.1), gain: 0.3, duty: 0.25, lowpass: (6000.0, 2000.0)),
-            (wave: "sine", freq: (2400.0, 1200.0), env: (0.0, 0.01, 0.08), gain: 0.25),
+        (name: "clicks", events: ["attack.cast"], level: -37, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "iron", size: 0.6, hard: 0.8, ring: 0.18)),
+            (at: 0.05, gain: -3, strike: (of: "iron", size: 0.8, hard: 0.7, ring: 0.18)),
         ]),
-        (name: "zap_hit", events: ["attack.impact"], volume: 0.4, pitch: 0.06, layers: [
-            (wave: "noise", freq: (9000.0, 3000.0), env: (0.0, 0.0, 0.07), gain: 0.6, highpass: 2000.0),
-            (wave: "sine", freq: (900.0, 400.0), env: (0.0, 0.01, 0.1), gain: 0.4),
+        (name: "sting", events: ["attack.release"], level: -28, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "iron", size: 0.7, hard: 0.9, ring: 0.14)),
+            (gain: 1, whoosh: (of: "arrow", over: 0.13, peak: 0.12, speed: 1.6, size: 0.7)),
+            (gain: -1, env: (0.001, 0.008, 0.07), noise: (band: [(0, 4200), (0.07, 1500)], q: 0.6, color: "pink")),
+            (gain: -2, thump: (from: 170, to: 80, fall: 0.02, t60: 0.08)),
         ]),
-        (name: "arc_whistle", events: ["q.release"], volume: 0.45, layers: [
-            (wave: "sine", freq: (800.0, 1600.0), env: (0.02, 0.15, 0.2), gain: 0.4, vibrato: (0.3, 9.0)),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.02, 0.1, 0.2), gain: 0.2, highpass: 3000.0),
+        (name: "sting_hits", events: ["attack.impact"], level: -26, pitch: 0.07, takes: 3, layers: [
+            (strike: (of: "glass", size: 1.6, hard: 0.9, ring: 0.1, rough: 0.8)),
+            (gain: 1, strike: (of: "flesh", size: 0.8, hard: 0.7)),
+            (at: 0.01, gain: -3, grains: (of: "ice", count: 9, size: (0.3, 0.8), over: 0.08, ring: 0.3)),
         ]),
-        (name: "starburst", events: ["q.detonate"], volume: 0.7, crush: (bits: 9, hold: 1), echo: (delay: 0.08, feedback: 0.3), layers: [
-            (wave: "noise", freq: (9000.0, 1200.0), env: (0.0, 0.03, 0.4), gain: 0.7, lowpass: (9000.0, 1500.0)),
-            (wave: "sine", freq: (1320.0, 660.0), env: (0.0, 0.02, 0.3), gain: 0.4),
-            (wave: "sine", freq: (130.0, 50.0), env: (0.0, 0.02, 0.25), gain: 0.7, punch: 0.6),
+
+        // Q: a glass dart; the split is one crack into two that part left and right.
+        (name: "rings_turn", events: ["q.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (scrape: (of: "iron", size: 1.0, rate: [(0, 24), (0.22, 90)], over: 0.22, rough: 0.5, ring: 0.2)),
+            (at: 0.2, gain: 0, strike: (of: "iron", size: 0.8, hard: 0.9, ring: 0.2)),
+            (gain: -6, env: (0.18, 0.02, 0.04), noise: (band: [(0, 900), (0.22, 2600)], q: 0.9, color: "pink")),
         ]),
-        (name: "static", events: ["w.detonate"], volume: 0.55, layers: [
-            (wave: "noise", freq: (3000.0, 1500.0), env: (0.0, 0.3, 0.3), gain: 0.5, highpass: 2500.0),
-            (wave: "square", freq: (110.0, 110.0), env: (0.02, 0.3, 0.3), gain: 0.2, duty: 0.3, vibrato: (0.2, 30.0), lowpass: (900.0, 900.0)),
-            (wave: "noise", freq: (500.0, 300.0), env: (0.0, 0.3, 0.3), gain: 0.25, highpass: 3500.0),
+        (name: "dart", events: ["q.release"], level: -23, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "glass", size: 2.0, hard: 1.0, ring: 0.08, rough: 0.7)),
+            (gain: 1, thump: (from: 200, to: 62, fall: 0.03, t60: 0.2)),
+            (gain: 1, whoosh: (of: "arrow", over: 0.32, peak: 0.1, speed: 1.6)),
+            (gain: -2, env: (0.001, 0.02, 0.26), noise: (band: [(0, 5200), (0.25, 1400)], q: 0.6, color: "pink")),
         ]),
-        (name: "recoil", events: ["e.start"], volume: 0.35, pitch: 0.06, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.02, 0.04, 0.14), gain: 0.8, lowpass: (900.0, 2800.0), highpass: 200.0),
+        (name: "splits", events: ["q.split"], level: -22, pitch: 0.05, takes: 2, stereo: true, layers: [
+            (strike: (of: "ice", size: 1.8, hard: 1.0, ring: 0.25, rough: 0.7)),
+            (at: 0.01, pan: -0.8, gain: 0, whoosh: (of: "arrow", over: 0.26, peak: 0.15, speed: 1.7)),
+            (at: 0.025, pan: 0.8, gain: 0, whoosh: (of: "arrow", over: 0.26, peak: 0.15, speed: 1.5)),
+            (gain: -1, grains: (of: "ice", count: 24, size: (0.3, 1.0), over: 0.16, ring: 0.3, wide: 1.0)),
         ]),
-        (name: "lance_gather", events: ["r.cast"], volume: 0.5, layers: [
-            (wave: "sine", freq: (220.0, 880.0), env: (0.45, 0.1, 0.05), gain: 0.4, vibrato: (0.3, 12.0)),
-            (wave: "triangle", freq: (440.0, 1760.0), env: (0.45, 0.1, 0.05), gain: 0.2),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.4, 0.1, 0.05), gain: 0.15, highpass: 4000.0),
+        (name: "dart_hits", events: ["q.impact"], level: -21, pitch: 0.06, takes: 2, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "ice", size: 1.7, hard: 1.0, ring: 0.25, rough: 0.7)),
+            (gain: 1, strike: (of: "flesh", size: 1.1, hard: 0.8)),
+            (gain: 1, thump: (from: 210, to: 65, fall: 0.03, t60: 0.17)),
+            (at: 0.01, gain: -2, grains: (of: "ice", count: 26, size: (0.25, 0.9), over: 0.2, ring: 0.3)),
         ]),
-        (name: "starfall", events: ["r.release"], volume: 0.75, echo: (delay: 0.1, feedback: 0.3), layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.05, 0.5), gain: 0.8, lowpass: (9000.0, 1500.0)),
-            (wave: "square", freq: (440.0, 220.0), env: (0.0, 0.05, 0.4), gain: 0.25, duty: 0.25, lowpass: (5000.0, 1200.0)),
-            (wave: "sine", freq: (110.0, 55.0), env: (0.0, 0.03, 0.35), gain: 0.6, punch: 0.8),
+
+        // W: a long curve of air that swells as it comes round, and bursts.
+        (name: "leans_out", events: ["w.cast"], level: -33, takes: 1, layers: [
+            (strike: (of: "iron", size: 0.8, hard: 0.8, ring: 0.18)),
+            (gain: 0, whoosh: (of: "cloth", over: 0.1, peak: 0.6, size: 0.8)),
         ]),
-        (name: "starfall_hit", events: ["r.impact"], volume: 0.7, crush: (bits: 9, hold: 1), layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.0, 0.06), gain: 0.8, highpass: 2000.0),
-            (wave: "sine", freq: (220.0, 60.0), env: (0.0, 0.02, 0.3), gain: 0.9, punch: 0.8),
-            (wave: "sine", freq: (1760.0, 880.0), env: (0.0, 0.02, 0.3), gain: 0.25),
+        (name: "curves", events: ["w.release"], level: -23, pitch: 0.03, takes: 2, stereo: true, layers: [
+            (strike: (of: "iron", size: 1.0, hard: 0.9, ring: 0.15)),
+            (gain: 0, thump: (from: 170, to: 65, fall: 0.03, t60: 0.16)),
+            (gain: 2, whoosh: (of: "body", over: 0.95, peak: 0.6, size: 1.0, speed: 1.3, path: (-0.7, 0.7))),
+            (gain: 0, swell: [(0, -8), (0.6, 0), (0.95, -10)], env: (0.05, 0.6, 0.3), noise: (band: [(0, 900), (0.6, 2300), (0.95, 1200)], q: 1.0, color: "pink", gust: (0.35, 28))),
         ]),
-        (name: "star_count", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "sine", freq: (1320.0, 1320.0), env: (0.0, 0.02, 0.1), gain: 0.4),
-            (wave: "sine", freq: (1480.0, 1480.0), env: (0.0, 0.02, 0.1), gain: 0.4, delay: 0.2),
-            (wave: "sine", freq: (1660.0, 1660.0), env: (0.0, 0.02, 0.1), gain: 0.4, delay: 0.4),
-            (wave: "sine", freq: (990.0, 990.0), env: (0.0, 0.03, 0.2), gain: 0.4, delay: 0.7),
+        (name: "passes_through", events: ["w.impact"], level: -24, pitch: 0.07, takes: 2, layers: [
+            (gain: 1, strike: (of: "flesh", size: 0.9, hard: 0.9)),
+            (strike: (of: "ice", size: 1.3, hard: 0.9, ring: 0.2, rough: 0.7)),
+            (at: 0.01, gain: -1, whoosh: (of: "arrow", over: 0.14, peak: 0.2, speed: 1.7)),
+        ]),
+        (name: "bursts", events: ["w.detonate"], level: -19, pitch: 0.04, takes: 2, stereo: true, room: (of: "field", wet: -14), cut: 0.9, glue: 0.85, warm: 6, layers: [
+            (gain: 2, boom: (size: 1.2, crack: 0.5, bright: 0.6, rumble: 0.3)),
+            (gain: 1, strike: (of: "ice", size: 2.4, hard: 1.0, ring: 0.3, rough: 0.8)),
+            (gain: 0, grains: (of: "ice", count: 60, size: (0.25, 1.1), over: 0.45, ring: 0.3, wide: 1.0)),
+        ]),
+
+        // E: a mortar's thud and scattering dirt, and she is thrown back.
+        (name: "turns_it_down", events: ["e.cast"], level: -31, takes: 1, layers: [
+            (strike: (of: "iron", size: 1.3, hard: 0.8, ring: 0.2)),
+        ]),
+        (name: "braces", events: ["e.start"], level: -32, takes: 1, layers: [
+            (at: 0.05, strike: (of: "leather", size: 1.0, hard: 0.6)),
+            (gain: 0, whoosh: (of: "cloth", over: 0.11, peak: 0.5, size: 0.8)),
+        ]),
+        (name: "recoil", events: ["e.fire"], level: -18, pitch: 0.04, takes: 2, room: (of: "field", wet: -14), cut: 0.9, glue: 0.85, warm: 4, layers: [
+            (gain: 3, boom: (size: 1.5, crack: 0.5, bright: 0.45, rumble: 0.35)),
+            (gain: 1, strike: (of: "iron", size: 2.0, hard: 1.0, ring: 0.2, rough: 0.5)),
+            (at: 0.02, gain: 0, grains: (of: "earth", count: 60, size: (0.15, 0.6), over: 0.45)),
+            (at: 0.02, gain: -1, whoosh: (of: "body", over: 0.35, peak: 0.2, size: 1.2, speed: 1.4)),
+        ]),
+        (name: "shell_hits", events: ["e.impact"], level: -21, pitch: 0.06, takes: 2, glue: 0.85, warm: 8, layers: [
+            (gain: 1, strike: (of: "flesh", size: 1.4, hard: 0.8)),
+            (gain: 1, thump: (from: 180, to: 55, fall: 0.03, t60: 0.2)),
+            (strike: (of: "ice", size: 1.6, hard: 0.9, ring: 0.2, rough: 0.8)),
+        ]),
+        (name: "skids", events: ["e.land"], level: -29, pitch: 0.06, takes: 2, layers: [
+            (strike: (of: "earth", size: 0.9, hard: 0.5)),
+            (scrape: (of: "stone", size: 0.6, rate: [(0, 700), (0.2, 160)], over: 0.2, rough: 1.0, ring: 0.2, grit: 0.8)),
+        ]),
+
+        // R: rings spinning up under a rising draught, then air torn open for as long as it holds.
+        (name: "charges", events: ["r.cast"], level: -22, takes: 1, stereo: true, layers: [
+            (gain: 1, swell: [(0, -14), (0.83, 0)], env: (0.05, 0.78, 0.03), noise: (band: [(0, 260), (0.5, 900), (0.83, 3200)], q: 0.8, color: "pink", gust: (0.3, 24), wide: true)),
+            (gain: 1, swell: [(0, -9), (0.83, 0)], scrape: (of: "iron", size: 1.4, rate: [(0, 9), (0.83, 120)], over: 0.83, rough: 0.35, ring: 0.18)),
+            (gain: 0, swell: [(0, -12), (0.83, 0)], env: (0.05, 0.78, 0.03), noise: (band: [(0, 60), (0.83, 170)], q: 0.8, color: "brown")),
+        ]),
+        (name: "beam", events: ["r.release"], level: -16, takes: 1, stereo: true, room: (of: "canyon", wet: -15), glue: 0.7, warm: 3, cut: 2.1, layers: [
+            (gain: 3, boom: (size: 2.0, crack: 0.8, bright: 0.6, rumble: 0.6)),
+            (gain: 2, env: (0.01, 1.42, 0.2), noise: (band: [(0, 1700), (0.3, 1200), (1.5, 1500)], q: 0.35, color: "pink", gust: (0.35, 34), wide: true)),
+            (gain: 2, env: (0.01, 1.42, 0.22), noise: (band: [(0, 170), (1.5, 120)], q: 0.6, color: "brown", gust: (0.35, 18), wide: true)),
+            (gain: -3, env: (0.01, 1.42, 0.15), spark: (rate: 60, wild: 1.0, edge: 3200, snap: 0.7)),
+        ]),
+
+        // While it burns somebody, four times a second.
+        (name: "sears", events: ["r.impact"], level: -26, pitch: 0.08, takes: 3, layers: [
+            (strike: (of: "flesh", size: 0.9, hard: 0.7)),
+            (gain: 1, env: (0.002, 0.02, 0.12), noise: (band: [(0, 3400), (0.12, 1300)], q: 0.7, color: "pink", gust: (0.6, 60))),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -43, pitch: 0.09, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.7, hard: 0.4)),
+            (at: 0.02, gain: -10, strike: (of: "iron", size: 0.5, hard: 0.5, ring: 0.12)),
+        ]),
+        (name: "sets_the_rings", events: ["unit.emote"], level: -28, layers: [
+            (strike: (of: "iron", size: 0.7, hard: 0.8, ring: 0.2)),
+            (at: 0.13, scrape: (of: "iron", size: 0.9, rate: [(0, 34), (0.3, 18)], over: 0.32, rough: 0.4, ring: 0.2)),
+            (at: 0.5, gain: 1, strike: (of: "iron", size: 1.0, hard: 0.9, ring: 0.22)),
+        ]),
+        (name: "falls", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -11), cut: 1.6, layers: [
+            (env: (0.02, 0.12, 0.45), throat: (pitch: [(0, 260), (0.5, 170)], mouth: [(0, "ah"), (0.5, "oh")], size: 0.85, breath: 0.75, rough: 0.4)),
+            (at: 0.45, gain: 1, strike: (of: "flesh", size: 1.4, hard: 0.5)),
+            (at: 0.47, gain: 0, grains: (of: "ice", count: 30, size: (0.3, 1.1), over: 0.5, ring: 0.3, wide: 0.9)),
         ]),
     ],
 )

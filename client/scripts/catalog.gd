@@ -226,6 +226,9 @@ func _place_stage() -> void:
 	front.stage.fit("champions", (_pad.offset_top + 34.0) / size_.y, 1.0 + (_pad.offset_bottom - 34.0) / size_.y, middle * 2.0 - 1.0)
 
 
+var _tiles := {}                         # champion's name or file -> its button, along the bottom
+
+
 func _everyone(width: float, high: float) -> Control:
 	var ids: Array = Array(front.host.roster) + front.host._saved_champions()
 	var w := clampf(floorf(width / ids.size()) - 6.0, 68.0, high - 24.0)
@@ -241,6 +244,7 @@ func _everyone(width: float, high: float) -> Control:
 			b.tooltip_text = "Your champion, from the creator"
 		front._portrait_in(b, id, name)
 		row.add_child(b)
+		_tiles[id] = b
 		if on:
 			front._first = b
 	var scroll := ScrollContainer.new()
@@ -261,6 +265,10 @@ func _pick(id: String) -> void:
 ## ---- What it says ------------------------------------------------------------------------------
 
 func _show_champion() -> void:
+	# The lit tile is the champion shown, however we got here.
+	var lit: Button = _tiles.get(file if file != "" else shown)
+	if lit != null:
+		lit.button_pressed = true
 	_about = front.host.client.champion_about(shown)
 	_name.text = shown.to_upper()
 	_class.text = str(_about.get("class", "")).capitalize()

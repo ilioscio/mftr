@@ -369,3 +369,115 @@ fn dodging_by_tier() {
         }
     }
 }
+
+/// Where a champion's time near enemy champions goes in five against five on The Bridge, and what
+/// comes of it: how long it has one in its reach, how long it's held, and its swings.
+#[test]
+#[ignore]
+fn time_in_a_fight() {
+    use mftr_sim::{Order, SimTime};
+    use std::collections::BTreeMap;
+    let mut sum: BTreeMap<String, [f64; 16]> = BTreeMap::new();
+    let games: u64 = std::env::var("GAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    for seed in 0..games {
+        let mut all = ChampionId::ALL.to_vec();
+        let mut rng = mftr_sim::rng::Pcg32::new(seed ^ 0x51, 1);
+        for i in (1..all.len()).rev() {
+            all.swap(i, rng.next_u32() as usize % (i + 1));
+        }
+        let mut w = World::new(seed);
+        w.set_map(MapId::Bridge.shared());
+        w.set_rules(Rules::ARAM);
+        w.start_match();
+        let mut bots = Bots::new(seed);
+        let mut ids = Vec::new();
+        for (i, c) in all.iter().enumerate() {
+            let team = if i % 2 == 0 { Team::Blue } else { Team::Red };
+            ids.push(w.spawn_champion(PlayerId(i as u8), team, *c, w.map().layout.champion_spawn[team as usize]));
+            bots.add(PlayerId(i as u8), Tier::Veteran);
+        }
+        let mut swinging = vec![false; ids.len()];
+        for _ in 0..(14 * 60 * 30) {
+            let events = step(&mut w, &mut bots);
+            let now = SimTime::end_of(w.tick());
+            for (i, id) in ids.iter().enumerate() {
+                let me = w.unit(*id).unwrap();
+                let s = sum.entry(format!("{:?}", me.champion.unwrap())).or_default();
+                let st = &me.state;
+                if !st.alive() {
+                    s[0] += 1.0;
+                    continue;
+                }
+                let foes: Vec<_> = w
+                    .units()
+                    .iter()
+                    .filter(|e| e.kind == UnitKind::Champion && e.team != me.team && e.state.alive())
+                    .map(|e| (e.state.pos.distance(st.pos) - e.gameplay_radius, e.id))
+                    .collect();
+                let nearest = foes.iter().map(|f| f.0).fold(9999.0, f32::min);
+                if nearest > 900.0 {
+                    continue;
+                }
+                s[1] += 1.0;
+                let in_reach = nearest <= me.attack.unwrap().range;
+                s[2] += in_reach as u8 as f64;
+                s[3] += (st.stunned_until > now) as u8 as f64;
+                s[4] += (st.slowed_until > now) as u8 as f64;
+                let chasing = matches!(st.order, Order::Attack(t) if foes.iter().any(|f| f.1 == t));
+                s[5] += (chasing && !in_reach) as u8 as f64;
+                s[6] += (in_reach && !chasing) as u8 as f64;
+                let on_champion = st.attack.is_some_and(|a| foes.iter().any(|f| f.1 == a.target));
+                s[7] += (on_champion && !swinging[i]) as u8 as f64;
+                swinging[i] = on_champion;
+            }
+            for e in &events {
+                let SimEvent::Damage { source, target, amount, .. } = e else { continue };
+                let Some(t) = w.unit(*target).filter(|t| t.kind == UnitKind::Champion) else { continue };
+                let name = format!("{:?}", t.champion.unwrap());
+                let from = w.unit(*source).map(|u| u.kind);
+                let k = match from {
+                    Some(UnitKind::Champion) => 8,
+                    Some(UnitKind::Turret) => 9,
+                    _ => 10,
+                };
+                sum.entry(name).or_default()[k] += *amount as f64;
+                if k == 8 {
+                    // Who was there: allies and enemies about them, weighted by the damage.
+                    let about = |same: bool| {
+                        w.units()
+                            .iter()
+                            .filter(|u| u.kind == UnitKind::Champion && u.id != t.id && (u.team == t.team) == same)
+                            .filter(|u| u.state.alive() && u.state.pos.distance(t.state.pos) < 800.0)
+                            .count() as f64
+                    };
+                    let s = sum.entry(format!("{:?}", t.champion.unwrap())).or_default();
+                    s[12] += about(true) * *amount as f64;
+                    s[13] += about(false) * *amount as f64;
+                    let name = format!("{:?}", w.unit(*source).unwrap().champion.unwrap());
+                    sum.entry(name).or_default()[11] += *amount as f64;
+                }
+            }
+        }
+    }
+    println!("near = seconds with an enemy champion within 900 u; shares of that time; a minute near:");
+    for (c, s) in &sum {
+        let m = s[1] / 1800.0;
+        println!(
+            "{c:8} dead {:4.0} s  near {:4.0} s | in reach {:2.0}%  stunned {:2.0}%  slowed {:2.0}%  chasing {:2.0}%  in reach, not attacking {:2.0}% | swings {:4.1}  deals {:5.0}  takes: champions {:5.0} turrets {:4.0} minions {:4.0} | hurt with {:.1} allies and {:.1} enemies about",
+            s[0] / 30.0 / games as f64,
+            s[1] / 30.0 / games as f64,
+            100.0 * s[2] / s[1],
+            100.0 * s[3] / s[1],
+            100.0 * s[4] / s[1],
+            100.0 * s[5] / s[1],
+            100.0 * s[6] / s[1],
+            s[7] / m,
+            s[11] / m,
+            s[8] / m,
+            s[9] / m,
+            s[10] / m,
+            s[12] / s[8],
+            s[13] / s[8]
+        );
+    }
+}

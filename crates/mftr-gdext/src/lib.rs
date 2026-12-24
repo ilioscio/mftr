@@ -26,6 +26,7 @@ use std::time::Instant;
 mod abilityinfo;
 mod creator;
 mod itemtext;
+mod lan;
 mod local;
 mod maps;
 mod model;
@@ -70,6 +71,8 @@ pub struct MatchClient {
     silent: f64,
     pumped: f64,
     last_error: GString,
+    /// Something has come from the server since we last connected.
+    heard: bool,
     champion_request: Option<ChampionId>,
     /// A requested champion's name not known yet (a server's custom one).
     champion_name: Option<String>,
@@ -150,6 +153,7 @@ impl INode for MatchClient {
             silent: 0.0,
             pumped: 0.0,
             last_error: GString::new(),
+            heard: false,
             champion_request: None,
             champion_name: None,
             resume: 0,
@@ -211,6 +215,7 @@ impl MatchClient {
                 self.next_hello = 0.0;
                 self.silent = 0.0;
                 self.last_error = GString::new();
+                self.heard = false;
                 true
             }
             Err(e) => {
@@ -421,8 +426,21 @@ impl MatchClient {
                 "Every match of this kind is full and the server runs as many as it can. Waiting for room…".into()
             }
             Some(RejectReason::NothingToWatch) => "Nobody is playing this yet. Waiting for a match to watch…".into(),
+            Some(RejectReason::Closing) => "The match is over: its host stopped hosting.".into(),
             None => self.last_error.clone(),
         }
+    }
+
+    /// Whether nothing at all has come from the server yet: not even a refusal.
+    #[func]
+    fn unheard(&self) -> bool {
+        !self.heard
+    }
+
+    /// Whether the host stopped the server we're on (13 §10): it said so before it went.
+    #[func]
+    fn server_closed(&self) -> bool {
+        self.session.rejected() == Some(mftr_net::msg::RejectReason::Closing)
     }
 
     /// The server's queues (13 §1): `[{ mode, coop, map, humans, matches }]`, `mode` being
@@ -1567,6 +1585,7 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
                 Some(Effect::Throw(t)) => ("area", t.radius, t.range),
                 Some(Effect::Ride(r)) => ("ride", 0.0, r.range),
@@ -1590,6 +1609,16 @@ impl MatchClient {
                 |e| matches!(e, Effect::Strike(s) if matches!(s.cc, mftr_sim::ability::Cc::Push { through: true, .. })),
             );
         d.set("through", through);
+        // A strike whose kick throws its owner back, and how wide a cone opens.
+        let strike = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .and_then(|e| if let Effect::Strike(s) = e { Some(s) } else { None });
+        d.set("kick", strike.is_some_and(|s| s.kick > 0.0));
+        if let Some(mftr_sim::strike::Shape::Cone { angle, .. }) = strike.map(|s| s.shape) {
+            d.set("angle", angle);
+        }
+        let dash = variant::of_action(&action.to_string()).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)));
+        d.set("skim", matches!(dash, Some(Effect::Dash(x)) if x.skim > 0.0));
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
@@ -2440,6 +2469,7 @@ impl MatchClient {
             match socket.recv(&mut buf) {
                 Ok(n) => {
                     packets.push(buf[..n].to_vec());
+                    self.heard = true;
                     if self.last_error == NO_ANSWER {
                         self.last_error = GString::new();
                     }

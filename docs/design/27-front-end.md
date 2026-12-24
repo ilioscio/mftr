@@ -21,7 +21,7 @@ Someone who has just installed the game wants to play it. So:
 | **Home** | Play; what Play will start, with Change; Join a server, Champions, Workshop, Settings, Quit. News (a newer release, why the last match ended early) at the top right |
 | **Play vs bots** | Mode, map, bots and champion around the chosen champion, and Play |
 | **Join a server** | An address, play or spectate, recent servers one click away. Advanced: the blind playtest and a champion for duel servers |
-| **Host for friends** | The three steps to run a server, the hosting guide, and where the server program is |
+| **Host for friends** | A match on this computer that friends on the home network join: the mode, the map, the bots, and whether friends play together or against each other, chosen as in Play vs bots ([13 §10](13-server-instances.md#10-host-for-friends)) |
 | **Champions** | The catalog ([28](28-champion-catalog.md)): everyone up close, their abilities with live demonstrations, and Play |
 | **Workshop** | The champion creator and the map editor: what each is for, what can be done with the result, and **Play it now** |
 | **Result** | After a match against bots: won or lost, everyone by name with the damage they dealt to champions, Play again |
@@ -30,7 +30,7 @@ Queues, connecting, champion select, loading and the match menu use the same sta
 type. The match menu is titled **Menu** and says that the match goes on: nothing pauses.
 
 **Keys.** Each page starts with its main button focused. Arrows and Tab move, Enter presses, and Esc
-goes back the way you came: from Hosting to Join to home. At home Esc does nothing. Closing an
+goes back the way you came. At home Esc does nothing. Closing an
 editor returns to the Workshop; leaving a server returns to Join.
 
 **Sizes.** Pages are laid out for at least 1280×720; a smaller canvas (a small window at a large
@@ -76,6 +76,5 @@ godot --headless --path client --script res://tests/front_test.gd -- --no-update
 
 ## 5. Open
 
-- **A "Host for friends" button.** The game can already start a server; letting friends in means
-  listening beyond this computer, a firewall prompt and usually a forwarded port. Not built: it's
-  the owner's decision.
+- **Friends over the internet.** Host for friends stops at the home network; from elsewhere it takes a
+  dedicated server ([hosting.md](../hosting.md)).
