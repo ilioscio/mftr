@@ -65,9 +65,9 @@ func draw_edges(on: bool, dt: float) -> void:
 	_cloak = move_toward(_cloak, 1.0 if on else 0.0, dt * (6.0 if on else 9.0))
 	_shown = move_toward(_shown, 0.0, dt * 2.6)
 	if _cloak > 0.0:
-		main._draw_edge(Color(0.50, 0.26, 1.0, (0.62 + 0.10 * sin(_now() * 3.0)) * _cloak))
+		main._draw_edge(Color(0.50, 0.26, 1.0, (0.34 + 0.06 * sin(_now() * 3.0)) * _cloak))
 	if _shown > 0.0:
-		main._draw_edge(Color(1.0, 0.93, 0.80, 0.55 * _shown))
+		main._draw_edge(Color(1.0, 0.93, 0.80, 0.40 * _shown))
 	var body = main.own_body
 	if body == null or not body.has_meta("rig"):
 		return
