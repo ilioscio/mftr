@@ -3488,7 +3488,7 @@ func _update_missiles() -> void:
 ## Whether `owner` has a grapple out other than `except`.
 func _grabbing(owner, except: Node3D) -> bool:
 	for n in missile_nodes.values():
-		if n != except and n.get_meta("chain_owner", null) == owner and not n.is_queued_for_deletion():
+		if n != except and n.has_meta("chain_owner") and n.get_meta("chain_owner") == owner and not n.is_queued_for_deletion():
 			return true
 	return false
 
