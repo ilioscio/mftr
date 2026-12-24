@@ -425,7 +425,6 @@ impl Agent {
             };
             // A guard is held up for what we see coming, walked out of or not.
             if now >= react_at
-                && (will || t.hard)
                 && let Some(cmd) = crate::hooks::guard(c, &t, will && dodge::escapable(me, &t, now))
             {
                 return Some(cmd);
