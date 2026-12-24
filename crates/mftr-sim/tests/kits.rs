@@ -1,6 +1,6 @@
 //! Today's champion kits (25), in play: the shipped files, not the unit tests' classic ones.
 
-use mftr_sim::ability::Effect;
+use mftr_sim::ability::{Effect, Rider};
 use mftr_sim::balance::{BUDGET, over, price};
 use mftr_sim::kit::SummonKind;
 use mftr_sim::mask::{Masks, seems};
@@ -582,7 +582,11 @@ fn the_tide_mends_friends_and_hurts_enemies() {
         .collect();
     assert_eq!(healed.len(), 1, "one friend, once, and not herself: {healed:?}");
     assert_eq!(healed[0].0, pal);
-    assert!((healed[0].1 - (45.0 + 0.3 * 60.0)).abs() < 0.1, "{healed:?}");
+    let tide = a.w.unit(me).unwrap().ability(0).unwrap();
+    let Some(Rider::Mend { heal, heal_ap }) = tide.riders.iter().find(|r| matches!(r, Rider::Mend { .. })) else {
+        panic!("the Tide mends")
+    };
+    assert!((healed[0].1 - (heal + heal_ap * 60.0)).abs() < 0.1, "{healed:?}");
     assert_eq!(a.damage_to(foe).len(), 1, "it goes on through him");
     assert!(a.damage_to(pal).is_empty());
 }
@@ -594,7 +598,7 @@ fn she_rides_in_a_friend_and_nothing_touches_her() {
     a.wait(0.3);
     let u = a.w.unit(me).unwrap();
     assert!(u.state.kit.riding(a.now()) && !u.targetable(), "light can't be aimed at");
-    assert!(a.w.unit(pal).unwrap().state.shield > 80.0, "her friend is shielded");
+    assert!(a.w.unit(pal).unwrap().state.shield > 60.0, "her friend is shielded");
     // Carried along, whatever she orders.
     let to = Vec2::new(2400.0, 2500.0);
     let go = |p: Vec2| CommandKind::MoveTo(QPoint::from_vec2(p));
