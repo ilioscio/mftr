@@ -328,10 +328,10 @@ func hush(v: AudioStreamPlayer3D, key: String) -> void:
 
 
 ## Fades the voice playing `key` that is nearest to `pos` (two of a champion can be in a match).
-func hush_near(key: String, pos: Vector3) -> void:
+func hush_near(key: String, pos: Vector3, tail := 0.0) -> void:
 	var best: AudioStreamPlayer3D = null
 	for v in _voices:
-		if v.playing and v.get_meta("key", "") == key:
+		if v.playing and v.get_meta("key", "") == key and v.stream.get_length() - v.get_playback_position() > tail:
 			if best == null or v.global_position.distance_to(pos) < best.global_position.distance_to(pos):
 				best = v
 	hush(best, key)

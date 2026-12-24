@@ -147,7 +147,7 @@ small ones, not one large one.
   swells as it comes round, and bursts. E: a mortar's thud and scattering dirt. R: a rising charge, then a torn,
   steady roar for as long as the beam holds. It is noise, never a held note.
 - **Wren.** Q: a snap and a hiss; each bank ticks on stone. W: a coin spun up, a glint when a bolt takes it. E: cloth
-  and a light foot, brighter with each hop. R: a heavier snap, then a clatter that runs from enemy to enemy.
+  and a light foot. R: a heavier snap, then a clatter that runs from enemy to enemy.
 - **Shade.** Q: a thin whirl, dry enough for four at once. W: to him, a breath; to enemies, nothing, since any sound
   would tell them which is real. The double bursts as straw and cold air. E: cloth snapping shut. R: a hush, then the
   four appearing one after another. Passive: a cold, close bite.
@@ -159,7 +159,9 @@ small ones, not one large one.
   drawn tight and let go, many small landings. E: a gasp pulled backwards, tearing. R: a circle of bones chattering,
   a low breath under it; a champion rising is the same rattle, larger.
 - **Lumen.** Q: a slow wave, in and out. W: water closing overhead, and opening again. E: a drop, half a second of
-  drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking.
+  drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking. The friend
+  hears which it is: being ridden sinks and closes, being called rises, being thrown is a gust that lasts the
+  flight. Where they will land the sea draws back under three knocks that close up, for the enemy who stands there.
 - **Ember.** Cold casts are short and dry: a spurt, a puff, a gust. White-hot ones have the draught first and a body
   under them: Q a roaring lance, W ground that crackles for its 4 s, E the blast left behind. The third stoke is a
   soft ignition only he hears close. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
@@ -188,7 +190,12 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
 - **Held sounds** of things that can end early (Cairn's boulder rolls up to 2 s) are broken off by the event that
-  ends them: `ENDS` in `sounds.gd`.
+  ends them: `ENDS` in `sounds.gd`; a beam's roar goes with the beam (`beam_over`).
+- **`cast`** is the start of a windup. An area that opens around its caster with a delay instead of a windup
+  (Lumen's High Water) sounds its own `cast` as it opens. One thrown onto the ground has its `release` at the
+  thrower, and `start` at its mark if the champion binds one.
+- **A press can raise both `fire` and `release`.** Bind one: `release` for whatever is thrown or shot, `fire` for the
+  rest. An event nobody binds falls back to the shared bank (`*.release`), except `fire`, which stays silent.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
   event, or `""` for none. A control of ours does it with the signals `picked` and `refused`.
 

@@ -52,14 +52,11 @@
         ]),
 
         // W: a tin coin flicked spinning into the air; it hangs; a bolt glances off it.
-        (name: "takes_one", events: ["w.cast"], level: -36, takes: 1, layers: [
-            (whoosh: (of: "cloth", over: 0.09, peak: 0.6, size: 0.6)),
-            (gain: -3, strike: (of: "leather", size: 0.5, hard: 0.7)),
-        ]),
-        (name: "flicks", events: ["w.fire"], level: -28, pitch: 0.05, takes: 2, layers: [
-            (strike: (of: "coin", size: 2.2, hard: 0.6, ring: 0.16)),
-            (gain: 1, whoosh: (of: "cloth", over: 0.14, peak: 0.3, size: 0.6, speed: 1.4)),
-            (at: 0.05, gain: -2, grains: (of: "leather", count: 9, size: (0.2, 0.4), over: 0.24, shape: "even", hard: 0.9)),
+        (name: "flicks", events: ["w.cast"], level: -28, pitch: 0.05, takes: 2, layers: [
+            (gain: -4, whoosh: (of: "cloth", over: 0.09, peak: 0.6, size: 0.6)),
+            (at: 0.1, strike: (of: "coin", size: 2.2, hard: 0.6, ring: 0.16)),
+            (at: 0.1, gain: 1, whoosh: (of: "cloth", over: 0.14, peak: 0.3, size: 0.6, speed: 1.4)),
+            (at: 0.15, gain: -2, grains: (of: "leather", count: 9, size: (0.2, 0.4), over: 0.2, shape: "even", hard: 0.9)),
         ]),
         (name: "hangs", events: ["w.rise"], level: -31, takes: 1, layers: [
             (grains: (of: "leather", count: 16, size: (0.2, 0.4), over: 0.4, shape: "even", hard: 0.9)),
