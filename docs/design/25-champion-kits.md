@@ -429,3 +429,27 @@ strong, they go, and how the bots play him is what's wrong.
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
 with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
 finds the walls better than they do may find him too strong in one lane. Playtests decide.
+
+## 8. Aim previews
+
+`World::aim` (`world/aim.rs`) says what casting a slot at a point would do. It runs the step's own
+code (`try_cast`, `fire_due`, the flight's banks, mirrors, splits and returns, the dash tick by
+tick) on a copy of the caster and turns what comes out into shapes, so it can't drift from the kits
+and a new ability has its preview by itself. `tests/aim.rs` holds it to what the cast then does:
+landings, the way of every shot, who is hit, where stone and tunnels stand.
+
+| Role | Means | Drawn |
+|---|---|---|
+| `hit` | It hits here | Blue, solid edge |
+| `then` | It may go on here: a split's halves, off a trinket | Blue, dashed edge |
+| `sweet` | Where a strike hits hardest | Gold |
+| `place` | Stone, a tunnel's mouths, a trinket, mist, doubles | Stone gray |
+| `way`, `land` | The caster's way and where it ends | Dashes, a small circle |
+| `target` | Who it would take | Gold ring |
+| `reach` | How far it can be put, or find somebody | Thin white ring |
+
+The blue is the same for every champion: only the caster sees it, and nothing in it fills or moves,
+so it can't be taken for a telegraph. People are left out of a shot's way (it's drawn at full
+length) except where a star would part on the first of them. Nothing is shown while the ability
+can't be cast; casting then does what a press would. What only the server knows, like who hides in
+brush, isn't in it.

@@ -1,9 +1,9 @@
 //! Aim previews (25 §8) against what the cast then does, with the shipped kits.
 
 use mftr_sim::ability::Effect;
+use mftr_sim::map::{Map, MapId};
 use mftr_sim::terrain::FixtureKind;
 use mftr_sim::world::{AimPiece, AimRole, AimShape, World};
-use mftr_sim::map::{Map, MapId};
 use mftr_sim::{ChampionId, Command, CommandKind, PlayerId, QPoint, SimEvent, SubTick, Team, UnitId, Vec2};
 
 const ME: PlayerId = PlayerId(1);
@@ -64,7 +64,7 @@ fn the_caster_lands_where_the_preview_says() {
         for to in [v(700.0, 0.0), v(700.0, 300.0), v(-500.0, 80.0), v(100.0, -650.0), v(330.0, 500.0)] {
             let at = v(2000.0, 2000.0) + to;
             let (mut w, me, _) = arena(c, v(400.0, 400.0));
-            let p = w.aim(me, slot, at).expect("ready");
+            let p = w.aim(me, slot, at, None).expect("ready");
             cast(&mut w, slot, at, 4.0);
             let end = w.unit(me).unwrap().state.pos;
             if of(&p, AimRole::Land).is_empty() {
@@ -98,7 +98,7 @@ fn a_shot_flies_the_way_it_was_drawn() {
         for to in [v(700.0, 0.0), v(600.0, 350.0), v(-500.0, 80.0), v(300.0, -650.0)] {
             let at = v(2000.0, 2000.0) + to;
             let (mut w, me, _) = arena(c, v(400.0, 4000.0));
-            let p = w.aim(me, slot, at).unwrap();
+            let p = w.aim(me, slot, at, None).unwrap();
             let drawn: Vec<Vec2> = p
                 .iter()
                 .filter(|p| matches!(p.role, AimRole::Hit | AimRole::Then))
@@ -131,6 +131,7 @@ fn a_shot_flies_the_way_it_was_drawn() {
 fn who_stands_in_it_is_hit() {
     let inside = |s: &AimShape, p: Vec2, r: f32| match s {
         AimShape::Circle { center, radius } => center.distance(p) <= radius + r,
+        AimShape::Discs { centers, radius } => centers.iter().any(|c| c.distance(p) <= radius + r),
         AimShape::Path { points, radius } => points.windows(2).any(|w| seg(w[0], w[1], p) <= radius + r),
         AimShape::Area { corners } => {
             let n = corners.len();
@@ -159,7 +160,7 @@ fn who_stands_in_it_is_hit() {
             let me_at = v(2000.0, 2000.0);
             let (mut w, me, them) = arena(c, me_at + foe);
             let at = me_at + v(-400.0, 0.0);
-            let p = w.aim(me, slot, at).unwrap();
+            let p = w.aim(me, slot, at, None).unwrap();
             let (q, r) = (w.unit(them).unwrap().state.pos, w.unit(them).unwrap().gameplay_radius);
             let shapes = of(&p, AimRole::Hit);
             if shapes.is_empty() {
@@ -190,12 +191,12 @@ fn seg(a: Vec2, b: Vec2, p: Vec2) -> f32 {
 #[test]
 fn halves_walls_and_tunnels() {
     let (w, me, _) = arena(ChampionId::Quill, v(1400.0, 2000.0));
-    let p = w.aim(me, 0, v(1000.0, 2000.0)).unwrap();
+    let p = w.aim(me, 0, v(1000.0, 2000.0), None).unwrap();
     assert_eq!(of(&p, AimRole::Then).len(), 2, "{p:?}");
     for slot in 0..4 {
         let (mut w, me, _) = arena(ChampionId::Cairn, v(400.0, 400.0));
         let at = v(2300.0, 1900.0);
-        let p = w.aim(me, slot, at).unwrap();
+        let p = w.aim(me, slot, at, None).unwrap();
         let events = cast(&mut w, slot, at, 1.5);
         for e in &events {
             if let SimEvent::FixturePlaced(f) = e {
@@ -222,11 +223,11 @@ fn a_look_leaves_no_trace() {
         let before = w.state_hash();
         for slot in 0..6 {
             for at in [v(1700.0, 2000.0), v(2400.0, 2100.0), v(2000.0, 2000.0)] {
-                let _ = w.aim(me, slot, at);
+                let _ = w.aim(me, slot, at, None);
             }
         }
         assert_eq!(w.state_hash(), before, "{}", c.def().name);
         cast(&mut w, 4, v(1800.0, 2000.0), 0.2);
-        assert_eq!(w.aim(me, 4, v(1700.0, 2000.0)), None, "{}: cooling down", c.def().name);
+        assert_eq!(w.aim(me, 4, v(1700.0, 2000.0), None), None, "{}: cooling down", c.def().name);
     }
 }

@@ -19,6 +19,7 @@ use mftr_sim::ability::{DamageKind, SLOTS, variant};
 use mftr_sim::augments;
 use mftr_sim::items::{self, INVENTORY};
 use mftr_sim::shopping;
+use mftr_sim::world::AimShape;
 use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
 use std::net::UdpSocket;
 use std::time::Instant;
@@ -655,6 +656,42 @@ impl MatchClient {
         {
             self.send_input(now);
         }
+    }
+
+    /// Whether the ability in `slot` is aimed with the cursor; the rest is cast on the press in
+    /// every cast mode.
+    #[func]
+    fn aims(&self, slot: i64) -> bool {
+        (0..SLOTS as i64).contains(&slot) && self.session.aims(slot as u8)
+    }
+
+    /// What casting `slot` at `cursor` now would do (25 §8), empty if it can't be cast now:
+    /// `[{ role: "hit"|"then"|"sweet"|"place"|"way"|"land"|"target"|"reach", points:
+    /// PackedVector2Array, radius, kind }]` in game units: everything within `radius` of the "line"
+    /// through `points` or of any of them ("discs"), or the inside of that corner list ("area").
+    #[func]
+    fn aim_preview(&self, slot: i64, cursor: Vector2) -> VarArray {
+        let mut out = VarArray::new();
+        if !(0..SLOTS as i64).contains(&slot) {
+            return out;
+        }
+        let pieces = self.session.aim(slot as u8, Vec2::new(cursor.x, cursor.y), self.now());
+        for p in pieces.unwrap_or_default() {
+            let (points, radius, kind) = match p.shape {
+                AimShape::Path { points, radius } => (points, radius, "line"),
+                AimShape::Circle { center, radius } => (vec![center], radius, "line"),
+                AimShape::Discs { centers, radius } => (centers, radius, "discs"),
+                AimShape::Area { corners } => (corners, 0.0, "area"),
+            };
+            let points: PackedVector2Array = points.iter().map(|p| Vector2::new(p.x, p.y)).collect();
+            let mut d = VarDictionary::new();
+            d.set("role", p.role.key());
+            d.set("points", &points);
+            d.set("radius", radius);
+            d.set("kind", kind);
+            out.push(&d.to_variant());
+        }
+        out
     }
 
     /// Spend an ability point on slot 0–3 (Q W E R).

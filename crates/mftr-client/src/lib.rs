@@ -24,6 +24,7 @@ use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
 use mftr_sim::terrain::Fixture;
 use mftr_sim::time::tick_at;
+use mftr_sim::world::AimPiece;
 use mftr_sim::{
     ChampionId, Command, CommandKind, Order, PlayerId, QPoint, SUBTICKS, SimEvent, SimTime, TICK_DT_F64, Team, Tick,
     Unit, UnitId, UnitKind, UnitState, Vec2, World,
@@ -901,6 +902,17 @@ impl ClientSession {
     /// areas, dashes, blinks and shields are predicted at once.
     pub fn cast(&mut self, slot: u8, target: Vec2, now: f64) -> Option<Command> {
         self.issue(CommandKind::Cast { slot, target: QPoint::from_vec2(target) }, now)
+    }
+
+    /// Whether the ability in `slot` is aimed with the cursor (25 §8).
+    pub fn aims(&self, slot: u8) -> bool {
+        self.world.aims(self.unit, slot)
+    }
+
+    /// What casting `slot` at `cursor` now would do, from where our champion is drawn. `None`:
+    /// it can't be cast now.
+    pub fn aim(&self, slot: u8, cursor: Vec2, now: f64) -> Option<Vec<AimPiece>> {
+        self.world.aim(self.unit, slot, cursor, self.own_render_position(now))
     }
 
     /// Spend an ability point on slot 0–3 (Q W E R).

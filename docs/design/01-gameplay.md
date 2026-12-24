@@ -269,7 +269,12 @@ closes it.
 
 **Ability tooltips:** hovering an ability on the bar shows what it does, its numbers at the current rank with their AD/AP scaling (colored by damage type; status effects with icons), every rank's values and what the next rank changes. They're generated from the sim's ability data, so they can't drift from the game. It opens short: one sentence, the numbers, cooldown and range. Holding Shift shows every detail.
 
-**Cast modes** per key: Normal (press → show indicator → click), Quick cast (cast on press at the cursor), and Quick cast with indicator (cast on release). Ability **range indicators** use the true range and the true hitbox width.
+**Cast modes** (Settings → Keys, one for all keys, *as built*): **On the press** (the default: at the
+cursor, at once); **Show, then click** (the key shows what the ability would do, a click or the
+key again casts it); **Show while held** (cast on letting go). A right click or Esc calls it off
+and does nothing else; dying, opening the shop or a menu, or leaving the window puts it away. An
+ability that isn't aimed is always cast on the press. What's shown is the true shape, by carrying
+the cast out on a copy ([25 §8](25-champion-kits.md#8-aim-previews)). Not built: a mode per key.
 
 ## 14. Communication
 

@@ -53,6 +53,11 @@ pub enum AimShape {
         center: Vec2,
         radius: f32,
     },
+    /// Everything within `radius` of any of them.
+    Discs {
+        centers: Vec<Vec2>,
+        radius: f32,
+    },
     /// A corner list.
     Area {
         corners: Vec<Vec2>,
@@ -145,8 +150,10 @@ impl World {
 
     /// What casting `slot` at `cursor` now would do. `None`: it can't be cast now. Whatever keeps
     /// the caster busy only for a moment (a wind-up, a dash) doesn't count: such a press waits.
-    pub fn aim(&self, me: UnitId, slot: u8, cursor: Vec2) -> Option<Vec<AimPiece>> {
+    /// `from`: where the caster is drawn, if that isn't quite where the last step left it.
+    pub fn aim(&self, me: UnitId, slot: u8, cursor: Vec2, from: Option<Vec2>) -> Option<Vec<AimPiece>> {
         let mut unit = self.unit(me)?.clone();
+        unit.state.pos = from.unwrap_or(unit.state.pos);
         let (t, map) = (SimTime::end_of(self.tick), &*self.map);
         let st = &mut unit.state;
         (st.cast, st.dash, st.attack, st.recovery, st.buffered, st.echo) = (None, None, None, None, None, None);
@@ -186,6 +193,7 @@ impl World {
             let u = self.unit(id)?;
             Some(AimShape::Circle { center: u.state.pos, radius: u.gameplay_radius })
         };
+        let (mut mist, mut puff) = (Vec::new(), 0.0);
         for e in &events {
             match *e {
                 SimEvent::Blinked { to, .. } if !matches!(effect, Effect::Effigy(_)) => {
@@ -193,10 +201,14 @@ impl World {
                     moved = true;
                 }
                 SimEvent::Veiled { center, radius, .. } => {
-                    put(AimRole::Place, AimShape::Circle { center, radius });
+                    mist.push(center);
+                    puff = radius;
                 }
                 _ => {}
             }
+        }
+        if !mist.is_empty() {
+            put(AimRole::Place, AimShape::Discs { centers: mist, radius: puff });
         }
         if unit.state.kit.ride != UnitId(0) && matches!(effect, Effect::Ride(_)) {
             who(unit.state.kit.ride).into_iter().for_each(|s| put(AimRole::Target, s));
@@ -278,7 +290,7 @@ impl World {
         }
         if moved {
             let center = *way.last()?;
-            put(AimRole::Way, AimShape::Path { points: way, radius: 0.0 });
+            put(AimRole::Way, AimShape::Path { points: thinned(way), radius: 0.0 });
             put(AimRole::Land, AimShape::Circle { center, radius: unit.collision_radius });
         }
         Some(out)
@@ -321,7 +333,7 @@ impl World {
                     None => a = b,
                 }
             };
-            put(role, AimShape::Path { points, radius: m.spec.radius });
+            put(role, AimShape::Path { points: thinned(points), radius: m.spec.radius });
             if let Some(at) = parts {
                 queue.extend(geo::halves(&m, m.position_at(at), at).map(|h| (h, AimRole::Then)));
             }
@@ -348,6 +360,23 @@ impl World {
         }
         units.iter().find(|u| u.id == m.owner)?.state.dash.map(|d| d.to)
     }
+}
+
+/// `points` without those that lie on the line between their neighbors.
+fn thinned(points: Vec<Vec2>) -> Vec<Vec2> {
+    let mut out: Vec<Vec2> = Vec::new();
+    for (i, &p) in points.iter().enumerate() {
+        let next = points.get(i + 1);
+        if let (Some(&a), Some(&b)) = (out.last(), next) {
+            let (to, all) = (p - a, b - a);
+            // Off the line by less than a unit, and not turning back.
+            if (to.x * all.y - to.y * all.x).abs() < all.length() && to.dot(b - p) >= 0.0 {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// Carry out `unit`'s dash as the step would, tick by tick, up to its end; its way is added to

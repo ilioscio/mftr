@@ -77,6 +77,7 @@ var _bold: FontVariation
 const Hud := preload("res://scripts/hud.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
+var aim_preview                           # what a held ability would do (aim_preview.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
@@ -1310,6 +1311,9 @@ func _build_effects() -> void:
 	kit_units = KitUnits.new()
 	kit_units.main = self
 	add_child(kit_units)
+	aim_preview = preload("res://scripts/aim_preview.gd").new()
+	aim_preview.main = self
+	add_child(aim_preview)
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
@@ -1373,6 +1377,8 @@ func _apply_audio() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_focused = false
+		if aim_preview != null:
+			aim_preview.drop()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_focused = true
 
@@ -2246,6 +2252,8 @@ func _cursor_ground():
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if aim_preview != null and aim_preview.takes(event):
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and (event as InputEventKey).keycode == KEY_ESCAPE:
 		# Esc closes what's open, innermost first: settings, the shop, then the pause menu.
 		if settings_panel != null and settings_panel.visible:
@@ -2386,12 +2394,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	for slot in SLOT_ACTIONS.size():
 		if event.is_action_pressed(SLOT_ACTIONS[slot], false, true):
-			var aim = _cursor_ground()
-			if aim != null:
-				sounds.tried(slot)
-				client.cast(slot, aim)
-				# Our own dash is predicted before its event arrives: note its slot now.
-				_note_dash(own_body, own_status.get("champion", ""), slot)
+			if not aim_preview.begin(slot, event):
+				cast_at_cursor(slot)
 			return
 	if event.is_action_pressed("camera_lock"):
 		settings.camera_locked = not settings.camera_locked
@@ -2422,6 +2426,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		for b in [own_body] + remote_bodies.values():
 			if b != null and b.has_meta("placeholder_mesh"):
 				_apply_model_mode(b)
+
+
+func cast_at_cursor(slot: int) -> void:
+	var aim = _cursor_ground()
+	if aim == null:
+		return
+	sounds.tried(slot)
+	client.cast(slot, aim)
+	# Our own dash is predicted before its event arrives: note its slot now.
+	_note_dash(own_body, own_status.get("champion", ""), slot)
 
 
 ## Ray-cast the mouse onto the ground plane (y = 0). Never assume a fixed px/u (R01 §1).
