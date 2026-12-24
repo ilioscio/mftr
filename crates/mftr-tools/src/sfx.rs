@@ -19,14 +19,16 @@ use nanoserde::DeRon;
 
 /// Vorbis quality: about 70 kbit/s mono and 110 stereo. Noise-like sounds fall apart below it.
 const QUALITY: f32 = 0.35;
+/// The ambience's loops: long, and heard 15 dB and more under everything else.
+const LOOP_QUALITY: f32 = 0.0;
 
 /// Encodes a sound as Ogg Vorbis with a fixed stream serial (deterministic).
-pub fn encode(b: &Buf, stereo: bool, serial: i32) -> Result<Vec<u8>, String> {
+pub fn encode(b: &Buf, stereo: bool, quality: f32, serial: i32) -> Result<Vec<u8>, String> {
     let rate = NonZeroU32::new(RATE).ok_or("rate")?;
     let channels = NonZeroU8::new(if stereo { 2 } else { 1 }).ok_or("channels")?;
     let mut builder = vorbis_rs::VorbisEncoderBuilder::new_with_serial(rate, channels, Vec::new(), serial);
     builder.bitrate_management_strategy(vorbis_rs::VorbisBitrateManagementStrategy::QualityVbr {
-        target_quality: QUALITY,
+        target_quality: quality,
     });
     let mut enc = builder.build().map_err(|e| e.to_string())?;
     for i in (0..b.len()).step_by(4096) {
@@ -84,7 +86,7 @@ fn make(s: &Sound, take: u32, name: String) -> Result<Take, String> {
         note = Some(format!("{name} whistles or beeps: {}", m.line()));
     }
     let serial = name.bytes().fold(0x4d46_i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)));
-    let ogg = encode(&b, s.stereo, serial)?;
+    let ogg = encode(&b, s.stereo, if s.looped.is_some() { LOOP_QUALITY } else { QUALITY }, serial)?;
     Ok(Take { name, volume: volume.min(1.0), ogg, seconds: b.len() as f32 / RATE as f32, note })
 }
 

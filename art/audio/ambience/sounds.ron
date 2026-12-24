@@ -32,5 +32,54 @@
             (low: [(0, 420), (3, 140)], swell: [(0, -14), (0.7, 0), (1.3, -6), (1.9, -1), (4.5, -8)], boom: (size: 6, crack: 0.0, bright: 0.2, rumble: 1.0)),
             (at: 0.9, gain: -2, low: [(0, 300), (2, 120)], boom: (size: 5, crack: 0.0, bright: 0.1, rumble: 1.0)),
         ]),
+        // Winter: thinner air over snow, hollow and slow. (It stands in for the day's.)
+        (name: "air_winter", events: ["air.winter"], level: -41, stereo: true, looped: 2.5, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 13, 0.0), noise: (band: [(0, 380), (4, 620), (7, 340), (10, 540), (13, 380)], q: 1.1, color: "pink", gust: (0.7, 0.35), wide: true)),
+            (gain: -9, env: (0.0, 13, 0.0), noise: (band: [(0, 3800), (6, 4800), (13, 3800)], q: 0.5, color: "pink", gust: (0.9, 1.4), wide: true)),
+            (gain: -5, env: (0.0, 13, 0.0), noise: (band: [(0, 130)], q: 0.5, color: "brown", gust: (0.5, 0.25), wide: true)),
+        ]),
+        // Places, each louder the nearer the camera looks to it.
+        (name: "river", events: ["place.river"], level: -36, stereo: true, looped: 1.5, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 11, 0.0), noise: (band: [(0, 620), (3, 760), (7, 560), (11, 620)], q: 0.5, color: "pink", gust: (0.45, 3.5), wide: true)),
+            (gain: -5, env: (0.0, 11, 0.0), noise: (band: [(0, 1900)], q: 0.5, color: "pink", gust: (0.6, 7), wide: true)),
+            (gain: -5, grains: (of: "water", count: 420, size: (0.7, 2.6), over: 11, shape: "even", clump: 0.4, wide: 1.0)),
+        ]),
+        (name: "forest", events: ["place.forest"], level: -39, stereo: true, looped: 2.0, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 12, 0.0), noise: (band: [(0, 1700), (3, 2300), (6, 1500), (9, 2600), (12, 1700)], q: 0.5, color: "pink", gust: (0.8, 0.9), wide: true)),
+            (gain: -5, env: (0.0, 12, 0.0), noise: (band: [(0, 3600)], q: 0.5, color: "pink", gust: (0.95, 9), wide: true)),
+            (gain: -6, env: (0.0, 12, 0.0), noise: (band: [(0, 420)], q: 0.5, color: "pink", gust: (0.6, 0.6), wide: true)),
+        ]),
+        (name: "gorge", events: ["place.gorge"], level: -39, stereo: true, looped: 2.5, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 14, 0.0), noise: (band: [(0, 210), (5, 300), (9, 180), (14, 210)], q: 1.2, color: "pink", gust: (0.6, 0.4), wide: true)),
+            (gain: -2, env: (0.0, 14, 0.0), noise: (band: [(0, 75)], q: 0.6, color: "brown", gust: (0.5, 0.2), wide: true)),
+            (gain: -11, env: (0.0, 14, 0.0), noise: (band: [(0, 1100), (6, 1500), (14, 1100)], q: 0.6, color: "pink", gust: (0.85, 0.7), wide: true)),
+        ]),
+        (name: "fountain", events: ["place.fountain"], level: -37, looped: 1.0, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 8, 0.0), noise: (band: [(0, 1500)], q: 0.5, color: "pink", gust: (0.3, 11))),
+            (gain: 1, grains: (of: "water", count: 420, size: (0.5, 1.5), over: 8, shape: "even", clump: 0.3)),
+        ]),
+        // Details: now and then, somewhere round the camera (ambience.gd). None of them could be
+        // taken for somebody: no steps, no snapping twigs, no blows.
+        (name: "leaves_stir", events: ["detail.leaves"], level: -37, pitch: 0.08, takes: 2, tilt: (0, 0), layers: [
+            (env: (0.7, 0.4, 1.0), noise: (band: [(0, 1700), (0.9, 3000), (2.0, 1500)], q: 0.5, color: "pink", gust: (0.8, 13))),
+        ]),
+        (name: "dry_leaves", events: ["detail.dry_leaves"], level: -38, pitch: 0.08, takes: 2, tilt: (0, 0), layers: [
+            (env: (0.3, 0.6, 0.7), noise: (band: [(0, 2100), (1.5, 1500)], q: 0.6, color: "pink", gust: (0.95, 24))),
+            (gain: -3, grains: (of: "leather", count: 70, size: (0.08, 0.2), over: 1.5, shape: "swell", hard: 0.9)),
+        ]),
+        (name: "bough_creaks", events: ["detail.creak"], level: -40, pitch: 0.08, takes: 2, room: (of: "field", wet: -10), layers: [
+            (env: (0.2, 0.4, 0.4), scrape: (of: "wood", size: 3.4, rate: [(0, 13), (0.5, 24), (1.1, 10)], over: 1.1, rough: 0.6)),
+        ]),
+        (name: "pebbles", events: ["detail.pebbles"], level: -40, pitch: 0.08, takes: 2, room: (of: "canyon", wet: -9), layers: [
+            (grains: (of: "stone", ring: 0.25, count: 11, size: (0.3, 1.0), over: 1.1, bounce: 0.5)),
+        ]),
+        (name: "water_laps", events: ["detail.water"], level: -38, pitch: 0.08, takes: 2, layers: [
+            (env: (0.12, 0.1, 0.4), noise: (band: [(0, 500), (0.2, 1100), (0.6, 400)], q: 0.7, color: "pink", gust: (0.6, 14))),
+            (at: 0.1, gain: 0, grains: (of: "water", count: 14, size: (1.2, 3.0), over: 0.5)),
+        ]),
+        (name: "snow_slides", events: ["detail.snow"], level: -39, pitch: 0.08, takes: 2, tilt: (0, 0), layers: [
+            (env: (0.25, 0.1, 0.35), noise: (band: [(0, 2200), (0.5, 900)], q: 0.5, color: "pink", gust: (0.7, 30))),
+            (at: 0.45, gain: 1, strike: (of: "earth", size: 1.3, hard: 0.1, rough: 0.6)),
+        ]),
     ],
 )
