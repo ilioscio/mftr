@@ -388,6 +388,21 @@ pub enum Effect {
 }
 
 impl Effect {
+    /// How long the caster winds up before it fires; `None` for what happens at once.
+    pub fn windup(&self) -> Option<SimDuration> {
+        match self {
+            Effect::Line(s) => Some(s.windup),
+            Effect::Area(s) => Some(s.windup),
+            Effect::Beam(s) => Some(s.windup),
+            Effect::Strike(s) => Some(s.windup),
+            Effect::Raise(s) => Some(s.windup),
+            Effect::Passage(s) => Some(s.windup),
+            Effect::Mirror(s) => Some(s.windup),
+            _ => None,
+        }
+        .filter(|w| w.0 > 0)
+    }
+
     /// Its damage, healing and shielding times `k`.
     pub fn scale(&mut self, k: f32) {
         let d = match self {
@@ -509,6 +524,25 @@ pub mod variant {
     /// The effect's part, without the beat.
     pub fn effect(v: u8) -> u8 {
         v & 3
+    }
+
+    /// What clips, effects and sounds call `slot`'s ability cast as `v`: `q`, a recast's `q2`
+    /// and `q3`, the empowered `q4` (`d` and `f` have only themselves).
+    pub fn action(slot: u8, v: u8) -> &'static str {
+        const NAMES: [[&str; 4]; 6] = [
+            ["q", "q2", "q3", "q4"],
+            ["w", "w2", "w3", "w4"],
+            ["e", "e2", "e3", "e4"],
+            ["r", "r2", "r3", "r4"],
+            ["d"; 4],
+            ["f"; 4],
+        ];
+        NAMES.get(slot as usize).map_or("", |n| n[effect(v) as usize])
+    }
+
+    /// The slot and variant an action's name is for.
+    pub fn of_action(name: &str) -> Option<(u8, u8)> {
+        (0..6).flat_map(|s| (0..4).map(move |v| (s, v))).find(|&(s, v)| action(s, v) == name)
     }
 }
 

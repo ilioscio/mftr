@@ -78,6 +78,9 @@ pub struct MissileRender {
     pub owner: UnitId,
     /// The item whose active fired it (0: an ability).
     pub item: u8,
+    /// The ability that fired it, and as which of its variants.
+    pub slot: u8,
+    pub variant: u8,
 }
 
 /// An enemy missile as the player sees it, for scripted dodgers (dodge rig bot).
@@ -372,14 +375,29 @@ impl MissileBook {
                         hard_cc: m.spec.cc.is_hard(),
                         owner: m.owner,
                         item: m.item,
+                        slot: m.slot,
+                        variant: m.variant,
                     });
                 }
                 return;
             }
             let (pos, dir, radius) = (pos_at(m, at), dir_at(m, at), m.spec.radius);
             let hard_cc = m.spec.cc.is_hard();
-            let (owner, item) = (m.owner, m.item);
-            out.push(MissileRender { key, side, pos, dir, radius, impact: false, unconfirmed, hard_cc, owner, item });
+            let (owner, item, slot, variant) = (m.owner, m.item, m.slot, m.variant);
+            out.push(MissileRender {
+                key,
+                side,
+                pos,
+                dir,
+                radius,
+                impact: false,
+                unconfirmed,
+                hard_cc,
+                owner,
+                item,
+                slot,
+                variant,
+            });
         };
         let hits = self.self_hits(own_radius, history, last, interceptions);
         let option = self.own_display;

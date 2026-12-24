@@ -14,7 +14,7 @@ use mftr_client::blind::{BlindPlan, BlindRating, BlindRecord, RoundStats, TSV_HE
 use mftr_client::{ClientSession, Notice, OwnMissileDisplay, Phase, Side};
 use mftr_net::conditioner::{LinkProfile, SimLink};
 use mftr_net::secure::{Fingerprint, Identity, KnownServers, SecureClient, SecureError, parse_address};
-use mftr_sim::ability::{DamageKind, SLOTS};
+use mftr_sim::ability::{DamageKind, SLOTS, variant};
 use mftr_sim::augments;
 use mftr_sim::items::{self, INVENTORY};
 use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
@@ -97,34 +97,6 @@ impl MatchClient {
 }
 
 const ACTIONS: [&str; SLOTS] = ["q", "w", "e", "r", "d", "f"];
-
-/// Which ability of `champion` produced a line of `radius` (A4b: picks its VFX). Matches the
-/// kit's widths, Broadside-widened too; `None` if nothing matches (turret shots).
-fn line_action(champion: ChampionId, radius: f32) -> Option<&'static str> {
-    (0..SLOTS as u8).find_map(|slot| match champion.ability(slot)?.effect {
-        mftr_sim::ability::Effect::Line(l)
-            if (l.radius - radius).abs() < 0.5 || (l.radius * augments::WIDE_LINE - radius).abs() < 0.5 =>
-        {
-            Some(ACTIONS[slot as usize])
-        }
-        _ => None,
-    })
-}
-
-/// The same for a delayed area of `radius` that detonates `delay` after it spawns; the delay
-/// tells apart areas of the same radius (Marrow's Siphon and Ossuary).
-fn area_action(champion: ChampionId, radius: f32, delay: mftr_sim::SimDuration) -> Option<&'static str> {
-    let fits = |slot: u8, timed: bool| match champion.ability(slot)?.effect {
-        mftr_sim::ability::Effect::Area(a)
-            if ((a.radius - radius).abs() < 0.5 || (a.radius * augments::WIDE_AREA - radius).abs() < 0.5)
-                && (!timed || a.delay == delay) =>
-        {
-            Some(ACTIONS[slot as usize])
-        }
-        _ => None,
-    };
-    (0..SLOTS as u8).find_map(|slot| fits(slot, true)).or_else(|| (0..SLOTS as u8).find_map(|slot| fits(slot, false)))
-}
 
 fn side_name(side: Side) -> &'static str {
     match side {
@@ -874,7 +846,7 @@ impl MatchClient {
             let champion = champions.get(&a.owner).copied();
             d.set("owner", a.owner.0 as i64);
             d.set("champion", champion.map_or("", |c| c.def().name));
-            d.set("action", champion.and_then(|c| area_action(c, a.radius, a.delay)).unwrap_or(""));
+            d.set("action", variant::action(a.slot, a.variant));
             d.set("key", a.key as i64);
             d.set("center", Vector2::new(a.center.x, a.center.y));
             d.set("radius", a.radius);
@@ -897,7 +869,7 @@ impl MatchClient {
             let mut d = VarDictionary::new();
             d.set("owner", b.owner.0 as i64);
             d.set("champion", champions.get(&b.owner).map_or("", |c| c.def().name));
-            d.set("action", ["q", "w", "e", "r", "d", "f"].get(b.slot as usize).copied().unwrap_or(""));
+            d.set("action", variant::action(b.slot, b.variant));
             d.set("key", b.key as i64);
             d.set("origin", Vector2::new(b.origin.x, b.origin.y));
             d.set("dir", Vector2::new(b.dir.x, b.dir.y));
@@ -1027,7 +999,7 @@ impl MatchClient {
             let mut d = VarDictionary::new();
             let champion = champions.get(&m.owner).copied();
             d.set("champion", champion.map_or("", |c| c.def().name));
-            d.set("action", champion.and_then(|c| line_action(c, m.radius)).unwrap_or(""));
+            d.set("action", if m.item == 0 { variant::action(m.slot, m.variant) } else { "" });
             d.set("key", m.key as i64);
             d.set("pos", Vector2::new(m.pos.x, m.pos.y));
             d.set("dir", Vector2::new(m.dir.x, m.dir.y));
@@ -1290,7 +1262,7 @@ impl MatchClient {
         let (shape, radius, reach) = match action.to_string().as_str() {
             "attack" if def.attack.bolt_speed > 0.0 => ("ranged", 0.0, def.attack.range),
             "attack" => ("melee", 0.0, def.attack.range),
-            a => match ACTIONS.iter().position(|s| *s == a).and_then(|s| c.ability(s as u8)).map(|ab| ab.effect) {
+            a => match variant::of_action(a).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v))) {
                 Some(Effect::Line(l)) => ("line", l.radius, l.range),
                 Some(Effect::Beam(b)) => ("beam", b.radius, b.range),
                 Some(Effect::Area(r)) if r.range == 0.0 => ("nova", r.radius, 0.0),
@@ -1306,14 +1278,16 @@ impl MatchClient {
         d
     }
 
-    /// Casts with no windup since the last call (A6): `[{ unit, slot }]`, own included.
+    /// Casts with no windup since the last call (A6): `[{ unit, slot, variant, action }]`, own included.
     #[func]
     fn take_instant_casts(&mut self) -> VarArray {
         let mut out = VarArray::new();
-        for (unit, slot) in self.session.take_instant_casts() {
+        for (unit, slot, v) in self.session.take_instant_casts() {
             let mut d = VarDictionary::new();
             d.set("unit", unit.0 as i64);
             d.set("slot", slot as i64);
+            d.set("variant", v as i64);
+            d.set("action", variant::action(slot, v));
             out.push(&d.to_variant());
         }
         out
@@ -1552,11 +1526,8 @@ impl MatchClient {
             d.set("buffered_slot", s.buffered.map_or(-1, |b| b.slot as i64));
             // A3: what the animator shows, retimed to the predicted sim times (10 §4.3).
             let walking = s.can_move(t) && s.heading().is_some();
-            let windup_of = |slot: u8| match champ.ability(slot).map(|a| a.effect) {
-                Some(mftr_sim::ability::Effect::Line(l)) => l.windup,
-                Some(mftr_sim::ability::Effect::Area(a)) => a.windup,
-                Some(mftr_sim::ability::Effect::Beam(b)) => b.windup,
-                _ => mftr_sim::SimDuration(0),
+            let windup_of = |slot: u8, v: u8| {
+                champ.ability(slot).and_then(|a| a.effect_of(v).windup()).unwrap_or(mftr_sim::SimDuration(0))
             };
             let progress = |end: mftr_sim::SimTime, len: mftr_sim::SimDuration| {
                 if len.0 == 0 { 1.0 } else { (1.0 - end.secs_since(t) / (len.0 as f32 / 1920.0)).clamp(0.0, 1.0) }
@@ -1564,7 +1535,8 @@ impl MatchClient {
             let fired = mftr_sim::SimTime(s.attack_ready_at.0.saturating_sub(attack.period().0 - attack.windup().0));
             let (action, phase, prog) = if let Some(c) = s.cast {
                 d.set("anim_slot", c.slot as i64);
-                ("cast", "windup", progress(c.fire_at, windup_of(c.slot)))
+                d.set("anim_stage", c.variant as i64);
+                ("cast", "windup", progress(c.fire_at, windup_of(c.slot, c.variant)))
             } else if let Some(w) = s.attack {
                 ("attack", "windup", progress(w.fire_at, attack.windup()))
             } else if s.recovering(t) {
@@ -1684,6 +1656,7 @@ impl MatchClient {
             // they play at the clip's own rate.
             let (action, phase, prog) = if let Some((p, _)) = u.windup {
                 d.set("anim_slot", u.windup_slot as i64);
+                d.set("anim_stage", u.windup_variant as i64);
                 ("cast", "windup", p)
             } else if u.attacking {
                 ("attack", "windup", -1.0)
@@ -1725,6 +1698,7 @@ impl MatchClient {
                 d.set("windup", p);
                 d.set("windup_dir", Vector2::new(dir.x, dir.y));
                 d.set("windup_slot", u.windup_slot as i64);
+                d.set("windup_action", variant::action(u.windup_slot, u.windup_variant));
             }
             d.set("red", u.team == Team::Red);
             d.set("ally", u.team == self.session.team());

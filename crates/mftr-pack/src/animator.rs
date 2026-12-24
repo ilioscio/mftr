@@ -55,8 +55,9 @@ pub enum ActionKind {
     /// Basic attacks started (the sim's counter): picks `attack_1` … `attack_4`, or alternates
     /// `attack_1` / `attack_2` for a pack with only those.
     Attack { variant: u8 },
-    /// Ability slot 0–5.
-    Cast { slot: u8 },
+    /// Ability slot 0–5, cast as `variant` (`ability::variant`: a recast's stages, the empowered
+    /// one), whose clip is `q2`, `q3` or `q4`; without one it plays the slot's.
+    Cast { slot: u8, variant: u8 },
     /// Keep playing whatever action is showing (a follow-through whose action the drive no
     /// longer knows, e.g. after a cast fired). Nothing if none is.
     Continue,
@@ -259,9 +260,9 @@ impl Animator {
                 };
                 lib.clip(own).or(lib.clip("attack_1")).or(lib.clip("attack_melee_alt"))
             }
-            ActionKind::Cast { slot } => {
-                let own = ["q", "w", "e", "r"].get(slot as usize).and_then(|s| lib.clip(s));
-                own.or(lib.clip("cast_utility"))
+            ActionKind::Cast { slot, variant } => {
+                let own = |v: u8| lib.clip(mftr_sim::ability::variant::action(slot, v));
+                own(variant).or_else(|| own(0)).or(lib.clip("cast_utility"))
             }
             ActionKind::Continue => None,
         }

@@ -1702,7 +1702,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		elif e.begins_with("fire:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
-			_sfx_play(champ, [e + ".cast", "*.cast"], p + Vector3(0, 1.2, 0))
+			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	if rig.get("life") != null and not info.get("dead", false):
 		rig.life.tick(rig.skeleton, delta)
 
@@ -1756,10 +1756,20 @@ func _effects(champion: String, action: String, phase: String) -> Array:
 	if champion_model != null:
 		tables.append(_vfx_table(""))
 	for t in tables:
-		for key in [action + "." + phase, "*." + phase]:
+		for key in _action_keys(action, phase):
 			if t.has(key):
 				return t[key]
 	return []
+
+
+## The names a champion's `<action>.<phase>` goes by, best first: its own; for a later stage of an
+## ability (`q2`, `q3`, the empowered `q4`, 25) the ability's; and every action's.
+func _action_keys(action: String, phase: String) -> Array:
+	var keys := [action + "." + phase]
+	if action.length() == 2 and action[1] in "234":
+		keys.append(action[0] + "." + phase)
+	keys.append("*." + phase)
+	return keys
 
 
 func _vfx_table(champion: String) -> Dictionary:
@@ -1788,7 +1798,7 @@ func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, di
 	for e in _effects(champion, action, phase):
 		if e.kit in PARTICLE_KITS:
 			vfx.play(e, pos, dir, radius)
-	_sfx_play(champion, [action + "." + phase, "*." + phase], pos)
+	_sfx_play(champion, _action_keys(action, phase), pos)
 
 
 ## Plays a champion's sound for the first of `keys` it (or else the shared library) binds, at
@@ -2199,7 +2209,7 @@ func _process(delta: float) -> void:
 		var who: String = own_status.get("champion", "") if caster == own_body else remote_info.get(int(c.unit), {}).get("champion", "")
 		# Dashes and lunges have their own start / travel / land clips: note which (A10).
 		if not _note_dash(caster, who, int(c.slot)):
-			caster.get_meta("rig").animator.pulse(int(c.slot))
+			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	_update_life()
 	_update_occluders()
@@ -2427,7 +2437,7 @@ func _update_remotes(delta: float) -> void:
 		var aim_width := 0.08
 		if u.champion != "" and u.has("windup_slot"):
 			# A beam's aim shows its whole length and width: that is all the warning it gives.
-			var info: Dictionary = client.action_info(u.champion, ["q", "w", "e", "r", "d", "f"][int(u.windup_slot)])
+			var info: Dictionary = client.action_info(u.champion, u.windup_action)
 			if info.get("shape", "") == "beam":
 				aim_len = float(info.reach)
 				aim_width = float(info.radius) * 2.0
@@ -3586,7 +3596,7 @@ func _update_areas() -> void:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
 				# A thrown area's release (a nova around the caster has its cast sound).
 				if owner != null and client.action_info(champ, action).get("shape", "") != "nova":
-					_sfx_play(champ, [action + ".release", "*.release"], owner.global_position)
+					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)
 			vfx.land(tag.hash())

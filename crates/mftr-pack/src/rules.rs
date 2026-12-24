@@ -258,19 +258,16 @@ pub fn expected_fire_frame(def: &ChampionDef, clip: &str) -> Option<f32> {
     if matches!(clip, "attack_1" | "attack_2" | "attack_3" | "attack_4" | "attack_crit") {
         return Some(subticks_to_frames(def.attack.windup().0));
     }
-    let slot = SLOTS.iter().position(|s| *s == clip)?;
-    match def.abilities[slot].effect {
-        Effect::Line(l) => Some(subticks_to_frames(l.windup.0)),
-        Effect::Area(a) => Some(subticks_to_frames(a.windup.0)),
-        Effect::Beam(b) => Some(subticks_to_frames(b.windup.0)),
-        _ => None,
-    }
+    // A recast's stages have clips of their own (`q2`, 25).
+    let (slot, variant) = mftr_sim::ability::variant::of_action(clip).filter(|(s, _)| *s < 4)?;
+    let effect = def.abilities[slot as usize].effects().find(|(v, _)| *v == variant)?.1;
+    effect.windup().map(|w| subticks_to_frames(w.0))
 }
 
 /// Markers a clip must carry, from its name (10 §4.5).
 pub fn required_markers(clip: &str, looping: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
-    let is_slot = |n: &str| SLOTS.contains(&n);
+    let is_slot = |n: &str| mftr_sim::ability::variant::of_action(n).is_some_and(|(s, _)| s < 4);
     let base = clip.split('_').next().unwrap_or(clip);
     let fires = clip.starts_with("attack")
         || clip == "cast_utility"

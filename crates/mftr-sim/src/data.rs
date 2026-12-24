@@ -1525,7 +1525,8 @@ mod tests {
             let text = write_champion(&def, "");
             assert_eq!(read_champion(&text), Ok(def), "{text}");
         }
-        let text = write_champion(ChampionId::Rook.def(), "").replace(
+        let plain = ChampionDef { passive: Passive::None, ..*ChampionId::Rook.def() };
+        let text = write_champion(&plain, "").replace(
             "    abilities: [",
             "    passive: Smolder(base: 5, bonus_hp: 0, radius: 300),
     abilities: [",
