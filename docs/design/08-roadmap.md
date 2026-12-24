@@ -297,7 +297,7 @@ Four more placeholder champions (original kits, D36), so all six M2 archetypes e
 | Item | Size | Budget |
 |---|---:|---:|
 | Server binary | 0.79 MiB | 5 MiB |
-| Tools binary | 1.13 MiB | 5 MiB |
+| Tools binary | 1.13 MiB | 5 MiB (8 since 2026-12-24) |
 | Godot extension | 3.46 MiB | 15 MiB |
 | Client project (scripts, shaders) | 0.07 MiB | 20 MiB |
 | Linux client download (export, compressed) | 26.6 MiB | 60 MiB |

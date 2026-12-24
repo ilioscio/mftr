@@ -2430,6 +2430,13 @@ mod tests {
         assert!(fx.effects.iter().any(|e| e.event.starts_with("q.")));
         assert!(!fx.effects.iter().any(|e| e.event.starts_with("q.") && e.kit == "arrow"));
         assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e.starts_with("attack."))));
+        // What belongs to no slot, the passive's too, comes with the attack's stance.
+        let own = Looks { moves: Some(moves::Moves::of(mftr_sim::ChampionId::Shade)), ..Looks::default() };
+        let f = c.forge("Unseen", &own).unwrap();
+        for event in ["passive.impact", "unit.foot"] {
+            assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e == event)), "no `{event}` sound");
+        }
+        assert!(f.vfx.as_ref().unwrap().effects.iter().any(|e| e.event == "passive.impact"));
         // A misplaced ultimate.
         let mut bad = moves::Moves::of(mftr_sim::ChampionId::Rook);
         bad.set("q", "rook.r");

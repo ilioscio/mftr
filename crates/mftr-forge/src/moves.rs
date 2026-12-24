@@ -384,7 +384,7 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
         let Some((c, from)) = parse(moves.get(slot)) else { continue };
         let Some(file) = packs.get(c).and_then(|p| p.vfx.as_ref()) else { continue };
         for e in &file.effects {
-            let event = if slot == "attack" && e.event.starts_with("*.") {
+            let event = if slot == "attack" && (e.event.starts_with("*.") || e.event.starts_with("passive.")) {
                 Some(e.event.clone())
             } else {
                 rename(&e.event, from, slot)
@@ -413,7 +413,7 @@ fn of_move(s: &sfx::Sound, id: &str, slot: &str) -> Option<sfx::Sound> {
 }
 
 /// The sounds the moves bring, their events renamed for their slots; the stance's unit sounds
-/// (footsteps, death, recall, emotes) too.
+/// (footsteps, death, recall, emotes) and its passive's too.
 pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
     let mut out = Vec::new();
     for slot in SLOTS {
@@ -432,7 +432,8 @@ pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
         for s in &pack.sounds {
             let mut events: Vec<String> = s.spec.events.iter().filter_map(|e| rename(e, from, slot)).collect();
             if slot == "attack" {
-                events.extend(s.spec.events.iter().filter(|e| e.starts_with("unit.") || e.starts_with("cc.")).cloned());
+                let whose = ["unit.", "cc.", "passive."]; // no slot's own: they come with the stance
+                events.extend(s.spec.events.iter().filter(|e| whose.iter().any(|w| e.starts_with(w))).cloned());
             }
             if !events.is_empty() {
                 let mut s = s.clone();

@@ -1,51 +1,157 @@
-// Marrow's sounds (A13): bone and grave-light. A hollow hiss for her bolts and a dry crack where
-// they land, Siphon's inward-sucking drone, Grasping Bones' rattling skitter and snap, Grave
-// Pact's low rising chord, Ossuary's deep groan and clattering eruption, and a dry cackle for her
-// emote. Footsteps, death and respawn come from the library. A recipe for `mftr-tools sfx build`.
+// Marrow's sounds (docs 25 §3.8, 26 §5): dry bone, sinew, gravel, her own breath.
+// Register: middle, brittle, uneven. Motif: bones rattle together, then stand up. They are always
+// many small ones, never one large knock (that is Cairn). Up to six puppets rise at once, so a
+// rise is short. A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "marrow",
     sounds: [
-        (name: "hiss", events: ["attack.release"], volume: 0.4, pitch: 0.08, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.03, 0.12), gain: 0.5, highpass: 2500.0, lowpass: (7000.0, 3000.0)),
-            (wave: "sine", freq: (330.0, 220.0), env: (0.0, 0.02, 0.12), gain: 0.35, vibrato: (0.3, 20.0)),
+        (name: "gathers", events: ["attack.cast"], level: -38, pitch: 0.08, takes: 2, layers: [
+            (grains: (of: "bone", count: 7, size: (0.12, 0.3), over: 0.13, shape: "rise", ring: 0.35)),
+            (gain: -4, whoosh: (of: "cloth", over: 0.16, peak: 0.6, size: 0.7)),
         ]),
-        (name: "crack", events: ["attack.impact"], volume: 0.45, pitch: 0.08, crush: (bits: 10, hold: 1), layers: [
-            (wave: "noise", freq: (6000.0, 2000.0), env: (0.0, 0.0, 0.06), gain: 0.7, highpass: 1500.0),
-            (wave: "sine", freq: (300.0, 120.0), env: (0.0, 0.01, 0.08), gain: 0.5),
+        (name: "shard", events: ["attack.release"], level: -28, pitch: 0.07, takes: 2, layers: [
+            (strike: (of: "bone", size: 0.5, hard: 0.8, ring: 0.3, rough: 0.5)),
+            (whoosh: (of: "arrow", over: 0.14, peak: 0.2, speed: 1.3, size: 0.7)),
+            (gain: -6, env: (0.004, 0.02, 0.1), noise: (band: [(0, 2400), (0.12, 900)], q: 0.8, color: "pink")),
         ]),
-        (name: "siphon", events: ["e.rise", "e.expire"], volume: 0.55, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.15, 0.05, 0.05), gain: 0.6, lowpass: (600.0, 4000.0)),
-            (wave: "sine", freq: (110.0, 220.0), env: (0.1, 0.1, 0.1), gain: 0.5, vibrato: (0.4, 12.0)),
-            (wave: "triangle", freq: (165.0, 330.0), env: (0.1, 0.1, 0.1), gain: 0.25),
+        (name: "shard_breaks", events: ["attack.impact"], level: -26, pitch: 0.07, takes: 3, layers: [
+            (strike: (of: "bone", size: 0.8, hard: 0.9, ring: 0.25, rough: 0.6)),
+            (gain: -1, strike: (of: "flesh", size: 0.9, hard: 0.6)),
+            (at: 0.015, gain: -4, grains: (of: "bone", count: 10, size: (0.12, 0.35), over: 0.13, ring: 0.3)),
         ]),
-        (name: "rattle", events: ["q.release", "w.fire", "e.release"], volume: 0.5, layers: [
-            (wave: "noise", freq: (5000.0, 3000.0), env: (0.0, 0.25, 0.1), gain: 0.5, highpass: 1500.0, vibrato: (0.6, 28.0)),
-            (wave: "sine", freq: (200.0, 80.0), env: (0.0, 0.02, 0.15), gain: 0.6, punch: 0.6),
+
+        // Passive, Remains: a few bones settling where something died; crushed when they're used.
+        (name: "remains_drop", events: ["passive.start"], level: -39, pitch: 0.1, takes: 2, layers: [
+            (grains: (of: "bone", count: 6, size: (0.2, 0.5), over: 0.2, ring: 0.3, bounce: 0.3)),
         ]),
-        (name: "snap", events: ["q.detonate", "w.detonate", "e.impact"], volume: 0.6, crush: (bits: 9, hold: 1), layers: [
-            (wave: "noise", freq: (8000.0, 2500.0), env: (0.0, 0.0, 0.05), gain: 0.8, highpass: 1800.0),
-            (wave: "noise", freq: (6000.0, 2000.0), env: (0.0, 0.0, 0.05), gain: 0.6, highpass: 1800.0, delay: 0.06),
-            (wave: "sine", freq: (180.0, 70.0), env: (0.0, 0.01, 0.15), gain: 0.6, punch: 0.6),
+        (name: "remains_used", events: ["passive.land"], level: -37, pitch: 0.1, takes: 2, layers: [
+            (scrape: (of: "bone", size: 0.8, rate: [(0, 160), (0.1, 60)], over: 0.11, rough: 1.0, ring: 0.3, grit: 0.7)),
+            (gain: -3, grains: (of: "bone", count: 9, size: (0.1, 0.3), over: 0.12, ring: 0.3)),
         ]),
-        (name: "pact", events: ["q.rise", "r.rise"], volume: 0.45, layers: [
-            (wave: "sine", freq: (147.0, 220.0), env: (0.05, 0.2, 0.3), gain: 0.4),
-            (wave: "sine", freq: (175.0, 262.0), env: (0.05, 0.2, 0.3), gain: 0.3),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.05, 0.15, 0.2), gain: 0.15, lowpass: (800.0, 2000.0)),
+
+        // Q, Raise: the staff goes into gravel; something works its way up; the bones break out;
+        // then each one that stands rattles together from loose to tight.
+        (name: "staff_lifts", events: ["q.cast"], level: -29, pitch: 0.05, takes: 2, layers: [
+            (whoosh: (of: "cloth", over: 0.24, peak: 0.7, size: 1.0)),
+            (gain: -3, grains: (of: "bone", count: 12, size: (0.12, 0.4), over: 0.22, shape: "rise", ring: 0.35)),
         ]),
-        (name: "ossuary_call", events: ["r.fire"], volume: 0.5, layers: [
-            (wave: "square", freq: (55.0, 45.0), env: (0.05, 0.3, 0.2), gain: 0.3, duty: 0.3, lowpass: (500.0, 300.0)),
-            (wave: "sine", freq: (110.0, 70.0), env: (0.05, 0.3, 0.2), gain: 0.5, vibrato: (0.3, 6.0)),
+        (name: "staff_plants", events: ["q.release"], level: -24, pitch: 0.04, takes: 2, layers: [
+            (strike: (of: "wood", size: 1.5, hard: 0.6, ring: 0.5, rough: 0.4)),
+            (gain: 0, strike: (of: "earth", size: 1.5, hard: 0.6, rough: 0.7)),
+            (at: 0.08, gain: -4, swell: [(0, -10), (0.7, 0)], env: (0.05, 0.62, 0.06), low: [(0, 900), (0.72, 2600)],
+                grains: (of: "stone", count: 150, size: (0.12, 0.4), over: 0.72, shape: "rise", ring: 0.3)),
+            (at: 0.1, gain: -5, env: (0.3, 0.3, 0.1), scrape: (of: "bone", size: 1.6, rate: [(0, 26), (0.7, 90)], over: 0.7, rough: 0.9, ring: 0.4)),
         ]),
-        (name: "ossuary", events: ["r.detonate"], volume: 0.8, crush: (bits: 9, hold: 2), echo: (delay: 0.09, feedback: 0.3), layers: [
-            (wave: "sine", freq: (90.0, 30.0), env: (0.0, 0.03, 0.45), gain: 1.0, punch: 0.9),
-            (wave: "noise", freq: (7000.0, 1500.0), env: (0.0, 0.2, 0.3), gain: 0.6, highpass: 1200.0, vibrato: (0.5, 22.0)),
-            (wave: "noise", freq: (3000.0, 500.0), env: (0.0, 0.03, 0.3), gain: 0.5, lowpass: (3000.0, 500.0)),
+        (name: "bones_break_out", events: ["q.detonate"], level: -18, pitch: 0.04, takes: 2, room: (of: "field", wet: -14), glue: 0.7, warm: 3, cut: 0.85, layers: [
+            (gain: 1, strike: (of: "bone", size: 1.7, hard: 0.9, ring: 0.3, rough: 0.8)),
+            (at: 0.03, gain: 0, strike: (of: "bone", size: 1.3, hard: 0.9, ring: 0.3, rough: 0.8)),
+            (at: 0.065, gain: -1, strike: (of: "bone", size: 1.5, hard: 0.9, ring: 0.3, rough: 0.8)),
+            (gain: 2, boom: (size: 1.2, crack: 0.3, bright: 0.4, rumble: 0.35)),
+            (gain: 0, grains: (of: "bone", count: 46, size: (0.15, 0.7), over: 0.35, hard: 0.9, ring: 0.3)),
+            (at: 0.02, gain: -2, grains: (of: "earth", count: 60, size: (0.15, 0.5), over: 0.5)),
         ]),
-        (name: "cackle", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "square", freq: (420.0, 380.0), env: (0.0, 0.05, 0.04), gain: 0.25, duty: 0.3, lowpass: (2000.0, 2000.0)),
-            (wave: "square", freq: (440.0, 400.0), env: (0.0, 0.05, 0.04), gain: 0.25, duty: 0.3, lowpass: (2000.0, 2000.0), delay: 0.12),
-            (wave: "square", freq: (460.0, 380.0), env: (0.0, 0.05, 0.04), gain: 0.25, duty: 0.3, lowpass: (2000.0, 2000.0), delay: 0.24),
-            (wave: "square", freq: (480.0, 300.0), env: (0.0, 0.08, 0.1), gain: 0.25, duty: 0.3, lowpass: (2000.0, 2000.0), delay: 0.36),
+        (name: "stands_up", events: ["q.rise"], level: -27, pitch: 0.09, takes: 4, layers: [
+            (grains: (of: "bone", count: 20, size: (0.18, 0.6), over: 0.24, shape: "rise", ring: 0.4)),
+            (at: 0.24, gain: 1, strike: (of: "bone", size: 1.0, hard: 0.7, ring: 0.45, rough: 0.4)),
+            (at: 0.25, gain: -4, strike: (of: "leather", size: 0.9, hard: 0.6)),
+        ]),
+        (name: "falls_apart", events: ["q.expire"], level: -31, pitch: 0.09, takes: 2, layers: [
+            (strike: (of: "bone", size: 0.9, hard: 0.5, ring: 0.35)),
+            (grains: (of: "bone", count: 16, size: (0.18, 0.6), over: 0.32, ring: 0.35, bounce: 0.35)),
+        ]),
+
+        // W, Strings: sinew drawn tight, the lot of them hoisted; and dropped together.
+        (name: "strings_tighten", events: ["w.release"], level: -22, pitch: 0.04, takes: 2, layers: [
+            (strike: (of: "leather", size: 1.0, hard: 1.0)),
+            (gain: 1, scrape: (of: "leather", size: 1.6, rate: [(0, 70), (0.26, 260)], over: 0.28, rough: 0.7)),
+            (gain: -3, scrape: (of: "wood", size: 1.3, rate: [(0, 30), (0.26, 95)], over: 0.27, rough: 0.7)),
+            (at: 0.2, gain: 0, whoosh: (of: "body", over: 0.4, peak: 0.25, size: 1.1, speed: 1.3)),
+            (at: 0.2, gain: -3, grains: (of: "bone", count: 26, size: (0.15, 0.5), over: 0.4, ring: 0.35)),
+        ]),
+        (name: "strings_let_go", events: ["w.detonate"], level: -18, pitch: 0.04, takes: 2, room: (of: "field", wet: -15), glue: 0.7, warm: 3, cut: 0.9, layers: [
+            (gain: 2, boom: (size: 1.4, crack: 0.2, bright: 0.3, rumble: 0.4)),
+            (gain: 1, strike: (of: "bone", size: 1.4, hard: 0.8, ring: 0.3, rough: 0.7)),
+            (at: 0.04, gain: 0, strike: (of: "earth", size: 1.6, hard: 0.6, rough: 0.7)),
+            (at: 0.075, gain: 0, strike: (of: "bone", size: 1.6, hard: 0.8, ring: 0.3, rough: 0.7)),
+            (at: 0.12, gain: -2, strike: (of: "bone", size: 1.1, hard: 0.8, ring: 0.3, rough: 0.7)),
+            (gain: -1, grains: (of: "bone", count: 50, size: (0.18, 0.7), over: 0.45, ring: 0.3, bounce: 0.3)),
+        ]),
+
+        // E, Pull the Soul: her breath goes in, a thread flies out; a gasp is torn backwards out of
+        // them; it is set down, and later slips home.
+        (name: "breathes_in", events: ["e.cast"], level: -28, pitch: 0.04, takes: 2, layers: [
+            (env: (0.2, 0.06, 0.04), throat: (pitch: [(0, 170), (0.3, 215)], mouth: [(0, "oh"), (0.3, "eh")], size: 0.95, breath: 0.97, rough: 0.4)),
+            (gain: -5, whoosh: (of: "cloth", over: 0.3, peak: 0.8, size: 0.8)),
+        ]),
+        (name: "thread_flies", events: ["e.release"], level: -24, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "leather", size: 0.7, hard: 1.0)),
+            (whoosh: (of: "arrow", over: 0.4, peak: 0.12, size: 1.0, speed: 1.3)),
+            (gain: -4, scrape: (of: "leather", size: 0.7, rate: [(0, 420), (0.35, 150)], over: 0.36, rough: 0.9)),
+        ]),
+        (name: "soul_torn", events: ["e.impact"], level: -19, pitch: 0.04, takes: 2, stereo: true, room: (of: "ether", wet: -9), glue: 0.6, cut: 1.15, layers: [
+            (gain: 1, strike: (of: "flesh", size: 1.4, hard: 0.7)),
+            (gain: 0, thump: (from: 170, to: 55, fall: 0.04, t60: 0.25)),
+            (at: 0.02, gain: 2, reverse: true, env: (0.02, 0.1, 0.45), throat: (pitch: [(0, 210), (0.55, 120)], mouth: [(0, "ah"), (0.55, "oh")], size: 1.05, breath: 0.85, rough: 0.5)),
+            (at: 0.02, gain: -2, reverse: true, env: (0.01, 0.05, 0.5), noise: (band: [(0, 2400), (0.55, 420)], q: 0.9, color: "pink", gust: (0.5, 18), wide: true)),
+            (at: 0.5, gain: -2, scrape: (of: "leather", size: 1.0, rate: [(0, 300), (0.12, 90)], over: 0.13, rough: 1.0)),
+        ]),
+        (name: "soul_set_down", events: ["e.rise"], level: -26, pitch: 0.04, takes: 1, room: (of: "ether", wet: -8), cut: 0.9, layers: [
+            (env: (0.04, 0.1, 0.5), throat: (pitch: [(0, 130), (0.55, 105)], mouth: [(0, "oh"), (0.5, "oo")], size: 1.05, breath: 0.95, rough: 0.3)),
+            (gain: 0, strike: (of: "leather", size: 1.3, hard: 0.3)),
+            (gain: -3, env: (0.02, 0.05, 0.4), noise: (band: [(0, 900), (0.4, 300)], q: 0.8, color: "pink", gust: (0.5, 12), wide: true)),
+        ]),
+        (name: "soul_goes_home", events: ["e.expire"], level: -27, pitch: 0.04, takes: 1, room: (of: "ether", wet: -9), cut: 0.8, layers: [
+            (reverse: true, env: (0.01, 0.05, 0.4), noise: (band: [(0, 2600), (0.45, 500)], q: 0.9, color: "pink", gust: (0.6, 22), wide: true)),
+            (at: 0.42, gain: 0, strike: (of: "leather", size: 1.0, hard: 0.6)),
+            (at: 0.42, gain: -2, thump: (from: 140, to: 60, fall: 0.04, t60: 0.16)),
+        ]),
+
+        // R, Curtain Call: a low breath; a ring of bones that chatters faster and faster; it closes.
+        (name: "low_breath", events: ["r.cast"], level: -26, takes: 1, room: (of: "hall", wet: -12), cut: 0.6, layers: [
+            (env: (0.12, 0.12, 0.12), throat: (pitch: [(0, 88), (0.35, 74)], mouth: [(0, "oh"), (0.35, "ah")], size: 1.35, breath: 0.85, rough: 0.7)),
+            (gain: -3, whoosh: (of: "cloth", over: 0.32, peak: 0.7, size: 1.3)),
+        ]),
+        (name: "bones_chatter", events: ["r.release"], level: -20, takes: 1, stereo: true, room: (of: "hall", wet: -12), cut: 1.7, layers: [
+            (gain: 0, strike: (of: "bone", size: 1.6, hard: 0.7, ring: 0.4, rough: 0.5)),
+            (gain: 2, swell: [(0, -7), (1.25, 0)], grains: (of: "bone", count: 130, size: (0.2, 0.8), over: 1.27, shape: "rise", hard: 0.8, ring: 0.35, clump: 0.6, wide: 1.0)),
+            (gain: -6, swell: [(0, -8), (1.2, 0)], env: (0.2, 0.95, 0.12), throat: (pitch: [(0, 72), (1.25, 96)], mouth: [(0, "oo"), (1.25, "ah")], size: 1.5, breath: 0.8, rough: 0.8)),
+            (gain: -10, env: (0.3, 0.85, 0.1), noise: (band: [(0, 130), (1.25, 320)], q: 0.8, color: "brown", gust: (0.4, 9), wide: true)),
+        ]),
+        (name: "curtain_falls", events: ["r.detonate"], level: -15, takes: 1, stereo: true, room: (of: "hall", wet: -10), glue: 0.8, warm: 4, cut: 1.8, layers: [
+            (gain: 3, boom: (size: 2.4, crack: 0.4, bright: 0.4, rumble: 0.7)),
+            (gain: 1, strike: (of: "bone", size: 2.4, hard: 0.9, ring: 0.35, rough: 0.8)),
+            (at: 0.035, gain: 0, strike: (of: "bone", size: 1.8, hard: 0.9, ring: 0.3, rough: 0.8)),
+            (at: 0.08, gain: 0, strike: (of: "bone", size: 2.1, hard: 0.9, ring: 0.3, rough: 0.8)),
+            (gain: 0, grains: (of: "bone", count: 90, size: (0.18, 0.9), over: 0.8, hard: 0.9, ring: 0.3, bounce: 0.3, wide: 1.0)),
+            (at: 0.05, gain: -4, env: (0.05, 0.2, 0.7), throat: (pitch: [(0, 105), (0.9, 62)], mouth: [(0, "ah"), (0.9, "oo")], size: 1.5, breath: 0.85, rough: 0.8)),
+        ]),
+        (name: "champion_rises", events: ["r.rise"], level: -20, takes: 1, stereo: true, room: (of: "hall", wet: -12), glue: 0.6, cut: 1.2, layers: [
+            (grains: (of: "bone", count: 48, size: (0.3, 1.1), over: 0.55, shape: "rise", ring: 0.4, wide: 0.8)),
+            (at: 0.1, gain: -1, env: (0.2, 0.15, 0.3), throat: (pitch: [(0, 70), (0.6, 108)], mouth: [(0, "oo"), (0.6, "ah")], size: 1.4, breath: 0.75, rough: 0.8)),
+            (at: 0.55, gain: 2, strike: (of: "bone", size: 1.9, hard: 0.7, ring: 0.45, rough: 0.5)),
+            (at: 0.56, gain: 1, strike: (of: "earth", size: 1.8, hard: 0.5)),
+            (at: 0.56, gain: 0, thump: (from: 120, to: 45, fall: 0.05, t60: 0.35)),
+        ]),
+        (name: "champion_falls", events: ["r.expire"], level: -23, takes: 1, stereo: true, room: (of: "hall", wet: -13), cut: 1.0, layers: [
+            (env: (0.05, 0.1, 0.4), throat: (pitch: [(0, 100), (0.5, 64)], mouth: [(0, "ah"), (0.5, "oh")], size: 1.4, breath: 0.92, rough: 0.6)),
+            (at: 0.15, gain: 1, grains: (of: "bone", count: 40, size: (0.3, 1.1), over: 0.55, ring: 0.35, bounce: 0.35, wide: 0.8)),
+            (at: 0.2, gain: 0, strike: (of: "bone", size: 1.6, hard: 0.5, ring: 0.4)),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -42, pitch: 0.09, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.9, hard: 0.3)),
+            (at: 0.02, gain: -6, grains: (of: "bone", count: 4, size: (0.1, 0.25), over: 0.06, ring: 0.3)),
+        ]),
+        // A dry laugh, four breaths of it, and the bones laugh along.
+        (name: "dry_laugh", events: ["unit.emote"], level: -26, layers: [
+            (env: (0.01, 0.05, 0.08), again: (4, 0.17, -1.5), throat: (pitch: [(0, 205), (0.13, 160)], mouth: [(0, "ah"), (0.13, "eh")], size: 0.95, breath: 0.7, rough: 0.8)),
+            (at: 0.05, gain: -6, grains: (of: "bone", count: 22, size: (0.12, 0.4), over: 0.65, shape: "even", ring: 0.35, clump: 0.8)),
+        ]),
+        (name: "comes_apart", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -11), cut: 1.6, layers: [
+            (env: (0.03, 0.15, 0.55), throat: (pitch: [(0, 210), (0.6, 120)], mouth: [(0, "ah"), (0.6, "oh")], size: 0.95, breath: 0.85, rough: 0.6)),
+            (at: 0.4, gain: 1, strike: (of: "flesh", size: 1.6, hard: 0.4)),
+            (at: 0.42, gain: 0, grains: (of: "bone", count: 36, size: (0.25, 0.9), over: 0.7, ring: 0.35, bounce: 0.4, wide: 0.8)),
+            (at: 0.75, gain: -3, strike: (of: "wood", size: 1.5, hard: 0.6, ring: 0.6)),
         ]),
     ],
 )

@@ -121,6 +121,13 @@ func _aimed() -> void:
 		var ok: bool = sounds.aimed("Rook", "q2.release", far, c[2], c[3], c[4], []) == c[1]
 		fails += 0 if ok else 1
 		print("%s  aimed at us: %s" % ["PASS" if ok else "FAIL", c[0]])
+	# Another Marrow at x = 8: what she does is hers, what we do is ours.
+	remotes[9] = _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})
+	_frame()
+	var mine: String = sounds.place("q.cast", true, "Marrow", Vector3(0.5, 0, 0)).bus
+	var hers: String = sounds.place("e.expire", true, "Marrow", far).bus
+	fails += 0 if mine == "Own" and hers == "Abilities" else 1
+	print("%s  the other Marrow's sounds aren't ours" % ("PASS" if mine == "Own" and hers == "Abilities" else "FAIL"))
 	var hit: bool = sounds.aimed("Rook", "q.impact", Vector3(0.5, 1, 0), [], [], [], [])
 	var miss: bool = sounds.aimed("Rook", "q.impact", far, [shot], [], [], [])
 	fails += 0 if hit and not miss else 1

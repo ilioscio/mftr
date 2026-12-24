@@ -67,6 +67,7 @@ func ending(champion: String, keys: Array, pos: Vector3) -> void:
 
 ## How a champion's `<action>.<phase>` or `unit.<what>` sits in the mix.
 func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dictionary:
+	ours = ours and _nearer_us(champion, pos)
 	var how := {"bus": "Own" if ours else "Abilities", "rank": Sfx.ABILITY}
 	if key.begins_with("unit.foot"):
 		how = {"bus": "World", "rank": Sfx.STEP, "gain": 0.0 if ours else -3.0}
@@ -120,6 +121,19 @@ static func _covers(d: Dictionary, p: Vector2) -> bool:
 		"circle":
 			return (v - d.dir * d.get("ahead", 0.0)).length() < d.radius + SPARE
 	return on > -SPARE and on < d.get("length", SHOT_REACH) and off < d.radius + SPARE
+
+
+## With someone else playing our champion, a sound is ours if we're nearer to it than they are.
+func _nearer_us(champion: String, pos: Vector3) -> bool:
+	if pos == Vector3.INF:
+		return true
+	var p := Vector2(pos.x, pos.z) / U
+	var us := p.distance_to(Vector2(_own_at.x, _own_at.z) / U) if _own_at != Vector3.INF else INF
+	for id in _remotes:
+		var u: Dictionary = _remotes[id]
+		if u.get("champion", "") == champion and u.has("pos") and p.distance_to(u.pos) < us:
+			return false
+	return true
 
 
 func _is_enemy(champion: String) -> bool:
