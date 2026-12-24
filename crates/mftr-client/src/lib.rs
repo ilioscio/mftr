@@ -203,6 +203,23 @@ pub struct FixtureRender {
     pub left: f32,
 }
 
+/// A strike on its way (`strikes_render`): where it will land.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StrikeRender {
+    pub unit: UnitId,
+    pub slot: u8,
+    pub variant: u8,
+    pub side: missiles::Side,
+    pub at: Vec2,
+    pub dir: Vec2,
+    pub shape: mftr_sim::strike::Shape,
+    /// The part that hits hardest.
+    pub sweet: Option<mftr_sim::strike::Shape>,
+    /// 0 when it begins to 1 when it lands.
+    pub progress: f32,
+    pub hard_cc: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Known {
     f: Fixture,
@@ -2018,6 +2035,52 @@ impl ClientSession {
                 (owner, team == self.team, center, radius, ((t - from) / (until - from).max(1e-3)) as f32)
             })
             .collect()
+    }
+
+    /// Strikes being wound up, ours and others', where they will land. Like every other threat,
+    /// an enemy's are on the input timeline: when one shows full, it lands on us.
+    pub fn strikes_render(&self, now: f64) -> Vec<StrikeRender> {
+        let mut out = Vec::new();
+        let strike = |c: ChampionId, slot: u8, v: u8| match c.ability(slot)?.effect_of(v) {
+            mftr_sim::ability::Effect::Strike(s) => Some(s),
+            _ => None,
+        };
+        let (Some(t_input), Some(t_interp)) = (self.input_time(now), self.interp_time(now)) else { return out };
+        let mut push = |unit, side, c: ChampionId, (slot, variant), pos: Vec2, dir: Vec2, t: f64, fire: SimTime| {
+            let Some(s) = strike(c, slot, variant) else { return };
+            let (fire, whole) = (fire.as_ticks(), (s.windup.0 as f64 / SUBTICKS as f64).max(1e-3));
+            let progress = (1.0 - (fire - t) / whole) as f32;
+            if !(0.0..1.0).contains(&progress) {
+                return;
+            }
+            out.push(StrikeRender {
+                unit,
+                slot,
+                variant,
+                side,
+                // It steps into the blow: what's left of the step is still ahead.
+                at: pos + dir * (s.step * (1.0 - progress)),
+                dir,
+                shape: s.shape,
+                sweet: s.sweet.map(|w| w.shape),
+                progress,
+                hard_cc: s.cc.is_hard() || s.sweet.is_some_and(|w| w.cc.is_hard()),
+            });
+        };
+        if let (Some(p), Some(st)) = (self.own_render_position(now), self.own_state_now())
+            && let Some(c) = st.cast
+        {
+            let side = missiles::Side::Own;
+            push(self.unit, side, self.champion, (c.slot, c.variant), p, c.dir, t_input, c.fire_at);
+        }
+        for r in self.remote_render_units(now) {
+            let Some(&(_, fire, dir, slot, v)) = self.remote_casts.get(&r.id) else { continue };
+            let Some(c) = r.champion else { continue };
+            let (side, t) =
+                if r.team == self.team { (missiles::Side::Ally, t_interp) } else { (missiles::Side::Enemy, t_input) };
+            push(r.id, side, c, (slot, v), r.pos, dir, t, fire);
+        }
+        out
     }
 
     /// Walls, tunnels and mirrors to draw now, with how far each is in coming up (0 to 1) and

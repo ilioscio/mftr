@@ -171,7 +171,7 @@ pub(super) fn enter_tunnels(unit: &mut Unit, fixtures: &[Fixture], t: SimTime, m
     st.set_order(Order::Idle, map);
     events.push(SimEvent::Dashed { unit: id, from: st.pos, to, at: t, end_at });
     if team == f.team && shield > 0.0 {
-        gear::shield_state(st, &stats, id, shield, end_at.plus(SimDuration::from_millis(2500)), t, events);
+        gear::shield_state(st, &stats, id, shield, end_at.plus(crate::terrain::TUNNEL_SHIELD), t, events);
     }
 }
 

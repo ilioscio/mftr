@@ -146,6 +146,10 @@ func _ready() -> void:
 	portraits.rendered.connect(_on_portrait)
 	portraits.rendered.connect(ItemIcons.on_rendered)
 	ItemIcons.renderer = portraits
+	if _kit_lab != "":
+		var lab := preload("res://scripts/kit_lab.gd").new()
+		lab.setup(self, _kit_lab, _shot_path)
+		add_child(lab)
 	kit_fx = preload("res://scripts/kit_fx.gd").new()
 	kit_fx.main = self
 	add_child(kit_fx)
@@ -299,6 +303,9 @@ func _ready() -> void:
 			i += 1
 		elif args[i] == "--shot-tab":
 			_shot_tab = true
+		elif args[i] == "--kit-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
+			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
 			_practice_start = args[i + 1]
@@ -919,6 +926,7 @@ var _creator_life := ""                  # `--creator-life BLINK,YAW,PITCH`: …
 var _creator_body := ""                  # `--creator-body MODE:X,Y:X,Y[:hold]`: …or a part of the body
 var _editor_map := ""                    # `--editor-map bridge|crossroads|FILE`: …on that map
 var _dev_overlay := ""                   # `--dev-overlay FILE`: the editor's reference image
+var _kit_lab := ""                        # `--kit-lab STEPS`: scripted play (kit_lab.gd)
 var _shot_ward := false                  # `--shot-ward`: place a stealth ward ahead at 2.5 s
 var _shot_goto = null                     # `--shot-goto X,Y`: walk there (game units) from 2 s on
 var _shot_goto_fight := false             # `--shot-goto-fight`: and from 1:32 (the camps are up) fight there
@@ -932,6 +940,8 @@ var shopkeepers: Node3D                   # the shops beside the fountains (shop
 
 
 func _update_shot(delta: float) -> void:
+	if _kit_lab != "":
+		return
 	if _shot_path != "" and _shot_menu:
 		_shot_timer += delta
 		if _shot_timer > maxf(1.2, _shot_at):  # later with --shot-at (the forge screen, say)

@@ -99,7 +99,6 @@ impl Shape {
         }
     }
 
-    /// The farthest point from the striker.
     /// `k` times as large.
     pub fn grown(self, k: f32) -> Shape {
         match self {

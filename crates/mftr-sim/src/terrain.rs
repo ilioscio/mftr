@@ -14,7 +14,7 @@ use crate::flight::{first_wall, left};
 use crate::hash::StateSink;
 use crate::map::{Map, closest_point_on_segment};
 use crate::math::Vec2;
-use crate::time::SimTime;
+use crate::time::{SimDuration, SimTime};
 use crate::world::{Team, UnitId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +29,9 @@ pub enum FixtureKind {
     /// within `reach`, dealing `amp` times the damage. The first `uses` do.
     Mirror { reach: f32, amp: f32, uses: u8 },
 }
+
+/// How long the shield from riding an ally's tunnel lasts after coming out.
+pub const TUNNEL_SHIELD: SimDuration = SimDuration::from_millis(2500);
 
 /// Something set into the world at a place.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -2,7 +2,9 @@
 //! sim's data, so tooltips can't drift from the game.
 
 use godot::prelude::*;
-use mftr_sim::ability::{Ability, Cc, DamageKind, Effect, Rider};
+use mftr_sim::ability::{Ability, Cc, DamageKind, Effect, FormSpec, Rider};
+use mftr_sim::flight::WallRule;
+use mftr_sim::strike::Shape;
 
 /// Who casts it: what ranks and totals are worked out for.
 pub struct Caster {
@@ -76,6 +78,7 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("share_pct", share_pct as i64);
             }
             Rider::Bank => m.set("kind", "bank"),
+            Rider::Form(f) => form(&mut m, &f),
             Rider::Refund { slot, duration } => {
                 m.set("kind", "refund");
                 m.set("slot", slot as i64);
@@ -88,6 +91,27 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         d.set("riders", &riders);
     }
     d
+}
+
+/// A form's facts: an ability's own, or one taken along with it.
+fn form(d: &mut VarDictionary, f: &FormSpec) {
+    d.set("kind", "form");
+    d.set("duration", secs(f.duration));
+    d.set("reach", f.reach);
+    for (name, v) in [
+        ("attack_damage_pct", f.attack_damage_pct),
+        ("attack_speed_pct", f.attack_speed_pct),
+        ("resist_pct", f.resist_pct),
+        ("speed_pct", f.speed_pct),
+        ("wide_pct", f.wide_pct),
+        ("bank_pct", f.bank_pct),
+        ("frail_pct", f.frail_pct),
+    ] {
+        if v > 0 {
+            d.set(name, v as i64);
+        }
+    }
+    d.set("flying", f.flying);
 }
 
 /// One effect's parts: the ability's own, a recast stage's or the white-hot one's.
@@ -120,6 +144,12 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             Cc::Knockup(t) => ("knockup", secs(t), 0),
             Cc::Pull(_) => ("pull", 0.0, 0),
             Cc::Slow { pct, duration } => ("slow", secs(duration), pct),
+            // `seconds`: the stun for whoever meets a wall.
+            Cc::Push { distance, wall, through } => {
+                m.set("distance", distance as i64);
+                m.set("through", through);
+                ("push", secs(wall), 0)
+            }
         };
         m.set("kind", kind);
         m.set("seconds", t);
@@ -142,6 +172,129 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
                 d.set("damage", &damage(l.damage));
             }
             set_cc(d, l.cc);
+            if !l.flight.is_none() {
+                let f = l.flight;
+                let mut m = VarDictionary::new();
+                m.set("pierce", f.pierce);
+                m.set("bow", f.bow);
+                m.set("to_point", f.to_point);
+                m.set("accel", f.accel);
+                m.set("returns", f.returns);
+                m.set("grapple", f.grapple);
+                match f.walls {
+                    WallRule::Ignore => {}
+                    WallRule::Stop => m.set("walls", "stop"),
+                    WallRule::Bank { times, refill, amp } => {
+                        m.set("walls", "bank");
+                        m.set("banks", times as i64);
+                        m.set("refill", refill);
+                        m.set("amp", amp);
+                    }
+                    WallRule::Soar { cost } => {
+                        m.set("walls", "soar");
+                        m.set("cost", cost);
+                    }
+                }
+                if f.split.range > 0.0 {
+                    m.set("split_range", f.split.range);
+                    m.set("split_share", f.split.share);
+                }
+                if f.chain.count > 0 {
+                    m.set("jumps", f.chain.count as i64);
+                    m.set("jump_reach", f.chain.reach);
+                    m.set("jump_share", f.chain.share);
+                    m.set("jump_again", f.chain.again);
+                }
+                if f.burst.radius > 0.0 {
+                    m.set("burst_radius", f.burst.radius);
+                    m.set("burst_share", f.burst.share);
+                    if let Some(c) = cc(f.burst.cc) {
+                        m.set("burst_cc", &c);
+                    }
+                    if let Some(c) = cc(f.burst.wall_cc) {
+                        m.set("wall_cc", &c);
+                    }
+                }
+                d.set("flight", &m);
+            }
+        }
+        Effect::Strike(s) => {
+            d.set("kind", "strike");
+            d.set("range", s.reach());
+            d.set("radius", s.shape.half_width());
+            d.set("cone", matches!(s.shape, Shape::Cone { .. }));
+            d.set("windup", secs(s.windup));
+            d.set("step", s.step);
+            d.set("kick", s.kick);
+            d.set("first", s.first);
+            d.set("follow", s.follow);
+            d.set("damage", &damage(s.damage));
+            if let Some(w) = s.sweet {
+                let mut m = VarDictionary::new();
+                m.set("amp", w.amp);
+                if let Some(c) = cc(w.cc) {
+                    m.set("cc", &c);
+                }
+                d.set("sweet", &m);
+            }
+            set_cc(d, s.cc);
+        }
+        Effect::Raise(r) => {
+            d.set("kind", "wall");
+            d.set("range", if r.along { r.length } else { r.range });
+            d.set("length", r.length);
+            d.set("radius", r.radius);
+            d.set("windup", secs(r.windup));
+            d.set("delay", secs(r.delay));
+            d.set("duration", secs(r.duration));
+            d.set("stops_shots", r.stops_shots);
+            d.set("along", r.along);
+            d.set("ride", r.ride);
+            if r.damage.base > 0.0 {
+                d.set("damage", &damage(r.damage));
+            }
+            set_cc(d, r.cc);
+        }
+        Effect::Passage(p) => {
+            d.set("kind", "tunnel");
+            d.set("range", p.range);
+            d.set("radius", p.radius);
+            d.set("windup", secs(p.windup));
+            d.set("duration", secs(p.duration));
+            if p.shield > 0.0 {
+                let mut m = VarDictionary::new();
+                m.set("base", &per_rank(&|r| p.shield + a.bonus_damage_at(r)));
+                m.set("ap", 0.0f32);
+                m.set("total", p.shield + a.bonus_damage_at(now_rank));
+                m.set("seconds", secs(mftr_sim::terrain::TUNNEL_SHIELD));
+                d.set("shield", &m);
+            }
+        }
+        Effect::Mirror(x) => {
+            d.set("kind", "mirror");
+            d.set("range", x.range);
+            d.set("radius", x.radius);
+            d.set("duration", secs(x.duration));
+            d.set("reach", x.reach);
+            d.set("amp", x.amp);
+            d.set("uses", x.uses as i64);
+        }
+        Effect::Mist(m) => {
+            d.set("kind", "mist");
+            d.set("range", m.range);
+            d.set("radius", m.radius);
+            d.set("clouds", m.clouds as i64);
+            d.set("duration", secs(m.duration));
+        }
+        Effect::Brace(b) => {
+            d.set("kind", "brace");
+            d.set("duration", secs(b.duration));
+            d.set("reduction_pct", b.reduction as i64);
+            d.set("stored_pct", (b.stored * 100.0).round() as i64);
+            d.set("cap", b.cap);
+            d.set("radius", b.radius);
+            d.set("damage", &damage(b.damage));
+            set_cc(d, b.cc);
         }
         Effect::Area(r) => {
             d.set("kind", if r.range == 0.0 { "nova" } else { "area" });
@@ -171,6 +324,7 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("windup", secs(b.windup));
             d.set("channel", secs(b.duration));
             d.set("strikes", b.strikes() as i64);
+            d.set("recoil", b.recoil * secs(b.duration));
             d.set("damage", &damage(b.damage));
             set_cc(d, b.cc);
         }
@@ -185,6 +339,9 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("kind", "dash");
             d.set("range", x.range);
             d.set("speed", x.speed);
+            d.set("through", x.through);
+            d.set("skim", x.skim);
+            d.set("hop", x.hop);
         }
         Effect::Blink(b) => {
             d.set("kind", "blink");
@@ -245,24 +402,7 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             }
             set_cc(d, g.cc);
         }
-        Effect::Form(f) => {
-            d.set("kind", "form");
-            d.set("duration", secs(f.duration));
-            d.set("reach", f.reach);
-            for (name, v) in [
-                ("attack_damage_pct", f.attack_damage_pct),
-                ("attack_speed_pct", f.attack_speed_pct),
-                ("resist_pct", f.resist_pct),
-                ("speed_pct", f.speed_pct),
-                ("wide_pct", f.wide_pct),
-                ("bank_pct", f.bank_pct),
-            ] {
-                if v > 0 {
-                    d.set(name, v as i64);
-                }
-            }
-            d.set("flying", f.flying);
-        }
+        Effect::Form(f) => form(d, &f),
         Effect::Effigy(e) => {
             d.set("kind", "effigy");
             d.set("range", e.range);
