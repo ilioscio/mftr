@@ -1,57 +1,135 @@
-// Cairn's sounds (A12): wood, stone and wind. A creaking staff swing, knocks of stone where it
-// lands, Stone Lash's whip-crack and skittering shards, Shelter's warm rising chime, Rockfall's
-// falling whistle and heavy landing, Monolith's deep build and eruption, and a low chuckle for
-// his emote. Footsteps, death and respawn come from the library. A recipe for `mftr-tools sfx build`.
+// Cairn's sounds (docs 25 §3.1, 26 §5): granite in the open, moss, antler, a wooden staff.
+// Register: low, dry and wide. Motif: one stone set on another, a knock and then its settling.
+// Bastion grinds and is wet with frost; Cairn knocks and is dry. Nothing rings.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "cairn",
     sounds: [
-        (name: "creak", events: ["attack.cast"], volume: 0.3, pitch: 0.08, layers: [
-            (wave: "noise", freq: (600.0, 1100.0), env: (0.1, 0.05, 0.08), gain: 0.6, lowpass: (1000.0, 1800.0)),
-            (wave: "triangle", freq: (180.0, 140.0), env: (0.08, 0.05, 0.06), gain: 0.2, vibrato: (0.4, 30.0)),
+        // The staff: wood creaks back, then a stone-shod blow.
+        (name: "staff_back", events: ["attack.cast"], level: -33, pitch: 0.06, takes: 3, layers: [
+            (scrape: (of: "wood", size: 2.0, rate: [(0, 26), (0.2, 60)], over: 0.22, rough: 0.7)),
+            (gain: -3, whoosh: (of: "staff", over: 0.34, peak: 0.8, speed: 0.9)),
         ]),
-        (name: "knock_1", events: ["attack.fire"], volume: 0.55, pitch: 0.06, crush: (bits: 10, hold: 1), layers: [
-            (wave: "sine", freq: (180.0, 60.0), env: (0.0, 0.01, 0.16), gain: 0.9, punch: 0.7),
-            (wave: "noise", freq: (4000.0, 900.0), env: (0.0, 0.01, 0.1), gain: 0.6, lowpass: (4000.0, 900.0)),
+        (name: "staff_blow", events: ["attack.fire", "attack.impact"], level: -24, pitch: 0.05, takes: 3, room: (of: "field", wet: -17), layers: [
+            (strike: (of: "wood", size: 2.6, hard: 0.65, rough: 0.5)),
+            (gain: -2, strike: (of: "stone", size: 1.8, hard: 0.6, rough: 0.5)),
+            (gain: -3, thump: (from: 170, to: 58, fall: 0.025, t60: 0.16)),
+            (at: 0.05, gain: -11, strike: (of: "stone", size: 1.1, hard: 0.5)),
         ]),
-        (name: "knock_2", events: ["attack.fire"], volume: 0.55, pitch: 0.06, crush: (bits: 10, hold: 1), layers: [
-            (wave: "sine", freq: (160.0, 54.0), env: (0.0, 0.012, 0.18), gain: 0.9, punch: 0.8),
-            (wave: "noise", freq: (3600.0, 800.0), env: (0.0, 0.01, 0.12), gain: 0.6, lowpass: (3600.0, 800.0)),
+
+        // Q, Rolling Stone: set down with a knock, then a roll that quickens for as long as it
+        // lives (it's broken off when it bursts); it bursts; stone in its way makes it worse.
+        (name: "stone_set", events: ["q.cast"], level: -26, takes: 2, layers: [
+            (scrape: (of: "earth", size: 1.6, rate: [(0, 40), (0.22, 130)], over: 0.24, rough: 1.0, grit: 0.7)),
+            (at: 0.13, gain: 1, strike: (of: "stone", size: 3.4, hard: 0.45, rough: 0.6)),
         ]),
-        (name: "lash", events: ["q.release"], volume: 0.5, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.02, 0.12), gain: 0.8, highpass: 1500.0, lowpass: (9000.0, 3000.0)),
-            (wave: "sine", freq: (900.0, 300.0), env: (0.0, 0.01, 0.08), gain: 0.3),
+        (name: "rolling", events: ["q.release"], level: -22, takes: 1, room: (of: "field", wet: -16), layers: [
+            (gain: 1, swell: [(0, -7), (1.6, 1), (2.1, -3)], scrape: (of: "stone", size: 5.5, rate: [(0, 7), (0.7, 15), (1.4, 26), (2.1, 34)], over: 2.1, rough: 0.75, hard: 0.35, grit: 0.35)),
+            (swell: [(0, -8), (1.6, 0), (2.1, -4)], scrape: (of: "earth", size: 2.2, rate: [(0, 9), (0.7, 19), (1.4, 33), (2.1, 42)], over: 2.1, rough: 0.9, hard: 0.4)),
+            (gain: -4, swell: [(0, -12), (1.8, 0)], env: (0.2, 1.4, 0.5), noise: (band: [(0, 80), (2.0, 170)], q: 0.8, color: "brown", gust: (0.6, 16))),
+            (gain: -11, grains: (of: "slate", ring: 0.55, count: 50, size: (0.1, 0.45), over: 2.0, shape: "rise", bounce: 0.25)),
         ]),
-        (name: "shards", events: ["q.impact"], volume: 0.5, pitch: 0.06, crush: (bits: 9, hold: 1), layers: [
-            (wave: "noise", freq: (6000.0, 2000.0), env: (0.0, 0.01, 0.14), gain: 0.7, highpass: 1200.0),
-            (wave: "sine", freq: (220.0, 90.0), env: (0.0, 0.01, 0.1), gain: 0.6, punch: 0.5),
+        (name: "stone_bursts", events: ["q.detonate"], level: -18, pitch: 0.03, takes: 2, room: (of: "field", wet: -12), layers: [
+            (strike: (of: "stone", size: 4.6, hard: 0.75, rough: 1.0)),
+            (gain: 0, boom: (size: 0.7, crack: 0.6, bright: 0.45, rumble: 0.5)),
+            (at: 0.02, gain: -3, grains: (of: "stone", ring: 0.55, count: 55, size: (0.12, 1.4), over: 0.75, bounce: 0.4, wide: 0.8)),
         ]),
-        (name: "shelter", events: ["w.fire"], volume: 0.45, layers: [
-            (wave: "sine", freq: (440.0, 660.0), env: (0.02, 0.15, 0.35), gain: 0.4),
-            (wave: "sine", freq: (660.0, 990.0), env: (0.04, 0.15, 0.35), gain: 0.25, vibrato: (0.2, 6.0)),
-            (wave: "noise", freq: (500.0, 1200.0), env: (0.02, 0.15, 0.2), gain: 0.2, lowpass: (1200.0, 2400.0)),
+        (name: "stone_on_stone", events: ["q.wall"], level: -17, takes: 2, room: (of: "canyon", wet: -13), layers: [
+            (strike: (of: "stone", size: 7, hard: 0.9, rough: 0.8)),
+            (gain: 1, thump: (from: 130, to: 40, fall: 0.05, t60: 0.4)),
+            (at: 0.05, gain: -3, strike: (of: "slate", size: 3.4, hard: 0.7, rough: 0.9, ring: 0.6)),
+            (at: 0.09, gain: -7, grains: (of: "slate", ring: 0.55, count: 40, size: (0.2, 1.2), over: 0.6, bounce: 0.35, wide: 0.8)),
         ]),
-        (name: "rock_call", events: ["e.fire"], volume: 0.4, layers: [
-            (wave: "sine", freq: (1200.0, 400.0), env: (0.0, 0.2, 0.05), gain: 0.3),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.2, 0.05), gain: 0.25, lowpass: (3000.0, 900.0)),
+        (name: "stone_hits", events: ["q.impact"], level: -22, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "flesh", size: 1.8, hard: 0.6)),
+            (gain: -1, strike: (of: "stone", size: 1.9, hard: 0.6, rough: 0.7)),
         ]),
-        (name: "rockfall", events: ["e.detonate"], volume: 0.7, crush: (bits: 9, hold: 2), layers: [
-            (wave: "sine", freq: (120.0, 40.0), env: (0.0, 0.02, 0.3), gain: 1.0, punch: 0.9),
-            (wave: "noise", freq: (3000.0, 500.0), env: (0.0, 0.03, 0.3), gain: 0.7, lowpass: (3000.0, 500.0)),
-            (wave: "sine", freq: (95.0, 34.0), env: (0.0, 0.02, 0.25), gain: 0.6, punch: 0.6, delay: 0.08),
+
+        // W, Standing Stone: he calls; it shoulders up through the ground and stops dead; later it
+        // sinks and crumbles.
+        (name: "calls_stone", events: ["w.cast"], level: -28, takes: 2, layers: [
+            (strike: (of: "hollow", size: 1.9, hard: 0.5)),
+            (gain: -3, scrape: (of: "wood", size: 2.2, rate: [(0, 50), (0.2, 22)], over: 0.2, rough: 0.8)),
         ]),
-        (name: "monolith_strike", events: ["r.fire"], volume: 0.6, layers: [
-            (wave: "sine", freq: (90.0, 40.0), env: (0.0, 0.05, 0.3), gain: 0.9, punch: 0.8),
-            (wave: "noise", freq: (1200.0, 300.0), env: (0.0, 0.2, 0.2), gain: 0.5, lowpass: (1200.0, 300.0)),
+        (name: "ground_gives", events: ["w.fire", "e.cast"], level: -26, takes: 1, layers: [
+            (swell: [(0, -12), (0.4, 0)], scrape: (of: "earth", size: 3, rate: [(0, 20), (0.4, 95)], over: 0.45, rough: 1.0, grit: 0.8)),
+            (gain: 0, env: (0.25, 0.12, 0.12), noise: (band: [(0, 70), (0.45, 130)], q: 0.8, color: "brown", gust: (0.6, 20))),
+            (at: 0.12, gain: -8, grains: (of: "stone", ring: 0.55, count: 20, size: (0.1, 0.5), over: 0.35, shape: "rise")),
         ]),
-        (name: "monolith", events: ["r.detonate"], volume: 0.8, crush: (bits: 9, hold: 2), echo: (delay: 0.1, feedback: 0.3), layers: [
-            (wave: "sine", freq: (80.0, 28.0), env: (0.0, 0.03, 0.5), gain: 1.0, punch: 1.0),
-            (wave: "noise", freq: (4000.0, 400.0), env: (0.0, 0.05, 0.45), gain: 0.8, lowpass: (4000.0, 400.0)),
-            (wave: "square", freq: (60.0, 40.0), env: (0.0, 0.05, 0.35), gain: 0.2, duty: 0.4, lowpass: (600.0, 300.0)),
+        (name: "slab_stands", events: ["w.rise"], level: -18, takes: 2, stereo: true, room: (of: "field", wet: -11), layers: [
+            (scrape: (of: "stone", size: 6.5, rate: [(0, 170), (0.2, 60)], over: 0.22, rough: 1.0, grit: 0.7)),
+            (at: 0.17, gain: 4, strike: (of: "stone", size: 7.5, hard: 0.5, rough: 0.5)),
+            (at: 0.17, gain: 3, thump: (from: 95, to: 36, fall: 0.07, t60: 0.45)),
+            (at: 0.2, gain: -5, grains: (of: "stone", ring: 0.55, count: 36, size: (0.12, 0.9), over: 0.8, bounce: 0.4, wide: 0.9)),
         ]),
-        (name: "chuckle", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "triangle", freq: (130.0, 120.0), env: (0.01, 0.06, 0.06), gain: 0.4, lowpass: (900.0, 900.0)),
-            (wave: "triangle", freq: (125.0, 115.0), env: (0.01, 0.06, 0.06), gain: 0.4, lowpass: (900.0, 900.0), delay: 0.18),
-            (wave: "triangle", freq: (120.0, 100.0), env: (0.01, 0.08, 0.1), gain: 0.4, lowpass: (900.0, 900.0), delay: 0.36),
+        (name: "slab_sinks", events: ["w.expire"], level: -27, takes: 1, stereo: true, room: (of: "field", wet: -14), layers: [
+            (swell: [(0, 0), (0.7, -9)], scrape: (of: "stone", size: 5, rate: [(0, 110), (0.7, 24)], over: 0.75, rough: 1.0, grit: 0.7)),
+            (gain: -4, grains: (of: "slate", ring: 0.55, count: 44, size: (0.12, 0.9), over: 0.9, bounce: 0.3, wide: 0.8)),
+        ]),
+
+        // E, Hollow Way: earth opens on a draught; each traveller goes under, and comes up.
+        (name: "digs", events: ["e.fire"], level: -23, takes: 1, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "earth", size: 3.0, hard: 0.6, rough: 1.0)),
+            (gain: 0, scrape: (of: "earth", size: 2.4, rate: [(0, 160), (0.3, 60)], over: 0.32, rough: 1.0, grit: 1.0)),
+            (gain: -5, grains: (of: "earth", count: 40, size: (0.3, 1.4), over: 0.5, bounce: 0.2)),
+        ]),
+        (name: "way_opens", events: ["e.rise", "e.detonate"], level: -21, takes: 1, stereo: true, room: (of: "crypt", wet: -9), layers: [
+            (strike: (of: "stone", size: 5, hard: 0.35, rough: 0.7)),
+            (gain: 1, env: (0.05, 0.2, 0.9), noise: (band: [(0, 420), (0.3, 190), (1.1, 110)], q: 1.4, color: "pink", gust: (0.5, 6), wide: true)),
+            (at: 0.04, gain: -4, grains: (of: "stone", ring: 0.55, count: 34, size: (0.12, 0.9), over: 0.7, bounce: 0.35, wide: 0.8)),
+        ]),
+        (name: "goes_under", events: ["e.enter"], level: -24, takes: 1, room: (of: "crypt", wet: -7), layers: [
+            (env: (0.04, 0.06, 0.3), noise: (band: [(0, 1300), (0.3, 220)], q: 1.0, color: "pink", gust: (0.4, 18))),
+            (gain: 1, strike: (of: "earth", size: 1.8, hard: 0.4, rough: 0.8)),
+        ]),
+        (name: "comes_up", events: ["e.exit"], level: -23, takes: 1, room: (of: "crypt", wet: -12), layers: [
+            (env: (0.1, 0.04, 0.2), noise: (band: [(0, 200), (0.2, 1500)], q: 1.0, color: "pink", gust: (0.4, 18))),
+            (at: 0.11, gain: 2, strike: (of: "earth", size: 2.0, hard: 0.6, rough: 0.9)),
+            (at: 0.13, gain: -5, grains: (of: "stone", ring: 0.55, count: 16, size: (0.12, 0.5), over: 0.35, bounce: 0.35)),
+        ]),
+
+        // R, The Long Wall: the staff comes down on the whole hillside; slab after slab stands,
+        // each its own blow (five, a fifth of a second apart); it all goes back down.
+        (name: "hillside_wakes", events: ["r.cast"], level: -21, stereo: true, room: (of: "canyon", wet: -13), layers: [
+            (swell: [(0, -14), (0.5, 0)], env: (0.35, 0.12, 0.15), noise: (band: [(0, 55), (0.5, 120)], q: 0.8, color: "brown", gust: (0.6, 14), wide: true)),
+            (gain: -1, scrape: (of: "stone", size: 7, rate: [(0, 14), (0.5, 80)], over: 0.52, rough: 1.0, grit: 0.7)),
+            (at: 0.15, gain: -6, env: (0.12, 0.1, 0.2), throat: (pitch: [(0, 88), (0.3, 112)], mouth: [(0, "oo"), (0.3, "oh")], size: 1.5, breath: 0.6, rough: 0.8)),
+        ]),
+        (name: "staff_down", events: ["r.fire"], level: -17, stereo: true, glue: 0.7, room: (of: "canyon", wet: -10), layers: [
+            (strike: (of: "wood", size: 3.8, hard: 0.7, rough: 0.6)),
+            (gain: 3, boom: (size: 1.4, crack: 0.45, bright: 0.35, rumble: 1.0)),
+            (gain: 1, strike: (of: "stone", size: 7, hard: 0.6, rough: 0.9)),
+            (at: 0.06, gain: -3, grains: (of: "stone", ring: 0.55, count: 60, size: (0.12, 1.4), over: 1.0, bounce: 0.35, wide: 1.0)),
+        ]),
+        (name: "wall_runs", events: ["r.rise", "r.detonate"], level: -18, pitch: 0.05, takes: 3, stereo: true, room: (of: "canyon", wet: -13), layers: [
+            (env: (0.02, 0.06, 0.08), scrape: (of: "stone", size: 6, rate: [(0, 150), (0.12, 70)], over: 0.13, rough: 1.0, grit: 0.6)),
+            (at: 0.08, gain: 3, strike: (of: "stone", size: 6.5, hard: 0.6, rough: 0.7)),
+            (at: 0.08, gain: 3, thump: (from: 110, to: 38, fall: 0.05, t60: 0.32)),
+            (at: 0.1, gain: -6, grains: (of: "stone", ring: 0.55, count: 26, size: (0.12, 1.0), over: 0.5, bounce: 0.35, wide: 0.9)),
+        ]),
+        // (Each of the five sections sinks for itself, a fifth of a second apart.)
+        (name: "wall_sinks", events: ["r.expire"], level: -29, pitch: 0.06, takes: 2, stereo: true, room: (of: "field", wet: -13), layers: [
+            (swell: [(0, -2), (0.7, -10)], scrape: (of: "stone", size: 7, rate: [(0, 90), (0.7, 18)], over: 0.75, rough: 1.0, grit: 0.8)),
+            (gain: -3, grains: (of: "stone", ring: 0.55, count: 34, size: (0.12, 1.4), over: 0.7, bounce: 0.35, wide: 0.9)),
+        ]),
+
+        // Himself: slow boots and a creak of bark; a chuckle down in his chest; a cairn falling.
+        (name: "step", events: ["unit.foot"], level: -38, pitch: 0.07, takes: 4, layers: [
+            (strike: (of: "earth", size: 1.4, hard: 0.35, rough: 0.8)),
+            (at: 0.02, gain: -9, scrape: (of: "wood", size: 1.4, rate: [(0, 50), (0.07, 24)], over: 0.08, rough: 0.8)),
+        ]),
+        (name: "chuckle", events: ["unit.emote"], level: -25, room: (of: "field", wet: -14), layers: [
+            (env: (0.02, 0.05, 0.08), throat: (pitch: [(0, 98), (0.13, 82)], mouth: [(0, "uh"), (0.13, "oh")], size: 1.5, breath: 0.5, rough: 0.5)),
+            (at: 0.2, env: (0.02, 0.05, 0.08), throat: (pitch: [(0, 92), (0.13, 76)], mouth: [(0, "uh"), (0.13, "oh")], size: 1.5, breath: 0.5, rough: 0.5)),
+            (at: 0.4, gain: -2, env: (0.02, 0.07, 0.16), throat: (pitch: [(0, 86), (0.24, 66)], mouth: [(0, "uh"), (0.24, "mm")], size: 1.5, breath: 0.6, rough: 0.6)),
+        ]),
+        (name: "falls_down", events: ["unit.death"], level: -19, stereo: true, room: (of: "field", wet: -11), layers: [
+            (env: (0.03, 0.2, 0.35), throat: (pitch: [(0, 104), (0.5, 58)], mouth: [(0, "ah"), (0.5, "oo")], size: 1.5, breath: 0.6, rough: 0.8)),
+            (at: 0.45, gain: 1, strike: (of: "stone", size: 4.5, hard: 0.5, rough: 0.7)),
+            (at: 0.62, gain: 0, strike: (of: "stone", size: 3.4, hard: 0.5, rough: 0.6)),
+            (at: 0.74, gain: -1, strike: (of: "stone", size: 2.6, hard: 0.5, rough: 0.6)),
+            (at: 0.45, gain: 2, thump: (from: 110, to: 42, fall: 0.05, t60: 0.35)),
+            (at: 0.8, gain: -5, grains: (of: "stone", ring: 0.55, count: 40, size: (0.12, 1.3), over: 0.9, bounce: 0.4, wide: 0.8)),
         ]),
     ],
 )

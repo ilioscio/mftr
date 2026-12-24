@@ -166,7 +166,7 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
 }
 
 /// The official champion packs, by champion (loaded with the catalog when present).
-pub struct Packs(pub Vec<(ChampionId, Loaded)>);
+pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>);
 
 impl Packs {
     pub fn get(&self, c: ChampionId) -> Option<&Loaded> {
@@ -400,12 +400,32 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     vfx::VfxFile { effects: out }
 }
 
+/// A bank sound of library move `id` (`<id>.<phase>`), on `slot`.
+fn of_move(s: &sfx::Sound, id: &str, slot: &str) -> Option<sfx::Sound> {
+    let phase =
+        |e: &String| e.strip_prefix(id.trim_start_matches("lib."))?.strip_prefix('.').map(|p| format!("{slot}.{p}"));
+    let events: Vec<String> = s.spec.events.iter().filter_map(phase).collect();
+    (!events.is_empty()).then(|| {
+        let mut s = s.clone();
+        s.spec.events = events;
+        s
+    })
+}
+
 /// The sounds the moves bring, their events renamed for their slots; the stance's unit sounds
 /// (footsteps, death, recall, emotes) too.
 pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
     let mut out = Vec::new();
     for slot in SLOTS {
-        // A library move sounds like the official move it names.
+        // A library move's own sounds (26 §4); without any, it sounds like the official move it
+        // names. The stance's unit sounds come only with an official attack.
+        if let Some(m) = crate::libmoves::get(moves.get(slot)) {
+            let own: Vec<_> = packs.1.iter().filter_map(|s| of_move(s, &m.id, slot)).collect();
+            if !own.is_empty() {
+                out.extend(own);
+                continue;
+            }
+        }
         let id = crate::libmoves::get(moves.get(slot)).map_or(moves.get(slot), |m| m.sounds_like.as_str());
         let Some((c, from)) = parse(id) else { continue };
         let Some(pack) = packs.get(c) else { continue };

@@ -373,7 +373,7 @@ fn committed_sounds_decode_and_cover_the_kit() {
         loaded.sounds.into_iter().flat_map(|s| s.spec.events).collect()
     };
     let mut lib = Vec::new();
-    for id in ["game", "ambience"] {
+    for id in ["game", "ambience", "moves"] {
         let (sounds, _, problems) = mftr_pack::sfx::load_bank(&art(&format!("audio/{id}/export")), id);
         assert!(problems.is_empty(), "{id}: {problems:?}");
         assert!(sounds.iter().all(|s| s.rate == 44_100 && !s.pcm.is_empty()));

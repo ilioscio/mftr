@@ -268,7 +268,7 @@ Each one has:
 - a clip on the shared biped library (`move_<name>`, authored in `mftr_blender.moveset` and
   added to the library file with `run.py -- moves`);
 - its own effects by phase;
-- the sounds of an official move.
+- its own sounds in `art/audio/moves` ([26 §4](26-audio.md#4-banks-and-packs)); without any, those of an official move.
 
 On a creature build it plays that build's clip for its shape. There are fifteen:
 

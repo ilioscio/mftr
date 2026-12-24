@@ -2,7 +2,8 @@
 // Each is an ability as champion files write it (its default numbers, which the balance step
 // tunes), the library clip it plays (`clip`, from art/library/biped: a dash plays
 // `<clip>_start`, `_travel` and `_land`), its effects by phase (the VFX kit, 05 §5.1, painted in
-// the champion's signature hue like every move's), and the move whose sounds it borrows.
+// the champion's signature hue like every move's), and the official move whose sounds it borrows
+// while it has none of its own in art/audio/moves (26 §4).
 // `ultimate: true` keeps a move on R.
 //
 // Read by mftr-forge (`libmoves`), compiled in. Ids are `lib.<id>` in a recipe's moves.
