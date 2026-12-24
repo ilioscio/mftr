@@ -48,7 +48,7 @@ const AUTUMN := {
 	"haze": Color(0.62, 0.58, 0.58),
 	"ground": {
 		"grass_dark": Color(0.20, 0.23, 0.11), "grass_mid": Color(0.28, 0.28, 0.13), "grass_light": Color(0.42, 0.33, 0.15),
-		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.40, 0.29, 0.20), "dirt_dark": Color(0.29, 0.21, 0.15),
+		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.41, 0.325, 0.245), "dirt_dark": Color(0.28, 0.22, 0.17),
 		"paving": Color(0.43, 0.43, 0.43), "paving_dark": Color(0.28, 0.28, 0.30),
 		"water_shallow": Color(0.26, 0.40, 0.38), "water_deep": Color(0.12, 0.24, 0.28), "foam": Color(0.62, 0.68, 0.64),
 		"mud": Color(0.25, 0.20, 0.14),

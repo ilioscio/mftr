@@ -138,7 +138,9 @@ moment: live particles, ribbons and the kit's milliseconds per frame.
 
 ## 8. Next
 
-In rough order:
+Built since (D93, `glows.gd`): a hit's flash, basic attacks' bolts and shields as shaped light on
+one quad or sphere each, in the ability's or the side's color, laid over the picture so they show
+on snow. In rough order, the rest:
 
 1. **Look knobs in `vfx.ron`:** let an effect choose its shape, glow and softness, not only its
    kit. This is the data a particle editor writes.

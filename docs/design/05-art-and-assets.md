@@ -343,16 +343,19 @@ the GPU's frame. Before D81 they hashed their noise per pixel (four integer hash
 noise, four octaves per fBm, about fifteen fBms per pixel) and took 60 ms on integrated
 graphics, where integer multiplies run at a quarter of the float rate. The rules since:
 
-- **Noise from the texture.** Value noise and fBm come from the `world_noise` texture
-  (`w_noise`, `w_fbm` in `world.gdshaderinc`): one filtered fetch each, mipmapped, so fine
-  octaves fade instead of shimmering. Hash per pixel only what can't be a texture (cell points,
-  specks), and with one hash where one does (`w_cells` takes both halves of one).
-- **Footprints, not implicit derivatives.** The noise takes a `WP` (a point and its screen
-  derivatives), made once at the top of `fragment()`, so it filters right inside branches.
+- **Paint at load, not per pixel (D91).** The materials are layers painted when the client starts
+  (`world_paint`, [15 §3.1](15-map-art-direction.md#31-painted-materials-d91)) and the broad
+  variation is four fBms in one texture (`world_macro`): one mipmapped fetch each. Hash per pixel
+  only what can't be a texture (raindrop rings, flower specks).
+- **One footprint.** `w_footprint` works out a pixel's size once at the top of `fragment()`, and
+  every fetch takes its mip level from it (`textureLod`), so fetches filter right inside branches
+  and cost less than ones given gradients.
+- **Bake what stands still (D92).** Occlusion and the still world's sun shadows are one fetch from
+  the shade map.
 - **Skip what can't show.** Branch around a material where its weight is 0 (the ground's dirt
   where there's none, the land under deep water, the cliffs' rock under their tops), and around
   per-pixel work out of its reach (the lamps' flicker). Branches on smooth masks are coherent, so
   they're cheap.
-- **Honor `world_detail`.** Fine detail that the eye reads as texture (grain, blades, cracks,
-  pebbles, crevices, contact shadows past the nearest 12) is dropped at Low, and adds its mean.
+- **Honor `world_detail`.** Low keeps the paintings and the shade and drops the extras: a second
+  layer against repeats, the bed under the water, flowers, contact shadows past the nearest 12.
 - **Measure** with `--perf-report` before and after, and at Low on integrated graphics.
