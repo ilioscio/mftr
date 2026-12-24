@@ -17,6 +17,7 @@
 //! | [`ROCK`] | tone | moss would grow here | openness (0 in the cracks) | height |
 //! | [`WATER`] | foam's lace | caustics' net | ripple slope x | ripple slope y |
 //! | [`SNOW`] | tone | glints | openness | height |
+//! | [`LEAVES`] | a broadleaf crown's tone | a conifer's | the crown's openness | the conifer's |
 //!
 //! [`macro_noise`] is four independent fBms in one RGBA texture: one fetch where the shaders took
 //! sixteen.
@@ -29,7 +30,8 @@ pub const PAVING: usize = 2;
 pub const ROCK: usize = 3;
 pub const WATER: usize = 4;
 pub const SNOW: usize = 5;
-pub const LAYERS: usize = 6;
+pub const LEAVES: usize = 6;
+pub const LAYERS: usize = 7;
 /// Texels along each side of [`macro_noise`].
 pub const MACRO_SIZE: usize = 512;
 /// Lattice cells of [`macro_noise`]'s first octave across the texture.
@@ -224,7 +226,7 @@ fn blur(src: &[f32], r: usize) -> Vec<f32> {
 
 /// Every layer, in order, each RGBA8 of [`SIZE`]². Painted on a thread each.
 pub fn layers() -> Vec<Vec<u8>> {
-    let painters: [fn() -> Vec<u8>; LAYERS] = [grass, dirt, paving, rock, water, snow];
+    let painters: [fn() -> Vec<u8>; LAYERS] = [grass, dirt, paving, rock, water, snow, leaves];
     std::thread::scope(|s| {
         let running: Vec<_> = painters.iter().map(|p| s.spawn(p)).collect();
         running.into_iter().map(|t| t.join().expect("painting a material")).collect()
@@ -300,6 +302,76 @@ fn blade(c: &mut Canvas, x: f32, y: f32, len: f32, angle: f32, bend: f32, width:
     }
 }
 
+/// Foliage as the camera sees it, two in one layer: leaves shingled down a crown, and a conifer's
+/// needles hanging in sprays. The upper lies over the lower, dark at the stem and lit at the tip.
+fn leaves() -> Vec<u8> {
+    let (mut c, mut needles) = (Canvas::new(), Canvas::new());
+    c.each(|u, v, _| [0.16 + 0.1 * fbm(u, v, 16, 3, 83), 0.0, 0.0]);
+    needles.each(|u, v, _| [0.2 + 0.1 * fbm(u, v, 16, 3, 89), 0.0, 0.0]);
+    let across: i32 = 64;
+    let step = SIZE as f32 / across as f32;
+    for row in (-3..across + 4).rev() {
+        for col in 0..across {
+            let mut rng = Rng::new(9001 + (row.rem_euclid(across) * across + col) as u32);
+            for _ in 0..3 {
+                let x = (col as f32 + rng.unit()) * step;
+                let y = (row as f32 + rng.unit()) * step;
+                let (u, v) = (x / SIZE as f32, y.rem_euclid(SIZE as f32) / SIZE as f32);
+                let tone = 0.5 + 0.34 * (fbm(u, v, 9, 3, 97) - 0.5) + rng.range(-0.09, 0.09);
+                leaf(&mut c, x, y, rng.range(15.0, 25.0), rng.range(-1.25, 1.25), tone);
+            }
+            let x = (col as f32 + rng.unit()) * step;
+            let y = (row as f32 + rng.unit()) * step;
+            let (u, v) = (x / SIZE as f32, y.rem_euclid(SIZE as f32) / SIZE as f32);
+            let tone = 0.48 + 0.3 * (fbm(u, v, 8, 3, 101) - 0.5) + rng.range(-0.05, 0.05);
+            let lean = rng.range(-0.5, 0.5);
+            for k in 0..7 {
+                let fan = k as f32 / 6.0 - 0.5;
+                let angle = std::f32::consts::PI + lean + fan * 1.9;
+                blade(
+                    &mut needles,
+                    x,
+                    y,
+                    rng.range(13.0, 24.0) * (1.1 - fan.abs()),
+                    angle,
+                    -fan * 0.7,
+                    1.7,
+                    tone + rng.range(-0.06, 0.06),
+                );
+            }
+        }
+    }
+    c.mask = std::mem::take(&mut needles.tone);
+    let open = c.openness(8, 1.0);
+    c.height = needles.openness(8, 1.0);
+    c.pack(&open)
+}
+
+/// One leaf hanging from (`x`, `y`): `len` texels, `angle` from straight down; pointed, folded
+/// along its rib so one half takes the light.
+fn leaf(c: &mut Canvas, x: f32, y: f32, len: f32, angle: f32, tone: f32) {
+    let (s, co) = angle.sin_cos();
+    let (mx, my) = (x + s * len * 0.5, y + co * len * 0.5);
+    let wide = len * 0.3;
+    let lit = if co * LIGHT[0] - s * LIGHT[1] > 0.0 { 1.0 } else { -1.0 };
+    Canvas::clipped(mx, my, len * 0.55, |i, dx, dy| {
+        let t = (dx * s + dy * co) / len + 0.5;
+        let w = dx * co - dy * s;
+        if !(0.0..=1.0).contains(&t) {
+            return;
+        }
+        let reach = wide * (t * std::f32::consts::PI).sin().max(0.0).powf(0.75) * mix(1.15, 0.85, t);
+        let k = 1.0 - smooth(reach - 1.0, reach + 0.3, w.abs());
+        if k <= 0.0 {
+            return;
+        }
+        let half = if w * lit > 0.0 { 1.12 } else { 0.88 };
+        let rib = 1.0 + 0.14 * (1.0 - smooth(0.4, 1.4, w.abs()));
+        c.tone[i] = mix(c.tone[i], tone * mix(0.58, 1.3, t.powf(0.8)) * half * rib, k);
+        c.height[i] = mix(c.height[i], 0.15 + 0.7 * t, k);
+    });
+}
+
 /// Trodden earth: broad dabs of a dry brush over soft hollows, hairline cracks where it dried,
 /// and stones of every size bedded in it, in drifts.
 fn dirt() -> Vec<u8> {
@@ -333,17 +405,31 @@ fn dirt() -> Vec<u8> {
             c.height[i] += by * k * 0.25;
         });
     }
-    // Cracks: the edges of big cells, only where the ground dried, wandering.
+    // Boot prints pressed in, a stride apart, going wherever they went; worn to a hint.
+    for _ in 0..34 {
+        let (mut x, mut y) = (rng.unit() * SIZE as f32, rng.unit() * SIZE as f32);
+        let mut way = rng.unit() * std::f32::consts::TAU;
+        let deep = rng.range(0.05, 0.1);
+        for k in 0..6 + (rng.unit() * 5.0) as i32 {
+            way += rng.range(-0.2, 0.2);
+            let (s, co) = way.sin_cos();
+            (x, y) = (x + co * 44.0, y + s * 44.0);
+            let off = if k % 2 == 0 { 11.0 } else { -11.0 };
+            print(&mut c, x - s * off, y + co * off, way, deep * rng.range(0.5, 1.0));
+        }
+    }
+    // Cracks: the edges of big cells, only in the few places the ground dried out, wandering,
+    // and broken off here and there.
     let cells = Cells::new(9, 9, 53, 0.85);
     c.each(|u, v, [tone, mask, height]| {
-        let dry = smooth(0.52, 0.66, fbm(u, v, 4, 3, 59));
+        let dry = smooth(0.6, 0.7, fbm(u, v, 4, 3, 59)) * smooth(0.4, 0.56, fbm(u, v, 26, 2, 73));
         if dry <= 0.0 {
             return [tone, mask, height];
         }
         let wu = u + (fbm(u, v, 20, 3, 61) - 0.5) * 0.035;
         let wv = v + (fbm(u, v, 20, 3, 67) - 0.5) * 0.035;
         let k = (1.0 - smooth(0.8, 2.8, cells.at(wu, wv).edge * SIZE as f32)) * dry;
-        [tone - 0.2 * k, mask, height - 0.12 * k]
+        [tone - 0.15 * k, mask, height - 0.1 * k]
     });
     c.light(9.0, 0.34);
     // Stones: many grains, few cobbles, in drifts.
@@ -359,6 +445,20 @@ fn dirt() -> Vec<u8> {
     }
     let open = c.openness(6, 2.4);
     c.pack(&open)
+}
+
+/// One boot print: a sole and a heel sunk `deep`, a crumb of earth pushed up round them.
+fn print(c: &mut Canvas, x: f32, y: f32, way: f32, deep: f32) {
+    let (s, co) = way.sin_cos();
+    for (at, long, wide) in [(6.0, 11.0, 7.0), (-10.0, 6.0, 5.5)] {
+        Canvas::around(x + co * at, y + s * at, long * 1.6, |i, dx, dy| {
+            let d = ((dx * co + dy * s) / long).hypot((dy * co - dx * s) / wide);
+            let sunk = 1.0 - smooth(0.8, 1.02, d);
+            let rim = smooth(0.9, 1.08, d) * (1.0 - smooth(1.1, 1.45, d));
+            c.tone[i] += deep * (0.45 * rim - 0.7 * sunk);
+            c.height[i] += deep * (0.5 * rim - sunk);
+        });
+    }
 }
 
 /// A stone of radius about `r`, half buried: a chipped outline, a flat worn top, a lit shoulder

@@ -3,7 +3,7 @@ extends Node
 ## in the match it joined and quits after the last. Steps are separated by spaces, each
 ## `TIME:WHAT[:X,Y]`: TIME in seconds of the server's clock (two clients of one duel share it, so
 ## one can show what the other's enemy sees), WHAT one of `q w e r d f` (cast), `go`, `hit` (attack
-## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open), `shot` (save a picture) or `film:N,EVERY` (N
+## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `shot` (save a picture) or `film:N,EVERY` (N
 ## pictures EVERY seconds apart). X,Y are game units on the map, or from our champion with a `~`
 ## before them.
 ##
@@ -75,7 +75,8 @@ func _do(s: Dictionary) -> void:
 			if best >= 0:
 				main.client.attack_unit(best)
 		"tip":
-			main._shot_hover = int(s.arg) if s.arg != "" else -1
+			main._shot_hover = int(String(s.arg).get_slice(",", 0)) if s.arg != "" else -1
+			main.ability_tip.full_shown = String(s.arg).ends_with(",1")
 		"shot":
 			_save()
 		"film":

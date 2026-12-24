@@ -8,6 +8,7 @@ pub mod ability;
 pub mod anvils;
 pub mod augments;
 pub mod balance;
+pub mod bonds;
 pub mod champion;
 #[cfg(test)]
 mod classic;

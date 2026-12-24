@@ -209,6 +209,7 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 - **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
   what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
   lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.
+- **Two of the same champion:** a sound is yours if you are nearer to it than they are (`_nearer_us`).
 - **Distance** is measured from what the camera looks at. Full loudness within 9 m, 4 dB down at the edge
   of the screen (15 m), then falling fast and losing its highs until it's gone at 34 m. Ultimates carry
   a third farther, and a falling structure is heard everywhere.
@@ -242,7 +243,7 @@ in the recording's own time. So each sound can be compared with everything else 
 
 ## 8. Not done yet
 
-- Five champions (Quill, Wren, Marrow, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
+- Four champions (Quill, Wren, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
 - Music.
 

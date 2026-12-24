@@ -8,6 +8,7 @@ extends Node3D
 ## looks like (25 §4.7). Only our own side's doubles say what they are.
 
 const KitHud := preload("res://scripts/kit_hud.gd")
+const KitIcons := preload("res://scripts/kit_icons.gd")
 const BRONZE := Color(1.0, 0.72, 0.38)
 const DOUBLE_FADE := 0.32
 const GROW := 0.34
@@ -17,6 +18,11 @@ var _last := {}                         # unit id -> [position, champion, seen t
 var _blinks := {}                       # unit id -> when it last blinked (s)
 var _beat: MeshInstance3D
 var _bell_mesh: ArrayMesh
+var _acted := -9.0                      # when we last showed ourselves in our own cloud (s)
+var _cloak := 0.0                       # 0..1, eased toward unseen or not
+var _shown := 0.0                       # the flash when we're seen again, 1 down to 0
+var _was_unseen := false
+var _cloth: ShaderMaterial              # laid over our body while nobody sees it
 
 
 func _now() -> float:
@@ -39,10 +45,52 @@ func tick(delta: float) -> void:
 	_show_beat()
 
 
+## Whether the enemy can't see our champion: a kit's stealth, or our own cloud (`inside`) unless
+## we've just acted from it (`veil::REVEAL`).
+func unseen(inside: bool) -> bool:
+	var s: Dictionary = main.own_status
+	if s.get("dead", false):
+		return false
+	if String(s.get("anim_action", "")) in ["attack", "cast"] and String(s.get("anim_phase", "")) == "windup":
+		_acted = _now()
+	return float(s.get("stealth", 0.0)) > 0.0 or (inside and _now() - _acted > 0.75)
+
+
+## Our own body while it's unseen: a dark, violet-edged outline of itself. The screen's edge glows
+## the same, and the moment we can be seen again it flares and is gone.
+func draw_edges(on: bool, dt: float) -> void:
+	if _was_unseen and not on:
+		_shown = 1.0
+	_was_unseen = on
+	_cloak = move_toward(_cloak, 1.0 if on else 0.0, dt * (6.0 if on else 9.0))
+	_shown = move_toward(_shown, 0.0, dt * 2.6)
+	if _cloak > 0.0:
+		main._draw_edge(Color(0.50, 0.26, 1.0, (0.34 + 0.06 * sin(_now() * 3.0)) * _cloak))
+	if _shown > 0.0:
+		main._draw_edge(Color(1.0, 0.93, 0.80, 0.40 * _shown))
+	var body = main.own_body
+	if body == null or not body.has_meta("rig"):
+		return
+	var mesh = body.get_meta("rig").model.get_node_or_null("Skeleton/Mesh")
+	if mesh == null:
+		return
+	if _cloak > 0.0:
+		if _cloth == null:
+			_cloth = ShaderMaterial.new()
+			_cloth.shader = load("res://shaders/kit_ghost.gdshader")
+			_cloth.set_shader_parameter("tint", Color(0.42, 0.22, 1.0))
+			_cloth.set_shader_parameter("flow", 0.5)
+		_cloth.set_shader_parameter("body", 0.75 * _cloak)
+		_cloth.set_shader_parameter("rim", 1.5 * _cloak)
+		mesh.material_overlay = _cloth
+	elif mesh.material_overlay == _cloth:
+		mesh.material_overlay = null
+
+
 ## Our own champion's kit, as remote units have theirs.
 func _own_view() -> Dictionary:
 	var s: Dictionary = main.own_status
-	return {"guarding": float(s.get("guard", 0.0)) > 0.0, "formed": float(s.get("form", 0.0)) > 0.0, "rings": s.get("rings", 0)}
+	return {"guarding": float(s.get("guard", 0.0)) > 0.0, "formed": float(s.get("form", 0.0)) > 0.0, "rings": s.get("rings", 0), "doomed": float(s.get("doomed", 0.0)) > 0.0}
 
 
 func _unit(id: int, body: Node3D, info: Dictionary, view: Dictionary, delta: float) -> void:
@@ -57,6 +105,7 @@ func _unit(id: int, body: Node3D, info: Dictionary, view: Dictionary, delta: flo
 	_last[id] = [body.global_position, champ, true, _now()]
 	_show_bell(body, view.get("guarding", false), champ, delta)
 	_show_rings(body, int(view.get("rings", 0)))
+	_show_doom(body, view.get("doomed", false))
 	_grow_weapon(body, view.get("formed", false), delta)
 
 
@@ -199,6 +248,28 @@ func _show_rings(body: Node3D, count: int) -> void:
 		hoop.visible = i < count
 		hoop.position = Vector3(0, foot + 0.45 + 0.42 * i, 0)
 		hoop.rotation = Vector3(0.10 * sin(_now() * 6.0 + i * 2.1), 0, 0.10 * cos(_now() * 6.0 + i * 2.1))
+
+
+## Marked by Curtain Call: a skull hangs over them on its string. Die now, and get up for her.
+func _show_doom(body: Node3D, on: bool) -> void:
+	var mark: Node3D = body.get_node_or_null("Doom")
+	if mark == null:
+		if not on:
+			return
+		mark = Node3D.new()
+		mark.name = "Doom"
+		var face := Sprite3D.new()
+		var img := Image.new()
+		img.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">' + KitIcons.GLYPHS["marrow.q"].replace("#fff", "#ff8ad2").replace("#000", "#2a0618") + "</svg>", 2.0)
+		face.texture = ImageTexture.create_from_image(img)
+		face.pixel_size = 0.0050
+		face.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		face.no_depth_test = true
+		mark.add_child(face)
+		body.add_child(mark)
+	mark.visible = on
+	mark.position = Vector3(0, 2.75 - body.global_position.y + 0.06 * sin(_now() * 3.0), 0)
+	mark.rotation.z = 0.18 * sin(_now() * 2.1)
 
 
 ## A form's weapon: the hand that holds it grows with it, after the clips have posed it.

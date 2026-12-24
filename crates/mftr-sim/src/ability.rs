@@ -312,6 +312,8 @@ pub struct Brace {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blink {
     pub range: f32,
+    /// What it leaves behind.
+    pub left: crate::bonds::Left,
 }
 
 /// A self shield that absorbs damage of any kind until it expires.
@@ -383,6 +385,15 @@ pub enum Effect {
     Effigy(Effigy),
     /// Trade places with one's own effigy nearest the cursor.
     Trade(Trade),
+    /// Pull one's puppets to a point (25: Marrow's Strings).
+    Strings(crate::bonds::Strings),
+    /// Ride inside an ally.
+    Ride(crate::bonds::Ride),
+    /// Call an ally over, and throw them on.
+    Call(crate::bonds::Call),
+    Throw(crate::bonds::Throw),
+    /// Take an enemy's ultimate.
+    Steal(crate::bonds::Steal),
     /// A recast stage whose release is special to the ability it follows (25).
     Release,
 }
@@ -403,9 +414,9 @@ impl Effect {
         .filter(|w| w.0 > 0)
     }
 
-    /// Its damage, healing and shielding times `k`.
-    pub fn scale(&mut self, k: f32) {
-        let d = match self {
+    /// The damage it deals, if it's a kind that deals any.
+    pub fn damage_mut(&mut self) -> Option<&mut Damage> {
+        Some(match self {
             Effect::Line(s) => &mut s.damage,
             Effect::Area(s) => &mut s.damage,
             Effect::Beam(s) => &mut s.damage,
@@ -415,32 +426,38 @@ impl Effect {
             Effect::Strike(s) => &mut s.damage,
             Effect::Raise(r) => &mut r.damage,
             Effect::Brace(b) => &mut b.damage,
-            Effect::Passage(p) => {
-                p.shield *= k;
-                return;
+            Effect::Strings(s) => &mut s.damage,
+            Effect::Throw(t) => &mut t.damage,
+            _ => return None,
+        })
+    }
+
+    /// Its damage, healing and shielding times `k`.
+    pub fn scale(&mut self, k: f32) {
+        match self {
+            Effect::Passage(p) => p.shield *= k,
+            Effect::Ride(r) => {
+                r.shield *= k;
+                r.shield_ap *= k;
             }
-            Effect::Shield(s) => {
-                s.amount *= k;
-                return;
+            Effect::Blink(b) => {
+                b.left.damage.base *= k;
+                b.left.damage.ap_ratio *= k;
+                b.left.damage.ad_ratio *= k;
             }
+            Effect::Shield(s) => s.amount *= k,
             Effect::Support(s) => {
                 for v in [&mut s.heal, &mut s.heal_ap, &mut s.heal_missing, &mut s.shield, &mut s.shield_ap] {
                     *v *= k;
                 }
-                return;
             }
-            Effect::Dash(_)
-            | Effect::Blink(_)
-            | Effect::Claim(_)
-            | Effect::Mirror(_)
-            | Effect::Mist(_)
-            | Effect::Form(_)
-            | Effect::Trade(_)
-            | Effect::Release => return,
-        };
-        d.base *= k;
-        d.ad_ratio *= k;
-        d.ap_ratio *= k;
+            _ => {}
+        }
+        if let Some(d) = self.damage_mut() {
+            d.base *= k;
+            d.ad_ratio *= k;
+            d.ap_ratio *= k;
+        }
     }
 }
 
@@ -609,6 +626,34 @@ pub enum Rider {
     Refund {
         slot: u8,
         duration: SimDuration,
+    },
+    /// Where its area goes off, the caster's bones get up as puppets for `duration`; their blows
+    /// deal `share_pct` % of the caster's ability power on top of their own.
+    Wake {
+        duration: SimDuration,
+        share_pct: u8,
+    },
+    /// On hit: a champion who dies within `duration` gets up for the caster, for `rise`, with
+    /// `share_pct` % of its health and blows.
+    Doom {
+        duration: SimDuration,
+        rise: SimDuration,
+        share_pct: u8,
+    },
+    /// On hit: a champion's soul comes out, and stands beside the caster for `duration`. Of what
+    /// it suffers, the champion suffers `share_pct` %. More than `tear` away it tears: the
+    /// champion is slowed.
+    Soul {
+        duration: SimDuration,
+        share_pct: u8,
+        tear: u16,
+        slow_pct: u8,
+        slow: SimDuration,
+    },
+    /// The shot heals the allied champions it passes.
+    Mend {
+        heal: f32,
+        heal_ap: f32,
     },
 }
 
@@ -782,6 +827,11 @@ impl Ability {
             | Effect::Form(_)
             | Effect::Effigy(_)
             | Effect::Trade(_)
+            | Effect::Strings(_)
+            | Effect::Ride(_)
+            | Effect::Call(_)
+            | Effect::Throw(_)
+            | Effect::Steal(_)
             | Effect::Release => Timing { mobile: true, ..Timing::NONE },
         }
     }
@@ -812,7 +862,7 @@ pub const SLOT_NAMES: [&str; SLOTS] = ["Q", "W", "E", "R", "D", "F"];
 pub const BLINK: Ability = Ability {
     name: "Blink",
     cooldown: SimDuration::from_millis(300_000),
-    effect: Effect::Blink(Blink { range: 400.0 }),
+    effect: Effect::Blink(Blink { range: 400.0, left: crate::bonds::Left::NONE }),
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,

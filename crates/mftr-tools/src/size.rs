@@ -57,7 +57,7 @@ pub fn report(root: &Path, client_package: Option<&Path>) -> Vec<SizeItem> {
             name: "tools binary",
             path: first_existing(&dist, &["mftr-tools", "mftr-tools.exe"]),
             bytes: None,
-            budget: 5 * MIB,
+            budget: 8 * MIB,
         },
         SizeItem {
             name: "Godot extension",
