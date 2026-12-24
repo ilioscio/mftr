@@ -3270,8 +3270,8 @@ mod tests {
     #[test]
     fn damage_to_a_hidden_unit_is_not_sent_to_the_attacker() {
         let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
-        hello_as(&mut core, 1, ChampionId::Vesper);
-        hello_as(&mut core, 2, ChampionId::Ember);
+        hello_as(&mut core, 1, ChampionId::Ember);
+        hello_as(&mut core, 2, ChampionId::Vesper);
         let (blue, red) = (core.conns[&1].unit, core.conns[&2].unit);
         let minions: Vec<UnitId> = core.game.world.units().iter().filter(|u| u.owner.is_none()).map(|u| u.id).collect();
         for id in minions {
@@ -3307,7 +3307,7 @@ mod tests {
             }
         }
         let hp = core.game.world.unit(red).unwrap().state.health;
-        assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red took the area: {hp}");
+        assert!(hp < ChampionId::Vesper.def().stats.max_health - 50.0, "red took the area: {hp}");
         assert!(red_heard, "the victim's client hears its own damage");
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
     }
@@ -3372,6 +3372,10 @@ mod tests {
                     assert_eq!((told(u), numbers(u)), (told(&shades[0]), numbers(&shades[0])), "tick {i}");
                 }
                 assert!(!s.events.iter().any(|(_, e)| matches!(e, SimEvent::Traded { .. })));
+                // Only he has commands behind his casts, so nobody is told of one.
+                let numbered =
+                    |e: &SimEvent| matches!(e, SimEvent::CastStarted { unit, seq, .. } if *unit != rook && *seq != 0);
+                assert!(i <= 11 || !s.events.iter().any(|(_, e)| numbered(e)), "tick {i}");
                 // While he can't be seen, nothing stands where he is.
                 let real = core.game.world.unit(shade).unwrap();
                 if real.state.kit.stealth_until > SimTime::end_of(s.tick) && i > 30 {
