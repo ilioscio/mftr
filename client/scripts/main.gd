@@ -11,7 +11,8 @@ extends Node3D
 ## captures the start menu, `--hover-slot N` shows an ability's tooltip, `--keep-points` leaves
 ## the starting points unspent, `--shot-charge` fights in mid, `--shot-numbers` shows sample
 ## damage numbers), and the blind playtest
-## options `--blind [seed]`, `--blind-rounds N`, `--blind-seconds S`, `--blind-auto`. `--menu-join`
+## options `--blind [seed]`, `--blind-rounds N`, `--blind-seconds S`, `--blind-auto`. `--solo [MODE[:TIER[:CHAMPION]]]`
+## plays vs bots at once, `--play-screen` opens its choices. `--menu-join`
 ## (scripted checks) opens the menu and joins the first remembered server through it.
 
 const Seasons = preload("res://scripts/seasons.gd")
@@ -6713,7 +6714,7 @@ func _show_menu(error: String) -> void:
 		head.text = "RECENT SERVERS"
 		head.theme_type_variation = "HeaderLabel"
 		v.add_child(head)
-		for e in servers.slice(0, 6):
+		for e in servers.slice(0, 2 if overlay.size.y < 800.0 else 3):
 			var address: String = e.get("address", "")
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 6)

@@ -69,7 +69,9 @@ impl LocalServer {
             command.creation_flags(0x0800_0000);
         }
         let mut child = command.spawn()?;
-        let log = Arc::new(Mutex::new((File::create(log).ok(), 0usize)));
+        // Emptied, then appended to: two games at once share it line by line.
+        let log = File::create(log).and_then(|_| File::options().append(true).open(log)).ok();
+        let log = Arc::new(Mutex::new((log, 0usize)));
         let address = Arc::new(Mutex::new(None));
         let error = Arc::new(Mutex::new(String::new()));
         // Both pipes are read to their end, or the server would block writing to them.
