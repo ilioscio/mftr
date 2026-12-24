@@ -1155,6 +1155,12 @@ impl MatchClient {
         d
     }
 
+    /// Whether `at` (units) is inside a wall.
+    #[func]
+    fn in_wall(&self, at: Vector2) -> bool {
+        !self.session.map().walkable(Vec2::new(at.x, at.y), 1.0)
+    }
+
     /// The cliffs' meshes and which walls are outcrops (15 §4; `maps::cliffs`). Built on each
     /// call: call once per map.
     #[func]
@@ -1370,6 +1376,13 @@ impl MatchClient {
         };
         d.set("pierce", line(&|f| f.pierce));
         d.set("split", line(&|f| f.split.range > 0.0));
+        // Strikes that drive whoever they hit through walls.
+        let through = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .is_some_and(
+                |e| matches!(e, Effect::Strike(s) if matches!(s.cc, mftr_sim::ability::Cc::Push { through: true, .. })),
+            );
+        d.set("through", through);
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
@@ -2429,7 +2442,13 @@ impl MatchClient {
         }
         d.set("passive_name", champ.def().about.passive);
         let form = (0..4).filter_map(|i| champ.ability(i));
-        let form = form.filter(|a| matches!(a.effect, mftr_sim::ability::Effect::Form(_))).map(|a| a.name).next();
+        let form = form
+            .filter(|a| {
+                matches!(a.effect, mftr_sim::ability::Effect::Form(_))
+                    || a.riders.iter().any(|r| matches!(r, mftr_sim::ability::Rider::Form(_)))
+            })
+            .map(|a| a.name)
+            .next();
         d.set("form_name", form.unwrap_or("Form"));
         d.set("form_len", k.form.duration.0 as f32 / 1920.0);
         d.set("bank", k.bank);

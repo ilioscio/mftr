@@ -20,6 +20,8 @@ var _fixtures := {}                     # key -> Node3D
 var _lifts := {}                        # unit id -> how high it's drawn
 var _shots := {}                        # missile key -> the leg last seen
 var _trips := {}                        # unit id -> the tunnel it's in
+var _thrown := {}                       # unit id -> who is sending it through walls, and till when
+var _boulders := []                     # [the rolling mesh, its radius, where it was]
 var _legs_at := {}                      # "owner action leg" -> when it was shown
 var _stone: ShaderMaterial
 
@@ -37,6 +39,7 @@ func _color(champion: String) -> Color:
 
 
 func tick(delta: float) -> void:
+	_roll()
 	_show_strikes()
 	_show_fixtures(delta)
 	_lift_bodies(delta)
@@ -430,8 +433,22 @@ func _lift_bodies(delta: float) -> void:
 			_trips.erase(id)
 
 
+## Stone bursts where somebody sent through a wall goes in, and where they come out.
+func _breach(id: int, p: Vector2) -> void:
+	var th: Dictionary = _thrown[id]
+	if _now() > th.until:
+		_thrown.erase(id)
+		return
+	var inside: bool = main.client.in_wall(p)
+	if inside != th.inside:
+		th.inside = inside
+		main._vfx_play(th.champion, th.action, "wall", _ground(p, 0.9), Vector3.UP, 0.0, "breach%d_%s" % [id, inside])
+
+
 func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> void:
 	var p := Vector2(body.position.x, body.position.z) / U
+	if _thrown.has(id):
+		_breach(id, p)
 	var up := FLIGHT if flying else 0.0
 	var fast := delta * (6.0 if flying or up == 0.0 else 9.0)
 	for node in _fixtures.values():
@@ -444,6 +461,7 @@ func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> 
 			_trip(id, p, f, dashing)
 	var lift := move_toward(float(_lifts.get(id, 0.0)), up, fast)
 	_lifts[id] = lift
+	body.set_meta("lift", lift)
 	var model = body.get_node_or_null("Model")
 	if model == null:
 		return
@@ -531,6 +549,57 @@ func _trip(id: int, p: Vector2, f: Dictionary, dashing: bool) -> void:
 # ---- shots -----------------------------------------------------------------------------
 
 
+## A rolling stone on a missile's node, as big as what it hits.
+func boulder(node: Node3D, ramp: PackedColorArray, radius: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var from := SphereMesh.new()
+	from.radius = 1.0
+	from.height = 2.0
+	from.radial_segments = 9
+	from.rings = 5
+	var arrays := from.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var dents := {}
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for i in range(0, index.size(), 3):
+		var tone := ramp[0].lerp(ramp[mini(1, ramp.size() - 1)], rng.randf())
+		for k in 3:
+			var v: Vector3 = verts[index[i + k]]
+			var at := (v * 50.0).round()
+			if not dents.has(at):
+				dents[at] = rng.randf_range(0.80, 1.0)
+			st.set_color(tone)
+			st.add_vertex(v * float(dents[at]) * radius)
+	st.generate_normals()
+	var stone := MeshInstance3D.new()
+	stone.name = "Boulder"
+	stone.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 1.0
+	stone.material_override = mat
+	stone.position = Vector3(0, radius * 0.92, 0)
+	node.add_child(stone)
+	_boulders.append([stone, radius, Vector3.INF])
+
+
+## Boulders turn as far as they've gone: they roll, they don't spin.
+func _roll() -> void:
+	for b in _boulders.duplicate():
+		if not is_instance_valid(b[0]) or not b[0].is_inside_tree():
+			_boulders.erase(b)
+			continue
+		var p: Vector3 = b[0].global_position
+		if b[2] != Vector3.INF:
+			b[0].rotate_object_local(b[0].basis.inverse() * Vector3(0, 0, 1), -p.distance_to(b[2]) / b[1])
+		b[2] = p
+
+
 ## A missile, each frame: what it does when it turns, splits or breaks on a wall. True if this is
 ## a shot flying on (it wasn't released by a hand just now).
 func missile(m: Dictionary) -> bool:
@@ -589,6 +658,9 @@ func hit(c: Dictionary) -> void:
 	var info: Dictionary = main.client.action_info(champ, action)
 	if not (info.get("shape", "") in ["strike", "wall"] or info.get("pierce", false)):
 		return
+	if info.get("through", false):
+		for id in [int(c.source), int(c.target)]:
+			_thrown[id] = {"champion": champ, "action": action, "until": _now() + 1.2, "inside": false}
 	var p = main._unit_world_pos(int(c.target))
 	if p != null:
 		main._vfx_play(champ, action, "impact", Vector3(p.x, 0.9, p.z), Vector3.ZERO, 0.0, "hit%d_%d" % [c.source, c.target])

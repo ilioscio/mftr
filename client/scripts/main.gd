@@ -1718,7 +1718,12 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	info["hit"] = body.get_meta("hit", false)
 	info["dash_slot"] = int(body.get_meta("dash_slot", -1))
 	body.set_meta("hit", false)
-	for e in rig.animator.drive(rig.skeleton, info, rig.speed, delta):
+	# Carried by something other than a dash of their own (a wall's crest, a kick, a throw): the
+	# ability's own clip shows it, not running legs.
+	var carried: bool = dashing and int(info.dash_slot) < 0
+	if carried:
+		info["dashing"] = false
+	for e in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var champ: String = info.get("champion", "")
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
@@ -3282,7 +3287,7 @@ var missile_nodes := {}                 # key -> Node3D
 
 # The champion's style for a projectile's body and an area's inside (14 §4.4): the first
 # `<action>.projectile` / `<action>.telegraph` effect that names one. The edges stay the team's.
-const MISSILE_MOTIFS := {"orb": 0, "net": 0, "grab": 0, "wave": 1, "shard": 2, "beam": 3, "bones": 4, "flame": 5, "bolt": 6, "arrow": 6}
+const MISSILE_MOTIFS := {"orb": 0, "net": 0, "grab": 0, "wave": 1, "shard": 2, "beam": 3, "bones": 4, "flame": 5, "bolt": 6, "arrow": 6, "boulder": 2}
 const TELEGRAPH_MOTIFS := {"plain": 0, "cracks": 1, "rocks": 2, "frost": 3, "flames": 4, "bones": 5, "stars": 6, "arrows": 7, "sigil": 8, "shadow": 9}
 
 
@@ -3376,6 +3381,8 @@ func _update_missiles() -> void:
 					_vfx_play(champ, action, "release", src, dir3, 0.0, "rel%d_%s" % [m.owner, action])
 				for e in _effects(champ, action, "projectile"):
 					vfx.decorate(node, e, float(m.radius) * UNITS_TO_METERS)
+					if e.kit == "boulder":
+						terrain_fx.boulder(node, e.ramp, float(m.radius) * UNITS_TO_METERS)
 					if e.kit == "grab" and owner != null:
 						# The caster's arm stretched out to the flying hand, restrung every frame; their
 						# own hand hidden while it's out (14 §4.4).
@@ -4015,9 +4022,10 @@ func _draw_overlay() -> void:
 	if own_body != null and own_body.visible:
 		var hp: float = own_status.get("health", 0.0)
 		var mx: float = own_status.get("max_health", 1.0)
-		_draw_bar(own_body.position + Vector3(0, 1.25, 0), Vector2(110, 12), hp, mx, own_status.get("shield", 0.0), Color(0.3, 0.82, 0.32), "own", own_status.get("level", 0), 100.0)
-		_draw_unit_label(font, own_body.position + Vector3(0, 1.25, 0), Vector2(110, 12), "", true, own_status)
-		_draw_augment_pips(font, own_body.position + Vector3(0, 1.25, 0), own_status.get("augments", []))
+		var own_up: float = own_body.get_meta("lift", 0.0)  # flying, or up on a wall
+		_draw_bar(own_body.position + Vector3(0, 1.25 + own_up, 0), Vector2(110, 12), hp, mx, own_status.get("shield", 0.0), Color(0.3, 0.82, 0.32), "own", own_status.get("level", 0), 100.0)
+		_draw_unit_label(font, own_body.position + Vector3(0, 1.25 + own_up, 0), Vector2(110, 12), "", true, own_status)
+		_draw_augment_pips(font, own_body.position + Vector3(0, 1.25 + own_up, 0), own_status.get("augments", []))
 	for id in remote_info:
 		var u: Dictionary = remote_info[id]
 		if u.kind == "relic" or not remote_bodies.has(id):
@@ -4026,7 +4034,7 @@ func _draw_overlay() -> void:
 		var structure: bool = u.kind in ["turret", "gatehouse", "base"]
 		var color := Color(0.3, 0.7, 0.95) if u.ally else Color(0.9, 0.25, 0.2)
 		var size := Vector2(110, 12) if champ else (Vector2(150, 10) if structure else Vector2(62, 6))
-		var lift := 1.25 if champ else (2.6 if structure else 0.6)
+		var lift: float = 1.25 + float(remote_bodies[id].get_meta("lift", 0.0)) if champ else (2.6 if structure else 0.6)
 		if u.kind == "ward":
 			size = Vector2(36, 5)
 			lift = 1.4

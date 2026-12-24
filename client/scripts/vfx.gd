@@ -66,6 +66,7 @@ const KITS := {
 	"wave": { "count": 3, "size": 0.09, "speed": 0.8, "lifetime": 0.30 },
 	"shard": { "count": 2, "size": 0.08, "speed": 0.5, "lifetime": 0.25 },
 	"beam": { "count": 3, "size": 0.08, "speed": 0.6, "lifetime": 0.30 },
+	"boulder": { "count": 3, "size": 0.12, "speed": 1.6, "lifetime": 0.45 },
 	"bones": { "count": 2, "size": 0.08, "speed": 0.6, "lifetime": 0.30 },
 	"flame": { "count": 3, "size": 0.09, "speed": 0.9, "lifetime": 0.28 },
 	"bolt": { "count": 2, "size": 0.06, "speed": 0.3, "lifetime": 0.22 },
@@ -840,7 +841,7 @@ func _step_trails(dt: float) -> void:
 		var life := _knob(spec, kit, "lifetime")
 		# A soft glow riding the head, never wider than the body: its short life smears it into
 		# a comet's tail behind.
-		if not tr.has("dash") and kit not in ["arrow", "grab", "lob"]:
+		if not tr.has("dash") and kit not in ["arrow", "grab", "lob", "boulder"]:
 			_emit(head, Vector3.ZERO, 0.08, minf(r * 1.5, 0.55), ramp, GLOW, {"heat": 1.5, "soft": 0.0})
 		tr.owed += _knob(spec, kit, "count") * 20.0 * dt
 		while tr.owed >= 1.0:
@@ -862,6 +863,12 @@ func _step_trails(dt: float) -> void:
 				"shard", "bones":
 					_emit(head + jitter, _rand_dir() * speed + back * 0.5, life * 1.5, size * 1.2, ramp, SHARD,
 						{"grav": 6.0, "spin": _rng.randf_range(-10, 10), "heat": 1.2})
+				"boulder":
+					# Turf and dust torn up behind it, clods thrown to both sides.
+					_emit(Vector3(head.x, 0.15, head.z) + back * r + jitter, back * 0.6 + _rand_dir(0.3) * 0.4, life * 2.2, r * 1.5, PackedColorArray(DUST), SMOKE,
+						{"grow": 0.9, "drag": 0.88})
+					_emit(Vector3(head.x, 0.1, head.z) + jitter, back * speed + _rand_dir(1.0) * speed + Vector3(0, 1.6, 0), life, size, ramp, SHARD,
+						{"grav": 9.0, "spin": _rng.randf_range(-10, 10)})
 				"wave":
 					_emit(Vector3(head.x, 0.2, head.z) + jitter, _rand_dir(0.6) * speed, life * 2.0, size * 3.0, PackedColorArray(DUST), SMOKE,
 						{"grow": 1.0, "drag": 0.85})

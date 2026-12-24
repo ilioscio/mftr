@@ -14,7 +14,7 @@
         // body, and against a wall it goes up like a quarry.
         (event: "q.release", kit: "dust", ramp: [(0.54, 0.52, 0.47), (0.43, 0.41, 0.38), (0.32, 0.31, 0.29)], count: 16, speed: 2.2, size: 1.4),
         (event: "q.release", kit: "burst", ramp: [(0.72, 0.70, 0.64), (0.52, 0.50, 0.46), (0.34, 0.33, 0.31)], count: 10, speed: 3.0),
-        (event: "q.projectile", kit: "bones", ramp: [(0.62, 0.60, 0.54), (0.46, 0.44, 0.40), (0.30, 0.29, 0.27)], count: 4, speed: 1.4, lifetime: 0.5),
+        (event: "q.projectile", kit: "boulder", ramp: [(0.62, 0.60, 0.54), (0.42, 0.41, 0.37), (0.30, 0.29, 0.27)]),
         (event: "q.detonate", kit: "rocks", ramp: [(0.62, 0.60, 0.54), (0.46, 0.44, 0.40), (0.30, 0.29, 0.27)], count: 12, size: 0.9),
         (event: "q.detonate", kit: "burst", ramp: [(0.72, 0.70, 0.64), (0.52, 0.50, 0.46), (0.34, 0.33, 0.31)], count: 26, speed: 5.0, lifetime: 0.45),
         (event: "q.detonate", kit: "shock", ramp: [(0.92, 1.0, 0.94), (0.40, 1.0, 0.60), (0.08, 0.60, 0.30)], lifetime: 0.35),

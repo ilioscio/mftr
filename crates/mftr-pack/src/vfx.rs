@@ -48,7 +48,7 @@ pub const PARTICLE_KITS: &[&str] = &[
 /// Projectile styles (the `projectile` phase): they decorate and color the gameplay-sized body;
 /// its sheath keeps the team's color (14 §4.4).
 pub const PROJECTILE_KITS: &[&str] =
-    &["orb", "arrow", "net", "lob", "wave", "shard", "beam", "bones", "flame", "bolt", "grab"];
+    &["orb", "arrow", "net", "lob", "wave", "shard", "beam", "bones", "flame", "bolt", "grab", "boulder"];
 /// Ground-indicator motifs (the `telegraph` phase): the inside of a delayed area in the
 /// champion's colors; its outline keeps the team's color.
 pub const TELEGRAPH_KITS: &[&str] =
