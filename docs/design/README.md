@@ -31,6 +31,7 @@ This is a living document. Each file covers one area. Record decisions in [DECIS
 | 22 | [Body, Eyes and Wardrobe](22-body-and-wardrobe.md) | The quality upgrade: a CC0 artist-made body on one topology for all four humanoid bases, real eyes that blink and look, brows and lips as features, a wardrobe pipeline that fits every body, and generative tools reconsidered |
 | 23 | [Effects](23-effects.md) | Modern VFX (D79): procedural particles and ribbons, light that blooms, fire, lightning and lasers, the effects gallery, and the road to a particle editor |
 | 24 | [Combat Styles and Body Mechanics](24-combat-styles-and-body-mechanics.md) | How champions fight (D84): a style each, the kinetic chain baked between key poses, attack chains, transitions without pops, leaning |
+| 25 | [Champion Kits](25-champion-kits.md) | The hook each kit is built around (D94), the rules for designing one, the shared engine parts: terrain, flight, strikes, recasts, forms, doubles |
 | 26 | [Audio](26-audio.md) | How sounds are synthesized from physical models, measured, mixed and heard: generators, levels, banks, champion identities, events, buses and ducking |
 | 29 | [Visual Quality](29-visual-quality.md) | An art-direction audit at the game camera, the ranked options, and the first wins: painted materials, baked shade, champions lit off the ground, a color script per season |
 | — | [Decisions & Open Questions](DECISIONS.md) | Decision log and unresolved questions |
