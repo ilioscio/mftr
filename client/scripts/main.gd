@@ -1779,7 +1779,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 			# Under the weapon: a circle's middle, a ram's far end, around the body for a sweep.
 			var out := clampf(float(info.reach) - float(info.radius), 0.0, 1.9)
 			_vfx_play(champion, action, phase, ground + fwd * out + Vector3(0, 0.1, 0), fwd)
-		"melee", "line", "area":
+		"melee", "line", "area", "wall", "tunnel":
 			_vfx_play(champion, action, phase, ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
 		_:
 			_vfx_play(champion, action, phase, ground + Vector3(0, 1.3, 0), Vector3.UP)
