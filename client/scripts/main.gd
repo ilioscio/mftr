@@ -137,6 +137,9 @@ var _was_dead := false
 
 
 func _ready() -> void:
+	if demo_of != null:
+		_ready_demo()
+		return
 	# The UI theme goes into the engine's default theme: our panels live under CanvasLayers,
 	# which a theme set on the window wouldn't reach.
 	ThemeDB.get_default_theme().merge_with(preload("res://scripts/ui_theme.gd").build())
@@ -151,16 +154,7 @@ func _ready() -> void:
 	portraits.rendered.connect(_on_portrait)
 	portraits.rendered.connect(ItemIcons.on_rendered)
 	ItemIcons.renderer = portraits
-	kit_fx = preload("res://scripts/kit_fx.gd").new()
-	kit_fx.main = self
-	add_child(kit_fx)
-	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
-	terrain_fx.main = self
-	add_child(terrain_fx)
-	vfx = preload("res://scripts/vfx.gd").new()
-	add_child(vfx)
-	sfx = preload("res://scripts/sfx.gd").new()
-	add_child(sfx)
+	_build_effects()
 	sfx.load_banks(_art_root())
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -1274,6 +1268,19 @@ func _build_world() -> void:
 	hud.add_child(net_label)
 
 
+func _build_effects() -> void:
+	kit_fx = preload("res://scripts/kit_fx.gd").new()
+	kit_fx.main = self
+	add_child(kit_fx)
+	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
+	terrain_fx.main = self
+	add_child(terrain_fx)
+	vfx = preload("res://scripts/vfx.gd").new()
+	add_child(vfx)
+	sfx = preload("res://scripts/sfx.gd").new()
+	add_child(sfx)
+
+
 ## `--dump-portraits DIR`: render every champion's portraits to DIR as PNGs, then quit (review).
 func _dump_portraits(dir: String) -> void:
 	var names: PackedStringArray = client.champion_names()
@@ -1402,6 +1409,8 @@ func _apply_display() -> void:
 	# we use Mobile.)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = scale
+	if demo_of != null:
+		return
 	Engine.max_fps = settings.fps_limit
 	if _fixed_window or DisplayServer.get_name() == "headless":
 		return
@@ -1410,6 +1419,49 @@ func _apply_display() -> void:
 	if win.mode != mode and not (mode == Window.MODE_WINDOWED and win.mode == Window.MODE_MAXIMIZED):
 		win.mode = mode
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+
+
+## ---- Demonstrations (28 §3) ----------------------------------------------------------------------
+## The champion catalog watches a practice server through a second main, inside its own viewport:
+## the same world, bodies, effects and sounds as a match, without the menus, the HUD or any say
+## over the window, the settings or the saved servers. `demo.gd` owns it.
+
+var demo_of = null                       # the main whose menu shows us (null: we're the game)
+
+
+func _ready_demo() -> void:
+	settings = demo_of.settings
+	portraits = demo_of.portraits
+	champion_model = demo_of.champion_model
+	champion_models = demo_of.champion_models
+	minion_models = demo_of.minion_models
+	_build_world()
+	_build_effects()
+	sfx.share(demo_of.sfx)
+	client = MatchClient.new()
+	sounds = preload("res://scripts/sounds.gd").new()
+	add_child(sounds)
+	sounds.setup(sfx, client, settings, _unit_world_pos)
+	add_child(client)
+	client.set_spectate(true)
+
+
+func _process_demo(delta: float) -> void:
+	var playing := client.phase() == "playing"
+	if playing and not _map_built:
+		_build_map()
+	if not _map_built:
+		return
+	_place_camera(_to_world(_shot_look if _shot_look != null else client.map_geometry().size / 2.0))
+	_process_world(delta)
+	sounds.frame(delta, client.phase(), {}, null, remote_info, false)
+	_update_fx(delta)
+	if atmosphere != null:
+		atmosphere.update(delta, _look_point)
+	weather.update(delta, _look_point, get_node_or_null("MapView"), null)
+	_apply_graphics()
+	_hud_dt = delta
+	overlay.queue_redraw()
 
 
 ## The menus' backdrop, behind every screen that isn't the match itself.
@@ -2295,6 +2347,9 @@ var _last_phase := ""
 
 
 func _process(delta: float) -> void:
+	if demo_of != null:
+		_process_demo(delta)
+		return
 	if _lineup != "":
 		_update_lineup(delta)
 		return
@@ -2366,6 +2421,27 @@ func _process(delta: float) -> void:
 		_show_item_effects(own_body, own_status.get("encased", false))
 		_show_recall(own_body, own_status.get("recall", 0.0) > 0.0, ALLY_COLOR, own_status.get("champion", ""))
 		_animate(own_body, own_status, delta)
+	_process_world(delta)
+	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
+	_update_fx(delta)
+	_update_click_marker(delta)
+	_update_net_graph()
+	_update_minimap(delta, playing)
+	_update_shot(delta)
+	if atmosphere != null:
+		atmosphere.update(delta, _look_point)
+	if _map_built:
+		weather.update(delta, _look_point, get_node_or_null("MapView"), own_body)
+	_apply_graphics()
+	_apply_audio()
+	_apply_hud_scale()
+	_update_ability_tip()
+	_hud_dt = delta
+	overlay.queue_redraw()
+
+
+## The units and everything they do, as the last updates have it.
+func _process_world(delta: float) -> void:
 	# Item actives (18 §4): each one's effect where it happened, for everyone.
 	for use in client.take_item_uses():
 		_play_item_use(use)
@@ -2383,29 +2459,14 @@ func _process(delta: float) -> void:
 	terrain_fx.tick(delta)
 	_update_life()
 	_update_occluders()
-	_update_hover()
+	if demo_of == null:
+		_update_hover()
 	_update_missiles()
 	_update_areas()
 	_update_veils()
 	_update_beams()
 	_update_bolts()
 	_update_combat_text(delta)
-	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
-	_update_fx(delta)
-	_update_click_marker(delta)
-	_update_net_graph()
-	_update_minimap(delta, playing)
-	_update_shot(delta)
-	if atmosphere != null:
-		atmosphere.update(delta, _look_point)
-	if _map_built:
-		weather.update(delta, _look_point, get_node_or_null("MapView"), own_body)
-	_apply_graphics()
-	_apply_audio()
-	_apply_hud_scale()
-	_update_ability_tip()
-	_hud_dt = delta
-	overlay.queue_redraw()
 
 
 ## Small life reacts to the units we can see: butterflies scatter from them (15 §8).
@@ -2872,8 +2933,11 @@ func _build_map() -> void:
 	geo["season"] = _season
 	vignette.visible = true
 	var size: Vector2 = geo.size
-	_build_minimap(geo)
+	if demo_of == null:
+		_build_minimap(geo)
 	_dress_map(geo)
+	if demo_of != null:
+		return
 	# The shops beside the fountains (19 §4).
 	shopkeepers = preload("res://scripts/shopkeepers.gd").new()
 	shopkeepers.name = "Shopkeepers"
@@ -2903,7 +2967,7 @@ func _dress_map(geo: Dictionary) -> void:
 ## The season's light and air under the weather (D82): the sun or moon, the fill, the clouds and
 ## motes, the rain and the lamps' lights. Again when the weather changes.
 func _dress_sky(geo: Dictionary) -> void:
-	weather.current = settings.weather if settings.weather in weather.NAMES else "clear"
+	weather.current = settings.weather if settings.weather in weather.NAMES and demo_of == null else "clear"
 	var look: Dictionary = weather.dress(Seasons.get_season(geo.season))
 	Seasons.apply_light(look, world_env, sun)
 	if atmosphere != null:
@@ -4038,7 +4102,7 @@ func _update_combat_text(delta: float) -> void:
 			_flash(c.target)
 			terrain_fx.hit(c)
 			kit_fx.hit(c)
-		if c.source != me and c.target != me:
+		if c.source != me and c.target != me and demo_of == null:
 			continue
 		var p = _unit_world_pos(c.target)
 		if p == null:
@@ -4149,7 +4213,7 @@ func _draw_overlay() -> void:
 		return  # the loading screen covers the match until it fades
 	_draw_screen_edges()
 	var font := ThemeDB.fallback_font
-	if client.phase() == "playing" and client.is_spectator():
+	if client.phase() == "playing" and client.is_spectator() and demo_of == null:
 		var who: String = remote_info[spectate_target].champion if remote_info.has(spectate_target) else "the map"
 		overlay.draw_string(font, Vector2(0, overlay.size.y - 40), "Spectating %s   —   N: next champion   ·   Tab: match breakdown" % who, HORIZONTAL_ALIGNMENT_CENTER, overlay.size.x, 22, Color.WHITE)
 	if own_body != null and own_body.visible:
@@ -4204,6 +4268,8 @@ func _draw_overlay() -> void:
 		var bold := _bold_font()
 		overlay.draw_string_outline(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, maxi(4, fs / 5), Color(0, 0, 0, 0.85 * c.a))
 		overlay.draw_string(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, c)
+	if demo_of != null:
+		return
 	_draw_pings(font)
 	_draw_ability_bar(font)
 	_draw_top_right(font)

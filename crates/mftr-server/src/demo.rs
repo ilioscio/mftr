@@ -269,8 +269,8 @@ pub fn demos(champion: ChampionId) -> [Demo; 5] {
 /// What the catalog asks for and is told, shared with the server's thread.
 #[derive(Clone, Debug, Default)]
 pub struct Showing {
-    /// Which of `SLOTS` to show, from the start, the next time the director looks.
-    pub ask: Option<usize>,
+    /// Whom to show and which of `SLOTS`, from the start, the next time the director looks.
+    pub ask: Option<(ChampionId, usize)>,
     pub slot: usize,
     /// How far into it we are, and how long it is, in seconds.
     pub t: f32,
@@ -282,11 +282,11 @@ pub struct Showing {
     pub reach: f32,
 }
 
-/// Plays a champion's demonstrations into a server's world, over and over.
+/// Plays a champion's demonstrations into a server's world, over and over, until it's asked for
+/// another's.
 pub struct Director {
     demos: [Demo; 5],
     champion: ChampionId,
-    others: Vec<ChampionId>,
     showing: Arc<Mutex<Showing>>,
     slot: usize,
     began: Option<Tick>,
@@ -301,24 +301,17 @@ fn quantized(p: Vec2) -> QPoint {
 
 impl Director {
     pub fn new(champion: ChampionId, showing: Arc<Mutex<Showing>>) -> Director {
-        // Who else is there: nobody's double, and the same every time.
-        let others = ["Bastion", "Rook", "Vesper", "Quill"];
-        let others = others.iter().filter_map(|n| ChampionId::by_name(n)).filter(|c| *c != champion).collect();
-        Director {
-            demos: demos(champion),
-            champion,
-            others,
-            showing,
-            slot: 1,
-            began: None,
-            next: 0,
-            seq: 0,
-            cast: Vec::new(),
-        }
+        Director { demos: demos(champion), champion, showing, slot: 1, began: None, next: 0, seq: 0, cast: Vec::new() }
     }
 
     pub fn demo(&self) -> &Demo {
         &self.demos[self.slot]
+    }
+
+    /// Who else is there: nobody's double, and the same every time.
+    fn other(&self, n: usize) -> ChampionId {
+        let mut others = ["Bastion", "Rook", "Vesper", "Quill"].iter().filter_map(|n| ChampionId::by_name(n));
+        others.by_ref().filter(|c| *c != self.champion).nth(n % 3).unwrap_or(self.champion)
     }
 
     fn origin(&self) -> Vec2 {
@@ -372,7 +365,7 @@ impl Director {
                     self.champion
                 } else {
                     let named = a.champion.as_deref().and_then(ChampionId::by_name);
-                    named.unwrap_or(self.others[n % self.others.len()])
+                    named.unwrap_or(self.other(n))
                 };
                 (world.spawn_champion(PlayerId(player), team, champion, pos), PlayerId(player))
             };
@@ -395,7 +388,11 @@ impl Director {
     /// `drive` on a bare world (tests).
     pub fn act(&mut self, world: &mut World, tick: Tick) -> Vec<Command> {
         let ask = self.showing.lock().unwrap_or_else(|e| e.into_inner()).ask.take();
-        if let Some(slot) = ask {
+        if let Some((champion, slot)) = ask {
+            if champion != self.champion {
+                self.champion = champion;
+                self.demos = demos(champion);
+            }
             self.slot = slot.min(SLOTS.len() - 1);
             self.began = None;
         }
@@ -464,7 +461,7 @@ mod tests {
 
     /// Play `slot`'s demonstration once; what everyone lost, by name, and the world after each tick.
     fn play(champion: ChampionId, slot: usize, mut each: impl FnMut(&World)) -> Vec<(String, f32)> {
-        let showing = Arc::new(Mutex::new(Showing { ask: Some(slot), ..Showing::default() }));
+        let showing = Arc::new(Mutex::new(Showing { ask: Some((champion, slot)), ..Showing::default() }));
         let mut d = Director::new(champion, showing);
         let mut world = World::new(1);
         world.set_map(MapId::Arena.shared());

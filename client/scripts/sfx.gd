@@ -121,6 +121,11 @@ func load_banks(art: String) -> void:
 	MftrModel.bank_start(art, PackedStringArray(["game", "ambience"]))
 
 
+## Another's banks (a demonstration's, in the catalog): the same sounds, once in memory.
+func share(from: Node) -> void:
+	_bank = from._bank
+
+
 func _exit_tree() -> void:
 	if logging:
 		print("MFTR sound: %d started, %d refused, %d cut short" % [started, refused, stolen])

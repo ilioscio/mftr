@@ -17,6 +17,8 @@ pub struct MftrPractice {
     server: Option<LocalServer>,
     error: String,
     showing: Arc<Mutex<Showing>>,
+    /// The champions on the stage from files.
+    shown: Vec<ChampionId>,
 }
 
 fn lock(s: &Mutex<Showing>) -> std::sync::MutexGuard<'_, Showing> {
@@ -27,7 +29,7 @@ fn lock(s: &Mutex<Showing>) -> std::sync::MutexGuard<'_, Showing> {
 impl MftrPractice {
     #[func]
     fn create() -> Gd<MftrPractice> {
-        Gd::from_init_fn(|base| MftrPractice { base, server: None, error: String::new(), showing: Default::default() })
+        Gd::from_init_fn(|base| MftrPractice { base, server: None, error: String::new(), showing: Default::default(), shown: Vec::new() })
     }
 
     /// Start a practice duel for the champion in `path` (a champion file): the address to join,
@@ -71,53 +73,56 @@ impl MftrPractice {
         }
     }
 
-    /// Start showing what `champion` can do (28 §3), itself or in the champion file `path` ("" for
-    /// one of ours): the address to watch, or "" (see `error`).
+    /// Start the stage for demonstrations (28 §3), of our champions and those in the champion
+    /// files `files` (one that can't be played is left out): the address to watch, or "" (see
+    /// `error`).
     #[func]
-    fn show(&mut self, champion: GString, path: GString, slot: i64) -> GString {
+    fn show(&mut self, files: PackedStringArray) -> GString {
         self.server = None;
-        let customs = match path.to_string().as_str() {
-            "" => Ok(Customs::default()),
-            p => std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Customs::load(vec![t])),
-        };
-        let customs = match customs {
-            Ok(c) => c,
-            Err(e) => {
-                self.error = e;
-                return GString::new();
+        let mut texts = Vec::new();
+        for f in files.as_slice() {
+            let Ok(text) = std::fs::read_to_string(f.to_string()) else { continue };
+            texts.push(text);
+            if Customs::load(texts.clone()).is_err() {
+                texts.pop();
             }
-        };
-        let Some(id) = customs.ids.first().copied().or_else(|| ChampionId::by_name(&champion.to_string())) else {
-            self.error = format!("no champion called {champion}");
-            return GString::new();
-        };
-        *lock(&self.showing) = Showing { ask: Some(slot.max(0) as usize), ..Showing::default() };
-        let director = Director::new(id, self.showing.clone());
-        let cfg = ServerConfig {
-            scenario: Scenario::Duel,
-            bots: 0,
-            customs,
-            champions: ChampionPolicy::Both,
-            ..ServerConfig::default()
-        };
-        match LocalServer::start_directed(cfg, Some(director)) {
+        }
+        let first = ChampionId::ALL[0];
+        let started = Customs::load(texts).and_then(|customs| {
+            *lock(&self.showing) = Showing::default();
+            self.shown = customs.ids.to_vec();
+            let cfg = ServerConfig {
+                scenario: Scenario::Duel,
+                bots: 0,
+                customs,
+                champions: ChampionPolicy::Both,
+                ..ServerConfig::default()
+            };
+            let director = Director::new(first, self.showing.clone());
+            LocalServer::start_directed(cfg, Some(director)).map_err(|e| e.to_string())
+        });
+        match started {
             Ok(s) => {
                 let address = GString::from(s.address());
                 self.server = Some(s);
                 address
             }
             Err(e) => {
-                self.error = e.to_string();
+                self.error = e;
                 GString::new()
             }
         }
     }
 
-    /// Show another of the champion's demonstrations, from its start: 0 the passive, 1 to 4
-    /// Q W E R.
+    /// Show what `champion` can do, from the start: `slot` 0 the passive, 1 to 4 Q W E R. False if
+    /// nobody here is called that.
     #[func]
-    fn show_slot(&mut self, slot: i64) {
-        lock(&self.showing).ask = Some(slot.max(0) as usize);
+    fn show_ability(&mut self, champion: GString, slot: i64) -> bool {
+        let name = champion.to_string();
+        let own = self.shown.iter().copied().find(|c| c.def().name == name);
+        let Some(c) = own.or_else(|| ChampionId::by_name(&name).filter(|c| c.is_official())) else { return false };
+        lock(&self.showing).ask = Some((c, slot.max(0) as usize));
+        true
     }
 
     /// The demonstration on: `{ slot, t, seconds, say, look, reach }`, in seconds and game units;
