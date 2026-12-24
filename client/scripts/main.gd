@@ -84,6 +84,7 @@ var kit_light                             # people as light: riding, called, thr
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
 const Solo := preload("res://scripts/solo.gd")
+const Hosting := preload("res://scripts/hosting.gd")
 const Windows := preload("res://scripts/windows.gd")
 const GameCursor := preload("res://scripts/cursor.gd")
 const AugmentIcons := preload("res://scripts/augment_icons.gd")
@@ -1439,6 +1440,10 @@ func _apply_shadows() -> void:
 func _apply_display() -> void:
 	var vp := get_viewport()
 	var aa: String = settings.antialias
+	# A demonstration is a second world on screen: on integrated graphics, 2x is a fifth faster and
+	# hard to tell from 4x at that size.
+	if demo_of != null and aa == "msaa4" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		aa = "msaa2"
 	vp.msaa_3d = {"msaa4": Viewport.MSAA_4X, "msaa2": Viewport.MSAA_2X}.get(aa, Viewport.MSAA_DISABLED)
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED
 	var scale: float = settings.render_scale / 100.0
@@ -1568,7 +1573,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	if not _stage_loading:
 		# Not in the menu's first moments, while it slides in, nor when a match is on its way.
 		_stage_wait += delta
-		if _stage_wait > 0.5 and not Solo.active() and phase not in ["joining", "playing"] and get_tree().get_nodes_in_group("forge_screen").is_empty():
+		if _stage_wait > 0.5 and not Solo.running() and phase not in ["joining", "playing"] and get_tree().get_nodes_in_group("forge_screen").is_empty():
 			_stage_loading = true
 			_load_stage()
 		return
@@ -2459,6 +2464,11 @@ func _process(delta: float) -> void:
 	_last_phase_seen = phase
 	if phase in ["lobby", "joining", "playing"]:
 		_remember_server()
+	if client.server_closed() and not Solo.running():
+		_menu_return = "join"
+		_leave_with(client.last_error())
+		return
+	_update_hosting(phase)
 	lifeline.update(phase)
 	if not is_inside_tree():
 		return   # it started over
@@ -6297,7 +6307,7 @@ func _load_session() -> Dictionary:
 ## While playing, remember the token (and when) so a restarted client can take its champion back.
 func _save_session(delta: float, playing: bool) -> void:
 	_session_save -= delta
-	if not playing or client.is_spectator() or _session_save > 0.0 or Solo.active():
+	if not playing or client.is_spectator() or _session_save > 0.0 or Solo.running():
 		return
 	_session_save = 2.0
 	var token: String = client.session_token()
@@ -6311,6 +6321,7 @@ func _save_session(delta: float, playing: bool) -> void:
 
 
 var lobby_panel: Control
+var _hosting_room := 0.0                 # height of the hosting card, at its top right
 var lobby_box: VBoxContainer
 var _lobby_space: Control                 # where our champion shows
 var _lobby_refresh := 0.0
@@ -6397,12 +6408,15 @@ func _update_lobby(delta: float, phase: String) -> void:
 	var theirs_brought: Array = Array(l.get("brought_names", PackedStringArray()))
 	all_names = all_names.filter(func(n): return not theirs_brought.has(n))
 	portraits.prepare((l.slots.map(func(x): return x.champion) + Array(l.bench) + all_names).filter(func(n): return n != ""))
+	# Hosted by a friend (or by us), nothing starts before the host is ready.
+	var waits: bool = l.starts_in > 1e6
 	if _lobby_timer != null and is_instance_valid(_lobby_timer):
-		_lobby_timer.text = "%d" % ceili(l.starts_in)
+		_lobby_timer.text = "" if waits else "%d" % ceili(l.starts_in)
 	# Rebuild only when something but the countdown changed, so buttons keep their hover and
 	# a click isn't lost to a rebuild.
 	var sig := str(l.slots) + str(l.bench) + str(_portraits_seen) + str(l.get("bots", {})) \
-		+ str(l.get("bring", {})) + str(l.get("bring_allowed", false)) + str(l.get("roster_error", "")) + _bring_error
+		+ str(l.get("bring", {})) + str(l.get("bring_allowed", false)) + str(l.get("roster_error", "")) + _bring_error \
+		+ str(waits) + str(_hosting_room)
 	if sig == _lobby_sig:
 		return
 	_lobby_sig = sig
@@ -6433,19 +6447,23 @@ func _update_lobby(delta: float, phase: String) -> void:
 	clock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clock.alignment = BoxContainer.ALIGNMENT_CENTER
 	_lobby_timer = Label.new()
-	_lobby_timer.text = "%d" % ceili(l.starts_in)
+	_lobby_timer.text = "" if waits else "%d" % ceili(l.starts_in)
+	_lobby_timer.visible = not waits
 	_lobby_timer.theme_type_variation = "TitleLabel"
 	_lobby_timer.add_theme_font_size_override("font_size", 46)
 	_lobby_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	clock.add_child(_lobby_timer)
 	var until := Label.new()
 	until.text = "IN PROGRESS  ·  YOU TAKE OVER A BOT'S SEAT WHEN READY" if midgame else "THE MATCH STARTS WHEN EVERYONE IS READY"
+	if waits:
+		until.text = "THE MATCH STARTS ONCE YOU'RE READY" if Solo.is_hosting() else "WAITING FOR THE HOST TO BE READY"
 	until.theme_type_variation = "HintLabel"
 	until.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	clock.add_child(until)
 	top.add_child(clock)
 	var right := Control.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size.y = _hosting_room
 	top.add_child(right)
 	lobby_box.add_child(top)
 
@@ -6972,7 +6990,7 @@ func _save_servers(list: Array, choices := false) -> void:
 
 ## Once a server answers (champion select or a welcome), put it first in the list.
 func _remember_server() -> void:
-	if _remembered or Solo.active() or (practice != null and practice.running()):
+	if _remembered or Solo.running() or (practice != null and practice.running()):
 		return
 	var game: String = client.game_type()
 	if game == "":
@@ -7250,17 +7268,17 @@ static var _menu_notice := ""           # what the menu says when we're back in 
 static var _menu_notice_log := false    # …about a match server that died: offer its log
 
 
-func _start_solo() -> void:
+func _start_solo(for_friends := false) -> void:
 	_close_menu()
-	var err: String = solo.start()
+	var err: String = solo.start(for_friends)
 	if err != "":
-		_show_menu(err)
+		_show_menu(err, "host" if for_friends else "")
 		return
 	var made := _panel(420)
 	solo_panel = made[0]
 	var v: VBoxContainer = made[1]
 	var title := Label.new()
-	title.text = "Setting up your match…"
+	title.text = "Opening your game to friends…" if for_friends else "Setting up your match…"
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var what := Label.new()
@@ -7277,6 +7295,40 @@ func _start_solo() -> void:
 		_place_left(solo_panel)
 
 
+var _hosting_card                        # hosting.gd, in champion select
+var _pause_card                          # …and in the match's menu
+var _hosting_badge: Label
+
+
+## While we host for friends, the screen says so: champion select with the address and how to
+## stop, the match with a line, and its menu with both.
+func _update_hosting(phase: String) -> void:
+	var on: bool = Solo.is_hosting()
+	var badge: bool = on and phase in ["joining", "playing"]
+	if badge and _hosting_badge == null:
+		_hosting_badge = Hosting.badge()
+		overlay.get_parent().add_child(_hosting_badge)
+	elif not badge and _hosting_badge != null:
+		_hosting_badge.queue_free()
+		_hosting_badge = null
+	if not on or lobby_panel == null:
+		_hosting_card = null             # it goes with the panel
+		return
+	if _hosting_card == null or not is_instance_valid(_hosting_card):
+		_hosting_card = Hosting.new()
+		_hosting_card.setup(self)
+		_hosting_card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		_hosting_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		lobby_panel.add_child(_hosting_card)
+	_hosting_card.offset_right = -28
+	_hosting_card.offset_top = 20
+	_hosting_card.offset_left = -28 - clampf(lobby_panel.size.x * 0.3, 320.0, 430.0)
+	var here: int = _last_lobby.get("slots", []).filter(func(x): return not x.bot).size()
+	_hosting_card.friends(maxi(0, here - 1))
+	# Champion select makes room for it above the other team.
+	_hosting_room = _hosting_card.size.y
+
+
 ## Our match server listens: join it, as ourselves.
 func _join_solo(address: String) -> void:
 	client.set_spectate(false)
@@ -7288,6 +7340,15 @@ func _join_solo(address: String) -> void:
 ## Our match server ended without being told to.
 func _on_solo_lost(why: String) -> void:
 	push_warning("MFTR: the match server ended: %s" % why)
+	if Solo.hosting and "is taken" in why:
+		# Another port is as good, and the Join page asks on this many.
+		var taken := Solo.port
+		Solo.port = MftrLan.port() + (Solo.port - MftrLan.port() + 1) % MftrLan.ports()
+		_menu_return = "host"
+		_leave_with("Port %d is in use by another program on this computer, perhaps another server. Press Host again to use port %d instead." % [taken, Solo.port])
+		return
+	if Solo.hosting:
+		_menu_return = "host"
 	_leave_with("The match is over: the part of the game that runs it stopped working (%s). You can start another right away." % why)
 	_menu_notice_log = true
 
@@ -7324,9 +7385,10 @@ func _update_connecting(phase: String) -> void:
 	if solo_panel != null and (phase in ["joining", "playing"] or lobby_panel != null):
 		solo_panel.queue_free()
 		solo_panel = null
-	if Solo.active():
+	if Solo.running():
 		return  # `solo_panel` says what's going on
 	if phase != "connecting" or lifeline.shown():
+		_connecting_s = 0.0
 		if connecting_panel != null:
 			connecting_panel.queue_free()
 			connecting_panel = null
@@ -7359,6 +7421,14 @@ func _update_connecting(phase: String) -> void:
 		v.add_child(cancel)
 	var err: String = client.last_error()
 	var head := "Can't play on %s" if client.version_mismatch() else "Connecting to %s…"
+	_connecting_s += get_process_delta_time()
+	# A friend's address on the home network that doesn't answer: what it usually is.
+	var unheard: bool = client.unheard() and _connecting_s > 4.0
+	if unheard and MftrLan.is_home(_server_address):
+		err = "Nothing answers at this address. If a friend is hosting there:\n" \
+			+ "•  They have to be hosting right now, and the address has to be the one their game shows.\n" \
+			+ "•  You both have to be on the same home network; guest Wi-Fi is often kept apart.\n" \
+			+ "•  Their Windows may be blocking it: MFTR's server has to be allowed on private networks in the firewall, and their network set to Private."
 	connecting_label.text = (head % _server_address) + (("\n\n" + err) if err != "" else "")
 	if _update_status != "":
 		connecting_label.text += "\n\n" + _update_status
@@ -7391,6 +7461,7 @@ func _trust_new_key() -> void:
 ## Co-op vs bots (humans on blue). Picking one puts the player in a match of it (champion select,
 ## or a new match). The list refreshes every few seconds with how many play each.
 
+var _connecting_s := 0.0                 # how long we've been trying
 var queues_panel: PanelContainer
 var _queues_sig := ""
 var _auto_queue := -1                    # `--queue N`: pick queue N as soon as the list arrives
@@ -7513,7 +7584,7 @@ func _toggle_pause_menu() -> void:
 		pause_panel.visible = not pause_panel.visible
 		_center(pause_panel)
 		return
-	var made := _panel(320)
+	var made := _panel(400 if Solo.is_hosting() else 320)
 	pause_panel = made[0]
 	var v: VBoxContainer = made[1]
 	var title := Label.new()
@@ -7521,7 +7592,7 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
+	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
@@ -7537,7 +7608,13 @@ func _toggle_pause_menu() -> void:
 	var leave := Button.new()
 	leave.text = "Leave match" if Solo.active() else "Leave server"
 	leave.pressed.connect(_leave)
+	leave.visible = not Solo.is_hosting()    # the card below has Stop hosting
 	v.add_child(leave)
+	if Solo.is_hosting():
+		_pause_card = Hosting.new()
+		_pause_card.setup(self)
+		_pause_card.in_match()
+		v.add_child(_pause_card)
 	var quit := Button.new()
 	quit.text = "Quit"
 	quit.pressed.connect(func(): get_tree().quit())
@@ -7700,7 +7777,9 @@ func _update_minimap(delta: float, playing: bool) -> void:
 
 ## Disconnect and start over in the menu (a fresh scene: nothing of the match is left).
 func _leave() -> void:
-	if not Solo.active() and (practice == null or not practice.running()):
+	if Solo.hosting:
+		_menu_return = "host"
+	elif not Solo.active() and (practice == null or not practice.running()):
 		_menu_return = "join"  # that's where we came from
 	_leave_with("")
 

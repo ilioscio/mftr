@@ -57,10 +57,14 @@ pub fn find(dir: &Path, checkout: Option<&Path>) -> Option<PathBuf> {
 }
 
 impl LocalServer {
-    /// Start `exe --local` with `args`, its output into `log` (replaced).
+    /// Start `exe --local` with `args`, its output into `log` (replaced). With `--home` among
+    /// them it hosts for friends on the home network instead (13 §10), and lives as long.
     pub fn start(exe: &Path, args: &[String], log: &Path) -> io::Result<LocalServer> {
         let mut command = Command::new(exe);
-        command.arg("--local").args(args);
+        if !args.iter().any(|a| a == "--home") {
+            command.arg("--local");
+        }
+        command.args(args);
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         {

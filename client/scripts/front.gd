@@ -10,6 +10,7 @@ extends Control
 
 const Catalog := preload("res://scripts/catalog.gd")
 const Solo := preload("res://scripts/solo.gd")
+const Hosting := preload("res://scripts/hosting.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 ## The smallest canvas the pages are laid out for; a smaller one (a small window at a big HUD
 ## scale) gets this much, shrunk to fit.
@@ -20,7 +21,7 @@ const PAGES := {
 	"home": ["home", 0.92, 0.35],
 	"play": ["play", 0.0, 1.0],
 	"join": ["side", 1.0, 0.35],
-	"host": ["side", 1.0, 0.35],
+	"host": ["play", 0.0, 1.0],
 	"champions": ["champions", 0.95, 0.75],
 	"workshop": ["wide", 1.0, 0.6],
 	"result": ["result", 0.5, 1.0],
@@ -109,7 +110,7 @@ func _fit() -> void:
 func _shape() -> void:
 	_left.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	_left.offset_right = maxf(size.x * 0.55, _reach * _canvas.scale.x * 1.45)
-	if stage != null and page == "play":
+	if stage != null and page in ["play", "host"]:
 		stage.fit("play", 208.0 / _canvas.size.y, 1.0 - 226.0 / _canvas.size.y)
 
 
@@ -285,6 +286,7 @@ func _page_home() -> void:
 	_gap(col, 18)
 	for item in [
 		["Join a server", func(): go("join")],
+		["Host for friends", func(): go("host")],
 		["Champions", func(): go("champions")],
 		["Workshop", func(): go("workshop")],
 		["Settings", host._open_settings],
@@ -336,12 +338,26 @@ var _summary: Label
 
 
 func _page_play() -> void:
+	_match_page(false)
+
+
+## Play vs bots and Host for friends choose a match the same way; hosting, the champion is picked
+## in champion select, together with everyone.
+func _match_page(for_friends: bool) -> void:
 	var m := _whole(24)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.add_child(v)
-	v.add_child(_head("Play vs bots", "A match on your own computer: no server, no account. Leave whenever you like."))
+	if for_friends:
+		v.add_child(_head("Host for friends", "A match on your computer that friends on your home network can join. Bots take the empty places."))
+		var said := _why_back()
+		if said != null:
+			said.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_outline(said)
+			v.add_child(said)
+	else:
+		v.add_child(_head("Play vs bots", "A match on your own computer: no server, no account. Leave whenever you like."))
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 10)
 	v.add_child(modes)
@@ -368,6 +384,10 @@ func _page_play() -> void:
 		b.custom_minimum_size = Vector2(0, 52)
 		_two_lines(b, Solo.TIERS[i], Solo.TIER_HINTS[i])
 		bots.add_child(b)
+	if for_friends:
+		_sides(bots)
+		_host_foot(v)
+		return
 
 	var plate := VBoxContainer.new()
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -530,13 +550,10 @@ func _page_join() -> void:
 		b.custom_minimum_size = Vector2(110, 38)
 		b.tooltip_text = ["Take a seat in a match", "Watch a match without playing"][i]
 		how.add_child(b)
-	var said: String = error if error != "" else host._menu_notice   # why we're back here
-	host._menu_notice = ""
-	if said != "":
-		var err := _label(said)
-		err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		err.add_theme_color_override("font_color", Color(1.0, 0.6, 0.48))
-		col.add_child(err)
+	var said := _why_back()
+	if said != null:
+		col.add_child(said)
+	_nearby(col)
 
 	_gap(col, 4)
 	col.add_child(_label("RECENT SERVERS", "HeaderLabel"))
@@ -589,6 +606,59 @@ func _page_join() -> void:
 	fold.add_child(_text("Rounds under hidden network conditions, rated after each: a test for the developers."))
 
 
+## Why the player is back on this page: an error, or how the last match ended. Null if there's
+## nothing to say.
+func _why_back() -> Label:
+	var said: String = error if error != "" else host._menu_notice
+	host._menu_notice = ""
+	if said == "":
+		return null
+	var l := _label(said)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_color_override("font_color", Color(1.0, 0.6, 0.48))
+	return l
+
+
+## Games hosted on the home network right now, above the servers already known. It asks only
+## while this page is open, and shows nothing until something answers.
+func _nearby(col: VBoxContainer) -> void:
+	var box := VBoxContainer.new()
+	box.name = "Nearby"
+	box.visible = false
+	box.add_theme_constant_override("separation", 6)
+	col.add_child(box)
+	box.add_child(_label("ON YOUR NETWORK", "HeaderLabel"))
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	box.add_child(rows)
+	var finder: MftrLan = MftrLan.finder(PackedStringArray(Hosting.addresses().map(func(a): return a.ip)))
+	var shown := [""]
+	var look := func():
+		var games: Array = finder.games()
+		if str(games) == shown[0]:
+			return
+		shown[0] = str(games)
+		for c in rows.get_children():
+			rows.remove_child(c)
+			c.queue_free()
+		box.visible = not games.is_empty()
+		for g in games.slice(0, 3):
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(0, 52)
+			var what := "%s, %s  ·  %d of %d players  ·  %s" % [g.map, "together against bots" if g.coop else "against each other",
+				g.humans, g.seats, "playing" if g.playing else "choosing champions"]
+			_two_lines(b, "%s  ·  %s" % [g.mode, g.address], what if g.same else "It runs MFTR %s, you have %s: you need the same version to play together." % [g.release, MftrRelease.current()], 16)
+			b.tooltip_text = "Join the game at %s" % g.address
+			b.pressed.connect(func(): host._menu_join(g.address))
+			rows.add_child(b)
+	var timer := Timer.new()
+	timer.wait_time = 0.25
+	timer.autostart = true
+	timer.timeout.connect(look)
+	box.add_child(timer)
+	look.call()
+
+
 func _server_row(e: Dictionary) -> Control:
 	var address: String = e.get("address", "")
 	var line := HBoxContainer.new()
@@ -616,44 +686,56 @@ const GUIDE := "https://github.com/ilioscio/mftr/blob/release/docs/hosting.md"
 
 
 func _page_host() -> void:
-	var col := _column(640, "Host for friends", "A match with friends needs one server that everyone can reach. It's a small free program, and it's already on your computer: it came with the game.")
-	var steps := [
-		["Start the server", "Run mftr-server on a computer that stays on during the match: yours will do. It offers every mode, fills empty seats with bots and keeps going until you close it."],
-		["Let friends in", "On the same home network they can join right away. From elsewhere, your router has to forward UDP port 7777 to that computer."],
-		["Send them the address", "The computer's address and the port, like 203.0.113.7:7777. They enter it under Join a server; so do you."],
-	]
-	for i in steps.size():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		var n := _label("%d" % (i + 1), "TitleLabel")
-		n.add_theme_font_size_override("font_size", 34)
-		n.add_theme_color_override("font_color", UiTheme.GOLD)
-		n.custom_minimum_size = Vector2(28, 0)
-		n.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		row.add_child(n)
-		var t := VBoxContainer.new()
-		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t.add_theme_constant_override("separation", 2)
-		var h := _label(steps[i][0], "TitleLabel")
-		h.add_theme_font_size_override("font_size", 19)
-		t.add_child(h)
-		t.add_child(_text(steps[i][1]))
-		row.add_child(t)
-		col.add_child(row)
-		_gap(col, 4)
+	_match_page(true)
+
+
+func _sides(parent: Control) -> void:
+	_gap(parent, 2)
+	var h := _label("FRIENDS PLAY", "HeaderLabel")
+	_outline(h)
+	parent.add_child(h)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	col.add_child(row)
-	var guide := _button("Read the hosting guide", func(): OS.shell_open(GUIDE), "PrimaryButton")
+	row.add_theme_constant_override("separation", 6)
+	parent.add_child(row)
+	for i in 2:
+		var b := _choice("sides", ["Together", "Against each other"][i], solo.versus == (i == 1), func(): solo.versus = i == 1)
+		b.custom_minimum_size = Vector2(0, 42)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = ["Everyone on one team, against bots", "Friends on both teams, with bots in the empty places"][i]
+		row.add_child(b)
+
+
+## Hosting: what to know, and the button.
+func _host_foot(v: VBoxContainer) -> void:
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 24)
+	v.add_child(foot)
+	var notes := _card(foot, 14)
+	notes.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	notes.add_theme_constant_override("separation", 5)
+	var firewall := "Windows may ask whether mftr-server may use the network: allow it on private networks, or friends can't join. It asks only once; the hosting guide says how to change the answer." \
+		if OS.get_name() == "Windows" else "If this computer has a firewall, friends need UDP port %d." % Solo.port
+	for t in [
+		"Friends open Join a server: your game shows up there, or they type the address that you see next.",
+		firewall,
+		"Everybody on your network can join, and nobody from outside it. It stops when you leave.",
+	]:
+		notes.add_child(_text(t))
+	var guide := _button("The hosting guide, also for friends far away", func(): OS.shell_open(GUIDE))
 	guide.tooltip_text = GUIDE
-	guide.custom_minimum_size = Vector2(0, 48)
-	row.add_child(guide)
-	_first = guide
-	var exe: String = solo.program()
-	if exe != "":
-		var where := _button("Show me the server program", func(): OS.shell_show_in_file_manager(exe))
-		where.custom_minimum_size = Vector2(0, 48)
-		row.add_child(where)
+	guide.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	notes.add_child(guide)
+	var go_ := _hero("HOST", "", func():
+		solo.save_choices()
+		host._start_solo(true))
+	go_.custom_minimum_size = Vector2(270, 0)
+	foot.add_child(go_)
+	_first = go_
+	_summary = go_.get_meta("sub")
+	_refresh = func():
+		for b in _groups.sides.get_buttons():
+			b.disabled = solo.mode == "horde"
+		_summary.text = "%s  ·  %s" % [Solo.mode_info(solo.mode).name, Solo.TIERS[solo.tier]]
 
 
 ## ---- Champions ----------------------------------------------------------------------------------------------------

@@ -189,6 +189,8 @@ pub struct ServerConfig {
     pub pick: bool,
     /// How long after every human is ready the match starts, in seconds.
     pub ready_seconds: f64,
+    /// Hosting for friends (13 §10): champion select waits until the host is ready.
+    pub waits_for_host: bool,
 }
 
 impl Default for ServerConfig {
@@ -211,6 +213,7 @@ impl Default for ServerConfig {
             champion_budget: true,
             pick: false,
             ready_seconds: lobby::READY_SECONDS,
+            waits_for_host: false,
         }
     }
 }
@@ -421,6 +424,8 @@ pub(crate) fn file_chunk(text: &str, hash: ContentId, have: u32, header: &Packet
 
 pub struct ServerCore {
     cfg: ServerConfig,
+    /// Hosting for friends (13 §10): the host's own connection.
+    host: Option<ClientKey>,
     game: Match,
     bots: Bots,
     /// How well this match's bots play (co-op: as voted in champion select, 17 §9).
@@ -480,6 +485,7 @@ impl ServerCore {
             }
         }
         Self {
+            host: None,
             game,
             bots,
             tier: cfg.bot_tier,
@@ -1007,7 +1013,9 @@ impl ServerCore {
         let mut state = match self.pending.get(&key)?.mid {
             Some(mid) => self.midjoin_state(player, mid, now),
             None => {
+                let host = self.host_player();
                 let lobby = self.lobby.as_mut()?;
+                lobby.host = host;
                 let starts_in = lobby.starts_in(now).unwrap_or(lobby::LOBBY_SECONDS);
                 lobby.state_for(player, starts_in)
             }
@@ -1044,6 +1052,11 @@ impl ServerCore {
         Self::picks(&self.cfg)
     }
 
+    /// The host's player in champion select (13 §10).
+    fn host_player(&self) -> Option<PlayerId> {
+        self.pending.get(&self.host?).map(|p| p.player)
+    }
+
     fn picks(cfg: &ServerConfig) -> bool {
         cfg.pick || matches!(cfg.scenario, Scenario::Classic | Scenario::Horde)
     }
@@ -1054,7 +1067,8 @@ impl ServerCore {
         } else {
             Lobby::from_pool(seed, cfg.max_players, cfg.bots, Self::picks(cfg), cfg.customs.pool(cfg.champions))
         }
-        .with_ready_seconds(cfg.ready_seconds);
+        .with_ready_seconds(cfg.ready_seconds)
+        .waiting_for_host(cfg.waits_for_host);
         // Co-op humans choose how well the bots play (17 §9).
         if cfg.coop { lobby.with_bot_vote(cfg.bot_tier) } else { lobby }
     }
@@ -1333,7 +1347,11 @@ impl ServerCore {
                 }
             }
             self.start += TICK_DT_F64;
-            let starts_in = self.lobby.as_mut().and_then(|l| l.starts_in(now));
+            let host = self.host_player();
+            let starts_in = self.lobby.as_mut().and_then(|l| {
+                l.host = host;
+                l.starts_in(now)
+            });
             if starts_in == Some(0.0) {
                 // Everyone must have the champions others brought (D83); the match waits
                 // for them a little.

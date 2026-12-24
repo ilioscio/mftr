@@ -59,12 +59,12 @@ func resume() -> void:
 	host.client.set_champion(again.champion)
 	host._picked_queue = again.queue
 	host._auto_queue_key = again.queue
-	if not host.Solo.active():
+	if not host.Solo.running():
 		host._connect(again.address)
 
 
 func _give_up() -> void:
-	var own: bool = host.Solo.active() or (host.practice != null and host.practice.running())
+	var own: bool = host.Solo.running() or (host.practice != null and host.practice.running())
 	var why: String = host.client.last_error()
 	var text := "The connection to the match was lost and couldn't be made again." if own else \
 		"The connection to %s was lost, and it isn't answering. If your match is still on, joining again gives you your champion back." % again.address
