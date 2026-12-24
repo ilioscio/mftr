@@ -256,7 +256,8 @@ def _chain():
         *[box_part("forearm_r", ("forearm_r", 0.62 + 0.035 * k, (0.21 * math.cos(a), 0.21 * math.sin(a), 0.0)), (0.05, 0.05, 0.03), "metal", IRON,
                    rot=(0, 0, math.degrees(a)), bevel=0.3)
           for k, a in enumerate([2 * math.pi * i / 8 for i in range(8)])],
-        path_part(hb, [("fingers_r", 0.9, (0, -0.05, -0.05)), ("fingers_r", 0.9, (0.0, -0.10, -0.20)),
+        # The hook, its shank starting inside the fist (it hung in the air under it).
+        path_part(hb, [("hand_r", 0.55), ("fingers_r", 0.9, (0.0, -0.10, -0.20)),
                        ("fingers_r", 0.9, (-0.06, -0.16, -0.24)), ("fingers_r", 0.9, (-0.08, -0.20, -0.17))], 5,
                   [(.025, .025), (.03, .03), (.03, .03), (0, 0)], "metal", IRON),
     ]

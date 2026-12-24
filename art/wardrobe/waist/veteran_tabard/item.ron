@@ -1,4 +1,4 @@
-// A wardrobe item (22 §4): a veteran's tabard (Rook's), sewn and simulated (build.py, M1): long
+// A wardrobe item (22 §4): a veteran's tabard (Rook's), plates (build.py, M1): long
 // crimson panels front and back from a band at the waist, open at the sides, hemmed darker.
 // Worn over a gambeson or a tunic: on the armor layer, so it is pushed clear of them.
 (
@@ -8,8 +8,9 @@
     layer: "armor",
     accent: false,
     rigid: false,
-    // Spring-bone chains (22 §4.5): one down the front panel, one down the back.
-    chains: 2,
-    chain_turn: 0,
-    swing: 0.8,
+    // Spring-bone chains (22 §4.5): two down each panel, one over each leg, so a knee lifts its own
+    // side of it (one down the middle let the thighs through). The two at the sides find no cloth.
+    chains: 6,
+    chain_turn: 30,
+    swing: 0.3,
 )

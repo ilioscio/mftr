@@ -115,6 +115,7 @@ var _trails := []
 var _lobs := []
 # Rains and fires still going: { kit, pos, radius, left, spec, owed }.
 var _spells := []
+var snowy := false                    # the ground here is white (`main.gd` says)
 # Lightning still to strike: { at, pos, radius, spec }.
 var _strikes := []
 
@@ -170,6 +171,10 @@ func _knob(spec: Dictionary, kit: String, key: String) -> float:
 ## kept per twentieth of a second), rot, spin (rad/s), add, heat, soft, stretch, flags.
 func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorArray, shape := GLOW, o := {}) -> void:
 	var d: Dictionary = SHAPES[shape]
+	if shape == RING and snowy:
+		# Light added to snow is only white: on it a ring covers, in its ramp's own colors.
+		ramp = ramp.slice(1) if ramp.size() > 2 else ramp
+		o = o.merged({"add": 0.0, "heat": 0.85}, true)
 	# Flames stand upright; everything else lands at any turn.
 	var rot: float = o.get("rot", 0.0 if shape == FLAME else _rng.randf() * TAU)
 	_sim.emit(p, v, ramp, shape, PackedFloat32Array([life, size, o.get("grow", 0.0), o.get("grav", 0.0), o.get("drag", 0.9),

@@ -8,6 +8,7 @@ extends Node3D
 ## looks like (25 §4.7). Only our own side's doubles say what they are.
 
 const KitHud := preload("res://scripts/kit_hud.gd")
+const BellToll := preload("res://scripts/bell_toll.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const BRONZE := Color(1.0, 0.72, 0.38)
 const DOUBLE_FADE := 0.32
@@ -151,6 +152,14 @@ func hit(c: Dictionary) -> void:
 		return
 	var champ := _champion_of(int(c.source))
 	var p = main._unit_world_pos(int(c.target))
+	var body = main._body_of(int(c.target))
+	if body != null and p != null and body.has_meta("rung") and _now() - float(body.get_meta("rung")[1]) < 0.5:
+		# The rings they carried, all at once.
+		var from = main._unit_world_pos(int(c.source))
+		var toll := BellToll.new()
+		add_child(toll)
+		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, _bell(), main.vfx.snowy)
+		body.remove_meta("rung")
 	if champ != "" and p != null:
 		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])
 
@@ -225,6 +234,8 @@ func _bell() -> ArrayMesh:
 
 ## Rook's rings on somebody: up to three thin hoops hanging round them, one above the other.
 func _show_rings(body: Node3D, count: int) -> void:
+	if count > 0:
+		body.set_meta("rung", [count, _now()])  # (for `hit`: the blow that spends them comes after)
 	var hoops: Node3D = body.get_node_or_null("Hoops")
 	if hoops == null:
 		if count == 0:

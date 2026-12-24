@@ -7,8 +7,10 @@ extends Node3D
 
 const GOLD := Color(1.0, 0.84, 0.42)
 const WHITE := Color(1.0, 0.98, 0.86)
-const TAIL := 9
+const TAIL := Color(1.0, 0.76, 0.18)
 const NEAR := 1.3                    # this near a friend it's riding in them (m)
+const LightTrail := preload("res://scripts/light_trail.gd")
+const HALO := 2.5                    # how wide the light round somebody thrown is (m)
 const ARC := 2.6                     # how high a throw goes (m)
 
 var main
@@ -16,6 +18,9 @@ var _suns := {}                      # unit id -> its light
 var _thrown := {}                    # unit id -> {at, len}
 var _shining := {}                   # body -> when it last carried somebody
 var _over: ShaderMaterial
+var _lit: ShaderMaterial             # a body that is light through and through (thrown)
+var _comets := {}                    # unit id -> {trail, halo}, while they fly
+var _tails := []                     # trails whose head has landed
 static var _ball: SphereMesh
 static var _mats := {}
 
@@ -60,6 +65,10 @@ func ridden(own: Vector3) -> Vector3:
 
 
 func tick(delta: float) -> void:
+	for t in _tails.duplicate():
+		if not t.fade(main.camera, delta):
+			_tails.erase(t)
+			t.queue_free()
 	var people := _people()
 	var seen := {}
 	for p in people:
@@ -91,7 +100,10 @@ func tick(delta: float) -> void:
 			else:
 				main._vfx_play(p[5], "w2", "land", Vector3(body.position.x, 1.0, body.position.z), Vector3.UP)
 		if _thrown.has(id):
-			_soar(id, body, p[3])
+			_soar(id, body, p[3], delta)
+	for id in _comets.keys():
+		if not _thrown.has(id):
+			_end_comet(id)
 	for id in _suns.keys():
 		if not seen.has(id):
 			_suns[id].queue_free()
@@ -126,18 +138,75 @@ func _airtime(people: Array) -> float:
 	return 1.1
 
 
-func _soar(id: int, body: Node3D, dashing: bool) -> void:
+func _soar(id: int, body: Node3D, dashing: bool, delta: float) -> void:
 	var t: float = (_now() - _thrown[id].at) / _thrown[id].len
 	var model = body.get_node_or_null("Model")
 	if (not dashing and t > 0.15) or t > 1.2:
 		_thrown.erase(id)
 		_shine(body, false)
 		return
-	_shine(body, true)
+	_shine(body, true, true)
 	var up := ARC * 4.0 * clampf(t, 0.0, 1.0) * (1.0 - clampf(t, 0.0, 1.0))
 	body.set_meta("lift", float(body.get_meta("lift", 0.0)) + up)
 	if model != null:
 		model.position.y += up
+	# A comet: the light round them, and what they leave in the air.
+	if not _comets.has(id):
+		var trail := LightTrail.new()
+		trail.color = TAIL
+		trail.width = 1.15
+		trail.life = 0.55
+		add_child(trail)
+		var halo := _halo(HALO)
+		add_child(halo)
+		_comets[id] = {"trail": trail, "halo": halo}
+	var at: Vector3 = (model as Node3D).global_position + Vector3(0.0, 0.95, 0.0) if model != null else body.global_position + Vector3(0.0, 1.0 + up, 0.0)
+	_comets[id].trail.push(at, main.camera, delta)
+	var halo: Node3D = _comets[id].halo
+	# Behind them, so that their own shape stays dark against it no more than it must.
+	var away: Vector3 = (at - main.camera.global_position).normalized()
+	halo.look_at_from_position(at + away * 0.7, main.camera.global_position, Vector3.UP, true)
+	halo.scale = Vector3.ONE * (1.0 + 0.08 * sin(_now() * 14.0))
+
+
+func _end_comet(id: int) -> void:
+	_tails.append(_comets[id].trail)
+	_comets[id].halo.queue_free()
+	_comets.erase(id)
+
+
+## Soft light, `size` m across, to be turned to the camera.
+static func _halo(size: float) -> MeshInstance3D:
+	var halo := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * size
+	halo.mesh = quad
+	halo.material_override = _halo_mat()
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo.top_level = true
+	return halo
+
+
+static func _halo_mat() -> StandardMaterial3D:
+	if not _mats.has("halo"):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var g := GradientTexture2D.new()
+		g.width = 64
+		g.height = 64
+		g.fill = GradientTexture2D.FILL_RADIAL
+		g.fill_from = Vector2(0.5, 0.5)
+		g.fill_to = Vector2(1.0, 0.5)
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(1.0, 0.98, 0.84, 1.0))
+		ramp.set_color(1, Color(1.0, 0.76, 0.16, 0.0))
+		ramp.add_point(0.4, Color(1.0, 0.85, 0.36, 0.8))
+		ramp.add_point(0.7, Color(1.0, 0.78, 0.2, 0.28))
+		g.gradient = ramp
+		m.albedo_texture = g
+		_mats["halo"] = m
+	return _mats["halo"]
 
 
 # --- The light itself ---------------------------------------------------------------------------
@@ -145,21 +214,23 @@ func _soar(id: int, body: Node3D, dashing: bool) -> void:
 func _sun(at: Vector3) -> Node3D:
 	var root := Node3D.new()
 	root.set_meta("at", Vector3(at.x, 1.1, at.z))
-	root.set_meta("trail", [])
-	for i in TAIL + 2:
-		var m := MeshInstance3D.new()
-		if _ball == null:
-			_ball = SphereMesh.new()
-			_ball.radius = 1.0
-			_ball.height = 2.0
-			_ball.radial_segments = 16
-			_ball.rings = 8
-		m.mesh = _ball
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# The core, a halo round it, then the tail.
-		m.material_override = _mat(WHITE, 1.0) if i == 0 else (_mat(GOLD, 0.38) if i == 1 else _mat(GOLD, 0.62 * (1.0 - float(i - 2) / TAIL)))
-		m.scale = Vector3.ONE * (0.17 if i == 0 else (0.34 if i == 1 else 0.15 * (1.0 - 0.8 * float(i - 2) / TAIL)))
-		root.add_child(m)
+	var core := MeshInstance3D.new()
+	if _ball == null:
+		_ball = SphereMesh.new()
+		_ball.radius = 0.17
+		_ball.height = 0.34
+		_ball.radial_segments = 16
+		_ball.rings = 8
+	core.mesh = _ball
+	core.material_override = _mat(WHITE)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	root.add_child(_halo(1.25))
+	var trail := LightTrail.new()
+	trail.color = TAIL
+	trail.width = 0.5
+	trail.life = 0.4
+	root.add_child(trail)
 	add_child(root)
 	return root
 
@@ -173,24 +244,16 @@ func _fly(sun: Node3D, at: Vector3, host: Node3D, delta: float, id: int) -> void
 	var p: Vector3 = sun.get_meta("at")
 	p = p.lerp(to, 1.0 - exp(-delta * 22.0))
 	sun.set_meta("at", p)
-	var trail: Array = sun.get_meta("trail")
-	if trail.is_empty() or _now() - float(trail[0][1]) > 0.018:
-		trail.push_front([p, _now()])
-		if trail.size() > TAIL:
-			trail.pop_back()
-	for i in sun.get_child_count():
-		var c: Node3D = sun.get_child(i)
-		if i < 2:
-			c.position = p
-		else:
-			c.visible = i - 2 < trail.size()
-			if c.visible:
-				c.position = trail[i - 2][0]
-	(sun.get_child(1) as Node3D).scale = Vector3.ONE * (0.34 + 0.04 * sin(_now() * 9.0))
+	(sun.get_child(0) as Node3D).position = p
+	var away: Vector3 = (p - main.camera.global_position).normalized()
+	var halo: Node3D = sun.get_child(1)
+	halo.look_at_from_position(p + away * 0.2, main.camera.global_position, Vector3.UP, true)
+	halo.scale = Vector3.ONE * (1.0 + 0.1 * sin(_now() * 9.0))
+	sun.get_child(2).push(p, main.camera, delta)
 
 
 ## The host shines at the edges: everyone can see who carries whom.
-func _shine(body: Node3D, on: bool) -> void:
+func _shine(body: Node3D, on: bool, through := false) -> void:
 	if not body.has_meta("rig"):
 		return
 	var mesh = body.get_meta("rig").model.get_node_or_null("Skeleton/Mesh")
@@ -203,20 +266,22 @@ func _shine(body: Node3D, on: bool) -> void:
 		_over.set_shader_parameter("body", 0.22)
 		_over.set_shader_parameter("rim", 1.1)
 		_over.set_shader_parameter("flow", 0.8)
-	if on and mesh.material_overlay == null:
-		mesh.material_overlay = _over
-	elif not on and mesh.material_overlay == _over:
+		_lit = _over.duplicate()
+		_lit.set_shader_parameter("tint", Color(1.0, 0.9, 0.56))
+		_lit.set_shader_parameter("body", 1.72)
+		_lit.set_shader_parameter("rim", 1.5)
+	var ours: bool = mesh.material_overlay == _over or mesh.material_overlay == _lit
+	if on and (mesh.material_overlay == null or ours):
+		mesh.material_overlay = _lit if through else _over
+	elif not on and ours:
 		mesh.material_overlay = null
 
 
-static func _mat(color: Color, alpha: float) -> StandardMaterial3D:
-	var key := "%s%.2f" % [color.to_html(), alpha]
+static func _mat(color: Color) -> StandardMaterial3D:
+	var key := color.to_html()
 	if not _mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(color, alpha)
-		if alpha < 1.0:
-			m.rim_enabled = false
+		m.albedo_color = color
 		_mats[key] = m
 	return _mats[key]

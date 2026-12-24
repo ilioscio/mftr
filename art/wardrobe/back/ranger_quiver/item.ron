@@ -4,7 +4,7 @@
     id: "back.ranger_quiver",
     slot: "back",
     name: "Ranger's quiver",
-    layer: "accessory",
+    layer: "armor",
     accent: false,
     rigid: true,
     // What stands off the body (the quiver and its arrows) rides the chest whole, so the arrows
