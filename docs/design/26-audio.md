@@ -93,8 +93,8 @@ list is more than 60% covered.
 | | Old (138) | New (255) |
 |---|---|---|
 | Flagged as beeps | 23 | 0 |
-| Flagged as whistles | 2 | 0, coins aside |
-| Nearly pure tones (tonality over 0.8) | about 40 | 2 (a wooden tick, a tuned ping) |
+| Flagged as whistles | 2 | 1 (coins, on purpose) |
+| Nearly pure tones (tonality over 0.8) | 37 | 1 (a wooden tick) |
 | Sample rate | 22 kHz | 44.1 kHz |
 
 The measures catch what is wrong. They don't say that something is good.
@@ -177,6 +177,7 @@ cargo run -p mftr-tools -- sfx build art                    # render every recip
 cargo run -p mftr-tools -- sfx report --filter bastion/     # measure
 cargo run -p mftr-tools -- sfx mask
 cargo run -p mftr-tools -- sfx page --out sounds.html --old <an older art folder>
+git archive ad18185 art | tar -x -C <somewhere>             # the first synthesizer's sounds, for --old
 ```
 
 The recipe format is documented in `crates/mftr-synth/src/recipe.rs` and the generators beside it. In the
