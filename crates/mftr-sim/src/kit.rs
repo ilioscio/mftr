@@ -376,6 +376,8 @@ pub fn after_damage(units: &mut [Unit], events: &mut Vec<SimEvent>, from: usize)
             _ => None,
         })
         .collect();
+    // A cast refunds once, however many it hits.
+    let mut refunded: Vec<(UnitId, u8, SimTime)> = Vec::new();
     for (source, target, origin, dealt, at) in hits {
         let slot = match origin {
             DamageOrigin::Ability(slot) => Some(slot),
@@ -401,7 +403,12 @@ pub fn after_damage(units: &mut [Unit], events: &mut Vec<SimEvent>, from: usize)
         if champion && o.state.kit.formed(at) {
             o.state.kit.bank += dealt * o.state.kit.form.bank_pct as f32 / 100.0;
         }
-        if champion && let Some(ability) = slot.and_then(|s| o.ability(s)) {
+        if champion
+            && let Some(cast) = slot.map(|s| (source, s, at))
+            && !refunded.contains(&cast)
+            && let Some(ability) = o.ability(cast.1)
+        {
+            refunded.push(cast);
             for r in ability.riders {
                 if let Rider::Refund { slot, duration } = r
                     && let Some(c) = o.state.cooldowns.get_mut(slot as usize)

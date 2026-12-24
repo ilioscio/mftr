@@ -291,3 +291,106 @@ fn doubles_are_deterministic() {
     assert!(ChampionId::Shade.def().abilities.iter().any(|a| matches!(a.effect, Effect::Effigy(_))));
     let _ = Tick(0);
 }
+
+fn casts(a: &Arena) -> Vec<(u8, u8)> {
+    a.events
+        .iter()
+        .filter_map(|e| if let SimEvent::CastStarted { slot, variant, .. } = e { Some((*slot, *variant)) } else { None })
+        .collect()
+}
+
+/// Three blows on one button; one struck on the beat hits harder, and the last throws up.
+#[test]
+fn rook_strikes_on_the_beat() {
+    let run = |wait: f32| {
+        let (mut a, _, foe) = Arena::new(ChampionId::Rook, ChampionId::Bastion, 200.0);
+        let at = a.pos(foe);
+        a.cast(0, at);
+        a.wait(0.23 + wait);
+        a.cast(0, at);
+        a.wait(0.3);
+        let hits = a.damage_to(foe);
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        (hits[1], casts(&a)[1], a)
+    };
+    let (rushed, first, _) = run(0.3);
+    let (tolled, second, mut a) = run(0.7);
+    assert_eq!((first, second), ((0, 1), (0, 1 | 4)));
+    assert!((tolled / rushed - 1.3).abs() < 0.02, "{tolled} against {rushed}");
+    // Two rings on him by now, and the third toll throws him up.
+    let foe = UnitId(2);
+    assert_eq!(a.w.unit(foe).unwrap().state.kit.rings, 2);
+    a.wait(0.4);
+    a.cast(0, a.pos(foe));
+    a.wait(0.7);
+    let st = &a.w.unit(foe).unwrap().state;
+    assert!(st.stunned_until > a.now(), "thrown up");
+    assert_eq!(st.kit.rings, 3);
+    assert_eq!(a.w.unit(UnitId(1)).unwrap().state.kit.stages[0], 0, "and it's over");
+    // Pressing on does nothing: the cooldown runs from the first.
+    let n = casts(&a).len();
+    a.cast(0, a.pos(foe));
+    assert_eq!(casts(&a).len(), n);
+    // A basic attack spends the rings.
+    a.events.clear();
+    a.step(&[(ME, CommandKind::Attack(foe))]);
+    a.wait(0.9);
+    assert!(a.damage_to(foe).len() >= 2, "{:?}", a.damage_to(foe));
+    assert_eq!(a.w.unit(foe).unwrap().state.kit.rings, 0);
+}
+
+/// An early press waits for the stage to open; a late one is a new cast or nothing.
+#[test]
+fn an_early_recast_waits_its_turn() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Rook, ChampionId::Bastion, 200.0);
+    a.cast(0, a.pos(foe));
+    a.wait(0.3);
+    a.cast(0, a.pos(foe));
+    assert_eq!(casts(&a).len(), 1);
+    a.wait(0.4);
+    assert_eq!(casts(&a), [(0, 0), (0, 1)], "buffered until it may");
+    a.wait(5.0);
+    assert_eq!(a.w.unit(me).unwrap().state.kit.stages[0], 0, "the window closes");
+}
+
+/// Counter-Toll takes one ability whole, and answers; with nothing to block, nothing happens.
+#[test]
+fn counter_toll_blocks_and_answers() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Rook, ChampionId::Shade, 300.0);
+    let at = a.pos(me);
+    a.step(&[(FOE, CommandKind::Cast { slot: 0, target: QPoint::from_vec2(at) })]);
+    a.wait(0.1);
+    a.cast(1, at);
+    a.wait(0.5);
+    assert_eq!(a.damage_to(me), [], "nothing gets through");
+    assert!(a.events.iter().any(|e| matches!(e, SimEvent::Blocked { unit, .. } if *unit == me)));
+    assert!(a.w.unit(foe).unwrap().state.stunned_until > a.now(), "the answer");
+    let (mut a, _, foe) = Arena::new(ChampionId::Rook, ChampionId::Shade, 300.0);
+    a.cast(1, at);
+    a.wait(1.5);
+    assert_eq!(a.damage_to(foe), []);
+}
+
+/// The Great Bell banks what he deals, and Knell lets it out.
+#[test]
+fn the_great_bell_rings_with_all_he_dealt() {
+    let knell = |fight: bool| {
+        let (mut a, me, foe) = Arena::new(ChampionId::Rook, ChampionId::Bastion, 200.0);
+        let range = a.w.unit(me).unwrap().attack.unwrap().range;
+        a.cast(3, a.pos(foe));
+        a.step(&[]);
+        assert_eq!(a.w.unit(me).unwrap().attack.unwrap().range, range + 75.0);
+        if fight {
+            a.cast(0, a.pos(foe));
+        }
+        a.wait(2.0);
+        let bank = a.w.unit(me).unwrap().state.kit.bank;
+        assert_eq!(bank > 5.0, fight, "{bank}");
+        a.events.clear();
+        a.cast(3, a.pos(foe));
+        a.wait(1.0);
+        assert_eq!(a.w.unit(me).unwrap().attack.unwrap().range, range, "and the form is over");
+        a.damage_to(foe)[0]
+    };
+    assert!(knell(true) > knell(false) + 5.0);
+}

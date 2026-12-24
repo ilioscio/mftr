@@ -425,6 +425,11 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
     if skillshot && (cc.is_hard() && !hard || !cc.is_hard() && hard && !several) {
         c.fail("reaction: hard-CC skillshots are classed HardCc, and only they are");
     }
+    // In an ability of several effects, the one the class is for must be dodgeable; a short blow
+    // on the way to it needn't be.
+    if several && hard && !cc.is_hard() {
+        return;
+    }
     if let Some(frac) = a.reaction.range_fraction() {
         let (have, need) = match effect {
             Effect::Line(s) => (s.reaction_time(frac * s.range), s.reaction_needed()),
