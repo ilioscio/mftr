@@ -25,6 +25,7 @@ const int W_PAVING = 2;
 const int W_ROCK = 3;
 const int W_WATER = 4;
 const int W_SNOW = 5;
+const int W_LEAVES = 6;
 // The still world's shade over the map and a margin (`mftr_client::shade`): R openness (occlusion),
 // G the sun past what stands still, for presets without shadows (`baked_sun` 1).
 uniform sampler2D shade_map : filter_linear, repeat_disable, hint_default_white;

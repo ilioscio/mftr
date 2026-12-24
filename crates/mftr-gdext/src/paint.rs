@@ -6,7 +6,7 @@ use godot::prelude::*;
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 
-use mftr_client::shade::{self, Caster};
+use mftr_client::shade::{self, Caster, Shade};
 use mftr_client::{ground, materials};
 
 /// The world's painted materials (15 §3.1) and the still world's shade (15 §7), as Godot images.
@@ -27,6 +27,9 @@ fn mipmapped(size: usize, bytes: Vec<u8>) -> Gd<Image> {
 /// The painting under way: the layers, then the macro noise.
 type Painting = JoinHandle<(Vec<Vec<u8>>, Vec<u8>)>;
 static PAINTING: Mutex<Option<Painting>> = Mutex::new(None);
+
+/// The shade being baked, if any.
+static SHADING: Mutex<Option<JoinHandle<Shade>>> = Mutex::new(None);
 
 #[godot_api]
 impl MftrPaint {
@@ -56,18 +59,18 @@ impl MftrPaint {
         images
     }
 
-    /// The shade of what stands still on a map `size_m` across, as an RG8 image reaching
-    /// `shade_margin()` past each edge. `casters` holds seven floats each: x, z, radius, height,
+    /// Bake the shade of what stands still on a map `size_m` across, on a thread of its own;
+    /// `shade_take()` gives it. A bake still under way is let go. `casters` holds seven floats each: x, z, radius, height,
     /// crown, density and taper (`shade::Caster`). `control` is the ground control map, whose alpha
     /// says where the cliffs are; `sun` is the way the light travels.
     #[func]
-    fn shade(
+    fn shade_start(
         size_m: Vector2,
         casters: PackedFloat32Array,
         control: Gd<Image>,
         cliff_m: f32,
         sun: Vector3,
-    ) -> Gd<Image> {
+    ) {
         let list: Vec<Caster> = casters
             .as_slice()
             .as_chunks::<7>()
@@ -76,19 +79,34 @@ impl MftrPaint {
             .map(|&[x, z, radius, height, crown, dense, taper]| Caster { x, z, radius, height, crown, dense, taper })
             .collect();
         let (w, h) = (control.get_width().max(1) as usize, control.get_height().max(1) as usize);
-        let data = control.get_data();
-        let rgba = data.as_slice();
+        let cliffs: Vec<bool> =
+            control.get_data().as_slice().as_chunks::<4>().0.iter().map(|&[_, _, _, a]| a < 128).collect();
         let texel = ground::TEXEL_U / 100.0;
-        let cliff = |x: f32, z: f32| {
+        let cliff = move |x: f32, z: f32| {
             if x < 0.0 || z < 0.0 {
                 return false;
             }
             let (cx, cz) = ((x / texel) as usize, (z / texel) as usize);
-            cx < w && cz < h && rgba.get((cz * w + cx) * 4 + 3).is_some_and(|&a| a < 128)
+            cx < w && cz < h && cliffs.get(cz * w + cx).is_some_and(|&c| c)
         };
-        let s = shade::bake((size_m.x, size_m.y), &list, cliff, cliff_m, [sun.x, sun.y, sun.z]);
-        Image::create_from_data(s.width as i32, s.height as i32, false, Format::RG8, &PackedByteArray::from(s.rg))
-            .expect("the shade image")
+        *SHADING.lock().unwrap() = Some(std::thread::spawn(move || {
+            shade::bake((size_m.x, size_m.y), &list, cliff, cliff_m, [sun.x, sun.y, sun.z])
+        }));
+    }
+
+    /// Whether `shade_take()` would give a shade without waiting.
+    #[func]
+    fn shade_done() -> bool {
+        SHADING.lock().unwrap().as_ref().is_some_and(|s| s.is_finished())
+    }
+
+    /// The shade last started, waiting for it if need be, as an RG8 image reaching
+    /// `shade_margin()` past each edge; null if none was.
+    #[func]
+    fn shade_take() -> Option<Gd<Image>> {
+        let s = SHADING.lock().unwrap().take()?.join().expect("baking the shade");
+        let bytes = PackedByteArray::from(s.rg);
+        Image::create_from_data(s.width as i32, s.height as i32, false, Format::RG8, &bytes)
     }
 
     #[func]

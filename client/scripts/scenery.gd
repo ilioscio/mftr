@@ -36,6 +36,7 @@ var _rng := RandomNumberGenerator.new()
 ## The season (15 §9): a tint over every prop, and props swapped for their seasonal variants.
 var _tint := Color.WHITE
 var _substitute := {}
+var _turns := {}                          # autumn: prop id -> the colors its instances lean to
 
 
 ## `geo` is `map_geometry()`; `materials_for(id)` returns [mesh, materials] for a prop, or null.
@@ -52,6 +53,7 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	var season: Dictionary = preload("res://scripts/seasons.gd").get_season(geo.get("season", "summer"))
 	_tint = season.get("tint", Color.WHITE)
 	_substitute = season.get("substitute", {})
+	_turns = season.get("turns", {})
 	var size: Vector2 = geo.size
 	var walls: Array = geo.walls
 	_walls = walls
@@ -209,7 +211,7 @@ func _forest_at(p: Vector2, edge: float, near_camera: bool, lane_map: bool) -> v
 	if edge < 160.0:
 		return  # the cliff's edge: nothing that could hang over the drop
 	if _rng.randf() < 0.9:
-		var id: String = ["pine_1", "pine_2", "pine_3"][_rng.randi() % 3]
+		var id: String = ["pine_1", "tree_1", "pine_2", "tree_1", "pine_1"][_rng.randi() % 5]
 		_add(id, p, _rng.randf_range(0.85, 1.35))
 	elif _rng.randf() < 0.5 and edge > 260.0:
 		_add(["rock_1", "rock_2", "rock_2"][_rng.randi() % 3], p, _rng.randf_range(1.0, 1.8))
@@ -335,6 +337,8 @@ func _add_at(id: String, p: Vector2, scale: float, height: float) -> void:
 	var t := Transform3D(basis, Vector3(p.x * U, height, p.y * U))
 	var k := _rng.randf_range(0.88, 1.1) * (0.82 if id.begins_with("pine") else 1.0)
 	var tint := Color(k * _rng.randf_range(0.96, 1.04) * _tint.r, k * _tint.g, k * _rng.randf_range(0.94, 1.04) * _tint.b) * 0.5
+	if _turns.has(id):
+		tint *= _turns[id][_rng.randi() % _turns[id].size()]
 	_batches[id].append([t, tint])
 
 
@@ -362,5 +366,6 @@ func _flush(materials_for: Callable) -> void:
 		for i in mats.size():
 			mm.mesh.surface_set_material(i, mats[i])
 		add_child(node)
-	placed = _batches
+	for id in _batches:
+		placed[_substitute.get(id, id)] = _batches[id]
 	_batches = {}
