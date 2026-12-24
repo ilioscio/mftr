@@ -214,6 +214,7 @@ pub fn use_of(a: &Ability) -> Use {
         Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => Use::default(),
         // The new shapes (25) have their own plays (`hooks`); as plain uses they do nothing.
         Effect::Guard(_) | Effect::Form(_) | Effect::Effigy(_) | Effect::Trade(_) | Effect::Release => Use::default(),
+        Effect::Strings(_) | Effect::Ride(_) | Effect::Call(_) | Effect::Throw(_) | Effect::Steal(_) => Use::default(),
     }
 }
 
@@ -241,6 +242,11 @@ pub fn reach(a: &Ability) -> f32 {
         Effect::Claim(c) => c.range,
         Effect::Effigy(e) => e.range,
         Effect::Trade(t) => t.range,
+        Effect::Strings(s) => s.range + s.radius * 0.5,
+        Effect::Ride(r) => r.range,
+        Effect::Call(k) => k.range,
+        Effect::Throw(t) => t.range + t.radius * 0.5,
+        Effect::Steal(s) => s.range,
         Effect::Guard(_) | Effect::Form(_) | Effect::Release => 0.0,
     }
 }
@@ -255,6 +261,8 @@ pub fn impact_time(a: &Ability, dist: f32) -> f32 {
         Effect::Area(ar) => s(ar.windup) + s(ar.delay),
         Effect::Beam(b) => s(b.windup),
         Effect::Lunge(l) => dist / l.speed.max(1.0),
+        Effect::Strings(st) => s(st.delay),
+        Effect::Throw(t) => (dist / t.speed.max(1.0)).max(0.75),
         _ => 0.0,
     }
 }

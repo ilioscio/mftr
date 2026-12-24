@@ -7,6 +7,7 @@ use crate::dodge::Threat;
 use crate::kit;
 use crate::micro::{self, cast};
 use mftr_sim::ability::{Effect, Rider};
+use mftr_sim::kit::SummonKind;
 use mftr_sim::{CommandKind, SimDuration, SimTime, Unit, UnitKind, Vec2};
 
 fn secs(d: SimDuration) -> f32 {
@@ -109,8 +110,14 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
     {
         return Some(cast(slot, twin.state.pos));
     }
+    if let Some(cmd) = soul(c, t, reach) {
+        return Some(cmd);
+    }
     if a.rng_f32() > a.p.ability_use {
         return None;
+    }
+    if let Some(cmd) = strings(a, c, t).or_else(|| raise(c, t)) {
+        return Some(cmd);
     }
     if let Some((slot, e)) = ready(c, |e| if let Effect::Effigy(x) = e { Some(x) } else { None }) {
         let ring = e.scatter > 0.0;
@@ -130,6 +137,101 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         return Some(cast(slot, t.state.pos));
     }
     None
+}
+
+/// Our units of this kind, still about.
+fn made<'a, 'w>(c: &'a Ctx<'a, 'w>, kind: SummonKind) -> impl Iterator<Item = &'w Unit> + 'a {
+    let me = c.me.id;
+    let is = move |u: &&Unit| u.state.alive() && u.summon.is_some_and(|s| s.kind == kind && s.owner == me);
+    c.b.world.units().iter().filter(is)
+}
+
+/// Where `t` will be in `secs` if it goes on as it goes (people rarely go on all the way).
+fn ahead(c: &Ctx, t: &Unit, secs: f32) -> Vec2 {
+    t.state.pos + crate::memory::velocity(t, c.now) * secs * 0.6
+}
+
+/// Pull the strings on `t`: with enough puppets to hold it, with any for a kill, or on somebody
+/// who can't walk off the spot.
+fn strings(a: &Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
+    let (slot, s) = ready(c, |e| if let Effect::Strings(s) = e { Some(s) } else { None })?;
+    let at = ahead(c, t, secs(s.delay));
+    if c.me.state.pos.distance(at) > s.range + s.radius * 0.5 {
+        return None;
+    }
+    let n = bonds_near(c, at, s.reach);
+    let held = t.state.rooted_until > c.now || t.state.stunned_until > c.now || t.state.slowed_until > c.now;
+    let low = t.state.health / t.stats.max_health.max(1.0) < 0.25;
+    // A learner pulls as soon as there's a string.
+    let enough = if a.p.strategy == 0 { 1 } else { s.need as usize };
+    (n >= enough || (n > 0 && (held || low))).then(|| cast(slot, at))
+}
+
+fn bonds_near(c: &Ctx, at: Vec2, reach: f32) -> usize {
+    made(c, SummonKind::Puppet)
+        .chain(made(c, SummonKind::Risen))
+        .filter(|u| u.state.pos.distance(at) <= reach)
+        .count()
+}
+
+/// Raise the dead for a fight with `t`: under its feet when the bones lie there, else where the
+/// most of them are, if they're near enough to matter.
+fn raise(c: &Ctx, t: &Unit) -> Option<CommandKind> {
+    let (slot, ar) = (0..3u8).filter(|s| c.me.can_cast(c.now, *s)).find_map(|s| {
+        let ab = c.me.ability_now(s, c.now)?;
+        let wakes = ab.has(|r| matches!(r, Rider::Wake { .. }));
+        if let Effect::Area(ar) = ab.effect { wakes.then_some((s, ar)) } else { None }
+    })?;
+    let bones: Vec<Vec2> = made(c, SummonKind::Bones).map(|b| b.state.pos).collect();
+    let hit = ahead(c, t, secs(ar.windup) + secs(ar.delay));
+    let worth = |p: Vec2| {
+        let n = bones.iter().filter(|b| b.distance(p) <= ar.radius + 40.0).count() as f32;
+        n + if hit.distance(p) <= ar.radius { 1.2 } else { 0.0 }
+    };
+    let me = c.me.state.pos;
+    let best = bones
+        .iter()
+        .flat_map(|b| [*b, (*b + hit) * 0.5])
+        .filter(|p| p.distance(me) <= ar.range && p.distance(t.state.pos) < 700.0)
+        .max_by(|a, b| worth(*a).total_cmp(&worth(*b)))?;
+    (worth(best) >= 2.0).then(|| cast(slot, best))
+}
+
+/// `t` is out of reach but its soul isn't: hit that.
+fn soul(c: &Ctx, t: &Unit, reach: f32) -> Option<CommandKind> {
+    let me = c.me.state.pos;
+    if me.distance(t.state.pos) <= reach {
+        return None;
+    }
+    let is = |u: &&Unit| {
+        u.team != c.me.team
+            && u.targetable()
+            && u.summon.is_some_and(|s| s.kind == SummonKind::Soul && s.tied == t.id)
+            && u.state.pos.distance(me) <= reach + 60.0
+    };
+    c.b.world.units().iter().find(is).map(|u| CommandKind::Attack(u.id))
+}
+
+/// An enemy's bones lie close by and nobody's about to punish it: walk over them.
+pub fn tread(a: &Agent, c: &Ctx) -> Option<CommandKind> {
+    if crate::tier::off("hooks") || a.p.strategy == 0 || acting(c) || c.me.state.attack.is_some() {
+        return None;
+    }
+    let me = c.me.state.pos;
+    if nearest_enemy(c, me) < 550.0 - 150.0 * c.persona.nerve {
+        return None;
+    }
+    let is = |u: &&Unit| {
+        u.state.alive() && u.team != c.me.team && u.summon.is_some_and(|s| s.kind == SummonKind::Bones)
+    };
+    c.b.world
+        .units()
+        .iter()
+        .filter(is)
+        .map(|u| u.state.pos)
+        .filter(|p| p.distance(me) < 320.0 && nearest_enemy(c, *p) > 450.0 && !micro::turret_unsafe(c, *p))
+        .min_by(|a, b| a.distance(me).total_cmp(&b.distance(me)))
+        .map(|p| CommandKind::MoveTo(mftr_sim::QPoint::from_vec2(p)))
 }
 
 /// What `slot`'s cast adds from the form's bank, and whether to let it go now: for a kill, or

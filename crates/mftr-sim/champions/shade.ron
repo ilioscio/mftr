@@ -38,7 +38,7 @@ Champion(
             per_rank: (damage: 28, cooldown_ms: 500),
             transforms: [Multishot, Echo, Wide],
             riders: [Mirror(share_pct: 50)],
-            blurb: "Every double of his throws one too, at the same point, for half the damage.",
+            blurb: "Throws a sickle. Every double of his throws one at the same point, for half the damage.",
         ),
         (
             name: "Shadow Double",
@@ -48,7 +48,7 @@ Champion(
             per_rank: (damage: 15, cooldown_ms: 1250),
             recast: (window_ms: 5000, gap_ms: 300, steps: [Trade(range: 1100)]),
             riders: [Stealth(duration_ms: 1500, haste_pct: 20)],
-            blurb: "Shade slips out of sight and a double walks on in his place, bursting when it falls. Enemies can't tell it from him. Again: trade places with it.",
+            blurb: "A double walks on in his place while he slips out of sight. Again: trade places with it.",
         ),
         (
             name: "Veil Step",
@@ -64,7 +64,7 @@ Champion(
             reaction: None,
             per_rank: (damage: 40, cooldown_ms: 12000),
             recast: (window_ms: 8000, gap_ms: 500, steps: [Trade(range: 1400)]),
-            blurb: "Three doubles rise in a ring, and Shade stands in one of the four places. All of them throw sickles. Again: trade places with the double nearest the cursor.",
+            blurb: "Four Shades stand in a ring, and only one is him. Again: trade places with the one nearest the cursor.",
         ),
     ],
 )

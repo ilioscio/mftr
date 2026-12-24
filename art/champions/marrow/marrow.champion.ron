@@ -4,9 +4,9 @@
 // skirt torn into strips, black boots, a crooked staff crowned with a horned skull.
 // The kit is a copy of crates/mftr-sim/champions/marrow.ron (a test checks they match); the
 // game shows this model (0.21.0); the hand-made original is kept in art/champions/old/marrow.
-// Marrow: Battlemage: short-range sustained magic.
-// Battlemage: a draining nova to fight in close, a rooting skillshot, a self heal, and a large
-// slowing area to win extended fights.
+// Marrow: Battlemage.
+// What falls near her gets up again: bones from the lane's dead, puppets from the bones, and all
+// of them on her strings (25 §3.8).
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
 // numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
 // milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
@@ -26,39 +26,65 @@ Champion(
     ),
     name: "Marrow",
     class: Battlemage,
-    stats: (max_health: 610, health_regen: 1.6, armor: 26, magic_resist: 32, attack_damage: 52, ability_power: 60, move_speed: 335),
-    growth: (max_health: 98, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 2.8),
+    stats: (max_health: 595, health_regen: 1.6, armor: 26, magic_resist: 32, attack_damage: 52, ability_power: 60, move_speed: 335),
+    growth: (max_health: 95, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 2.8),
     attack: (range: 475, attack_speed: 0.65, windup_fraction: 0.22, bolt_speed: 1500),
+    passive: Remains(radius: 900, most: 6, ms: 20000),
+    about: (
+        hook: "What falls near her gets up again, and dances on her strings.",
+        passive: "Remains",
+        passive_text: "Enemies that die near Marrow leave bones for 20 s, 6 at most. Enemy champions crush bones by walking over them.",
+        difficulty: 3,
+        playing: [
+            "Fight where things have died. Bones are your ammunition: raise them for a fight, not for two minions.",
+            "Send puppets round both sides, then pull the strings: three on one enemy root it.",
+            "Once you have their soul, let your puppets beat it. It can't dodge.",
+            "Whoever dies marked by Curtain Call fights for you. Mark the one your team is about to kill.",
+        ],
+        against: [
+            "Walk over the bones. Without them she's one spell and a staff.",
+            "The strings take most of a second to land. Step off the spot.",
+            "When she has your soul, stand by it and guard it, or run far enough to tear it loose.",
+        ],
+    ),
     abilities: [
         (
-            name: "Siphon",
-            cooldown_ms: 5000,
-            effect: Area(windup_ms: 200, radius: 300, damage: (kind: Magic, base: 50, ap_ratio: 0.45)),
-            reaction: None,
-            per_rank: (damage: 25, cooldown_ms: 400),
-        ),
-        (
-            name: "Grasping Bones",
-            cooldown_ms: 11000,
-            effect: Line(windup_ms: 300, speed: 1300, radius: 60, range: 850, damage: (kind: Magic, base: 70, ap_ratio: 0.5), cc: Root(ms: 1000)),
-            reaction: HardCc,
-            per_rank: (damage: 35, cooldown_ms: 800),
-            transforms: [Multishot, Echo, Wide],
-        ),
-        (
-            name: "Grave Pact",
-            cooldown_ms: 14000,
-            effect: Support(heal: 50, heal_ap: 0.3),
-            reaction: None,
-            per_rank: (damage: 25, cooldown_ms: 1000),
-        ),
-        (
-            name: "Ossuary",
-            cooldown_ms: 70000,
-            effect: Area(windup_ms: 250, range: 600, radius: 300, delay_ms: 1300, damage: (kind: Magic, base: 180, ap_ratio: 0.7), cc: Slow(pct: 50, ms: 2000)),
+            name: "Raise",
+            cooldown_ms: 6500,
+            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 60, ap_ratio: 0.45)),
             reaction: Burst,
-            per_rank: (damage: 100, cooldown_ms: 10000),
+            per_rank: (damage: 28, cooldown_ms: 450),
             transforms: [Echo, Wide],
+            riders: [Wake(duration_ms: 8000, share_pct: 10)],
+            blurb: "Bones break out of the ground, and any remains among them get up and fight for her.",
+        ),
+        (
+            name: "Strings",
+            cooldown_ms: 12000,
+            effect: Strings(range: 900, reach: 1000, radius: 130, delay_ms: 1025, damage: (kind: Magic, base: 50, ap_ratio: 0.3), each: 0.4, need: 3, cc: Root(ms: 1250)),
+            reaction: HardCc,
+            per_rank: (damage: 22, cooldown_ms: 900),
+            blurb: "Every puppet leaps to one point and they land together.",
+        ),
+        (
+            name: "Pull the Soul",
+            cooldown_ms: 14000,
+            effect: Line(windup_ms: 300, speed: 1400, radius: 60, range: 850, damage: (kind: Magic, base: 60, ap_ratio: 0.4)),
+            reaction: Burst,
+            per_rank: (damage: 28, cooldown_ms: 1000),
+            transforms: [Wide],
+            riders: [Soul(duration_ms: 4000, share_pct: 40, tear: 750, slow_pct: 40, slow_ms: 1500)],
+            blurb: "Tears the soul out of a champion and sets it down beside her, where anyone can hit it.",
+        ),
+        (
+            name: "Curtain Call",
+            cooldown_ms: 100000,
+            effect: Area(windup_ms: 300, range: 700, radius: 325, delay_ms: 1300, damage: (kind: Magic, base: 140, ap_ratio: 0.6), cc: Slow(pct: 40, ms: 1500)),
+            reaction: Burst,
+            per_rank: (damage: 80, cooldown_ms: 15000),
+            transforms: [Echo, Wide],
+            riders: [Doom(duration_ms: 6000, rise_ms: 12000, share_pct: 40), Wake(duration_ms: 12000, share_pct: 10)],
+            blurb: "Marks every champion it hits and raises all remains inside. A marked champion who dies gets up again, for her.",
         ),
     ],
 )

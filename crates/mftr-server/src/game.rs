@@ -159,6 +159,9 @@ impl Match {
             pos = self.fountain_spot(team, player);
         }
         let unit = self.world.spawn_champion(player, team, champion, pos);
+        if scenario == Scenario::Duel && team == Team::Red && frail() {
+            self.world.unit_mut(unit).unwrap().state.health = 250.0;
+        }
         (unit, team, champion)
     }
 
@@ -622,6 +625,12 @@ fn parse_kind(f: &[&str]) -> Option<CommandKind> {
     })
 }
 
+/// For looking at what kits do with the dead (kit_lab.gd), in a duel only: one blow fells a
+/// minion, and red's champion joins with a sliver of health.
+fn frail() -> bool {
+    std::env::var_os("MFTR_LAB_FRAIL").is_some()
+}
+
 /// Populate the scenario's map: rig turrets, minion clumps and waves, or an ARAM match.
 fn populate(world: &mut World, scenario: Scenario) {
     if scenario == Scenario::DodgeRig {
@@ -640,6 +649,12 @@ fn populate(world: &mut World, scenario: Scenario) {
     if scenario == Scenario::Duel {
         for (center, team) in [(Vec2::new(1700.0, 2050.0), Team::Red), (Vec2::new(2300.0, 2150.0), Team::Blue)] {
             clump(world, center, 1, team);
+        }
+        if frail() {
+            let ids: Vec<_> = world.units().iter().map(|u| u.id).collect();
+            for id in ids {
+                world.unit_mut(id).unwrap().state.health = 1.0;
+            }
         }
         return;
     }
