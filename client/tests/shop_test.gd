@@ -46,16 +46,21 @@ func _places() -> Dictionary:
 	var out := {"window": shop.get_global_rect(), "scale": shop.scale, "scroll": shop._pages[1].get_child(1).scroll_vertical}
 	for id in shop._cells:
 		out["item %d" % id] = shop._cells[id].get_global_rect()
-	for part in ["_back", "_head_icon", "_head_name", "_text", "_tree_box", "_into_box", "_pin", "_buy", "_goal_cell", "_goal_buy", "_sell", "_undo", "_search", "_gold_label"]:
+	for part in ["_back", "_head_icon", "_head_name", "_text", "_pin", "_buy", "_goal_cell", "_goal_buy", "_sell", "_undo", "_search", "_gold_label"]:
 		var r: Rect2 = shop.get(part).get_global_rect()
-		out[part] = r if part != "_back" else r.position  # its words change, its place doesn't
+		# Its words change, its place doesn't; without a recipe the text takes the tree's room too.
+		out[part] = r.position if part == "_back" or part == "_text" else r
+	if shop._tree.size() > 1:
+		out["text size"] = shop._text.size
+		out["tree"] = shop._tree_box.get_global_rect()
+		out["into"] = shop._into_box.get_global_rect()
 	return out
 
 
 func _same(before: Dictionary, what: String) -> bool:
 	var now := _places()
 	for k in before:
-		if before[k] != now[k]:
+		if now.has(k) and before[k] != now[k]:
 			check(false, "%s moved %s: %s -> %s" % [what, k, before[k], now[k]])
 			return false
 	return true
@@ -87,6 +92,9 @@ func _run() -> void:
 
 func _clicks(at: String) -> void:
 	check(Rect2(Vector2.ZERO, root.size).encloses(shop.get_global_rect()), "%s: the window is on the screen" % at)
+	shop.choose(DUSKFANG)
+	await process_frame
+	await process_frame
 	var before := _places()
 	var still := true
 	var n := 0
@@ -121,6 +129,19 @@ func _behaviour() -> void:
 	_hold([0, 0, 0, 0, 0, 0], 500)
 	shop.toggle()
 	check(shop.goal() != 0 and int(shop.catalog[shop.goal()].tier) == 0, "with nothing held, the goal is a starter")
+	# The first thing the shop says, with each mode's starting gold: buy your opener.
+	for gold in [500, 1400]:
+		var openers := 0
+		for name in client.champion_names():
+			client.shop_pretend(PackedInt32Array([0, 0, 0, 0, 0, 0]), gold)
+			shop.pretend = {"gold": gold, "items": [0, 0, 0, 0, 0, 0], "charges": [0, 0, 0, 0, 0, 0], "can_undo": false}
+			shop.update(1.0, {"ranked": true, "champion": name})
+			if not shop._next.is_empty() and int(shop.catalog[shop._next.id].tier) == 0:
+				openers += 1
+			else:
+				print("  %s at %d gold: %s" % [name, gold, shop._next])
+		check(openers == client.champion_names().size(), "with %d gold, every champion is told to buy an opener" % gold)
+	_hold([0, 0, 0, 0, 0, 0], 500)
 	# Into a part, out through what it builds into, and back again.
 	shop.choose(DUSKFANG)
 	_click(shop._tree_cells[1])

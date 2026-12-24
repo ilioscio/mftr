@@ -28,7 +28,7 @@ from mftr_blender.library import _clip, gait  # noqa: E402
 from mftr_blender.mesh import box_part, path_part  # noqa: E402
 from mftr_blender import combat  # noqa: E402
 from mftr_blender.champion import spin  # noqa: E402
-from mftr_blender.combat import body, hips, plant, via  # noqa: E402
+from mftr_blender.combat import body, fist, hips, plant, via  # noqa: E402
 
 SKIN = (0.62, 0.44, 0.32)
 BARK = (0.26, 0.18, 0.12)
@@ -298,40 +298,54 @@ def attack_2(armature):
 
 
 def q(armature):
-    # Stone Lash: a lunge like a door being rammed, the staff driven end-on from the back foot.
-    load = merge(plant((0.28, 0.24, 14, 0.0, 0.10), (0.32, -0.24, 56)), body(-66, lean=14, side=-8, hips=0.5, curl=6), held((0.44, -0.28, 1.02), (-0.18, 1.0, 0.05), left=0.34), cloak(2, -4))
-    ram = merge(plant((0.28, 0.60, 12), (0.30, -0.34, 34, 0.8)), body(26, lean=30, side=4, hips=0.5, curl=4), held((0.12, 0.62, 1.10), (-0.04, 1.0, 0.02), left=-0.28), cloak(18, 4))
-    keys = [(0, GUARD, DOWN), (4, load, hips(0.26, -0.14, -0.07), "strike"), (8, ram, hips(0.34, 0.24, 0.0), "settle"), (16, merge(ram, cloak(6)), hips(0.34, 0.23, 0.0)), (28, GUARD, DOWN)]
-    return _clip(armature, "q", 28, keys, markers={"fire": 8}, jolts=[(8, 0.7)])
+    # Rolling Stone (`fire` 8): he bowls a hillside. The staff goes back low behind him with his
+    # weight, its head drags along the turf, and hip, shoulder and open palm shove the boulder out
+    # from under him; he watches it go, still bent, the palm still out.
+    load = merge(plant((0.30, 0.26, 18, 0.2), (0.34, -0.28, 60)), body(-70, lean=32, side=-10, hips=0.5, curl=12, nod=-4), held((0.46, -0.30, 0.74), (0.55, -0.72, -0.42), pole=(1.0, -0.6, 0.0)), fist("l", (0.30, 0.44, 0.62), (0.0, 0.4, -0.9)), cloak(4, -6))
+    shove = merge(plant((0.32, 0.66, 14), (0.30, -0.36, 30, 0.9)), body(34, lean=48, side=6, hips=0.5, curl=12, nod=-8), held((0.10, 0.66, 0.62), (-0.10, 0.92, -0.38), pole=(1.0, -0.2, 0.0)), fist("l", (0.22, 0.98, 0.72), (0.0, 0.6, 0.8)), cloak(22, 5))
+    watch = merge(shove, body(28, lean=36, side=4, hips=0.5, curl=6, nod=-10), held((0.16, 0.62, 0.78), (-0.10, 0.94, -0.30), pole=(1.0, -0.2, 0.0)), fist("l", (0.24, 0.90, 0.96), (0.0, 0.6, 0.8)), cloak(8, 2))
+    keys = [(0, GUARD, DOWN), (4, load, hips(0.38, -0.16, -0.09), "strike"), (8, shove, hips(0.46, 0.28, 0.02), "settle"), (14, shove, hips(0.45, 0.28, 0.02)), (21, watch, hips(0.32, 0.22, 0.01)), (33, GUARD, DOWN)]
+    return _clip(armature, "q", 33, keys, markers={"fire": 8}, jolts=[(8, 0.8)])
 
 
 def w(armature):
-    # Shelter (upper body, a pulse): the staff raised high and the free palm held out on `fire`
-    # 4, a ward of stone and moss raised; held.
-    ward = merge(staff(at(0.30, 0.30, 2.45, "r")), arm("l", 0.1, 1, 0.2, 0.0, 1, 0.3), {"head": (-8, 0, 0)}, cloak(2))
-    keys = [(0, IDLE, None), (3, merge(ward, arm("l", 0.2, 0.6, 0.2, -0.4, 0.4, 0.6)), None, "snap"), (4, ward, None),
-            (12, merge(ward, {"spine_02": (-6, 0, 0)}), None, "settle"), (22, IDLE, None)]
-    return _clip(armature, "w", 22, keys, layer="upper", markers={"fire": 4})
+    # Standing Stone (`fire` 6): the staff's foot is set down, no harder than it needs to be; then
+    # the open hand comes up slowly under the weight, and the slab comes up with it (0.45 s
+    # later, frame 19), as if he had it by the edge.
+    st = plant((0.38, 0.20, 34), (0.36, -0.16, 46))
+    lift = merge(plant((0.32, 0.20, 26), (0.32, -0.18, 46)), body(-12, lean=2, side=-3, hips=0.5, curl=-4), held((0.34, 0.34, 1.34), (0.0, 0.04, 1.0)), fist("l", (0.32, 0.50, 0.86), (0.0, 0.6, -0.7)), cloak(2))
+    set_ = merge(st, body(4, lean=30, side=2, hips=0.45, curl=12, nod=-6), held((0.34, 0.42, 0.78), (0.0, 0.02, 1.0)), fist("l", (0.26, 0.78, 0.44), (0.0, 0.7, 0.3), (1.0, -0.2, 0.0)), cloak(14))
+    haul = merge(st, body(8, lean=16, side=2, hips=0.45, curl=4, nod=-10), held((0.34, 0.42, 0.80), (0.0, 0.02, 1.0)), fist("l", (0.28, 0.78, 0.98), (0.0, 0.6, 0.8), (1.0, -0.2, -0.2)), cloak(4))
+    up = merge(st, body(10, lean=-6, side=2, hips=0.5, curl=-10, nod=-14), held((0.34, 0.40, 0.86), (0.0, 0.02, 1.0)), fist("l", (0.34, 0.68, 1.92), (0.0, 0.3, 1.0), (1.0, 0.2, -0.4)), cloak(3))
+    keys = [(0, GUARD, DOWN), (3, lift, hips(0.08), "strike"), (6, set_, hips(0.40, 0.03), "settle"), (12, haul, hips(0.34, 0.0), "whip"), (19, up, hips(0.08, -0.02), "settle"), (27, up, hips(0.10, -0.02)), (38, GUARD, DOWN)]
+    return _clip(armature, "w", 38, keys, markers={"fire": 6}, jolts=[(6, 0.7), (19, 0.4)])
 
 
 def e(armature):
-    # Rockfall: a sumo's stamp. The leg goes out and up, the open hand with it; both come down
-    # and the hillside does as it's told.
-    up = merge(plant((0.52, 0.10, 40, 0.0, 0.46), (0.26, -0.04, 40)), body(-10, lean=2, side=-22, hips=0.5, nod=-6), held((0.40, 0.14, 1.02), (0.25, 0.10, 1.0)), arm("l", 0.70, 0.35, 0.60, 0.35, 0.35, 0.90), cloak(2, -6))
-    down = merge(plant((0.46, 0.20, 42), (0.34, -0.14, 46)), body(8, lean=26, side=4, hips=0.5, curl=6), held((0.42, 0.24, 0.84), (0.05, 0.05, 1.0)), arm("l", 0.28, 0.92, -0.30, 0.15, 0.95, -0.35), cloak(16, 4))
-    keys = [(0, GUARD, DOWN), (5, up, hips(0.05, 0.0, -0.16), "strike"), (8, down, hips(0.42, 0.04, 0.03), "settle"), (16, merge(down, cloak(6)), hips(0.42, 0.04, 0.03)), (28, GUARD, DOWN)]
-    return _clip(armature, "e", 28, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
+    # Hollow Way (`fire` 8): the staff goes into the ground at a slant in front of him like a spade, and he
+    # leans on it with everything until the earth gives (frame 17) and opens.
+    high = merge(plant((0.30, 0.22, 20, 0.6), (0.30, -0.18, 44, 0.3)), body(-16, lean=-8, hips=0.5, curl=-8), held((0.24, 0.24, 1.66), (0.06, -0.22, 0.97), left=-0.34, pole=(1.0, 0.1, -0.1), left_pole=(1.0, 0.1, -0.2)), cloak(3))
+    sunk = merge(plant((0.36, 0.38, 26), (0.34, -0.24, 44, 0.2)), body(4, lean=36, hips=0.5, curl=12, nod=-2), held((0.14, 0.50, 0.92), (0.0, -0.46, 0.89), left=-0.30), cloak(18))
+    pry = merge(plant((0.36, 0.38, 26), (0.36, -0.20, 50)), body(-30, lean=22, side=-14, hips=0.5, curl=10, nod=2), held((0.34, 0.26, 0.74), (0.42, -0.80, 0.42), left=-0.30), cloak(6, -5))
+    open_ = merge(pry, body(-44, lean=14, side=-16, hips=0.5, curl=4, look=16), held((0.42, 0.16, 0.70), (0.55, -0.80, 0.24), left=-0.30), cloak(8, -8))
+    keys = [(0, GUARD, DOWN), (5, merge(high, via("r", 0.0, 0.2, 1.0)), hips(0.0, -0.04), "strike"), (8, sunk, hips(0.38, 0.12), "settle"), (12, merge(sunk, body(2, lean=40, hips=0.5, curl=16, nod=2)), hips(0.42, 0.10), "whip"),
+            (17, pry, hips(0.36, -0.08, -0.08), "settle"), (24, open_, hips(0.28, -0.12, -0.10)), (36, GUARD, DOWN)]
+    return _clip(armature, "e", 36, keys, markers={"fire": 8}, jolts=[(8, 0.9), (17, 0.6)])
 
 
 def r(armature):
-    # Monolith: he lifts it as far as he goes, drops his whole weight down the staff into the
-    # ground, and then stands up slowly with the stone, dragging it out of the earth.
-    high = merge(plant((0.30, 0.18, 24, 0.7), (0.30, -0.16, 40, 0.8)), body(0, lean=-14, hips=0.5, curl=-12, nod=-16), held((0.14, 0.22, 1.86), (0.0, 0.05, 1.0), left=-0.30, pole=(1.0, 0.1, -0.2), left_pole=(1.0, 0.1, -0.2)), cloak(3))
-    drive = merge(plant((0.40, 0.18, 40), (0.40, -0.16, 48)), body(0, lean=38, hips=0.45, curl=16, nod=6), held((0.08, 0.50, 0.74), (0.0, 0.02, 1.0), left=0.26), cloak(20))
-    drag = merge(drive, body(-14, lean=10, side=-5, hips=0.45, curl=-6, nod=-14), held((0.10, 0.42, 0.96), (0.0, 0.10, 1.0), left=0.26), cloak(6))
-    keys = [(0, GUARD, DOWN), (4, merge(high, via("r", 0.0, 0.05, 1.0)), hips(-0.05), "strike"), (8, drive, hips(0.50, 0.04), "settle"), (15, merge(drive, body(0, lean=41, hips=0.45, curl=18, nod=8), cloak(6)), hips(0.52, 0.04)),
-            (25, drag, hips(0.22, -0.04)), (29, drag, hips(0.21, -0.04)), (40, GUARD, DOWN)]
-    return _clip(armature, "r", 40, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
+    # The Long Wall (`fire` 15): he lifts the staff as far as he goes and stands there with the
+    # whole valley watching; drops his weight down it; and when the ground comes up under him
+    # (frame 28) he is already low and side on, riding it, the staff out behind for balance.
+    gather = merge(plant((0.32, 0.20, 26), (0.32, -0.18, 46)), body(-30, lean=26, side=-6, hips=0.5, curl=10), held((0.36, 0.18, 0.86), (0.10, 0.35, 0.93), left=-0.28), cloak(8))
+    high = merge(plant((0.30, 0.18, 24, 0.8), (0.30, -0.16, 40, 0.9)), body(0, lean=-16, hips=0.5, curl=-14, nod=-16), held((0.14, 0.18, 1.92), (0.0, -0.02, 1.0), left=-0.30, pole=(1.0, 0.1, -0.2), left_pole=(1.0, 0.1, -0.2)), cloak(3))
+    drive = merge(plant((0.42, 0.22, 40), (0.42, -0.18, 50)), body(0, lean=42, hips=0.45, curl=18, nod=4), held((0.08, 0.54, 0.72), (0.0, 0.02, 1.0), left=0.26), cloak(22))
+    ride = merge(plant((0.30, 0.46, 40), (0.34, -0.42, 70)), body(-58, lean=20, side=4, hips=0.6, curl=8, look=-8), held((0.62, -0.36, 1.02), (0.55, -0.80, 0.22)), fist("l", (0.34, 0.88, 1.16), (0.0, 1.0, 0.2)), cloak(44, 6))
+    sway = merge(ride, body(-64, lean=24, side=-2, hips=0.6, curl=10, look=-8), held((0.66, -0.34, 1.10), (0.60, -0.76, 0.26)), fist("l", (0.38, 0.84, 1.08), (0.0, 1.0, 0.1)), cloak(52, -6))
+    keys = [(0, GUARD, DOWN), (5, gather, hips(0.28, 0.02)), (10, high, hips(-0.06)), (12, merge(high, body(0, lean=-19, hips=0.5, curl=-17, nod=-14), via("r", 0.0, 0.05, 1.0)), hips(-0.07), "strike"),
+            (15, drive, hips(0.52, 0.04), "settle"), (24, merge(drive, body(0, lean=45, hips=0.45, curl=20, nod=6), cloak(8)), hips(0.54, 0.04)), (30, ride, hips(0.40, 0.0), "settle"),
+            (42, sway, hips(0.44, 0.02)), (54, ride, hips(0.39, 0.0)), (66, sway, hips(0.43, 0.02)), (76, ride, hips(0.36, 0.0)), (88, GUARD, DOWN)]
+    return _clip(armature, "r", 88, keys, markers={"fire": 15}, jolts=[(15, 1.5), (30, 0.6)])
 
 
 KNEEL = merge({"ik_foot_l": ik(at(0.18, 0.30, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},

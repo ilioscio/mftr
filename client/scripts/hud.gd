@@ -3,6 +3,7 @@ extends RefCounted
 ## sweeps, segmented health bars. Immediate-mode, on the overlay's canvas, scaled by `k` (1.0 at
 ## 1080 p).
 
+const KitIcons := preload("res://scripts/kit_icons.gd")
 const GOLD := Color(0.78, 0.65, 0.38)
 const GOLD_DIM := Color(0.42, 0.35, 0.2)
 const INK := Color(0.035, 0.045, 0.06, 0.94)
@@ -65,7 +66,7 @@ static func _svg(key: String, svg: String, scale: float) -> Texture2D:
 
 ## An ability's icon: the glyph for `kind` over a backdrop in the champion's color.
 static func ability_icon(kind: String, color: Color) -> Texture2D:
-	var glyph: String = GLYPHS.get(kind, GLYPHS["line"])
+	var glyph: String = GLYPHS.get(kind, KitIcons.GLYPHS.get(kind, GLYPHS["line"]))
 	# The backdrop stays dark enough for a white glyph, whatever the champion's color.
 	var base := Color.from_hsv(color.h, color.s, minf(color.v, 0.6))
 	var hi := base.lightened(0.2).to_html(false)

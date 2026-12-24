@@ -22,6 +22,11 @@ docker compose up -d        # lobby + 1 match server, ports 7777/udp, 8080/tcp
 ```
 Or the bare binaries plus a `mftr.toml` config. The config sets: region label, max concurrent matches, allowed modes, enabled champions, spectator delay, bot settings, admin keys, moderation policy, and whether to announce to public lists.
 
+### On the player's own computer
+Play vs bots needs no host: every client package holds `mftr-server`, and the game starts one for
+the match, on loopback only, with a key of its own ([13 §9](13-server-instances.md#9-play-vs-bots-the-players-own-server)).
+It trusts its one player no more than any server does: the match is still the server's.
+
 ### Resource targets
 - One 5v5 match: < 3 ms per tick on one core (≈ 10% of a core), < 100 MB RAM, ~2 Mbit/s up.
 - A 4-core VPS should host **20+ concurrent matches** at 30 Hz.

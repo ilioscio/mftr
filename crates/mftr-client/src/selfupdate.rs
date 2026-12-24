@@ -4,7 +4,7 @@
 //! The client downloads the archive the signed manifest names (`update`) into `.update/` in its
 //! install folder, then [`install`] checks its size and SHA-256 against the manifest, unpacks it
 //! into `.update/staged/`, and swaps it in: every top-level entry of the install folder that the
-//! new release has (`mftr.exe`, `mftr_gdext.dll`, `art/`) is renamed into `.update/old/`, and the
+//! new release has (`mftr.exe`, `mftr_gdext.dll`, `mftr-server.exe`, `art/`) is renamed into `.update/old/`, and the
 //! new one renamed into its place. Windows lets a running program and its loaded libraries be
 //! renamed, not overwritten, which is why it renames. If any step fails, what was moved goes back,
 //! so the game that was there keeps working. The client then starts the new `mftr.exe` and quits;
@@ -22,8 +22,10 @@ use std::path::{Path, PathBuf};
 /// The folder in the install folder that holds a download, the unpacked release and the files
 /// it replaced.
 pub const UPDATE_DIR: &str = ".update";
-/// What a Windows release must hold to be installed: the game, its extension, and the packs.
-pub const WINDOWS_FILES: [&str; 3] = ["mftr.exe", "mftr_gdext.dll", "art/library/biped/export/biped_library.glb"];
+/// What a Windows release must hold to be installed: the game, its extension, the server for Play
+/// vs bots, and the packs.
+pub const WINDOWS_FILES: [&str; 4] =
+    ["mftr.exe", "mftr_gdext.dll", "mftr-server.exe", "art/library/biped/export/biped_library.glb"];
 
 pub fn update_dir(install: &Path) -> PathBuf {
     install.join(UPDATE_DIR)
@@ -166,6 +168,7 @@ mod tests {
         vec![
             ("mftr.exe", format!("exe {version}")),
             ("mftr_gdext.dll", format!("dll {version}")),
+            ("mftr-server.exe", format!("server {version}")),
             ("art/library/biped/export/biped_library.glb", format!("glb {version}")),
         ]
     }

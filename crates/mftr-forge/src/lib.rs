@@ -275,7 +275,8 @@ impl Catalog {
             // A humanoid: the shared biped library, then the moves' clips from their champions.
             attach_clips(&mut model, &self.library.model, scale);
             let mut clips = library_clips(&self.library);
-            let (mut vfx, mut sounds) = (self.library.vfx.clone(), self.library.sounds.clone());
+            // Only the moves' own sounds: the shared ones are the game's bank (26 §5), once.
+            let (mut vfx, mut sounds) = (self.library.vfx.clone(), Vec::new());
             if let Some(m) = &looks.moves {
                 // The moves' clips first; the library's fill in the rest (CC poses, utility casts).
                 let (anims, side) = moves::clips(m, &self.packs, &self.library, &model, scale)?;
@@ -285,10 +286,7 @@ impl Catalog {
                 model.animations.extend(anims);
                 clips.extend(side);
                 vfx = Some(moves::effects(m, &self.packs, looks.signature));
-                let own = moves::sounds(m, &self.packs);
-                let covered: Vec<String> = own.iter().flat_map(|s| s.spec.events.clone()).collect();
-                sounds.retain(|s| !s.spec.events.iter().any(|e| covered.contains(e)));
-                sounds.extend(own);
+                sounds = moves::sounds(m, &self.packs);
             }
             (clips, vfx, sounds)
         } else {
@@ -297,11 +295,7 @@ impl Catalog {
             let m = looks.moves.clone().unwrap_or_else(|| moves::Moves::of(mftr_sim::ChampionId::Rook));
             let (anims, side) = moves::own_clips(&m, base, scale)?;
             model.animations = anims;
-            let mut sounds = self.library.sounds.clone();
-            let own = moves::sounds(&m, &self.packs);
-            let covered: Vec<String> = own.iter().flat_map(|s| s.spec.events.clone()).collect();
-            sounds.retain(|s| !s.spec.events.iter().any(|e| covered.contains(e)));
-            sounds.extend(own);
+            let sounds = moves::sounds(&m, &self.packs);
             (side, Some(moves::effects(&m, &self.packs, looks.signature)), sounds)
         };
         if base.library.clips.is_empty() {

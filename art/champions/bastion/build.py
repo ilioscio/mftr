@@ -397,36 +397,58 @@ def q(armature):
     return _clip(armature, "q", 37, keys, markers={"fire": 11}, jolts=[(18, 0.5)])
 
 
+# Rimeguard: forearms locked together across his face, everything behind them.
+BRACED = merge(body(-6, lean=24, hips=0.4, curl=22, nod=-2), fist("l", 0.10, 0.58, 1.52, (-0.35, 0.1, 1.0), (1.0, 0.3, -0.5)), fist("r", 0.12, 0.66, 1.44, (-0.35, 0.1, 1.0), (1.0, 0.3, -0.5)))
+
+
 def w(armature):
-    # Bulwark (upper body, a pulse): forearms slammed together across his face on `fire` 4,
-    # held while the shield takes, then lowered.
-    cross = merge(HUNCH, {"spine_01": (18, 0, 0)}, arm("l", 0.6, 0.6, -0.4, -0.75, 0.3, 0.6), arm("r", 0.6, 0.6, -0.35, -0.75, 0.3, 0.7),
-                  sym("clavicle", 0, 8, 0))
-    low = merge(HUNCH, arm("l", 0.5, 0.2, -0.85, 0.2, 0.4, -0.8), arm("r", 0.5, 0.2, -0.85, 0.2, 0.4, -0.8))
-    keys = [(0, low, None),
-            (2, merge(HUNCH, arm("l", 0.8, 0.2, -0.3, 0.3, 0.3, 0.7), arm("r", 0.8, 0.2, -0.3, 0.3, 0.3, 0.7)), None, "snap"),
-            (4, cross, None), (14, merge(cross, {"spine_01": (20, 0, 0)}), None, "settle"), (24, low, None)]
-    return _clip(armature, "w", 24, keys, layer="upper", markers={"fire": 4})
+    # The brace (upper body over the legs, so he can walk behind it): the arms slam shut on
+    # `fire` 3 and stay shut as long as the guard does, two seconds, shoved back a little by all
+    # that lands on them.
+    wide = merge(body(-10, lean=14, hips=0.4, curl=4), fist("l", 0.72, 0.42, 1.30, (0.1, 0.5, 0.8)), fist("r", 0.72, 0.42, 1.30, (0.1, 0.5, 0.8)))
+    press = merge(BRACED, body(-3, lean=27, hips=0.4, curl=26, nod=-4), fist("l", 0.10, 0.52, 1.49, (-0.35, 0.1, 1.0), (1.0, 0.3, -0.5)), fist("r", 0.12, 0.60, 1.41, (-0.35, 0.1, 1.0), (1.0, 0.3, -0.5)))
+    keys = [(0, wide, None, "strike"), (3, BRACED, None, "settle"), (18, press, None), (34, BRACED, None), (48, press, None), (62, BRACED, None), (72, GUARD, None)]
+    return _clip(armature, "w", 72, keys, layer="upper", markers={"fire": 3}, jolts=[(3, 0.6)])
+
+
+def w2(armature):
+    # The ice lets go: he bursts out of his own arms, chest first, both fists flung wide.
+    st = plant((0.44, 0.16, 34), (0.44, -0.16, 40))
+    shut = merge(st, BRACED)
+    open_ = merge(st, body(0, lean=-16, hips=0.5, curl=-20, nod=-14), fist("l", 1.22, 0.10, 1.42, (0.9, 0.1, 0.2), (0.0, -1.0, -0.4)), fist("r", 1.22, 0.10, 1.42, (0.9, 0.1, 0.2), (0.0, -1.0, -0.4)))
+    ring = merge(st, body(0, lean=-10, hips=0.5, curl=-14, nod=-10), fist("l", 1.16, -0.06, 1.18, (0.9, 0.0, -0.1), (0.0, -1.0, -0.4)), fist("r", 1.16, -0.06, 1.18, (0.9, 0.0, -0.1), (0.0, -1.0, -0.4)))
+    keys = [(0, shut, hips(0.34), "strike"), (3, open_, hips(0.10, 0.04), "settle"), (9, ring, hips(0.14, 0.04)), (15, ring, hips(0.17, 0.03)), (28, GUARD, GUARD_DOWN)]
+    return _clip(armature, "w2", 28, keys, markers={"fire": 3}, jolts=[(3, 1.2)])
 
 
 def e(armature):
-    # Tremor: he rears on one leg, and the stamp and both fists land as one blow.
-    rear = merge(plant((0.32, 0.10, 14), (0.34, 0.14, 20, 0.0, 0.62)), body(10, lean=-16, side=9, hips=0.5, curl=-10, nod=-4), fist("l", 0.52, 0.10, 2.10, (0.0, -0.5, 0.9), (1.0, 0.2, 0.0)), fist("r", 0.52, 0.10, 2.10, (0.0, -0.5, 0.9), (1.0, 0.2, 0.0)))
-    slam = merge(plant((0.46, 0.14, 40), (0.46, -0.08, 46)), body(0, lean=62, hips=0.45, curl=18, nod=-8), fist("l", 0.56, 0.86, 0.28, (0.0, 0.3, -1.0), (1.0, 0.0, 0.4)), fist("r", 0.56, 0.86, 0.28, (0.0, 0.3, -1.0), (1.0, 0.0, 0.4)))
-    keys = [(0, GUARD, GUARD_DOWN), (5, rear, hips(-0.02, -0.04, 0.10), "strike"), (8, slam, hips(0.54, 0.02), "settle"), (17, merge(slam, body(0, lean=59, hips=0.45, curl=22, nod=-10)), hips(0.55, 0.02)), (30, GUARD, GUARD_DOWN)]
-    return _clip(armature, "e", 30, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
+    # Haymaker (`fire` 14): a landslide in one arm. The weight sinks back over the rear leg and
+    # the fist goes with it, all the way down behind him; it waits there a breath; then the hip,
+    # the shoulder and the long step arrive, and the fist is late and there's no stopping it.
+    sink = merge(plant((0.36, 0.22, 4), (0.44, -0.30, 64)), body(-62, lean=26, side=-14, hips=0.5, curl=10, look=-4), fist("r", 0.80, -0.44, 0.80, (0.3, -0.7, -0.5), (0.6, -1.0, 0.2)), fist("l", 0.16, 0.80, 1.28, (-0.4, 0.7, 0.5)))
+    cock = merge(plant((0.36, 0.22, 2, 0.35), (0.44, -0.30, 70)), body(-92, lean=22, side=-20, hips=0.5, curl=6, look=-6), fist("r", 0.72, -0.86, 0.98, (0.2, -0.9, -0.1), (0.7, -0.8, 0.4)), fist("l", 0.02, 0.92, 1.36, (-0.3, 0.8, 0.4)))
+    hit = merge(plant((0.42, 0.82, 20), (0.38, -0.36, 10, 1.0)), body(56, lean=40, side=10, hips=0.5, curl=2), fist("r", 0.0, 1.62, 1.18, (-0.15, 1.0, 0.05), (1.0, 0.0, 0.3)), fist("l", 0.70, -0.20, 1.00, (0.1, 0.1, 0.5)))
+    through = merge(plant((0.42, 0.82, 26), (0.36, -0.16, 0, 1.0)), body(96, lean=42, side=16, hips=0.5, curl=8, look=8), fist("r", -0.70, 1.28, 0.84, (-0.95, 0.3, -0.3), (1.0, 0.5, 0.3)), fist("l", 0.78, -0.42, 1.02, (0.2, -0.4, 0.2)))
+    keys = [(0, GUARD, GUARD_DOWN), (6, sink, hips(0.32, -0.14, -0.13)), (9, cock, hips(0.36, -0.22, -0.15)), (11, merge(cock, body(-97, lean=21, side=-21, hips=0.5, curl=5, look=-6)), hips(0.37, -0.23, -0.15), "strike"),
+            (14, hit, hips(0.34, 0.34, 0.04), "snap"), (18, through, hips(0.40, 0.42, 0.12), "settle"), (26, through, hips(0.41, 0.42, 0.12)),
+            (33, merge(plant((0.38, 0.44, 16), (0.36, -0.12, 30, 0.4)), body(30, lean=34, side=4, hips=0.5, curl=14), fist("r", 0.20, 0.72, 0.86, (-0.3, 0.7, 0.2)), fist("l", 0.42, 0.40, 1.10, (-0.3, 0.6, 0.6))), hips(0.28, 0.16, 0.03)), (43, GUARD, GUARD_DOWN)]
+    return _clip(armature, "e", 43, keys, markers={"fire": 14}, jolts=[(14, 1.3)])
 
 
 def r(armature):
-    # Upheaval: fists in to the wrist, fingers under the edge of the world, and then a deadlift.
-    raise_ = merge(plant((0.40, 0.18, 24, 0.5), (0.40, -0.14, 34, 0.6)), body(0, lean=-18, hips=0.5, curl=-12, nod=-6), fist("l", 0.34, -0.10, 2.30, (-0.2, -0.6, 0.8), (1.0, 0.3, 0.0)), fist("r", 0.34, -0.10, 2.30, (-0.2, -0.6, 0.8), (1.0, 0.3, 0.0)))
-    st = plant((0.48, 0.18, 36), (0.48, -0.14, 42))
-    dig = merge(st, body(0, lean=62, hips=0.45, curl=20, nod=-4), fist("l", 0.46, 0.88, 0.22, (0.0, 0.3, -1.0), (1.0, 0.0, 0.4)), fist("r", 0.46, 0.88, 0.22, (0.0, 0.3, -1.0), (1.0, 0.0, 0.4)))
-    strain = merge(st, body(0, lean=44, hips=0.45, curl=26, nod=6), fist("l", 0.50, 0.70, 0.40, (0.0, 0.5, -0.8), (1.0, -0.2, 0.2)), fist("r", 0.50, 0.70, 0.40, (0.0, 0.5, -0.8), (1.0, -0.2, 0.2)))
-    heave = merge(plant((0.48, 0.18, 36, 0.5), (0.48, -0.14, 42, 0.5)), body(0, lean=-22, hips=0.5, curl=-16, nod=-12), fist("l", 0.72, 0.42, 2.16, (0.4, 0.1, 1.0), (1.0, 0.2, -0.4)), fist("r", 0.72, 0.42, 2.16, (0.4, 0.1, 1.0), (1.0, 0.2, -0.4)))
-    keys = [(0, GUARD, GUARD_DOWN), (4, raise_, hips(-0.02, -0.06), "strike"), (8, dig, hips(0.56, 0.02), "settle"), (13, strain, hips(0.46, -0.06), "whip"), (19, heave, hips(-0.02, -0.02), "settle"),
-            (25, heave, hips(0.0, -0.02)), (37, GUARD, GUARD_DOWN)]
-    return _clip(armature, "r", 37, keys, markers={"fire": 8}, jolts=[(8, 1.0), (19, 0.6)])
+    # Breakthrough (`fire` 20): the weight that has been holding him back is let go of. He folds
+    # down round the fist, knuckles dragging behind his heels, shaking with it, everyone can see
+    # it coming; and then he leaves the ground behind it.
+    drop = merge(plant((0.42, 0.24, 8), (0.46, -0.30, 60)), body(-50, lean=50, side=-12, hips=0.5, curl=24, look=-2, nod=-8), fist("r", 0.60, -0.30, 0.42, (0.1, -0.5, -0.9), (0.8, -1.0, 0.2)), fist("l", 0.34, 0.74, 0.60, (-0.2, 0.4, -0.8)))
+    coil = merge(plant((0.42, 0.24, 6), (0.46, -0.32, 74)), body(-104, lean=44, side=-22, hips=0.5, curl=20, look=-4, nod=-8), fist("r", 0.66, -0.98, 0.52, (0.1, -0.9, -0.4), (0.8, -0.8, 0.3)), fist("l", 0.06, 0.84, 1.10, (-0.3, 0.8, 0.3)))
+    shake = merge(coil, body(-110, lean=47, side=-24, hips=0.5, curl=23, look=-4, nod=-10))
+    hit = merge(plant((0.40, 1.02, 14), (0.36, -0.52, 6, 1.0, 0.10)), body(62, lean=46, side=8, hips=0.5, curl=-4, nod=-6), fist("r", -0.02, 1.86, 1.36, (-0.05, 1.0, 0.15), (1.0, -0.1, 0.2)), fist("l", 0.86, -0.46, 1.10, (0.3, -0.6, 0.2)))
+    fly = merge(plant((0.36, 0.66, 10, 0.8, 0.12), (0.34, -0.62, 0, 1.0, 0.22)), body(70, lean=54, side=8, hips=0.5, curl=-8, nod=-12), fist("r", -0.06, 1.80, 1.30, (-0.05, 1.0, 0.1), (1.0, -0.1, 0.2)), fist("l", 0.90, -0.62, 1.16, (0.4, -0.7, 0.2)))
+    land = merge(plant((0.46, 0.46, 30), (0.46, -0.20, 46)), body(14, lean=52, hips=0.5, curl=20, nod=-12), fist("r", 0.44, 0.92, 0.30, (0.0, 0.3, -1.0), (1.0, 0.0, 0.4)), fist("l", 0.86, 0.10, 0.92, (0.4, 0.0, -0.3)))
+    roar = merge(plant((0.46, 0.30, 34), (0.46, -0.18, 44)), body(0, lean=-14, hips=0.5, curl=-16, nod=-16), fist("l", 1.00, 0.10, 1.10, (0.5, 0.3, 0.6), (0.2, -1.0, 0.0)), fist("r", 1.00, 0.10, 1.10, (0.5, 0.3, 0.6), (0.2, -1.0, 0.0)))
+    keys = [(0, GUARD, GUARD_DOWN), (6, drop, hips(0.48, -0.10, -0.08)), (13, coil, hips(0.52, -0.24, -0.14)), (17, shake, hips(0.55, -0.26, -0.15), "strike"), (20, hit, hips(0.30, 0.50, 0.03), "snap"),
+            (24, fly, hips(0.22, 0.56, 0.04)), (30, land, hips(0.52, 0.24), "settle"), (36, land, hips(0.54, 0.24)), (42, roar, hips(0.08, 0.04), "settle"), (50, roar, hips(0.11, 0.04)), (60, GUARD, GUARD_DOWN)]
+    return _clip(armature, "r", 60, keys, markers={"fire": 20}, jolts=[(20, 1.6), (30, 1.0)])
 
 
 KNEEL = merge({"ik_foot_l": clips.ik(at(0.30, 0.30, champion.ankle(), "l")), "thigh_r": (6, 0, 0), "calf_r": (100, 0, 0), "foot_r": (40, 0, 0)},
@@ -505,7 +527,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, e, r,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, w2, e, r,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

@@ -6,6 +6,7 @@ use crate::kit;
 use crate::memory::{Memory, ThreatKey};
 use mftr_sim::ability::{Cc, Effect};
 use mftr_sim::map::Map;
+use mftr_sim::strike::Shape;
 use mftr_sim::{SimTime, Unit, Vec2, World};
 
 /// Room left around a dodge (u).
@@ -91,6 +92,16 @@ fn out_of_circle(map: &Map, me: &Unit, center: Vec2, radius: f32, prefer: Vec2) 
     best.unwrap_or((p + out * (need - rel.length()).max(0.0), (need - rel.length()).max(0.0)))
 }
 
+/// Out of a strike's shape: a circle straight out, a sweep out of its reach or behind the
+/// striker, a long reach to the side.
+fn out_of_strike(map: &Map, me: &Unit, shape: Shape, from: Vec2, dir: Vec2, prefer: Vec2) -> (Vec2, f32) {
+    match shape {
+        Shape::Circle { ahead, radius } => out_of_circle(map, me, from + dir * ahead, radius, prefer),
+        Shape::Cone { radius, .. } => out_of_circle(map, me, from, radius, prefer),
+        Shape::Rect { half_width, .. } => off_line(map, me, from, dir, half_width, prefer),
+    }
+}
+
 /// Everything about to hit `me` that its team has seen, soonest first. `prefer`: the direction
 /// it would rather step (its goal), for choosing sides.
 pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: Vec2) -> Vec<Threat> {
@@ -113,6 +124,21 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
     }
     for m in world.missiles().iter().filter(|m| m.team != me.team) {
         let at = m.position_at(now);
+        if m.lean != 0.0 || m.spec.flight.accel > 0.0 {
+            // An arc, or one gathering speed: where and when its own flight first reaches us.
+            const LOOK: u64 = mftr_sim::time::SUBTICKS_PER_SECOND / 20;
+            let step = |k: u64| SimTime(now.0 + k * LOOK);
+            let hit = (0..60).map(step).take_while(|t| *t <= m.end_at()).find(|t| {
+                let ahead = m.position_at(*t);
+                (p - ahead).length() <= m.spec.radius + r
+            });
+            if let Some(t) = hit {
+                let (there, dir) = (m.position_at(t), m.heading_at(t));
+                let out = off_line(map, me, there, dir, m.spec.radius, prefer);
+                push(ThreatKey::Missile(m.id), t.secs_since(now), out, m.spec.cc.is_hard());
+            }
+            continue;
+        }
         let rel = p - at;
         let along = rel.dot(m.dir);
         let left = m.spec.range - m.origin.distance(at);
@@ -138,7 +164,7 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
     // Wind-ups: a beam's aim is shown; a line's direction shows in the caster's stance.
     for u in world.units().iter().filter(|u| u.team != me.team && u.state.alive()) {
         let Some(cast) = u.state.cast else { continue };
-        let Some(ability) = u.ability(cast.slot) else { continue };
+        let Some(ability) = u.ability_at(cast.slot, cast.variant) else { continue };
         let (half, range, speed, hard) = match ability.effect {
             Effect::Beam(b) => (b.radius, b.range, f32::INFINITY, b.cc.is_hard()),
             Effect::Line(l) => (l.radius, l.range, l.speed, l.cc.is_hard()),
@@ -154,6 +180,18 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
                         hard,
                     );
                 }
+                continue;
+            }
+            Effect::Strike(s) => {
+                // Shown on the ground from the start of the wind-up (25 §4.3).
+                let from = u.state.pos;
+                if !s.shape.touches(from, cast.dir, p, r) {
+                    continue;
+                }
+                let hits_in = cast.fire_at.secs_since(now).max(0.0);
+                let hard = s.cc.is_hard() || s.sweet.is_some_and(|w| w.cc.is_hard());
+                let out = out_of_strike(map, me, s.shape, from, cast.dir, prefer);
+                push(ThreatKey::Windup(u.id, cast.fire_at), hits_in, out, hard);
                 continue;
             }
             _ => continue,

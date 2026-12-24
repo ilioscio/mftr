@@ -433,35 +433,74 @@ def attack_4(arm):
     return _clip(arm, "attack_4", 38, keys, markers={"fire": 12}, jolts=[(12, 1.3)])
 
 
-# Cleave: leaning away from the maul, its head pulling out level at the end of long arms.
-OUT = merge(plant((0.28, 0.16, 25), (0.28, -0.14, 25, 0.4)), body(-28, lean=-4, side=0, hips=0.5, look=-10),
-            swing(at(0.62, 1.58, 0.82, "r"), at(0.24, 0.52, 1.02, "r"), pole=(1.0, 0.0, -0.6)))
+# Three Tolls (25 §3.7): one long peal in three blows, each let go from where the last one ended.
+SWEPT = merge(plant((0.30, 0.30, 30), (0.28, -0.22, 6, 1.0)), body(74, lean=26, side=10, hips=0.6, curl=4, look=16),
+              swing(at(1.30, 0.20, 0.62, "l"), at(0.34, 0.42, 0.98, "l"), pole=(1.0, -0.6, -0.4), r_pole=(0.2, 0.6, -1.0)))
 
 
 def q(arm):
-    # Cleave (nova, `fire` 6): the hips whip round and the maul is flung out behind them, one
-    # full turn, his weight hung against it; the head ploughs into the turf and stops him.
-    wind = merge(plant((0.28, 0.16, 5, 0.4), (0.30, -0.16, 50)), body(-70, lean=24, side=-6, hips=0.6, look=-30),
-                 swing(at(0.85, -0.90, 0.75, "r"), at(0.40, 0.04, 1.00, "r")))
-    end = merge(plant((0.30, 0.34, 10), (0.30, -0.24, 40, 0.6)), body(24, lean=36, side=6, hips=0.6, curl=8),
-                swing(at(0.25, 1.50, 0.19, "l"), at(0.0, 0.54, 0.78, "r"), pole=(1.0, 0.0, -0.4)))
-    keys = [(0, GUARD, GUARD_DOWN), (2, wind, hips(0.28, -0.06, -0.06), "snap"), (4, spin(OUT, 60), hips(0.20, -0.06, 0.02), "snap"),
-            (6, spin(OUT, 165), hips(0.17, -0.02, -0.06), "snap"), (8, spin(OUT, 265), hips(0.17, 0.06, 0.0), "snap"),
-            (11, spin(merge(OUT, body(-10, lean=14, hips=0.5)), 345), hips(0.24, 0.05, 0.02), "snap"),
-            (13, spin(end, 360), hips(0.33, 0.12, 0.04)), (19, spin(merge(end, body(28, lean=39, side=7, hips=0.6, curl=10)), 360), hips(0.34, 0.12, 0.04)),
-            (30, spin(GUARD, 360), GUARD_DOWN)]
-    return _clip(arm, "q", 30, keys, markers={"fire": 6}, jolts=[(13, 0.8)])
+    # The sweep (`fire` 7): hips first, the head flat behind them in a half circle at the knee,
+    # as wide as his arms will go; it ends hanging off his left side, ready to come back.
+    wind = merge(plant((0.28, 0.20, 0, 0.5), (0.31, -0.20, 55)), body(-86, lean=22, side=-8, hips=0.55, look=-4),
+                 swing(at(0.95, -0.95, 0.66, "r"), at(0.44, 0.00, 1.04, "r")), via("r", 1.0, 0.25, -0.1))
+    hit = merge(plant((0.32, 0.36, 24), (0.29, -0.22, 20, 0.8)), body(24, lean=26, side=5, hips=0.7, look=4),
+                swing(at(0.12, 1.70, 0.60, "l"), at(0.02, 0.60, 0.98, "r"), pole=(1.0, -0.1, -0.5)))
+    keys = [(0, GUARD, GUARD_DOWN), (3, wind, hips(0.27, -0.09, -0.10), "strike"), (7, hit, hips(0.31, 0.12, 0.05), "snap"),
+            (10, SWEPT, hips(0.30, 0.12, 0.09), "settle"), (18, merge(SWEPT, body(80, lean=24, side=9, hips=0.6, look=20)), hips(0.27, 0.10, 0.10)), (32, GUARD, GUARD_DOWN)]
+    return _clip(arm, "q", 32, keys, markers={"fire": 7}, jolts=[(7, 0.4)])
+
+
+def q2(arm):
+    # The reach (`fire` 8): the head swings in off his left hip and is rammed straight out along
+    # the haft like a battering ram, a long step under it, both arms at full length.
+    load = merge(plant((0.28, 0.12, 0), (0.29, -0.26, 45, 0.3)), body(38, lean=24, side=4, hips=0.6, look=2),
+                 swing(at(0.30, 0.95, 0.88, "l"), at(0.20, -0.18, 0.92, "r"), pole=(1.0, -0.5, -0.2), r_pole=(0.8, -0.8, -0.1)))
+    ram = merge(plant((0.26, 0.74, 6), (0.27, -0.38, 24, 1.0)), body(-34, lean=36, side=0, hips=0.6, curl=4, nod=-4),
+                swing(at(0.02, 2.10, 0.92, "r"), at(0.02, 0.82, 1.00, "r"), pole=(0.9, 0.0, -0.6)))
+    keys = [(0, SWEPT, hips(0.28, 0.10, 0.09)), (4, load, hips(0.27, -0.10, 0.02), "strike"), (8, ram, hips(0.40, 0.30)), (12, merge(ram, body(-37, lean=38, hips=0.6, curl=6, nod=-4)), hips(0.41, 0.30)),
+            (18, merge(ram, body(-30, lean=32, hips=0.6, nod=-4)), hips(0.36, 0.26)), (32, GUARD, GUARD_DOWN)]
+    return _clip(arm, "q2", 32, keys, markers={"fire": 8}, jolts=[(8, 0.7)])
+
+
+def q3(arm):
+    # The overhead (`fire` 18): the head falls back past his heels, he climbs under it onto his
+    # toes and hangs there a breath, and it comes down with all of him.
+    fall = merge(plant((0.26, 0.24, 10, 0.4), (0.30, -0.22, 45)), body(-54, lean=16, side=-10, hips=0.6),
+                 swing(at(0.70, -0.92, 0.55, "r"), at(0.36, 0.08, 1.00, "r")))
+    high = merge(plant((0.25, 0.30, 8, 0.9), (0.28, -0.16, 30, 0.8)), body(-14, lean=-13, hips=0.7, curl=-12, nod=-12),
+                 swing(at(0.12, -0.60, 2.85, "r"), at(0.08, 0.06, 2.02, "r"), pole=(0.8, 0.9, 0.2), r_pole=(0.8, 0.8, 0.2)))
+    cock = merge(high, body(-18, lean=-17, hips=0.7, curl=-16, nod=-8),
+                 swing(at(0.14, -1.05, 2.10, "r"), at(0.08, 0.00, 1.98, "r"), pole=(0.8, 0.9, 0.1), r_pole=(0.8, 0.8, 0.2)), via("r", 0.0, 0.3, 1.0))
+    hit = merge(plant((0.31, 0.56, 12), (0.30, -0.32, 30, 0.9)), body(12, lean=45, hips=0.5, curl=13, nod=-4),
+                swing(at(0.0, 1.70, 0.19, "r"), at(0.0, 0.68, 0.64, "r"), pole=(1.0, 0.0, -0.2)))
+    keys = [(0, GUARD, GUARD_DOWN), (6, fall, hips(0.30, -0.10, -0.08)), (11, high, hips(-0.05, 0.04)), (14, cock, hips(-0.03, 0.06), "strike"),
+            (18, hit, hips(0.45, 0.24)), (24, merge(hit, body(14, lean=49, hips=0.5, curl=17)), hips(0.47, 0.24)), (29, hit, hips(0.44, 0.22)),
+            (35, merge(plant((0.26, 0.34, 10), (0.29, -0.22, 38, 0.2)), body(-20, lean=28, side=-6, hips=0.6), swing(at(0.75, 1.30, 0.62, "r"), at(0.26, 0.42, 0.92, "r"))), hips(0.22, 0.04, -0.04)),
+            (43, GUARD, GUARD_DOWN)]
+    return _clip(arm, "q3", 43, keys, markers={"fire": 18}, jolts=[(18, 1.4)])
+
+
+# Counter-Toll: the maul upright before him, head up, both arms braced behind the haft.
+HELD = merge(maul(at(0.10, 0.52, 2.30, "r"), at(0.10, 0.50, 0.85, "r"), left=0.42, pole=(1.0, 0.2, -0.5)), body(-10, lean=10, hips=0.4, curl=6, nod=6))
 
 
 def w(arm):
-    # Second Wind (upper body, a pulse: instant and mobile): thumps his chest with his free fist
-    # and heaves a deep breath, the maul on his shoulder.
-    thump = merge(CARRY, arm_l(0.2, 0.6, -0.3, -0.8, 0.4, 0.3), {"spine_02": (-4, 0, 0)})
-    breath = merge(CARRY, LEFT_EASY, sym("clavicle", 0, -10, 0), {"chest": (-12, 0, 0), "head": (-16, 0, 0)})
-    keys = [(0, merge(CARRY, LEFT_EASY), None), (5, merge(CARRY, arm_l(0.4, 0.3, 0.1, 0.0, 0.5, 0.8)), None, "snap"),
-            (8, thump, None), (11, merge(thump, {"chest": (4, 0, 0)}), None),
-            (18, breath, None), (26, merge(CARRY, LEFT_EASY), None)]
-    return _clip(arm, "w", 26, keys, layer="upper", markers={"fire": 8})
+    # Up it comes and there it stays, hanging still like a bell nobody has struck yet: held for
+    # as long as the guard is (27 frames), over the legs, so he can walk behind it.
+    lift = merge(maul(at(0.22, 0.60, 1.60, "r"), at(0.14, 0.34, 0.75, "r"), left=0.2, pole=(1.0, 0.1, -0.6)), body(-20, lean=14, hips=0.4))
+    swayed = merge(HELD, body(-7, lean=8, side=2, hips=0.4, curl=5, nod=6), sym("clavicle", 0, -4, 0))
+    keys = [(0, lift, None), (1, lift, None, "snap"), (4, HELD, None, "settle"), (15, swayed, None), (28, HELD, None), (36, GUARD, None)]
+    return _clip(arm, "w", 36, keys, layer="upper", markers={"fire": 1})
+
+
+def w2(arm):
+    # The answer: he lets the haft slide through his hands and the pommel strikes the ground; the
+    # whole maul rings and shakes him.
+    up = merge(plant((0.30, 0.14, 25), (0.30, -0.12, 25)), HELD)
+    down = merge(plant((0.32, 0.16, 28), (0.32, -0.14, 28)), body(0, lean=20, hips=0.4, curl=12, nod=-4),
+                 maul(at(0.06, 0.60, 1.72, "r"), at(0.06, 0.58, 0.30, "r"), left=0.40, pole=(1.0, 0.1, -0.3)))
+    keys = [(0, up, hips(0.06), "strike"), (3, down, hips(0.34)), (7, merge(down, body(0, lean=23, hips=0.4, curl=15, nod=-4)), hips(0.36)), (14, down, hips(0.31)), (26, GUARD, GUARD_DOWN)]
+    return _clip(arm, "w2", 26, keys, markers={"fire": 3}, jolts=[(3, 1.4)])
 
 
 def e_start(arm):
@@ -492,7 +531,20 @@ def e_land(arm):
 
 
 def r(arm):
-    # Shockwave: the great bell. The maul is let fall behind, swung up on the legs until he hangs
+    # The Great Bell: he heaves it up over his head on straight legs, both hands, and it grows
+    # there; the weight of it bends him, he takes it, and it comes down onto his shoulder.
+    lift = merge(plant((0.28, 0.16, 14), (0.30, -0.14, 30)), body(-24, lean=28, hips=0.5, curl=8),
+                 swing(at(0.30, 0.95, 0.40, "r"), at(0.14, 0.40, 0.88, "r")))
+    high = merge(plant((0.30, 0.14, 20), (0.30, -0.12, 24)), body(0, lean=-10, hips=0.5, curl=-14, nod=-18),
+                 maul(at(0.06, 0.10, 3.15, "r"), at(0.06, 0.14, 1.70, "r"), left=0.34, pole=(1.0, 0.4, 0.2)))
+    heavy = merge(high, plant((0.34, 0.16, 26), (0.34, -0.14, 28)), body(0, lean=-4, hips=0.5, curl=-8, nod=-10))
+    keys = [(0, GUARD, GUARD_DOWN), (3, lift, hips(0.30), "strike"), (8, high, hips(-0.02), "settle"), (13, heavy, hips(0.17)), (22, merge(high, body(0, lean=-7, hips=0.5, curl=-11, nod=-14)), hips(0.06)),
+            (36, GUARD, GUARD_DOWN)]
+    return _clip(arm, "r", 36, keys, markers={"fire": 8}, jolts=[(13, 0.8)])
+
+
+def r2(arm):
+    # Knell (`fire` 15): the great bell. The maul is let fall behind, swung up on the legs until he hangs
     # from it on his toes, a breath of nothing, then everything he weighs goes down with it. He
     # stays folded over the haft, heaving, before he can pull it out.
     st = plant((0.28, 0.20, 12), (0.30, -0.20, 36))
@@ -505,12 +557,12 @@ def r(arm):
     hit = merge(plant((0.31, 0.46, 14), (0.31, -0.32, 30, 0.9)), body(8, lean=46, hips=0.5, curl=14, nod=-4),
                 swing(at(0.0, 1.66, 0.19, "r"), at(0.0, 0.64, 0.62, "r"), pole=(1.0, 0.0, -0.2)))
     heave = merge(hit, body(6, lean=40, hips=0.5, curl=4, nod=-14), sym("clavicle", 0, -8, 0))
-    keys = [(0, GUARD, GUARD_DOWN), (4, fall, hips(0.30, -0.10, -0.08)), (8, high, hips(-0.05, 0.02)), (10, cock, hips(-0.03, 0.05), "strike"),
-            (14, hit, hips(0.46, 0.22)), (20, merge(hit, body(8, lean=50, hips=0.5, curl=18)), hips(0.48, 0.22)),
+    keys = [(0, GUARD, GUARD_DOWN), (4, fall, hips(0.30, -0.10, -0.08)), (9, high, hips(-0.05, 0.02)), (11, cock, hips(-0.03, 0.05), "strike"),
+            (15, hit, hips(0.46, 0.22)), (20, merge(hit, body(8, lean=50, hips=0.5, curl=18)), hips(0.48, 0.22)),
             (27, heave, hips(0.42, 0.20)), (33, merge(hit, body(6, lean=45, hips=0.5, curl=11)), hips(0.44, 0.20)),
             (39, merge(st, body(-20, lean=30, side=-6, hips=0.6), swing(at(0.75, 1.30, 0.62, "r"), at(0.26, 0.42, 0.92, "r"))), hips(0.22, 0.03, -0.04)),
-            (47, GUARD, GUARD_DOWN)]
-    return _clip(arm, "r", 47, keys, markers={"fire": 14}, jolts=[(14, 1.6)])
+            (48, GUARD, GUARD_DOWN)]
+    return _clip(arm, "r2", 48, keys, markers={"fire": 15}, jolts=[(15, 1.6)])
 
 
 # Recall: kneeling, the maul upright and head down in front of him, both hands on the pommel.
@@ -602,8 +654,8 @@ def emote_dance(arm):
     return _clip(arm, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, e_start, e_travel,
-       e_land, r, recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, q2, q3, w, w2, e_start, e_travel,
+       e_land, r, r2, recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 
 def build(only=None):

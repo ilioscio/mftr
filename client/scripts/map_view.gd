@@ -45,6 +45,7 @@ var lamp_reach := 1.0
 var nearest_lamps := []
 ## Units on the ground, (x, z, radius, strength) in meters, set by main each frame: the ground
 ## shader darkens a soft disc under the nearest OCCLUDERS_DRAWN (contact shadows, D80).
+var _rock: ShaderMaterial                 # the cliffs' (`rock_material`)
 var occluders := PackedVector4Array()
 const OCCLUDERS_DRAWN := 32
 static var _glow_spots := {}              # prop id -> [[local position, color, "fire"|"glow"|"crystal"]]
@@ -295,6 +296,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		disk.position = Vector3(f.center.x * U, 0.02, f.center.y * U)
 		add_child(disk)
 	var wall_mat := ShaderMaterial.new()
+	_rock = wall_mat
 	wall_mat.shader = load("res://shaders/wall.gdshader")
 	Seasons.apply_palette(season, "cliff", wall_mat)
 	Seasons.apply_palette(season, "ground", wall_mat)    # the tops are the ground's grass
@@ -347,6 +349,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 			add_child(b)
 	if _shade_due:
 		_shade_finish()  # baked while the rest was built
+
+
+## The cliffs' material, for stone a champion raises (25 §4.1); null before the map is built.
+func rock_material() -> ShaderMaterial:
+	return _rock
 
 
 ## Fire in a prop's braziers and the glow of its crystal (15 §7): small flames over each ember
@@ -503,10 +510,10 @@ func _process(_delta: float) -> void:
 		return
 	var near := []
 	for l in _lamps:
-		var marker: Node3D = l[0]
+		var marker = l[0]   # untyped: a fallen structure's lamp may be freed
 		if not is_instance_valid(marker) or not marker.is_visible_in_tree():
 			continue
-		var at := marker.global_position
+		var at: Vector3 = marker.global_position
 		near.append([Vector2(at.x - look.x, at.z - look.z).length_squared(), at, l])
 	near.sort_custom(func(a, b): return a[0] < b[0])
 	nearest_lamps = near.slice(0, 8).map(func(n): return [n[1], n[2][1], n[2][2], n[2][3]])

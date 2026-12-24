@@ -117,7 +117,7 @@ pub fn clear(a: &mut Agent, c: &Ctx, i: usize) -> Option<CommandKind> {
         if !me.can_cast(c.now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, c.now) else { continue };
         if !kit::use_of(&ab).damage || kit::use_of(&ab).onto_enemy && list.len() > 1 {
             continue;
         }
