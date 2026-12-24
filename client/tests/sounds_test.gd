@@ -80,5 +80,20 @@ func _run() -> void:
 	check("structure.fall", func():
 		remotes.erase(3)
 		_frame())
+	# A boulder's roll is broken off when it bursts; the one farther away (another Cairn's) rolls on.
+	var ours = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	sfx._recent.clear()
+	var theirs = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(6, 0, 0))
+	sounds.ending("Cairn", ["q.detonate", "*.detonate"], Vector3(2, 0, 0))
+	await create_timer(0.4).timeout
+	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing
+	fails += 0 if cut else 1
+	print("%s  a boulder's burst ends its own roll" % ("PASS" if cut else "FAIL"))
 	print("sounds: %d failures" % fails)
+	# A stream still playing when the engine quits is reported as leaked.
+	for p in sfx.get_children():
+		if p.has_method("stop"):
+			p.stop()
+	for i in 30:
+		await process_frame
 	quit(1 if fails > 0 else 0)

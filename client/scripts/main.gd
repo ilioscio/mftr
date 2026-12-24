@@ -1950,6 +1950,7 @@ func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, di
 func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	if champion == "":
 		return   # minions and monsters: `sounds.gd` speaks for them
+	sounds.ending(champion, keys, pos)
 	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
 	var t := _sfx_table(champion)
 	for key in keys:
@@ -3764,8 +3765,9 @@ func _update_areas() -> void:
 				for e in _effects(champ, action, "projectile"):
 					if e.kit == "lob" and owner != null:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
-				# A thrown area's release (a nova around the caster has its cast sound).
-				if owner != null and client.action_info(champ, action).get("shape", "") != "nova":
+				# A thrown area's release (a nova around the caster has its cast sound, and what a
+				# bolt or a boulder bursts into was never thrown).
+				if owner != null and client.action_info(champ, action).get("shape", "") == "area":
 					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)

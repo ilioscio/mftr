@@ -62,7 +62,7 @@
             (at: 0.27, gain: 1, strike: (of: "ice", size: 4.2, hard: 0.55, rough: 0.6)),
             (at: 0.27, gain: 0, thump: (from: 120, to: 50, fall: 0.05, t60: 0.32)),
         ]),
-        (name: "rime_bursts", events: ["w.detonate", "w.recast"], level: -17, takes: 2, room: (of: "field", wet: -10), layers: [
+        (name: "rime_bursts", events: ["w.detonate", "w2.fire"], level: -17, takes: 2, room: (of: "field", wet: -10), layers: [
             (boom: (size: 0.9, crack: 0.8, bright: 0.7, rumble: 0.5)),
             (gain: -1, strike: (of: "ice", size: 3.6, hard: 1.0, rough: 1.0)),
             (at: 0.02, gain: -3, grains: (of: "ice", count: 80, size: (0.25, 1.8), over: 0.75, bounce: 0.35)),
@@ -99,7 +99,15 @@
             (at: 0.03, gain: -3, whoosh: (of: "body", over: 0.6, peak: 0.1, speed: 1.8)),
             (at: 0.05, gain: -3, grains: (of: "stone", count: 90, size: (0.15, 2.2), over: 1.1, bounce: 0.4, wide: 0.9)),
         ]),
-        (name: "through_stone", events: ["r.detonate", "r.impact"], level: -15, stereo: true, glue: 0.5, takes: 2, room: (of: "canyon", wet: -11), layers: [
+        // The blow landing on somebody: weight and flesh. The stone waits for the wall.
+        (name: "sent_flying", events: ["r.impact"], level: -18, takes: 2, room: (of: "field", wet: -11), layers: [
+            (thump: (from: 105, to: 38, fall: 0.07, t60: 0.5)),
+            (gain: 0, strike: (of: "flesh", size: 2.6, hard: 0.55)),
+            (gain: -3, strike: (of: "stone", size: 5, hard: 0.5, rough: 0.8)),
+            (at: 0.04, gain: -5, whoosh: (of: "body", over: 0.5, peak: 0.15, speed: 1.7)),
+        ]),
+        // Into the wall, and out of its far side: the moment the kit is about.
+        (name: "through_stone", events: ["r.wall"], level: -15, stereo: true, glue: 0.5, takes: 2, room: (of: "canyon", wet: -11), layers: [
             (strike: (of: "stone", size: 8, hard: 0.8, rough: 1.0)),
             (gain: 1, boom: (size: 1.5, crack: 0.5, bright: 0.5, rumble: 1.0)),
             (at: 0.02, gain: 0, grains: (of: "stone", count: 130, size: (0.15, 2.8), over: 1.2, bounce: 0.4, wide: 1.0)),
