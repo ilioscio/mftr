@@ -25,6 +25,7 @@ pub mod math;
 pub mod ping;
 pub mod projectile;
 pub mod rng;
+pub mod shopping;
 pub mod time;
 pub mod veil;
 pub mod vision;

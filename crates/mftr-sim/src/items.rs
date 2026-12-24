@@ -1253,16 +1253,26 @@ pub fn price(id: u8, inventory: &[u8; INVENTORY]) -> Option<(f32, Vec<usize>)> {
 /// one of each legendary; the quest's items on maps with wards, a lantern once the quest is
 /// done; the Astrolabe only from the quest.
 pub fn may_buy(id: u8, after: &[u8; INVENTORY], shopper: Shopper) -> bool {
-    let Some(it) = item(id) else { return false };
+    refusal(id, after, shopper).is_none()
+}
+
+/// Why `may_buy` says no, in the shop's words (`None`: it says yes).
+pub fn refusal(id: u8, after: &[u8; INVENTORY], shopper: Shopper) -> Option<&'static str> {
+    let Some(it) = item(id) else { return Some("Not for sale") };
     let held = |pred: &dyn Fn(&Item) -> bool| after.iter().filter_map(|i| item(*i)).any(pred);
     match it.tier {
-        Tier::Starter | Tier::Boots | Tier::Support | Tier::Jungle if held(&|o| o.tier == it.tier) => false,
-        Tier::Legendary if held(&|o| o.id == id) => false,
-        Tier::Jungle if !shopper.claim => false,
-        Tier::Support if !shopper.wards => false,
-        _ if id == PILGRIMS_ASTROLABE => false,
-        _ if it.recipe.contains(&PILGRIMS_ASTROLABE) => shopper.quest >= quest::DONE,
-        _ => true,
+        Tier::Starter if held(&|o| o.tier == it.tier) => Some("Only one starter at a time"),
+        Tier::Boots if held(&|o| o.tier == it.tier) => Some("Only one pair of boots"),
+        Tier::Support if held(&|o| o.tier == it.tier) => Some("Only one support item"),
+        Tier::Jungle if held(&|o| o.tier == it.tier) => Some("Only one hatchling"),
+        Tier::Legendary if held(&|o| o.id == id) => Some("You already have one"),
+        Tier::Jungle if !shopper.claim => Some("Needs Claim as your F spell"),
+        Tier::Support if !shopper.wards => Some("No wards on this map"),
+        _ if id == PILGRIMS_ASTROLABE => Some("Earned by the Pilgrim's quest"),
+        _ if it.recipe.contains(&PILGRIMS_ASTROLABE) && shopper.quest < quest::DONE => {
+            Some("Finish the Pilgrim's quest first")
+        }
+        _ => None,
     }
 }
 

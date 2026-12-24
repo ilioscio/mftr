@@ -112,12 +112,12 @@ func _us(own: Dictionary, pos: Vector3) -> void:
 		sfx.play_flat("ability.ult")
 	_shield(was, own, pos, true)
 	_recall(-1, float(was.get("recall", 0.0)) > 0.0, float(own.get("recall", 0.0)) > 0.0, pos, true, moved > 12.0)
-	# Trades show as gold and items changing together.
+	# Trades show as gold and items changing together (a coin or two is only income).
 	if own.get("items", []) != was.get("items", []):
 		var spent: float = float(was.gold) - float(own.gold)
-		if spent >= 1.0:
+		if spent >= 10.0:
 			sfx.play_flat("shop.buy")
-		elif spent <= -1.0:
+		elif spent <= -10.0:
 			sfx.play_flat("shop.sell")
 
 
@@ -341,3 +341,10 @@ func _on_node(n: Node) -> void:
 				sfx.play_flat(s))
 	elif n is TabContainer:
 		n.tab_clicked.connect(func(_i): sfx.play_flat("ui.click"))
+	elif n is Control and n.get_script() != null:
+		# Our own controls say it with signals: `picked` like a button, `refused` when they can't.
+		if n.has_signal("picked"):
+			n.mouse_entered.connect(func(): sfx.play_flat("ui.hover"))
+			n.connect("picked", func(): sfx.play_flat("ui.click"))
+		if n.has_signal("refused"):
+			n.connect("refused", func(): sfx.play_flat("ui.deny"))

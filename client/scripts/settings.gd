@@ -104,6 +104,7 @@ const BINDINGS := [
 	["recall", "Recall (8 s home)", "B"],
 	["trinket", "Trinket: ward at the cursor / sweep", "T"],
 	["toggle_shop", "Open / close the shop", "G"],
+	["quick_buy", "Quick-buy the next part of your build", "H"],
 	["camera_lock", "Lock / unlock the camera", "Y"],
 	["camera_center", "Center the camera (hold)", "Space"],
 	["pan_up", "Scroll the camera up", "Up"],

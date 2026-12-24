@@ -141,7 +141,7 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 - **Turrets** warn once (`turret.warn`) when their first shot is aimed at you, before it arrives.
 - **Units** we stop seeing die aloud only if they were last seen at no health.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
-  event, or `""` for none.
+  event, or `""` for none. A control of ours does it with the signals `picked` and `refused`.
 
 ## 7. The mix
 
