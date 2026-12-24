@@ -13,7 +13,7 @@
 //! The server keeps what the client *reconstructs* (coasted positions included), never the
 //! truth, as the next baseline, so coasting errors never accumulate beyond the tolerance.
 
-use crate::msg::RemoteUnit;
+use crate::msg::{KitView, RemoteUnit};
 use mftr_sim::{QPoint, TICK_DT, UnitId};
 
 /// Coasted positions this close to the truth (in game units) are good enough: not sent. Two
@@ -27,7 +27,8 @@ pub const POS: u8 = 2;
 pub const MOTION: u8 = 4; // heading target, speed and facing
 pub const VITALS: u8 = 8; // health, max health, shield, level, plates
 pub const FLAGS: u8 = 16; // casting, attacking, stunned, rooted, dashing, protected, slowed, recovering, recalling, encased, wounded, burning, veiled, attack variant
-pub const ALL: u8 = STATIC | POS | MOTION | VITALS | FLAGS;
+pub const KIT: u8 = 32; // what its kit shows (`KitView`): new units send it only if there's something
+pub const ALL: u8 = STATIC | POS | MOTION | VITALS | FLAGS | KIT;
 
 /// One unit in a delta snapshot: `mask` says which groups of `unit` are meaningful.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,7 +79,8 @@ fn flags(u: &RemoteUnit) -> ([bool; 13], u8) {
 /// record the client will reconstruct from it. `None` = nothing to send (the unit coasts).
 pub fn diff(base: Option<&RemoteUnit>, current: &RemoteUnit, ticks: u32) -> (Option<UnitUpdate>, RemoteUnit) {
     let Some(b) = base else {
-        return (Some(UnitUpdate { mask: ALL, unit: *current }), *current);
+        let mask = if current.kit == KitView::default() { ALL & !KIT } else { ALL };
+        return (Some(UnitUpdate { mask, unit: *current }), *current);
     };
     let mut mask = 0;
     let coasted = coast(b, ticks);
@@ -99,19 +101,32 @@ pub fn diff(base: Option<&RemoteUnit>, current: &RemoteUnit, ticks: u32) -> (Opt
     if flags(b) != flags(current) {
         mask |= FLAGS;
     }
-    if (b.kind, b.team, b.collision_radius, b.gameplay_radius, b.champion, b.minion, b.monster, b.ward, b.augments)
-        != (
-            current.kind,
-            current.team,
-            current.collision_radius,
-            current.gameplay_radius,
-            current.champion,
-            current.minion,
-            current.monster,
-            current.ward,
-            current.augments,
-        )
-    {
+    if b.kit != current.kit {
+        mask |= KIT;
+    }
+    if (
+        b.kind,
+        b.team,
+        b.collision_radius,
+        b.gameplay_radius,
+        b.champion,
+        b.minion,
+        b.monster,
+        b.ward,
+        b.augments,
+        b.summon,
+    ) != (
+        current.kind,
+        current.team,
+        current.collision_radius,
+        current.gameplay_radius,
+        current.champion,
+        current.minion,
+        current.monster,
+        current.ward,
+        current.augments,
+        current.summon,
+    ) {
         mask |= STATIC;
     }
     ((mask != 0).then_some(UnitUpdate { mask, unit: record }), record)
@@ -128,7 +143,18 @@ pub fn apply(base: Option<&RemoteUnit>, update: Option<&UnitUpdate>, ticks: u32)
     let Some(u) = update else { return Some(r) };
     let n = &u.unit;
     if u.mask & STATIC != 0 {
-        (r.kind, r.team, r.collision_radius, r.gameplay_radius, r.champion, r.minion, r.monster, r.ward, r.augments) = (
+        (
+            r.kind,
+            r.team,
+            r.collision_radius,
+            r.gameplay_radius,
+            r.champion,
+            r.minion,
+            r.monster,
+            r.ward,
+            r.augments,
+            r.summon,
+        ) = (
             n.kind,
             n.team,
             n.collision_radius,
@@ -138,6 +164,7 @@ pub fn apply(base: Option<&RemoteUnit>, update: Option<&UnitUpdate>, ticks: u32)
             n.monster,
             n.ward,
             n.augments,
+            n.summon,
         );
     }
     if u.mask & POS != 0 {
@@ -205,6 +232,8 @@ mod tests {
 
     fn unit(x: f32, target: Option<(f32, f32)>) -> RemoteUnit {
         RemoteUnit {
+            kit: Default::default(),
+            summon: None,
             id: UnitId(7),
             kind: UnitKind::Minion,
             team: Team::Red,

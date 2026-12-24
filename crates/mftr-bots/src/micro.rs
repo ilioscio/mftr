@@ -138,7 +138,7 @@ pub fn burst_on(me: &Unit, t: &Unit, c: &Ctx) -> f32 {
         if !me.can_cast(c.now, slot) {
             continue;
         }
-        let Some(a) = me.ability(slot) else { continue };
+        let Some(a) = me.ability_now(slot, c.now) else { continue };
         if !use_of(&a).damage {
             continue;
         }
@@ -318,7 +318,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = use_of(&ab);
         if !u.damage || matches!(ab.effect, Effect::Claim(_)) {
             continue;
@@ -564,7 +564,7 @@ pub fn close_in(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        if let Some(Effect::Area(ar)) = me.ability(slot).map(|ab| ab.effect)
+        if let Some(Effect::Area(ar)) = me.ability_now(slot, now).map(|ab| ab.effect)
             && ar.range == 0.0
             && d > ar.radius + t.gameplay_radius * 0.5
             && d < ar.radius + 260.0
@@ -583,7 +583,7 @@ pub fn close_in(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let range = match me.ability(slot).map(|ab| ab.effect) {
+        let range = match me.ability_now(slot, now).map(|ab| ab.effect) {
             Some(Effect::Dash(x)) => x.range,
             Some(Effect::Blink(x)) => x.range,
             _ => continue,
@@ -608,7 +608,7 @@ pub fn support(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let (range, heals, shields) = match ab.effect {
             Effect::Support(s) => (s.range, s.heal > 0.0 || s.heal_missing > 0.0, s.shield > 0.0),
             Effect::Shield(_) => (0.0, false, true),
@@ -764,7 +764,7 @@ pub fn veil(c: &Ctx) -> Option<CommandKind> {
         return None;
     }
     for slot in 0..4u8 {
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, c.now) else { continue };
         let Effect::Dash(d) = ab.effect else { continue };
         if !d.veil.some() || !st.can_cast(c.now, slot) {
             continue;
@@ -792,7 +792,7 @@ pub fn escape(a: &mut Agent, c: &Ctx, safe: Vec2) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = use_of(&ab);
         if !(u.hard_cc || u.slow) || u.onto_enemy {
             continue;
@@ -814,7 +814,7 @@ pub fn escape(a: &mut Agent, c: &Ctx, safe: Vec2) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let range = match ab.effect {
             Effect::Dash(d) => d.range,
             Effect::Blink(b) if slot != 4 || desperate => b.range,

@@ -138,7 +138,7 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
     // Wind-ups: a beam's aim is shown; a line's direction shows in the caster's stance.
     for u in world.units().iter().filter(|u| u.team != me.team && u.state.alive()) {
         let Some(cast) = u.state.cast else { continue };
-        let Some(ability) = u.ability(cast.slot) else { continue };
+        let Some(ability) = u.ability_at(cast.slot, cast.variant) else { continue };
         let (half, range, speed, hard) = match ability.effect {
             Effect::Beam(b) => (b.radius, b.range, f32::INFINITY, b.cc.is_hard()),
             Effect::Line(l) => (l.radius, l.range, l.speed, l.cc.is_hard()),

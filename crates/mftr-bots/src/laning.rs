@@ -221,7 +221,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = kit::use_of(&ab);
         if !u.damage || u.onto_enemy || u.moves {
             continue;
@@ -429,7 +429,7 @@ pub fn wave_spell(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         if !me.can_cast(c.now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, c.now) else { continue };
         let Effect::Area(ar) = ab.effect else { continue };
         if !use_of(&ab).damage || a.rng_f32() > 0.5 {
             continue;

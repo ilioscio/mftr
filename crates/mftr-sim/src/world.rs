@@ -18,8 +18,8 @@
 //! announced (id 0) so the client can draw them at once.
 
 use crate::ability::{
-    Ability, Beam, Cc, DamageKind, Effect, LUNGE_PICK, LineSkillshot, Pulses, SLOTS, SUPPORT_PICK, TURRET_SHOT, Timing,
-    Transforms,
+    Ability, Beam, Cc, DamageKind, Effect, LUNGE_PICK, LineSkillshot, Pulses, Rider, SLOTS, SUPPORT_PICK, TURRET_SHOT,
+    Timing, Transforms, variant,
 };
 use crate::augments;
 use crate::champion::{AttackSpec, ChampionId, Stats};
@@ -27,6 +27,7 @@ use crate::collision::{Obstacle, choose_detour, constrained_move};
 use crate::gear::{self, Hitter};
 use crate::hash::{StateHasher, StateSink};
 use crate::items::{self, Active, INVENTORY, Passive};
+use crate::kit::{Kit, Summon, SummonKind};
 use crate::lane::{self, MatchState, Seen};
 use crate::map::{Map, MapId};
 use crate::math::{QPoint, Vec2};
@@ -74,6 +75,8 @@ pub enum UnitKind {
     Monster,
     /// A ward (01 §8): vision for its team.
     Ward,
+    /// A unit a champion's kit made (`kit::Summon`): an effigy, a puppet, a soul.
+    Summon,
 }
 
 impl UnitKind {
@@ -97,6 +100,7 @@ impl UnitKind {
             6 => UnitKind::Relic,
             7 => UnitKind::Monster,
             8 => UnitKind::Ward,
+            9 => UnitKind::Summon,
             _ => return None,
         })
     }
@@ -145,6 +149,8 @@ pub struct Cast {
     pub seq: u32,
     /// The caster keeps moving while it winds up (`Timing::mobile`).
     pub mobile: bool,
+    /// Which of the ability's effects this is (`ability::variant`).
+    pub variant: u8,
 }
 
 /// After an ability fires (10 §4.1): rooted until `until`; nothing ends it before `hard_until`.
@@ -181,6 +187,8 @@ pub struct DashMove {
     pub strike: Option<(UnitId, u8)>,
     /// The landing's follow-through (10 §4.2; 0 for forced movement such as pulls).
     pub recover: SimDuration,
+    /// The strike's `ability::variant`.
+    pub variant: u8,
 }
 
 /// A champion's progression (M2): survives death and respawn.
@@ -592,6 +600,8 @@ pub struct UnitState {
     /// The resource (01 §9): mana or energy spent (0 is a full pool), or rage built up
     /// (`champion::Resource`). Always 0 for a costless kit.
     pub resource: f32,
+    /// What the champion's kit is in the middle of (25): recasts, stealth, forms, rings.
+    pub kit: Kit,
 }
 
 /// A cast waiting to repeat (Echo): lines fly again from the caster's position then, areas land
@@ -603,6 +613,7 @@ pub struct EchoCast {
     pub point: Vec2,
     pub at: SimTime,
     pub seq: u32,
+    pub variant: u8,
 }
 
 impl UnitState {
@@ -639,6 +650,7 @@ impl UnitState {
             recall_until: SimTime(0),
             fx: crate::gear::Fx::NONE,
             resource: 0.0,
+            kit: Kit::NONE,
         }
     }
 
@@ -685,7 +697,13 @@ impl UnitState {
     /// Movement speed at `at`, after item speed buffs and any slow (then the soft caps and
     /// floor, 02 §9).
     pub fn speed_at(&self, at: SimTime) -> f32 {
-        let (mul, flat) = self.fx.speed(at);
+        let (mut mul, flat) = self.fx.speed(at);
+        if self.kit.stealthed(at) {
+            mul += self.kit.stealth_haste as f32 / 100.0;
+        }
+        if self.kit.formed(at) {
+            mul += self.kit.form.speed_pct as f32 / 100.0;
+        }
         let slowed = self.slow > 0 && self.slowed_until > at;
         if !slowed && mul == 1.0 && flat == 0.0 {
             return self.move_speed;
@@ -721,7 +739,7 @@ impl UnitState {
             && self.cast.is_none()
             && self.dash.is_none()
             && self.stunned_until <= at
-            && self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at)
+            && (self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at) || self.kit.stage_at(slot, at) > 0)
     }
 
     /// An attack windup cancelled by a new order resets the attack timer, with no damage (02 §7).
@@ -909,7 +927,7 @@ impl UnitState {
                 h.write_f32(c.point.y);
                 h.write_u64(c.fire_at.0);
                 h.write_u32(c.seq);
-                h.write_u8(c.mobile as u8);
+                h.write_u8(c.mobile as u8 | c.variant << 1);
             }
         }
         match self.attack {
@@ -937,7 +955,7 @@ impl UnitState {
                     Some((id, slot)) => {
                         h.write_u8(1);
                         h.write_u32(id.0);
-                        h.write_u8(slot);
+                        h.write_u8(slot | d.variant << 4);
                     }
                 }
             }
@@ -964,7 +982,7 @@ impl UnitState {
             None => h.write_u8(0),
             Some(e) => {
                 h.write_u8(1);
-                h.write_u8(e.slot);
+                h.write_u8(e.slot | e.variant << 4);
                 h.write_f32(e.dir.x);
                 h.write_f32(e.dir.y);
                 h.write_f32(e.point.x);
@@ -1006,6 +1024,7 @@ impl UnitState {
         if self.resource != 0.0 {
             h.write_f32(self.resource);
         }
+        self.kit.hash_into(h);
     }
 }
 
@@ -1027,6 +1046,8 @@ pub enum Brain {
     Monster { camp: u8, home: QPoint },
     /// A ward: gone at `expires` (0: never).
     Ward { expires: SimTime },
+    /// A summon (`kit::summon_think`): fights near its owner or where it was sent.
+    Summon,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1066,8 +1087,13 @@ pub struct Unit {
     /// The level, items and augments `stats` and `attack` were computed for (champions:
     /// recomputed when any of them changes).
     pub stats_for: StatsKey,
-    /// In stasis (Encase, 18 §4): untargetable. Recomputed every tick from `state.fx`.
+    /// In stasis (Encase, 18 §4) or riding inside an ally (25): untargetable. Recomputed every
+    /// tick from `state`.
     pub encased: bool,
+    /// What a kit's unit is (`UnitKind::Summon`).
+    pub summon: Option<Summon>,
+    /// The form `stats` and `attack` were computed for.
+    formed: bool,
 }
 
 impl Unit {
@@ -1077,6 +1103,9 @@ impl Unit {
         let st = &self.state;
         if !st.can_cast(at, slot) {
             return false;
+        }
+        if st.kit.stage_at(slot, at) > 0 {
+            return true; // a recast is paid for
         }
         let Some(r) = self.champion.map(|c| c.def().resource) else { return true };
         let cost = r.cost(slot);
@@ -1110,6 +1139,8 @@ impl Unit {
             champion_damage_taken: 1.0,
             stats_for: (1, [0; INVENTORY], [0; augments::SLOTS], augments::Growth::NONE),
             encased: false,
+            summon: None,
+            formed: false,
         }
     }
 
@@ -1121,11 +1152,43 @@ impl Unit {
         {
             return Some(spell);
         }
+        if slot == 3
+            && let Some(from) = self.state.kit.stolen
+        {
+            return from.ability(3);
+        }
         match (self.champion, self.kind) {
             (Some(c), _) => c.ability(slot),
             (None, UnitKind::RigTurret) if slot == 0 => Some(TURRET_SHOT),
             _ => None,
         }
+    }
+
+    /// Which of `slot`'s effects a cast at `at` would be (`ability::variant`): the open recast
+    /// stage, on the beat or not, or the white-hot one when the furnace is full.
+    pub fn variant_at(&self, slot: u8, at: SimTime) -> u8 {
+        let kit = &self.state.kit;
+        let Some(a) = self.ability(slot) else { return variant::BASE };
+        let stage = kit.stage_at(slot, at);
+        if stage > 0 {
+            // `stage_from` is `gap` after the last cast.
+            let last = kit.stage_from[slot as usize].0.saturating_sub(a.recast.gap.0);
+            let since = at.0.saturating_sub(last);
+            let on_beat = a.recast.has_beat() && (a.recast.beat_from.0..=a.recast.beat_to.0).contains(&since);
+            return stage | if on_beat { variant::ON_BEAT } else { 0 };
+        }
+        let passive = self.champion.map_or(Passive::None, |c| c.def().passive);
+        if slot < 3 && a.empowered.is_some() && kit.white_hot(passive, at) { variant::EMPOWERED } else { variant::BASE }
+    }
+
+    /// The ability in `slot` as a cast at `at` would be: what aiming, bots and tooltips ask.
+    pub fn ability_now(&self, slot: u8, at: SimTime) -> Option<Ability> {
+        self.ability(slot).map(|a| a.at(self.variant_at(slot, at)))
+    }
+
+    /// The ability in `slot` as `variant` casts it.
+    pub fn ability_at(&self, slot: u8, variant: u8) -> Option<Ability> {
+        self.ability(slot).map(|a| a.at(variant))
     }
 
     pub fn attack_spec(&self) -> Option<AttackSpec> {
@@ -1138,10 +1201,14 @@ impl Unit {
     pub fn refresh_stats(&mut self) -> bool {
         let Some(c) = self.champion else { return false };
         let key = self.state.progress.stats_key();
-        if key == self.stats_for {
+        let formed = self.state.kit.form_until.0 != 0;
+        if key == self.stats_for && formed == self.formed {
             return false;
         }
-        let (stats, attack) = items::champion_stats(c.def(), &key);
+        let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
+        if formed {
+            shape(&self.state.kit.form, &mut stats, &mut attack);
+        }
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         if self.state.alive() {
             self.state.health =
@@ -1151,6 +1218,7 @@ impl Unit {
         self.attack = Some(attack);
         self.state.move_speed = stats.move_speed;
         self.stats_for = key;
+        self.formed = formed;
         true
     }
 
@@ -1159,7 +1227,12 @@ impl Unit {
     pub fn reset_stats(&mut self) {
         let Some(c) = self.champion else { return };
         let key = self.state.progress.stats_key();
-        let (stats, attack) = items::champion_stats(c.def(), &key);
+        let formed = self.state.kit.form_until.0 != 0;
+        let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
+        if formed {
+            shape(&self.state.kit.form, &mut stats, &mut attack);
+        }
+        self.formed = formed;
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         self.stats = stats;
         self.attack = Some(attack);
@@ -1173,7 +1246,18 @@ impl Unit {
             && self.state.alive()
             && !self.protected
             && !self.encased
+            && self.summon.is_none_or(|s| s.kind.solid())
     }
+}
+
+/// A form's changes to stats and the basic attack.
+fn shape(f: &crate::ability::FormSpec, stats: &mut Stats, attack: &mut AttackSpec) {
+    let up = |pct: u8| 1.0 + pct as f32 / 100.0;
+    stats.attack_damage *= up(f.attack_damage_pct);
+    stats.armor *= up(f.resist_pct);
+    stats.magic_resist *= up(f.resist_pct);
+    attack.attack_speed *= up(f.attack_speed_pct);
+    attack.range += f.reach;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1262,6 +1346,8 @@ pub struct Missile {
     pub slot: u8,
     /// The item whose active fired it (0: an ability).
     pub item: u8,
+    /// Which of the ability's effects it is (`ability::variant`).
+    pub variant: u8,
 }
 
 impl Missile {
@@ -1310,6 +1396,8 @@ pub struct Area {
     pub pulses: Pulses,
     /// Detonated and now lingering: `detonate_at` is the next strike, `power` a strike's.
     pub lingering: bool,
+    /// Which of the ability's effects it is (`ability::variant`).
+    pub variant: u8,
 }
 
 impl Area {
@@ -1338,6 +1426,7 @@ pub struct Channel {
     pub slot: u8,
     /// Strikes made so far.
     pub strikes: u8,
+    pub variant: u8,
 }
 
 impl Channel {
@@ -1413,6 +1502,8 @@ pub enum DamageOrigin {
     Augment(u8),
     /// An enemy fountain.
     Fountain,
+    /// The source champion's own passive.
+    Passive,
 }
 
 /// Things that happened during a step, for the network layer and the client display.
@@ -1426,6 +1517,13 @@ pub enum SimEvent {
         point: Vec2,
         fire_at: SimTime,
         seq: u32,
+        /// Which of the ability's effects (`ability::variant`), so it looks and sounds its part.
+        variant: u8,
+    },
+    /// A guard blocked an ability whole (25): it answers from `unit`.
+    Blocked {
+        unit: UnitId,
+        at: SimTime,
     },
     /// In a world in prediction mode the id is 0.
     MissileSpawned(Missile),
@@ -1627,6 +1725,8 @@ struct Target {
     /// Attack range (tells minion types apart for turret shots).
     range: f32,
     max_health: f32,
+    /// A summon's kind and owner.
+    summon: Option<(SummonKind, UnitId)>,
 }
 
 /// Something that fired during phase 2, created in phase 3.
@@ -1673,6 +1773,30 @@ enum Fired {
         kind: crate::wards::WardKind,
         pos: Vec2,
         expires: SimTime,
+    },
+    /// A summon's blow, dealt in its owner's name.
+    Nip {
+        owner: UnitId,
+        slot: u8,
+        target: UnitId,
+        power: f32,
+        at: SimTime,
+    },
+    /// Effigies of the owner to set up (server).
+    Effigy {
+        owner: UnitId,
+        slot: u8,
+        spec: crate::ability::Effigy,
+        seq: u32,
+        center: Vec2,
+        dir: Vec2,
+        at: SimTime,
+    },
+    /// The owner took an effigy's place: the effigy goes to where the owner was.
+    Traded {
+        owner: UnitId,
+        with: UnitId,
+        to: Vec2,
     },
     /// Claim's true damage on its target.
     Claim {
@@ -2140,7 +2264,8 @@ impl World {
 
     /// Whether `unit` is hidden in its own veil now.
     pub fn veiled(&self, unit: &Unit) -> bool {
-        crate::veil::veiled(&self.veils, unit, SimTime::end_of(self.tick))
+        let now = SimTime::end_of(self.tick);
+        unit.state.kit.stealthed(now) || crate::veil::veiled(&self.veils, unit, now)
     }
 
     pub fn set_hidden(&mut self, team: Team, mut ids: Vec<UnitId>) {
@@ -2168,7 +2293,10 @@ impl World {
             let expired = matches!(u.brain, Some(Brain::Ward { expires }) if expires.0 != 0 && expires <= s0);
             !expired
                 && (u.state.alive()
-                    || !matches!(u.brain, Some(Brain::Laner { .. } | Brain::Monster { .. } | Brain::Ward { .. })))
+                    || !matches!(
+                        u.brain,
+                        Some(Brain::Laner { .. } | Brain::Monster { .. } | Brain::Ward { .. } | Brain::Summon)
+                    ))
         });
         for u in self.units.iter_mut() {
             if u.state.respawn_at.is_some_and(|r| r <= s0) {
@@ -2191,7 +2319,7 @@ impl World {
                 augments::update_draft(&mut u.state.progress);
             }
             u.refresh_stats(); // level-ups, purchases and augments
-            u.encased = u.state.fx.encased(s0);
+            u.encased = u.state.fx.encased(s0) || u.state.kit.riding(s0);
             if u.state.progress.undo_len > 0 && !can_shop(u, &self.map, &self.rules) {
                 u.state.progress.undo_len = 0; // left the fountain: trades are final
             }
@@ -2275,6 +2403,9 @@ impl World {
                 _ => {}
             }
         }
+        if !prediction {
+            crate::kit::think(units, hidden, map);
+        }
         if !prediction && !map.layout.lanes.is_empty() {
             let seen: Vec<Seen> = units.iter().filter(|u| u.state.alive()).map(Seen::of).collect();
             let since = SimTime(s0.0.saturating_sub(lane::AGGRESSION_MEMORY.0));
@@ -2314,6 +2445,7 @@ impl World {
                 kind: u.kind,
                 range: u.attack.map_or(0.0, |a| a.range),
                 max_health: u.stats.max_health,
+                summon: u.summon.map(|s| (s.kind, s.owner)),
             })
             .collect();
         let start_pos: Vec<(UnitId, Vec2)> = units.iter().map(|u| (u.id, u.state.pos)).collect();
@@ -2356,6 +2488,7 @@ impl World {
                         && st.cast.is_none()
                         && st.dash.is_none()
                         && !st.hard_locked(t)
+                        && st.kit.stage_opens(b.slot, t).is_none()
                     {
                         unit.state.buffered = None;
                         let ctx =
@@ -2388,6 +2521,9 @@ impl World {
                     Some(st.rooted_until),
                     Some(st.slowed_until),
                     halt.map(|_| st.attack_ready_at),
+                    st.buffered.and_then(|b| st.kit.stage_opens(b.slot, t)),
+                    Some(st.kit.stealth_until),
+                    Some(st.kit.form_until),
                 ];
                 let mut next = waits.into_iter().flatten().filter(|w| *w > t && *w <= s1).min().unwrap_or(s1);
                 let span = next.0 - t.0;
@@ -2423,9 +2559,22 @@ impl World {
                 }
                 continue;
             }
+            if let Fired::Effigy { owner, slot, spec, seq, center, dir, at } = f {
+                if !prediction {
+                    crate::kit::raise_effigies(units, next_unit, map, rng, owner, slot, &spec, seq, center, dir, at);
+                }
+                continue;
+            }
+            if let Fired::Traded { owner, with, to } = f {
+                if !prediction {
+                    crate::kit::traded(units, owner, with, to);
+                }
+                continue;
+            }
             if matches!(
                 f,
                 Fired::Strike { .. }
+                    | Fired::Nip { .. }
                     | Fired::Support { .. }
                     | Fired::Claim { .. }
                     | Fired::ItemNova { .. }
@@ -2470,12 +2619,15 @@ impl World {
                     }
                 }
                 Fired::Melee { .. }
+                | Fired::Nip { .. }
                 | Fired::Strike { .. }
                 | Fired::Support { .. }
                 | Fired::Claim { .. }
                 | Fired::ItemNova { .. }
                 | Fired::ItemSupport { .. }
-                | Fired::Ward { .. } => {}
+                | Fired::Ward { .. }
+                | Fired::Effigy { .. }
+                | Fired::Traded { .. } => {}
             }
         }
         if !prediction {
@@ -2494,6 +2646,9 @@ impl World {
             ));
             bulwark(units, &held, events);
             gear::after_damage(units, events, first_event);
+            crate::kit::after_damage(units, events, first_event);
+            crate::kit::unmask(units);
+            crate::kit::settle(units, areas, next_missile, events, first_event, s1);
             let had_winner = game.winner.is_some();
             crate::jungle::aggro(units, &events[first_event..], map);
             note_outcomes(units, game, &events[first_event..], s1);
@@ -2568,6 +2723,9 @@ impl World {
         }
         gear::tick(units, prediction, s0, s1, events);
         crate::veil::update(veils, &events[first_event..], s1);
+        for u in units.iter_mut() {
+            u.state.kit.expire(s1);
+        }
         for u in units.iter_mut().filter(|u| u.state.alive()) {
             let max = u.stats.max_health;
             if u.state.health < max && u.stats.health_regen > 0.0 {
@@ -2633,6 +2791,10 @@ impl World {
                     h.write_u8(7);
                     h.write_u64(expires.0);
                 }
+                Some(Brain::Summon) => h.write_u8(8),
+            }
+            if let Some(s) = u.summon {
+                s.hash_into(&mut h);
             }
             // Plateless turrets (every one before plating existed) hash as before.
             if u.plates > 0 {
@@ -2782,22 +2944,26 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
 /// Multishot, Echo, Broadside, where the ability accepts them). An echo fires once more at
 /// reduced power. Returns whether the cast should echo.
 fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fired>) -> bool {
-    let Some(ability) = unit.ability(c.slot) else { return false };
+    let Some(ability) = unit.ability_at(c.slot, c.variant) else { return false };
     let (id, team, stats) = (unit.id, unit.team, unit.stats);
     let bonus = ability.bonus_damage_at(unit.state.progress.ranks.get(c.slot as usize).copied().unwrap_or(1));
     let d = augments::delivery(&unit.state.progress.augments);
     let tf = ability.transforms;
     let wide = d.wide && tf.accepts(Transforms::WIDE.0);
     let fundamentals = c.slot < 3 && augments::mods(&unit.state.progress.augments).fundamentals;
-    let scale =
-        if echo { augments::ECHO_POWER } else { 1.0 } * if fundamentals { augments::FUNDAMENTALS_AMP } else { 1.0 };
+    let scale = if echo { augments::ECHO_POWER } else { 1.0 }
+        * if fundamentals { augments::FUNDAMENTALS_AMP } else { 1.0 }
+        * crate::kit::beat_amp(&ability, c.variant);
+    // A form's bank goes out with the ability that releases it.
+    let bank = if !echo && ability.has(|r| *r == Rider::Bank) { unit.state.kit.bank } else { 0.0 };
+    let grown = if unit.formed { 1.0 + unit.state.kit.form.wide_pct as f32 / 100.0 } else { 1.0 };
     let first_shot = if echo { augments::ECHO_SHOT } else { 0 };
     match ability.effect {
         Effect::Line(mut spec) => {
             if wide {
                 spec.radius *= augments::WIDE_LINE;
             }
-            let power = (spec.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale;
+            let power = (spec.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale + bank;
             let base = Missile {
                 id: 0,
                 owner: id,
@@ -2811,6 +2977,7 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 shot: first_shot,
                 slot: c.slot,
                 item: 0,
+                variant: c.variant,
             };
             fired.push(Fired::Missile(base));
             if d.multishot && tf.accepts(Transforms::MULTISHOT) {
@@ -2823,7 +2990,7 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
             }
         }
         Effect::Area(a) => {
-            let radius = if wide { a.radius * augments::WIDE_AREA } else { a.radius };
+            let radius = if wide { a.radius * augments::WIDE_AREA } else { a.radius } * grown;
             fired.push(Fired::Area(Area {
                 id: 0,
                 owner: id,
@@ -2833,13 +3000,14 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 spawn_at: t,
                 detonate_at: t.plus(a.delay),
                 kind: a.damage.kind,
-                power: (a.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale,
+                power: (a.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale + bank,
                 cast_seq: c.seq,
                 cc: a.cc,
                 shot: first_shot,
                 slot: c.slot,
                 pulses: a.pulses,
                 lingering: false,
+                variant: c.variant,
             }));
         }
         Effect::Beam(b) => {
@@ -2860,6 +3028,7 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 cast_seq: c.seq,
                 slot: c.slot,
                 strikes: 0,
+                variant: c.variant,
             }));
             return false;
         }
@@ -2888,13 +3057,17 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
             point: c.point,
             at: t.plus(SimDuration::from_millis(augments::ECHO_DELAY_MS)),
             seq: c.seq,
+            variant: c.variant,
         };
         if deliver(unit, echo, t, false, fired) {
             unit.state.echo = Some(echo);
         }
         if unit.kind == UnitKind::Champion
-            && let Some(a) = unit.ability(c.slot)
+            && let Some(a) = unit.ability_at(c.slot, c.variant)
         {
+            if a.has(|r| *r == Rider::Bank) {
+                unit.state.kit.end_form();
+            }
             unit.state.start_recovery(a.timing(c.slot), t);
         }
     }
@@ -2910,6 +3083,8 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
         && w.fire_at == t
     {
         unit.state.attack = None;
+        let own = unit.champion.map_or(Passive::None, |c| c.def().passive);
+        unit.state.kit.show(own, t);
         if let Some(atk) = unit.attack_spec()
             && let Some(target) = roster.iter().find(|r| r.id == w.target)
         {
@@ -2921,6 +3096,17 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
                 target.range,
                 target.max_health,
             );
+            // A summon's blow is its owner's, for a share, with nothing on top.
+            if let Some(s) = unit.summon {
+                fired.push(Fired::Nip {
+                    owner: s.owner,
+                    slot: s.slot,
+                    target: w.target,
+                    power: power * s.share_pct as f32 / 100.0,
+                    at: t,
+                });
+                return;
+            }
             let passives = gear::of(unit);
             // Spellblade (the augment's or an item's): an armed attack adds a share of the base
             // attack damage, and disarms.
@@ -3004,11 +3190,12 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
                 fired.push(Fired::Strike { owner: id, slot, target, power, kind, cc: Cc::None, at: t, item });
             }
         } else if let Some((target, slot)) = d.strike
-            && let Some(a) = unit.ability(slot)
+            && let Some(a) = unit.ability_at(slot, d.variant)
             && let Effect::Lunge(l) = a.effect
         {
             let rank = unit.state.progress.ranks.get(slot as usize).copied().unwrap_or(1);
             let mut power = l.damage.raw(stats.attack_damage, stats.ability_power) + a.bonus_damage_at(rank);
+            power *= crate::kit::beat_amp(&a, d.variant);
             if slot < 3 && augments::mods(&unit.state.progress.augments).fundamentals {
                 power *= augments::FUNDAMENTALS_AMP;
             }
@@ -3151,7 +3338,9 @@ fn apply_command(
         CommandKind::Cast { slot, target } => {
             // Abilities buffer (10 §4.2): a cast ordered during a windup, a dash or a hard
             // lock waits for it to end instead of being dropped.
-            if st.alive() && (st.cast.is_some() || st.dash.is_some() || st.hard_locked(t)) {
+            // A recast pressed a moment early waits for its stage the same way.
+            let early = st.kit.stage_opens(slot, t).is_some();
+            if st.alive() && (st.cast.is_some() || st.dash.is_some() || st.hard_locked(t) || early) {
                 st.buffered = Some(BufferedCast { slot, target, seq: c.seq });
             } else {
                 try_cast(unit, slot, target.to_vec2(), t, c.seq, map, ctx, events);
@@ -3485,7 +3674,8 @@ fn use_item(
             let to = st.pos + dir * dist;
             let end_at = SimTime(t.0 + ((dist / PLUNGE_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
             let strike = Some((victim.id, ITEM_STRIKE + slot));
-            st.dash = Some(DashMove { dir, to, speed: PLUNGE_SPEED, end_at, strike, recover: SimDuration(0) });
+            let recover = SimDuration(0);
+            st.dash = Some(DashMove { dir, to, speed: PLUNGE_SPEED, end_at, strike, recover, variant: 0 });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: uid, from: st.pos, to, at: t, end_at });
@@ -3528,6 +3718,7 @@ fn use_item(
                     shot: i,
                     slot: 0,
                     item: id,
+                    variant: 0,
                 }));
             }
             let radius = unit.collision_radius;
@@ -3536,7 +3727,15 @@ fn use_item(
             let to = blink_landing(map, here, dir, dash, radius);
             let dist = (to - here).length();
             let end_at = SimTime(t.0 + ((dist / SURGE_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash = Some(DashMove { dir, to, speed: SURGE_SPEED, end_at, strike: None, recover: SimDuration(0) });
+            st.dash = Some(DashMove {
+                dir,
+                to,
+                speed: SURGE_SPEED,
+                end_at,
+                strike: None,
+                recover: SimDuration(0),
+                variant: 0,
+            });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: uid, from: here, to, at: t, end_at });
@@ -3590,7 +3789,10 @@ fn try_cast(
     ctx: CastContext,
     events: &mut Vec<SimEvent>,
 ) {
-    let Some(ability) = unit.ability(slot) else { return };
+    let variant = unit.variant_at(slot, t);
+    let Some(ability) = unit.ability_at(slot, variant) else { return };
+    let stage = unit.state.kit.stage_at(slot, t);
+    let own = unit.champion.map_or(Passive::None, |c| c.def().passive);
     let mods = augments::mods(&unit.state.progress.augments);
     let passives = gear::of(unit);
     let grown = match passives.find(|p| matches!(p, Passive::Hatchling(_))) {
@@ -3610,13 +3812,15 @@ fn try_cast(
     if !st.can_cast(t, slot) {
         return;
     }
-    let cost = resource.cost(slot);
+    let cost = if stage > 0 { 0.0 } else { resource.cost(slot) }; // a recast is paid for
     if cost > 0.0 && resource.available(st.resource, st.health, st.progress.level) < cost {
         return;
     }
     let to = target - st.pos;
     let dir = to.normalize_or_zero();
     let len = to.length();
+    // When the cast's effect happens: recast windows and beats count from then.
+    let mut done_at = t;
     match ability.effect {
         Effect::Line(spec) => {
             if dir == Vec2::ZERO {
@@ -3625,8 +3829,9 @@ fn try_cast(
             st.cancel_attack(t);
             st.face(dir);
             let fire_at = windup_end(t, spec.windup);
-            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
         }
         Effect::Beam(b) => {
             if dir == Vec2::ZERO {
@@ -3635,16 +3840,18 @@ fn try_cast(
             st.cancel_attack(t);
             st.face(dir);
             let fire_at = windup_end(t, b.windup);
-            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
         }
         Effect::Area(a) => {
             st.cancel_attack(t);
             let point = if len > a.range { st.pos + dir * a.range } else { target };
             st.face(dir);
             let fire_at = windup_end(t, a.windup);
-            st.cast = Some(Cast { slot, dir, point, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point, fire_at, seq, variant });
         }
         Effect::Dash(d) => {
             if dir == Vec2::ZERO || st.rooted_until > t {
@@ -3654,7 +3861,16 @@ fn try_cast(
             let dist = len.min(d.range);
             let to = st.pos + dir * dist;
             let end_at = SimTime(t.0 + ((dist / d.speed * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash = Some(DashMove { dir, to, speed: d.speed, end_at, strike: None, recover: timing.follow_through });
+            done_at = end_at;
+            st.dash = Some(DashMove {
+                dir,
+                to,
+                speed: d.speed,
+                end_at,
+                strike: None,
+                recover: timing.follow_through,
+                variant,
+            });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: id, from: st.pos, to, at: t, end_at });
@@ -3679,7 +3895,7 @@ fn try_cast(
                 .iter()
                 .filter(|r| {
                     r.team != team
-                        && matches!(r.kind, UnitKind::Champion | UnitKind::Minion)
+                        && matches!(r.kind, UnitKind::Champion | UnitKind::Minion | UnitKind::Summon)
                         && !ctx.hidden.contains(&r.id)
                         && (r.pos - st.pos).length() <= l.range + r.radius
                         && (r.pos - target).length() <= LUNGE_PICK + r.radius
@@ -3694,6 +3910,7 @@ fn try_cast(
             let dist = (to_victim.length() - victim.radius - gameplay_radius * 0.5).max(0.0);
             let to = st.pos + dir * dist;
             let end_at = SimTime(t.0 + ((dist / l.speed * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
+            done_at = end_at;
             st.dash = Some(DashMove {
                 dir,
                 to,
@@ -3701,6 +3918,7 @@ fn try_cast(
                 end_at,
                 strike: Some((victim.id, slot)),
                 recover: timing.follow_through,
+                variant,
             });
             st.face(dir);
             st.detour = None;
@@ -3766,6 +3984,55 @@ fn try_cast(
             st.shield_until = t.plus(s.duration);
             events.push(SimEvent::Shielded { unit: id, amount: s.amount, at: t, until: st.shield_until });
         }
+        Effect::Guard(g) => {
+            let k = &mut st.kit;
+            (k.guard_until, k.guard_slot, k.guard_variant) = (t.plus(g.duration), slot, variant);
+        }
+        Effect::Form(f) => {
+            let k = &mut st.kit;
+            (k.form, k.form_until, k.bank) = (f, t.plus(f.duration), 0.0);
+            if f.flying {
+                k.flying_until = k.form_until;
+            }
+        }
+        Effect::Effigy(e) => {
+            let mut center = st.pos;
+            let dir = if dir == Vec2::ZERO { st.facing } else { dir };
+            if e.scatter > 0.0 {
+                // A ring of them, the caster somewhere in it: only its own client knows where.
+                st.cancel_attack(t);
+                let from = st.pos;
+                center = crate::kit::ring_center(map, from, target, e.range, radius);
+                let n = e.count + 1;
+                st.pos = crate::kit::ring_place(map, center, dir, e.scatter, n, crate::kit::own_place(seq, n), radius);
+                st.detour = None;
+                st.stuck = 0;
+                st.set_order(Order::Idle, map);
+                events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            }
+            ctx.fired.push(Fired::Effigy { owner: id, slot, spec: e, seq, center, dir, at: t });
+        }
+        Effect::Trade(tr) => {
+            // One's own effigy nearest the cursor.
+            let pick = ctx
+                .roster
+                .iter()
+                .filter(|r| r.summon == Some((SummonKind::Effigy, id)) && (r.pos - st.pos).length() <= tr.range)
+                .min_by(|a, b| {
+                    (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id))
+                });
+            let Some(e) = pick else { return };
+            st.cancel_attack(t);
+            let from = st.pos;
+            st.pos = e.pos;
+            st.detour = None;
+            st.stuck = 0;
+            st.set_order(Order::Idle, map);
+            st.kit.from_the_dark(own, t);
+            ctx.fired.push(Fired::Traded { owner: id, with: e.id, to: from });
+            events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+        }
+        Effect::Release => {}
         Effect::Claim(c) => {
             // The visible monster or enemy minion closest to the cursor, in range; none, no cast.
             let pick = ctx
@@ -3802,11 +4069,53 @@ fn try_cast(
             | Effect::Dash(_)
             | Effect::Lunge(_)
             | Effect::Claim(_)
+            | Effect::Guard(_)
+            | Effect::Form(_)
+            | Effect::Effigy(_)
+            | Effect::Trade(_)
+            | Effect::Release
     ) {
-        events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq });
+        events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq, variant });
     }
     // A new cast ends any follow-through still running (10 §4.1).
     st.recovery = None;
+    // Casting shows an unseen caster, unless it's trading places with its double.
+    if !matches!(ability.effect, Effect::Trade(_)) {
+        st.kit.show(own, t);
+    }
+    for r in ability.riders {
+        // Riders on casting belong to the cast itself, not to its recasts.
+        match r {
+            Rider::Stealth { duration, haste_pct } if stage == 0 => {
+                (st.kit.stealth_until, st.kit.stealth_haste) = (t.plus(duration), haste_pct);
+            }
+            Rider::Haste { pct, duration } if stage == 0 => {
+                st.fx.hasten(pct, t.plus(duration), 0, t);
+            }
+            _ => {}
+        }
+    }
+    // Follow-up casts: the next stage opens, or the last one closes the ability.
+    if slot < 4 && ability.recast.count() > 0 {
+        let next = stage + 1;
+        if next <= ability.recast.count() && variant::effect(variant) != variant::EMPOWERED {
+            st.kit.open_recast(slot, next, done_at.plus(ability.recast.gap), done_at.plus(ability.recast.window));
+        } else {
+            st.kit.close_recast(slot);
+        }
+    }
+    // The furnace: a white-hot cast empties it, any other Q, W or E stokes it.
+    if let Passive::Furnace { stacks, ms } = own
+        && slot < 3
+        && stage == 0
+    {
+        let hot = variant::effect(variant) == variant::EMPOWERED;
+        st.kit.heat = if hot { 0 } else { (st.kit.heat + 1).min(stacks) };
+        st.kit.heat_until = if hot { SimTime(0) } else { t.plus(SimDuration::from_millis(ms)) };
+    }
+    if stage > 0 {
+        return; // paid for, and the cooldown already runs
+    }
     let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
     let mut cooldown = ability.cooldown_at(rank);
     if slot < 4 && haste > 0.0 {
@@ -3838,7 +4147,7 @@ fn try_cast(
 
 /// Where a blink toward `dir` lands: the farthest walkable, in-bounds point on the line, so a
 /// blink can cross a thin wall but never ends inside one.
-fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Vec2 {
+pub(crate) fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Vec2 {
     let mut d = dist;
     loop {
         let p = from + dir * d;
@@ -3901,7 +4210,9 @@ fn resolve_effects(
             let amp = damage_amp(units, m.owner, target, true, rng);
             let by = Hitter::find(units, m.owner, at);
             let origin = if m.item != 0 { DamageOrigin::Item(m.item) } else { DamageOrigin::Ability(m.slot) };
-            if let Some(u) = units.iter_mut().find(|u| u.id == target) {
+            if let Some(u) = units.iter_mut().find(|u| u.id == target)
+                && !guarded(u, at, events)
+            {
                 if apply_cc(u, m.spec.cc, at, from, s1, events) {
                     held.push((m.owner, at));
                 }
@@ -3934,6 +4245,9 @@ fn resolve_effects(
                 let amp = damage_amp(units, a.owner, id, true, rng);
                 let by = Hitter::find(units, a.owner, a.detonate_at);
                 let Some(u) = units.iter_mut().find(|u| u.id == id) else { continue };
+                if guarded(u, a.detonate_at, events) {
+                    continue;
+                }
                 if apply_cc(u, a.cc, a.detonate_at, a.center, s1, events) {
                     held.push((a.owner, a.detonate_at));
                 }
@@ -3973,7 +4287,9 @@ fn resolve_effects(
             if let Some((target, _)) = c.first_on_beam(candidates) {
                 let amp = damage_amp(units, c.owner, target, true, rng);
                 let by = Hitter::find(units, c.owner, at);
-                if let Some(u) = units.iter_mut().find(|u| u.id == target) {
+                if let Some(u) = units.iter_mut().find(|u| u.id == target)
+                    && !guarded(u, at, events)
+                {
                     if apply_cc(u, c.spec.cc, at, c.origin, s1, events) {
                         held.push((c.owner, at));
                     }
@@ -4281,8 +4597,15 @@ fn apply_cc(u: &mut Unit, cc: Cc, at: SimTime, from: Vec2, s1: SimTime, events: 
             let to = from + dir * stop as f32;
             let dist = len - stop as f32;
             let end_at = SimTime(s1.0 + ((dist / PULL_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash =
-                Some(DashMove { dir: -dir, to, speed: PULL_SPEED, end_at, strike: None, recover: SimDuration(0) });
+            st.dash = Some(DashMove {
+                dir: -dir,
+                to,
+                speed: PULL_SPEED,
+                end_at,
+                strike: None,
+                recover: SimDuration(0),
+                variant: 0,
+            });
             st.detour = None;
             hard_stop(st, end_at);
             st.fx.airborne_until = st.fx.airborne_until.max(end_at);
@@ -4357,6 +4680,17 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
     amp
 }
 
+/// A guard (25) takes the ability that would touch `u` whole, and is spent; what it answers
+/// comes at the end of the tick (`kit::settle`).
+fn guarded(u: &mut Unit, at: SimTime, events: &mut Vec<SimEvent>) -> bool {
+    if !u.state.kit.guarding(at) || !u.targetable() {
+        return false;
+    }
+    u.state.kit.guard_until = SimTime(0);
+    events.push(SimEvent::Blocked { unit: u.id, at });
+    true
+}
+
 /// How fast a pull drags its target.
 pub const PULL_SPEED: f32 = 1800.0;
 
@@ -4372,6 +4706,7 @@ fn resolve_direct(
     let mut held = Vec::new();
     let at_of = |f: &Fired| match f {
         Fired::Strike { at, owner, .. }
+        | Fired::Nip { at, owner, .. }
         | Fired::Support { at, owner, .. }
         | Fired::Claim { at, owner, .. }
         | Fired::ItemNova { at, owner, .. }
@@ -4381,6 +4716,12 @@ fn resolve_direct(
     direct.sort_by_key(at_of);
     for f in direct.iter() {
         match *f {
+            Fired::Nip { owner, slot, target, power, at } => {
+                let by = Hitter::find(units, owner, at);
+                if let Some(u) = units.iter_mut().find(|u| u.id == target) {
+                    deal_damage(u, &by, DamageOrigin::Ability(slot), power, DamageKind::Physical, at, events);
+                }
+            }
             Fired::Strike { owner, slot, target, power, kind, cc, at, item } => {
                 let power = power * damage_amp(units, owner, target, true, rng);
                 let by = Hitter::find(units, owner, at);
@@ -4391,7 +4732,7 @@ fn resolve_direct(
                 };
                 if let (Some((p, r)), Some(u)) = (from, units.iter_mut().find(|u| u.id == target)) {
                     // Still within reach on arrival (it may have dashed or blinked away).
-                    if (u.state.pos - p).length() <= r + u.gameplay_radius + STRIKE_SLACK {
+                    if (u.state.pos - p).length() <= r + u.gameplay_radius + STRIKE_SLACK && !guarded(u, at, events) {
                         if apply_cc(u, cc, at, p, s1, events) {
                             held.push((owner, at));
                         }
@@ -4623,6 +4964,9 @@ fn damage_with(
         }
         return 1.0;
     }
+    if let Some(s) = u.summon {
+        amount *= s.frail_pct as f32 / 100.0;
+    }
     let rally = if u.kind == UnitKind::Champion {
         match gear::of(u).find(|p| matches!(p, Passive::Rally { .. })) {
             Some((Passive::Rally { shield, bonus_hp, threshold, duration_ms, cooldown_ms }, _)) => {
@@ -4667,7 +5011,8 @@ fn damage_with(
         let respawn_at = match u.kind {
             UnitKind::Champion => at.plus(respawn_time(st.progress.level)),
             UnitKind::Gatehouse => at.plus(lane::GATEHOUSE_RESPAWN),
-            UnitKind::Turret | UnitKind::Base => SimTime(u64::MAX), // destroyed for good
+            // Destroyed, or gone, for good.
+            UnitKind::Turret | UnitKind::Base | UnitKind::Summon => SimTime(u64::MAX),
             _ => at.plus(MINION_RESPAWN),
         };
         *st =

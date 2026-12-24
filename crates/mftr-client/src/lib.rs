@@ -151,6 +151,9 @@ pub struct RemoteRender {
     pub burning: bool,
     /// Hidden in its veil from the enemy (an ally we still see).
     pub veiled: bool,
+    /// What its kit shows (25), and what a summoned unit is and whose.
+    pub kit: mftr_net::msg::KitView,
+    pub summon: Option<(mftr_sim::kit::SummonKind, UnitId)>,
     /// A structure that can't be hurt yet.
     pub protected: bool,
     /// A champion channeling a recall.
@@ -1786,6 +1789,8 @@ impl ClientSession {
                     wounded: l.wounded,
                     burning: l.burning,
                     veiled: l.veiled,
+                    kit: l.kit,
+                    summon: l.summon,
                     protected: l.protected,
                     recalling: l.recalling,
                     plates: l.plates,

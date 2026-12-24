@@ -168,6 +168,42 @@ pub fn passive(p: &Passive) -> Option<(&'static str, String)> {
                 secs(ms)
             ),
         ),
+        Passive::FromTheDark { base, bonus_ad, ms } => (
+            "From the Dark",
+            format!(
+                "Your first hit on a champion within {} of leaving stealth deals {base} (+{} bonus AD) more physical damage.",
+                secs(ms),
+                pct(bonus_ad)
+            ),
+        ),
+        Passive::Resonance { base, bonus_ad, stacks, ms } => (
+            "Resonance",
+            format!(
+                "Ability hits leave a ring on champions (up to {stacks}, for {}). Your next basic attack spends them for {base} (+{} bonus AD) physical damage each.",
+                secs(ms),
+                pct(bonus_ad)
+            ),
+        ),
+        Passive::Remains { most, ms, .. } => (
+            "Remains",
+            format!(
+                "Enemies that fall near you leave bones for {} (up to {most}). Enemy champions crush them by walking over them.",
+                secs(ms)
+            ),
+        ),
+        Passive::Motes { every_ms, heal, ability_power, .. } => (
+            "Motes",
+            format!(
+                "Every {} a mote of light appears near you. An ally who walks over it is healed for {heal}, and you gain {ability_power} ability power.",
+                secs(every_ms)
+            ),
+        ),
+        Passive::Furnace { stacks, .. } => (
+            "Furnace",
+            format!(
+                "Each Q, W and E stokes your furnace. After {stacks}, the next one is white-hot and does something else entirely."
+            ),
+        ),
         Passive::Warmth { max_hp, after_ms } => (
             "Warmth",
             format!(

@@ -139,6 +139,41 @@ pub enum Hatchling {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Passive {
     None,
+    /// Champions' own (25). The first ability or attack that hurts a champion within `ms` of
+    /// coming out of stealth, or of trading places with an effigy, hits harder.
+    FromTheDark {
+        base: f32,
+        bonus_ad: f32,
+        ms: u64,
+    },
+    /// Abilities leave enemy champions ringing (up to `stacks`); a basic attack on one spends
+    /// the rings, each for `base + bonus_ad × bonus AD` physical damage.
+    Resonance {
+        base: f32,
+        bonus_ad: f32,
+        stacks: u8,
+        ms: u64,
+    },
+    /// Enemies that die within `radius` leave their bones, up to `most` at a time.
+    Remains {
+        radius: f32,
+        most: u8,
+        ms: u64,
+    },
+    /// Motes of light drift down near the holder every so often: whoever of its team touches
+    /// one is healed and hastened, and the holder keeps `ability_power` for each.
+    Motes {
+        every_ms: u64,
+        heal: f32,
+        ability_power: f32,
+        most: u16,
+    },
+    /// Every Q, W and E stokes the furnace; at `stacks` the next one is white-hot
+    /// (`Ability::empowered`).
+    Furnace {
+        stacks: u8,
+        ms: u64,
+    },
     /// Basic attacks deal extra magic damage: `base + ap_ratio × AP`.
     OnHitMagic {
         base: f32,
@@ -271,7 +306,7 @@ pub enum Passive {
 }
 
 /// Kinds of unique passives (one of each counts).
-pub const PASSIVE_KINDS: usize = 26;
+pub const PASSIVE_KINDS: usize = 31;
 
 impl Passive {
     /// Its kind (an index below `PASSIVE_KINDS`), `None` for no passive.
@@ -304,6 +339,11 @@ impl Passive {
             Passive::Tally { .. } => 23,
             Passive::Quest => 24,
             Passive::Hatchling(_) => 25,
+            Passive::FromTheDark { .. } => 26,
+            Passive::Resonance { .. } => 27,
+            Passive::Remains { .. } => 28,
+            Passive::Motes { .. } => 29,
+            Passive::Furnace { .. } => 30,
         })
     }
 
@@ -333,6 +373,10 @@ impl Passive {
             Passive::Bulwark { shield, .. } => shield,
             Passive::Tally { ap, .. } => ap,
             Passive::Quest | Passive::Hatchling(_) | Passive::None => 0.0,
+            Passive::FromTheDark { base, .. } | Passive::Resonance { base, .. } => base,
+            Passive::Remains { radius, .. } => radius,
+            Passive::Motes { heal, .. } => heal,
+            Passive::Furnace { stacks, .. } => stacks as f32,
         }
     }
 }

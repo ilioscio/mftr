@@ -11,7 +11,7 @@
 //!   breaks the sim or the screen. They are not balance: the balance budget (CR7) prices
 //!   everything inside them.
 
-use crate::ability::{Ability, Cc, Damage, Effect, ReactionClass, Transforms};
+use crate::ability::{Ability, Cc, Damage, Effect, ReactionClass, Rider, Transforms};
 use crate::champion::{AttackSpec, ChampionDef, Stats};
 use crate::time::{SUBTICKS_PER_SECOND, SimDuration};
 
@@ -106,7 +106,50 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
     if a.transforms.0 & !allowed.0 != 0 {
         c.fail("transforms: this effect doesn't take them (D44)");
     }
-    match a.effect {
+    for r in a.riders {
+        match r {
+            Rider::None | Rider::Bank => {}
+            Rider::Stealth { duration, haste_pct } => {
+                c.time("stealth", duration, 500.0, 3000.0);
+                c.range("stealth haste %", haste_pct as f32, 0.0, 50.0);
+            }
+            Rider::Haste { pct, duration } => {
+                c.range("haste %", pct as f32, 5.0, 60.0);
+                c.time("haste", duration, 250.0, 4000.0);
+            }
+            Rider::Mirror { share_pct } => c.range("mirror %", share_pct as f32, 10.0, 100.0),
+            Rider::Refund { slot, duration } => {
+                c.range("refund slot", slot as f32, 0.0, 2.0);
+                c.time("refund", duration, 250.0, 4000.0);
+            }
+        }
+    }
+    let r = &a.recast;
+    if r.count() > 0 {
+        c.time("recast.window", r.window, 1000.0, 12_000.0);
+        c.time("recast.gap", r.gap, 100.0, 2000.0);
+        if r.steps[0].is_none() {
+            c.fail("recast.steps: the first is missing");
+        }
+        if r.gap.0 >= r.window.0 {
+            c.fail("recast.gap: must be shorter than the window");
+        }
+        if r.has_beat() {
+            c.range("recast.beat amp", r.beat_amp, 1.0, 1.6);
+            if !(r.gap.0 <= r.beat_from.0 && r.beat_from.0 < r.beat_to.0 && r.beat_to.0 <= r.window.0) {
+                c.fail("recast.beat: must lie between the gap and the window's end");
+            }
+        }
+    }
+    // Each of its effects must respect the rules on its own.
+    for (_, effect) in a.effects() {
+        self::effect(c, a, effect, slot);
+    }
+}
+
+/// One effect of an ability: the base, a recast stage or the empowered one.
+fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
+    match effect {
         Effect::Line(s) => {
             c.time("windup", s.windup, 0.0, 1500.0);
             c.range("speed", s.speed, 400.0, 3000.0);
@@ -174,29 +217,69 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
             c.damage(&b.damage);
             c.cc(b.cc);
         }
+        Effect::Guard(g) => {
+            c.time("duration", g.duration, 300.0, 2500.0);
+            c.range("radius", g.radius, 100.0, 500.0);
+            c.damage(&g.damage);
+            c.cc(g.cc);
+        }
+        Effect::Form(f) => {
+            c.time("duration", f.duration, 3000.0, 20_000.0);
+            c.range("reach", f.reach, 0.0, 400.0);
+            c.range("attack_damage %", f.attack_damage_pct as f32, 0.0, 40.0);
+            c.range("attack_speed %", f.attack_speed_pct as f32, 0.0, 60.0);
+            c.range("resist %", f.resist_pct as f32, 0.0, 60.0);
+            c.range("speed %", f.speed_pct as f32, 0.0, 40.0);
+            c.range("wide %", f.wide_pct as f32, 0.0, 60.0);
+            c.range("bank %", f.bank_pct as f32, 0.0, 50.0);
+            if slot != 3 {
+                c.fail("a form is an ultimate's");
+            }
+        }
+        Effect::Effigy(e) => {
+            c.range("range", e.range, 0.0, 800.0);
+            c.range("count", e.count as f32, 1.0, 4.0);
+            c.range("scatter", e.scatter, 0.0, 400.0);
+            if e.count > 1 && e.scatter < 100.0 {
+                c.fail("scatter: more than one effigy needs room");
+            }
+            c.time("duration", e.duration, 1000.0, 10_000.0);
+            c.range("radius", e.radius, 50.0, 400.0);
+            c.damage(&e.damage);
+            c.cc(e.cc);
+        }
+        Effect::Trade(t) => c.range("range", t.range, 200.0, 1500.0),
+        Effect::Release => {}
         Effect::Claim(_) => c.fail("Claim is a utility spell, not a champion ability"),
     }
     // D36 and D10: hard CC must be dodgeable, and dodge-intended shapes must be.
-    let (cc, dodgeable) = match a.effect {
+    let (cc, dodgeable) = match effect {
         Effect::Line(s) => (s.cc, true),
         Effect::Area(s) => (s.cc, s.range > 0.0 || s.delay.0 > 0),
         Effect::Beam(s) => (s.cc, true),
         Effect::Lunge(l) => (l.cc, false),
+        // Whoever used an ability on the guard chose to; a burst's answer must leave them be.
+        Effect::Guard(_) => (Cc::None, true),
+        Effect::Effigy(e) => (e.cc, false),
         _ => (Cc::None, false),
     };
     if cc.is_hard() && !dodgeable {
         c.fail("hard CC on an effect you can't dodge (D36)");
     }
     let skillshot =
-        matches!(a.effect, Effect::Line(_) | Effect::Beam(_)) || matches!(a.effect, Effect::Area(s) if s.range > 0.0);
-    if skillshot && cc.is_hard() != (a.reaction == ReactionClass::HardCc) {
+        matches!(effect, Effect::Line(_) | Effect::Beam(_)) || matches!(effect, Effect::Area(s) if s.range > 0.0);
+    // With several effects the class is the hardest one's, and each is checked by its own CC.
+    let several = a.effects().count() > 1;
+    let hard = a.reaction == ReactionClass::HardCc;
+    if skillshot && (cc.is_hard() && !hard || !cc.is_hard() && hard && !several) {
         c.fail("reaction: hard-CC skillshots are classed HardCc, and only they are");
     }
     if let Some(frac) = a.reaction.range_fraction() {
-        let (have, need) = match a.effect {
+        let (have, need) = match effect {
             Effect::Line(s) => (s.reaction_time(frac * s.range), s.reaction_needed()),
             Effect::Area(s) => (s.reaction_time(), s.reaction_needed()),
             Effect::Beam(s) => (s.reaction_time(), s.reaction_needed()),
+            _ if several => return,
             _ => {
                 c.fail("reaction: only skillshots and areas are dodge-intended");
                 return;
@@ -300,6 +383,32 @@ fn passive(c: &mut Check, p: &crate::items::Passive) {
         Passive::Warmth { max_hp, after_ms } => {
             c.range("max_hp", max_hp, 0.0, 0.05);
             c.range("after_ms", ms(after_ms), 3000.0, 15_000.0);
+        }
+        Passive::FromTheDark { base, bonus_ad, ms: d } => {
+            c.range("base", base, 0.0, 120.0);
+            c.range("bonus_ad", bonus_ad, 0.0, 1.0);
+            c.range("ms", ms(d), 500.0, 4000.0);
+        }
+        Passive::Resonance { base, bonus_ad, stacks, ms: d } => {
+            c.range("base", base, 0.0, 60.0);
+            c.range("bonus_ad", bonus_ad, 0.0, 0.6);
+            c.range("stacks", stacks as f32, 1.0, 5.0);
+            c.range("ms", ms(d), 1000.0, 8000.0);
+        }
+        Passive::Remains { radius, most, ms: d } => {
+            c.range("radius", radius, 300.0, 1500.0);
+            c.range("most", most as f32, 1.0, 12.0);
+            c.range("ms", ms(d), 3000.0, 60_000.0);
+        }
+        Passive::Motes { every_ms, heal, ability_power, most } => {
+            c.range("every_ms", ms(every_ms), 4000.0, 60_000.0);
+            c.range("heal", heal, 0.0, 80.0);
+            c.range("ability_power", ability_power, 0.0, 3.0);
+            c.range("most", most as f32, 0.0, 100.0);
+        }
+        Passive::Furnace { stacks, ms: d } => {
+            c.range("stacks", stacks as f32, 2.0, 5.0);
+            c.range("ms", ms(d), 3000.0, 20_000.0);
         }
         other => c.fail(format!("{other:?} isn't a champion passive")),
     }

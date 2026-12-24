@@ -253,7 +253,199 @@ pub enum Effect {
     Claim(Claim),
     /// A channeled beam along the aim.
     Beam(Beam),
+    /// A spell shield that answers what it blocks (25: Rook's Counter-Toll).
+    Guard(Guard),
+    /// Another shape for a while: reach, stats, a bank of damage, flight (25).
+    Form(FormSpec),
+    /// Doubles of the caster that everyone else takes for it (25: Shade's Straw Double).
+    Effigy(Effigy),
+    /// Trade places with one's own effigy nearest the cursor.
+    Trade(Trade),
+    /// A recast stage whose release is special to the ability it follows (25).
+    Release,
 }
+
+impl Effect {
+    /// Its damage, healing and shielding times `k`.
+    pub fn scale(&mut self, k: f32) {
+        let d = match self {
+            Effect::Line(s) => &mut s.damage,
+            Effect::Area(s) => &mut s.damage,
+            Effect::Beam(s) => &mut s.damage,
+            Effect::Lunge(l) => &mut l.damage,
+            Effect::Guard(g) => &mut g.damage,
+            Effect::Effigy(e) => &mut e.damage,
+            Effect::Shield(s) => {
+                s.amount *= k;
+                return;
+            }
+            Effect::Support(s) => {
+                for v in [&mut s.heal, &mut s.heal_ap, &mut s.heal_missing, &mut s.shield, &mut s.shield_ap] {
+                    *v *= k;
+                }
+                return;
+            }
+            Effect::Dash(_)
+            | Effect::Blink(_)
+            | Effect::Claim(_)
+            | Effect::Form(_)
+            | Effect::Trade(_)
+            | Effect::Release => return,
+        };
+        d.base *= k;
+        d.ad_ratio *= k;
+        d.ap_ratio *= k;
+    }
+}
+
+/// Guard: until `duration` is over, the next enemy ability that would touch the caster does
+/// nothing to it, and the guard answers: a ring of `radius` that strikes with `damage` and `cc`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guard {
+    pub duration: SimDuration,
+    pub radius: f32,
+    pub damage: Damage,
+    pub cc: Cc,
+}
+
+/// A form: what changes while it lasts. Shares are in percent; 0 is no change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormSpec {
+    pub duration: SimDuration,
+    /// Added attack range.
+    pub reach: f32,
+    pub attack_damage_pct: u8,
+    pub attack_speed_pct: u8,
+    /// Armor and magic resist.
+    pub resist_pct: u8,
+    pub speed_pct: u8,
+    /// Areas and strikes this much larger.
+    pub wide_pct: u8,
+    /// This much of the damage dealt to champions is banked, for a `Rider::Bank` to release.
+    pub bank_pct: u8,
+    /// Over walls and units.
+    pub flying: bool,
+}
+
+impl FormSpec {
+    pub const NONE: FormSpec = FormSpec {
+        duration: SimDuration(0),
+        reach: 0.0,
+        attack_damage_pct: 0,
+        attack_speed_pct: 0,
+        resist_pct: 0,
+        speed_pct: 0,
+        wide_pct: 0,
+        bank_pct: 0,
+        flying: false,
+    };
+}
+
+/// Effigies: `count` doubles of the caster. One walks on along the caster's own path from where
+/// it stands; more stand in a ring of `scatter` around the point aimed at, the caster in one of
+/// the places itself. They fall to little damage, or at `duration`, and burst when they go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effigy {
+    /// How far from the caster the ring may stand (0: where the caster is).
+    pub range: f32,
+    pub count: u8,
+    pub scatter: f32,
+    pub duration: SimDuration,
+    /// The burst when one goes.
+    pub radius: f32,
+    pub damage: Damage,
+    pub cc: Cc,
+}
+
+/// Trade places with an effigy within `range`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trade {
+    pub range: f32,
+}
+
+/// Which of an ability's effects a cast is: the base one, a recast stage or the empowered one.
+/// `ON_BEAT` is a flag on top (the recast landed on the beat).
+pub mod variant {
+    pub const BASE: u8 = 0;
+    pub const STAGE_1: u8 = 1;
+    pub const STAGE_2: u8 = 2;
+    pub const EMPOWERED: u8 = 3;
+    pub const ON_BEAT: u8 = 4;
+
+    /// The effect's part, without the beat.
+    pub fn effect(v: u8) -> u8 {
+        v & 3
+    }
+}
+
+/// Follow-up casts (25 §3): after the ability is cast it can be cast again, as the next of
+/// `steps`, within `window` of the last cast; the cooldown runs from the first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Recast {
+    pub steps: [Option<Effect>; 2],
+    pub window: SimDuration,
+    /// The earliest the next step may be cast after the last one.
+    pub gap: SimDuration,
+    /// A step cast from `beat_from` to `beat_to` after the last one lands **on the beat**: it
+    /// strikes `beat_amp` times as hard (0, 0: there's no beat).
+    pub beat_from: SimDuration,
+    pub beat_to: SimDuration,
+    pub beat_amp: f32,
+}
+
+impl Recast {
+    pub const NONE: Recast = Recast {
+        steps: [None; 2],
+        window: SimDuration(0),
+        gap: SimDuration(0),
+        beat_from: SimDuration(0),
+        beat_to: SimDuration(0),
+        beat_amp: 1.0,
+    };
+
+    pub fn count(&self) -> u8 {
+        self.steps.iter().flatten().count() as u8
+    }
+
+    pub fn has_beat(&self) -> bool {
+        self.beat_to.0 > 0
+    }
+}
+
+/// A small part added to an ability (25 §3). Some happen to the caster on casting, some to
+/// what the ability hits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rider {
+    None,
+    /// On cast: unseen by the enemy, except from up close, until it ends or the caster acts;
+    /// `haste_pct` faster meanwhile.
+    Stealth {
+        duration: SimDuration,
+        haste_pct: u8,
+    },
+    /// On cast: faster for a while.
+    Haste {
+        pct: u8,
+        duration: SimDuration,
+    },
+    /// On cast: the caster's effigies (and puppets) do it too, from where they stand, for
+    /// `share_pct` % of the damage.
+    Mirror {
+        share_pct: u8,
+    },
+    /// On cast: the damage banked by a form is added, and the form ends.
+    Bank,
+    /// On hit: `slot`'s cooldown is `duration` shorter, once a cast, if it hit a champion.
+    Refund {
+        slot: u8,
+        duration: SimDuration,
+    },
+}
+
+/// Riders an ability can carry.
+pub const RIDERS: usize = 4;
+pub type Riders = [Rider; RIDERS];
+pub const NO_RIDERS: Riders = [Rider::None; RIDERS];
 
 /// Claim (the jungler's utility spell, Smite-like): true damage to the monster or enemy minion
 /// closest to the cursor, within `range` of the caster and [`CLAIM_PICK`] of the cursor.
@@ -279,6 +471,13 @@ pub struct Ability {
     pub per_rank: RankScaling,
     /// Delivery transformers this ability accepts (augments, M3).
     pub transforms: Transforms,
+    /// Follow-up casts (25 §3).
+    pub recast: Recast,
+    /// The ability as it is when the furnace is full (`Passive::Furnace`): instead of `effect`.
+    pub empowered: Option<Effect>,
+    pub riders: Riders,
+    /// What the numbers can't say, for the tooltip ("" for none).
+    pub blurb: &'static str,
 }
 
 /// Delivery transformers an ability accepts (04 §4, 06 §3): augments that multiply, repeat or
@@ -316,6 +515,55 @@ impl RankScaling {
 }
 
 impl Ability {
+    /// An ability with nothing on top: what most start from.
+    pub const PLAIN: Ability = Ability {
+        name: "",
+        cooldown: SimDuration(0),
+        effect: Effect::Release,
+        reaction: ReactionClass::None,
+        per_rank: RankScaling::NONE,
+        transforms: Transforms::NONE,
+        recast: Recast::NONE,
+        empowered: None,
+        riders: NO_RIDERS,
+        blurb: "",
+    };
+
+    /// The effect cast variant `v` has (`variant`); the base one if there's no such variant.
+    pub fn effect_of(&self, v: u8) -> Effect {
+        match variant::effect(v) {
+            variant::EMPOWERED => self.empowered,
+            variant::BASE => None,
+            step => self.recast.steps[step as usize - 1],
+        }
+        .unwrap_or(self.effect)
+    }
+
+    /// The ability as variant `v` casts it.
+    pub fn at(&self, v: u8) -> Ability {
+        Ability { effect: self.effect_of(v), ..*self }
+    }
+
+    /// Every effect it can have: the base, the recast stages, the empowered one.
+    pub fn effects(&self) -> impl Iterator<Item = (u8, Effect)> + '_ {
+        [
+            Some((variant::BASE, self.effect)),
+            self.recast.steps[0].map(|e| (variant::STAGE_1, e)),
+            self.recast.steps[1].map(|e| (variant::STAGE_2, e)),
+            self.empowered.map(|e| (variant::EMPOWERED, e)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn effects_mut(&mut self) -> impl Iterator<Item = &mut Effect> {
+        std::iter::once(&mut self.effect).chain(self.recast.steps.iter_mut().flatten()).chain(self.empowered.iter_mut())
+    }
+
+    pub fn has(&self, f: impl Fn(&Rider) -> bool) -> bool {
+        self.riders.iter().any(f)
+    }
+
     /// Cooldown at `rank` (1-based; rank 0 is treated as 1).
     pub fn cooldown_at(&self, rank: u8) -> SimDuration {
         let steps = rank.max(1) as u64 - 1;
@@ -345,9 +593,15 @@ impl Ability {
                 let channel = SimDuration(b.duration.0 + ms(250).0);
                 Timing { follow_through: channel, hard_lock: b.duration, mobile: false }
             }
-            Effect::Blink(_) | Effect::Shield(_) | Effect::Support(_) | Effect::Claim(_) => {
-                Timing { mobile: true, ..Timing::NONE }
-            }
+            Effect::Blink(_)
+            | Effect::Shield(_)
+            | Effect::Support(_)
+            | Effect::Claim(_)
+            | Effect::Guard(_)
+            | Effect::Form(_)
+            | Effect::Effigy(_)
+            | Effect::Trade(_)
+            | Effect::Release => Timing { mobile: true, ..Timing::NONE },
         }
     }
 }
@@ -381,6 +635,7 @@ pub const BLINK: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Utility spell: Barrier (01 §10; R01 §5 shows it lasting ~2.2 s).
@@ -391,6 +646,7 @@ pub const BARRIER: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Claim (01 §10): the utility spell junglers take in Barrier's place.
@@ -401,6 +657,7 @@ pub const CLAIM: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// The F-slot utility spells a champion can take (`Progress::spell_f`).
@@ -425,6 +682,7 @@ pub const TURRET_SHOT: Ability = Ability {
     reaction: ReactionClass::HardCc,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
 use std::net::UdpSocket;
 use std::time::Instant;
 
+mod abilityinfo;
 mod creator;
 mod itemtext;
 mod maps;
@@ -1119,13 +1120,15 @@ impl MatchClient {
     /// from the game: `{ name, kind, rank, max_rank, cooldowns: [s per rank], range, radius,
     /// speed, windup, delay, channel, strikes, pulses: { count, every, share, cc }, damage: {
     /// kind, base: [per rank], ad, ap, total }, heal: {…}, shield: {…}, cc: { kind, seconds,
-    /// pct } }`, with absent parts left out. `total`s use the
+    /// pct } }`, with absent parts left out; plus what 25 added: `text` (what the numbers don't
+    /// say), `steps` (recast stages) and `hot` (the white-hot effect) with the same parts,
+    /// `recast: { window, gap, beat_from?, beat_to?, beat_amp? }`, `riders: [{ kind, … }]`, and
+    /// for the new kinds `guard`, `form`, `effigy`, `trade` their own numbers. `total`s use the
     /// champion's current attack damage and ability power at its current rank (rank 1 if
     /// unlearned).
     #[func]
     fn ability_info(&self, slot: i64) -> VarDictionary {
-        use mftr_sim::ability::{Cc, Effect};
-        let mut d = VarDictionary::new();
+        let d = VarDictionary::new();
         let Some(st) = self.session.own_state_now() else { return d };
         let champ = self.session.champion();
         let slot = slot.clamp(0, 5) as u8;
@@ -1141,165 +1144,62 @@ impl MatchClient {
             5
         };
         let rank = if slot < 4 { st.progress.ranks[slot as usize] } else { 1 };
-        d.set("name", a.name);
-        d.set("rank", rank as i64);
-        d.set("max_rank", max_rank as i64);
-        d.set("ranked", ranked);
-        let per_rank = |f: &dyn Fn(u8) -> f32| -> PackedFloat32Array { (1..=max_rank).map(f).collect() };
         // Ability haste (items, augments, Hyper) shortens Q W E R as the sim does when casting.
         let hyper = if slot < 3 && st.progress.hyper { mftr_sim::world::HYPER_HASTE } else { 0.0 };
         let haste = if slot < 4 { stats.ability_haste + hyper } else { 0.0 };
-        d.set("haste", haste);
-        d.set(
-            "cooldowns",
-            &per_rank(&|r| {
-                a.cooldown_at(r).0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32 * 100.0 / (100.0 + haste)
-            }),
-        );
-        let secs = |t: mftr_sim::SimDuration| t.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
-        let now_rank = rank.max(1);
-        let damage = |dmg: mftr_sim::ability::Damage| -> VarDictionary {
-            let mut m = VarDictionary::new();
-            m.set(
-                "kind",
-                match dmg.kind {
-                    DamageKind::Physical => "physical",
-                    DamageKind::Magic => "magic",
-                    DamageKind::True => "true",
-                },
-            );
-            m.set("base", &per_rank(&|r| dmg.base + a.bonus_damage_at(r)));
-            m.set("ad", dmg.ad_ratio);
-            m.set("ap", dmg.ap_ratio);
-            m.set("total", dmg.raw(stats.attack_damage, stats.ability_power) + a.bonus_damage_at(now_rank));
-            m
+        abilityinfo::info(
+            &a,
+            &abilityinfo::Caster {
+                rank,
+                max_rank,
+                ranked,
+                attack_damage: stats.attack_damage,
+                ability_power: stats.ability_power,
+                haste,
+                camps: st.progress.camps,
+            },
+        )
+    }
+
+    /// A champion's catalog entry, by name, with no match running (25): `{ name, class, hook,
+    /// difficulty, playing: [tips], against: [tips], passive: { name, text }, abilities: [Q W E
+    /// R as `ability_info` gives them, at rank 1 with level 1 stats] }`; empty for an unknown
+    /// name. `hook` is "" until it's written.
+    #[func]
+    fn champion_about(&self, champion: GString) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(c) = ChampionId::by_name(&champion.to_string()) else { return d };
+        let def = c.def();
+        d.set("name", def.name);
+        d.set("class", format!("{:?}", def.class).to_lowercase().as_str());
+        d.set("hook", def.about.hook);
+        d.set("difficulty", def.about.difficulty as i64);
+        let tips = |t: &[&'static str]| -> PackedStringArray {
+            t.iter().filter(|t| !t.is_empty()).map(|t| GString::from(*t)).collect()
         };
-        let cc = |c: Cc| -> Option<VarDictionary> {
-            let mut m = VarDictionary::new();
-            let (kind, t, pct) = match c {
-                Cc::None => return None,
-                Cc::Stun(t) => ("stun", secs(t), 0),
-                Cc::Root(t) => ("root", secs(t), 0),
-                Cc::Knockup(t) => ("knockup", secs(t), 0),
-                Cc::Pull(_) => ("pull", 0.0, 0),
-                Cc::Slow { pct, duration } => ("slow", secs(duration), pct),
+        d.set("playing", &tips(&def.about.playing));
+        d.set("against", &tips(&def.about.against));
+        let mut p = VarDictionary::new();
+        let auto = itemtext::passive(&def.passive);
+        let own = |own: &'static str, auto: String| if own.is_empty() { auto } else { own.to_string() };
+        let (name, text) = auto.map_or((String::new(), String::new()), |(n, t)| (n.to_string(), t));
+        p.set("name", own(def.about.passive, name).as_str());
+        p.set("text", own(def.about.passive_text, text).as_str());
+        d.set("passive", &p);
+        let mut list = VarArray::new();
+        for (slot, a) in def.abilities.iter().enumerate() {
+            let caster = abilityinfo::Caster {
+                rank: 1,
+                max_rank: if slot == 3 { 3 } else { 5 },
+                ranked: true,
+                attack_damage: def.stats.attack_damage,
+                ability_power: def.stats.ability_power,
+                haste: 0.0,
+                camps: 0,
             };
-            m.set("kind", kind);
-            m.set("seconds", t);
-            m.set("pct", pct as i64);
-            Some(m)
-        };
-        let set_cc = |d: &mut VarDictionary, c: Cc| {
-            if let Some(m) = cc(c) {
-                d.set("cc", &m);
-            }
-        };
-        match a.effect {
-            Effect::Line(l) => {
-                d.set("kind", "line");
-                d.set("range", l.range);
-                d.set("radius", l.radius);
-                d.set("speed", l.speed);
-                d.set("windup", secs(l.windup));
-                if l.damage.base > 0.0 || l.damage.ad_ratio > 0.0 || l.damage.ap_ratio > 0.0 {
-                    d.set("damage", &damage(l.damage));
-                }
-                set_cc(&mut d, l.cc);
-            }
-            Effect::Area(r) => {
-                d.set("kind", if r.range == 0.0 { "nova" } else { "area" });
-                d.set("range", r.range);
-                d.set("radius", r.radius);
-                d.set("windup", secs(r.windup));
-                d.set("delay", secs(r.delay));
-                d.set("damage", &damage(r.damage));
-                set_cc(&mut d, r.cc);
-                if r.pulses.count > 0 {
-                    // A lingering area: `{ count, every (s), share, cc }` strikes after landing.
-                    let mut p = VarDictionary::new();
-                    p.set("count", r.pulses.count as i64);
-                    p.set("every", secs(r.pulses.every));
-                    p.set("share", r.pulses.share);
-                    if let Some(m) = cc(r.pulses.cc) {
-                        p.set("cc", &m);
-                    }
-                    d.set("pulses", &p);
-                }
-            }
-            Effect::Beam(b) => {
-                // A channel: the tooltip's damage is the whole channel's, `strikes` its hits.
-                d.set("kind", "beam");
-                d.set("range", b.range);
-                d.set("radius", b.radius);
-                d.set("windup", secs(b.windup));
-                d.set("channel", secs(b.duration));
-                d.set("strikes", b.strikes() as i64);
-                d.set("damage", &damage(b.damage));
-                set_cc(&mut d, b.cc);
-            }
-            Effect::Lunge(l) => {
-                d.set("kind", "lunge");
-                d.set("range", l.range);
-                d.set("speed", l.speed);
-                d.set("damage", &damage(l.damage));
-                set_cc(&mut d, l.cc);
-            }
-            Effect::Dash(x) => {
-                d.set("kind", "dash");
-                d.set("range", x.range);
-                d.set("speed", x.speed);
-            }
-            Effect::Blink(b) => {
-                d.set("kind", "blink");
-                d.set("range", b.range);
-            }
-            Effect::Claim(c) => {
-                d.set("kind", "claim");
-                d.set("range", c.range);
-                let mut m = VarDictionary::new();
-                m.set("kind", "true");
-                let camps = st.progress.camps;
-                let now = if camps >= mftr_sim::jungle::CLAIM_UPGRADE_CAMPS { c.upgraded } else { c.damage };
-                m.set("base", &per_rank(&|_| now));
-                m.set("ad", 0.0f32);
-                m.set("ap", 0.0f32);
-                m.set("total", now);
-                d.set("damage", &m);
-                d.set("claim_upgraded", c.upgraded);
-                d.set("claim_camps", camps as i64);
-                d.set("claim_upgrade_at", mftr_sim::jungle::CLAIM_UPGRADE_CAMPS as i64);
-            }
-            Effect::Shield(sh) => {
-                d.set("kind", "barrier");
-                let mut m = VarDictionary::new();
-                m.set("base", &per_rank(&|_| sh.amount));
-                m.set("ap", 0.0f32);
-                m.set("total", sh.amount);
-                m.set("seconds", secs(sh.duration));
-                d.set("shield", &m);
-            }
-            Effect::Support(sup) => {
-                d.set("kind", "support");
-                d.set("range", sup.range);
-                if sup.heal > 0.0 || sup.heal_missing > 0.0 {
-                    let extra = |r: u8| if sup.shield > 0.0 { 0.0 } else { a.bonus_damage_at(r) };
-                    let mut m = VarDictionary::new();
-                    m.set("base", &per_rank(&|r| sup.heal + extra(r)));
-                    m.set("ap", sup.heal_ap);
-                    m.set("missing_pct", sup.heal_missing * 100.0);
-                    m.set("total", sup.heal + sup.heal_ap * stats.ability_power + extra(now_rank));
-                    d.set("heal", &m);
-                }
-                if sup.shield > 0.0 {
-                    let mut m = VarDictionary::new();
-                    m.set("base", &per_rank(&|r| sup.shield + a.bonus_damage_at(r)));
-                    m.set("ap", sup.shield_ap);
-                    m.set("total", sup.shield + sup.shield_ap * stats.ability_power + a.bonus_damage_at(now_rank));
-                    m.set("seconds", secs(sup.duration));
-                    d.set("shield", &m);
-                }
-            }
+            list.push(&abilityinfo::info(a, &caster).to_variant());
         }
+        d.set("abilities", &list);
         d
     }
 
@@ -1666,6 +1566,7 @@ impl MatchClient {
             d.set("anim_progress", prog);
             d.set("anim_variant", s.attacks as i64);
             d.set("slowed", s.slow > 0 && s.slowed_until > t);
+            self.own_kit(&mut d, &s, champ, t);
             let mut cds = VarArray::new();
             for c in s.cooldowns {
                 cds.push(&c.secs_since(t).to_variant());
@@ -1731,6 +1632,7 @@ impl MatchClient {
                     UnitKind::Relic => "relic",
                     UnitKind::Monster => "monster",
                     UnitKind::Ward => "ward",
+                    UnitKind::Summon => "summon",
                 },
             );
             // A jungle monster: its kind ("warden", "hound_alpha", …), name and size class.
@@ -1789,6 +1691,22 @@ impl MatchClient {
             d.set("wounded", u.wounded);
             d.set("burning", u.burning);
             d.set("veiled", u.veiled);
+            // What its kit shows (25), and a kit's own units: "effigy", "puppet", "soul"…
+            if let Some((kind, owner)) = u.summon {
+                d.set("summon", summon_key(kind));
+                d.set("summoner", owner.0 as i64);
+            }
+            for (name, on) in [
+                ("guarding", u.kit.guarding),
+                ("formed", u.kit.formed),
+                ("flying", u.kit.flying),
+                ("riding", u.kit.riding),
+                ("hot", u.kit.hot),
+                ("doomed", u.kit.doomed),
+            ] {
+                d.set(name, on);
+            }
+            d.set("rings", u.kit.rings as i64);
             if let Some((p, dir)) = u.windup {
                 d.set("windup", p);
                 d.set("windup_dir", Vector2::new(dir.x, dir.y));
@@ -2014,7 +1932,10 @@ impl MatchClient {
                         ["Q", "W", "E", "R", "D", "F"].get(slot as usize).copied().unwrap_or(""),
                     ),
                     // A champion's own passive (20 §8.1) has no item.
-                    DamageOrigin::Item(items::INNATE) => ("Passive".to_string(), ""),
+                    DamageOrigin::Item(items::INNATE) | DamageOrigin::Passive => {
+                        let name = s.champion.map_or("", |c| c.def().about.passive);
+                        (if name.is_empty() { "Passive" } else { name }.to_string(), "")
+                    }
                     DamageOrigin::Item(id) => (items::item(id).map_or("Item".to_string(), |i| i.name.to_string()), ""),
                     DamageOrigin::Augment(id) => {
                         (augments::augment(id).map_or("Augment".to_string(), |a| a.name.to_string()), "")
@@ -2369,6 +2290,64 @@ fn monster_key(m: mftr_sim::jungle::MonsterKind) -> &'static str {
     m.key()
 }
 
+impl MatchClient {
+    /// The HUD's state of our kit (25): `stages: [Q W E R: 0, or the recast stage open]`,
+    /// `stage_opens`/`stage_left: [seconds]`, `beats: [{ from, to } seconds from now, or {}]`,
+    /// `heat`, `heat_max`, `heat_left`, `hot`, `stealth`, `dark`, `guard`, `form` (seconds left),
+    /// `form_len`, `bank`, `stored`, `flying`, `riding` (seconds), `stolen` (the ultimate's name),
+    /// `rings` on us, `doomed` (seconds).
+    fn own_kit(&self, d: &mut VarDictionary, s: &mftr_sim::UnitState, champ: ChampionId, t: mftr_sim::SimTime) {
+        let k = &s.kit;
+        let left = |until: mftr_sim::SimTime| if until > t { until.secs_since(t) } else { 0.0 };
+        let (mut stages, mut opens, mut lefts, mut beats) =
+            (VarArray::new(), VarArray::new(), VarArray::new(), VarArray::new());
+        for i in 0..4usize {
+            let open = k.stages[i] > 0 && k.stage_until[i] >= t;
+            stages.push(&(if open { k.stages[i] as i64 } else { 0 }).to_variant());
+            opens.push(&(if open { left(k.stage_from[i]) } else { 0.0 }).to_variant());
+            lefts.push(&(if open { left(k.stage_until[i]) } else { 0.0 }).to_variant());
+            let mut b = VarDictionary::new();
+            if open
+                && let Some(a) = champ.ability(i as u8)
+                && a.recast.has_beat()
+            {
+                let last = k.stage_from[i].0.saturating_sub(a.recast.gap.0);
+                let at = |d: mftr_sim::SimDuration| (last + d.0) as f32 / 1920.0 - t.0 as f32 / 1920.0;
+                b.set("from", at(a.recast.beat_from));
+                b.set("to", at(a.recast.beat_to));
+            }
+            beats.push(&b.to_variant());
+        }
+        d.set("stages", &stages);
+        d.set("stage_opens", &opens);
+        d.set("stage_left", &lefts);
+        d.set("beats", &beats);
+        let passive = champ.def().passive;
+        let max = if let items::Passive::Furnace { stacks, .. } = passive { stacks } else { 0 };
+        d.set("heat", if k.heat_until > t { k.heat as i64 } else { 0 });
+        d.set("heat_max", max as i64);
+        d.set("heat_left", left(k.heat_until));
+        d.set("hot", k.white_hot(passive, t));
+        for (name, until) in [
+            ("stealth", k.stealth_until),
+            ("dark", k.dark_until),
+            ("guard", k.guard_until),
+            ("form", k.form_until),
+            ("flying", k.flying_until),
+            ("riding", k.ride_until),
+            ("doomed", k.doom_until),
+        ] {
+            d.set(name, left(until));
+        }
+        d.set("form_len", k.form.duration.0 as f32 / 1920.0);
+        d.set("bank", k.bank);
+        d.set("stored", k.stored);
+        let stolen = k.stolen.filter(|_| k.stolen_until > t).and_then(|c| c.ability(3));
+        d.set("stolen", stolen.map_or("", |a| a.name));
+        d.set("rings", if k.rings_until > t { k.rings as i64 } else { 0 });
+    }
+}
+
 /// The icon kind of an ability (the HUD's glyphs): what its effect does.
 fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
     use mftr_sim::ability::Effect;
@@ -2383,6 +2362,24 @@ fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Claim(_) => "claim",
         Effect::Support(s) if s.shield > 0.0 => "shield_ally",
         Effect::Support(_) => "heal",
+        Effect::Guard(_) => "guard",
+        Effect::Form(_) => "form",
+        Effect::Effigy(_) => "effigy",
+        Effect::Trade(_) => "trade",
+        Effect::Release => "nova",
+    }
+}
+
+/// A summon kind's key for the client.
+fn summon_key(k: mftr_sim::kit::SummonKind) -> &'static str {
+    use mftr_sim::kit::SummonKind as K;
+    match k {
+        K::Effigy => "effigy",
+        K::Bones => "bones",
+        K::Puppet => "puppet",
+        K::Risen => "risen",
+        K::Soul => "soul",
+        K::Mote => "mote",
     }
 }
 

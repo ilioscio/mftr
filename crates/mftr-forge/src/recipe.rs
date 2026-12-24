@@ -247,36 +247,27 @@ fn power_of(a: &mftr_sim::ability::Ability) -> f32 {
         Effect::Support(s) => s.heal + s.shield + 100.0 * (s.heal_ap + s.shield_ap + s.heal_missing),
         Effect::Dash(d) => d.range,
         Effect::Blink(b) => b.range,
-        Effect::Claim(_) => 0.0,
+        Effect::Guard(g) => d(&g.damage).max(50.0),
+        Effect::Effigy(e) => d(&e.damage).max(50.0),
+        Effect::Form(f) => f.duration.0 as f32,
+        Effect::Trade(t) => t.range,
+        Effect::Claim(_) | Effect::Release => 0.0,
     }
 }
 
 fn scale_power(src: &mftr_sim::ability::Ability, k: f32) -> mftr_sim::ability::Ability {
     use mftr_sim::ability::Effect;
     let mut a = *src;
-    let d = |d: &mut mftr_sim::ability::Damage| {
-        d.base *= k;
-        d.ad_ratio *= k;
-        d.ap_ratio *= k;
-    };
     a.per_rank.damage *= k;
-    match &mut a.effect {
-        Effect::Line(s) => d(&mut s.damage),
-        Effect::Area(s) => d(&mut s.damage),
-        Effect::Beam(s) => d(&mut s.damage),
-        Effect::Lunge(l) => d(&mut l.damage),
-        Effect::Shield(s) => s.amount *= k,
-        Effect::Support(s) => {
-            s.heal *= k;
-            s.shield *= k;
-            s.heal_ap *= k;
-            s.shield_ap *= k;
-            s.heal_missing *= k;
+    for e in a.effects_mut() {
+        match e {
+            // Movement: power is distance; a form's is time.
+            Effect::Dash(x) => x.range = (x.range * k).clamp(100.0, 800.0),
+            Effect::Blink(b) => b.range = (b.range * k).clamp(100.0, 600.0),
+            Effect::Trade(t) => t.range = (t.range * k).clamp(200.0, 1500.0),
+            Effect::Form(f) => f.duration = f.duration.scaled_ms(k),
+            e => e.scale(k),
         }
-        // Movement: power is distance.
-        Effect::Dash(x) => x.range = (x.range * k).clamp(100.0, 800.0),
-        Effect::Blink(b) => b.range = (b.range * k).clamp(100.0, 600.0),
-        Effect::Claim(_) => {}
     }
     a
 }
