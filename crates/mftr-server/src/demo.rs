@@ -31,9 +31,10 @@ use mftr_sim::{
 
 use crate::ServerCore;
 
-/// The open ground north of the arena's rock, and the long wall's west face.
-const OPEN: Vec2 = Vec2::new(1050.0, 1050.0);
-const WALL_X: f32 = 2380.0;
+/// The open ground along the arena's south, below all its walls; and the middle of the long
+/// wall's west face, for a scene with a wall.
+const OPEN: Vec2 = Vec2::new(1000.0, 3150.0);
+const WALL: Vec2 = Vec2::new(2380.0, 1050.0);
 /// How long a demonstration is unless it says.
 pub const SECONDS: f32 = 4.5;
 
@@ -315,7 +316,7 @@ impl Director {
 
     fn origin(&self) -> Vec2 {
         match self.demo().wall {
-            Some(d) => Vec2::new(WALL_X - d, OPEN.y),
+            Some(d) => Vec2::new(WALL.x - d, WALL.y),
             None => OPEN,
         }
     }

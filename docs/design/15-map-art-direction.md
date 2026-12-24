@@ -39,7 +39,7 @@ it feel modern is the light and the shaders, not more polygons.
 The structures have room to grow into; as built they use 2,450–3,624 triangles (the faceted look
 reads best with big, simple shapes). Scenery is drawn many times, so a rock or a tree stays in the
 hundreds, but now has the room for real shapes (a rock ≈ 230–450 triangles, not 80). Small life
-is tens to hundreds (a lily pad 34, a frog 260).
+is tens to hundreds (a raft of lilies 270, a frog 260). Trees: a pine 396, the broadleaf 804.
 
 ## 3. The ground
 
@@ -69,7 +69,7 @@ keep a pad's width from any dirt, so none lies over a lane's edge.
 ### 3.1 Painted materials (D91)
 
 The materials' surfaces are paintings, made by `mftr_client::materials` on worker threads as the
-client starts and shared by the ground, the cliffs and the props: six tiling layers of 1024² texels
+client starts and shared by the ground, the cliffs and the props: seven tiling layers of 1024² texels
 over 8 m. The season colors them.
 
 | Layer | R | G | B | A |
@@ -80,6 +80,7 @@ over 8 m. The season colors them.
 | Rock | tone | where moss would grow | openness | height |
 | Water | foam's lace | light on the bed | ripple slope, across | ripple slope, down |
 | Snow | tone | glints | openness | height |
+| Leaves | broad leaves' tone | needles' tone | broad leaves' openness | needles' openness |
 
 A tone's middle is the palette's middle, so a season's colors come out as written (tested). Four
 broad noises in a second texture vary tone and hue over meters. `cargo run --release -p
@@ -100,6 +101,8 @@ behind them is in [29 §4.1](29-visual-quality.md#41-painted-materials-d91).
   one face along it; the tops are the pieces' own, following the face. Only a group of pieces
   that is small and on its own is an outcrop (drawn with rock props). The land past the map's
   edges is rock at the cliffs' height, so a wall along the edge never shows a drop behind it.
+- **Scenery is drawn by the stretch** (`scenery.gd`): a batch per prop and 26 m of map, so what's
+  out of sight costs nothing.
 - **Rocks:** boulders are placed from each wall's edges *at ground level*, their centers inside
   the wall so they lean into the cliff face and rise up it; on the tops they're set back from the
   edge by their own radius. Rocks are rebuilt with the larger budget: several shapes, chipped
@@ -123,7 +126,9 @@ behind them is in [29 §4.1](29-visual-quality.md#41-painted-materials-d91).
 ## 6. Minions
 
 Squatter (R06 §6): shorter legs and hood, a wider body, the head about a third of the height; a
-little more detail with the larger budget. They stay hooded and faceless, in team color.
+little more detail with the larger budget. They stay hooded and faceless, in team color: the robe
+and hood are the largest mass, and iron, leather, fur and brass tell the kinds apart
+([29 §4.6](29-visual-quality.md#46-minions-with-materials)). 2,044–2,774 triangles each.
 
 ## 7. Light and shaders
 
@@ -132,7 +137,8 @@ little more detail with the larger budget. They stay hooded and faceless, in tea
   distance on the ground).
 - **The still world's shade (D92)**, baked as a map is built (`mftr_client::shade`): how open each
   spot is to the sky past the cliffs, trees, rocks and structures, and whether the sun reaches it.
-  The ground and the cliff tops use the first always, and the second when shadows are off.
+  The ground and the cliff tops use the first always, and the second when shadows are off. A
+  structure that falls or rises again has it baked anew, off the main thread.
 - **A grade per season** (`seasons.gd` `grade`), over the whole picture (29 §4.4).
 - **Occlusion** from what the map knows: props' baked vertex occlusion, the ground darkened at
   every wall's foot and in the forest's gloom (the control map's wall distance). (The client's
@@ -162,9 +168,9 @@ on a lane, a plinth or a camp's dirt, and not drawn on the minimap.
 
 A season (`summer`, `autumn`, `winter`; `client/scripts/seasons.gd`) is a set of: the ground's four
 material palettes, the cliffs' rock and moss, the scenery's tint and prop substitutions (winter:
-snow-laden pines, a bare broadleaf for the broad pine, dry straw grass that stands out of the
+snow-laden pines, a bare broadleaf for the leafy one, dry straw grass that stands out of the
 snow, bare red-stemmed shrubs in drifts), snow on every prop's upward facets (winter; not the
-grass), the life
+grass), autumn's turned broadleaves and bushes and the litter of leaves along the walls, the life
 (autumn keeps lily pads and spores; winter has none), the ambient motes (pollen, falling leaves,
 snow), and the light's color and strength. A map names its default season (`season autumn` in
 its file, [12](12-map-editor.md); summer without it), picked in the editor, whose Actual view

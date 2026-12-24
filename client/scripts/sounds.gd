@@ -10,12 +10,20 @@ const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow
 ## Long sounds of things that can end early, and the event that ends them: a boulder's roll stops
 ## when it bursts. `<champion>/<event>` -> the event it breaks off.
 const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire"}
+const U := 0.01                   # metres a unit
+const SPARE := 90.0               # units past an ability's edge that still count as aimed at us
+const SHOT_REACH := 1500.0        # how far ahead a missile is ours to worry about
+const HIT_US := 1.3               # metres from us that a hit is on us
 const BIG_GOLD := 150.0
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
 var sfx                           # scripts/sfx.gd
 var client
 var settings
+var ambience                      # scripts/ambience.gd
+var always := ""                  # the weather heard whatever the settings say (a demonstration's)
+var _own_at := Vector3.INF        # where we stand, while we do
+var _remotes := {}
 var unit_pos: Callable            # id -> world position or null
 
 var _t := 0.0
@@ -40,6 +48,9 @@ func setup(sfx_, client_, settings_, unit_pos_: Callable) -> void:
 	settings = settings_
 	unit_pos = unit_pos_
 	get_tree().node_added.connect(_on_node)
+	ambience = preload("res://scripts/ambience.gd").new()
+	add_child(ambience)
+	ambience.setup(sfx)
 
 
 ## One of the game's own sounds in the world.
@@ -56,7 +67,7 @@ func ending(champion: String, keys: Array, pos: Vector3) -> void:
 
 
 ## How a champion's `<action>.<phase>` or `unit.<what>` sits in the mix.
-func place(key: String, ours: bool) -> Dictionary:
+func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dictionary:
 	var how := {"bus": "Own" if ours else "Abilities", "rank": Sfx.ABILITY}
 	if key.begins_with("unit.foot"):
 		how = {"bus": "World", "rank": Sfx.STEP, "gain": 0.0 if ours else -3.0}
@@ -70,7 +81,53 @@ func place(key: String, ours: bool) -> Dictionary:
 		how = {"bus": "Own", "rank": Sfx.VITAL}
 	if ours:
 		how.rank += 1
+	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _is_enemy(champion) \
+			and aimed(champion, key, pos, client.missiles(), client.areas(), client.strikes(), client.beams()):
+		# What's coming at us is ours to hear: over the others' fights, and never without a voice.
+		how.bus = "Own"
+		how.rank = Sfx.VITAL
 	return how
+
+
+## Whether an enemy's ability sound is about us: it landed on us, or what it belongs to is drawn
+## on its way over us (26 §7). Only what's on the screen counts, so it gives nothing away.
+func aimed(champion: String, key: String, pos: Vector3, missiles: Array, areas: Array, strikes: Array, beams: Array) -> bool:
+	var slot := key.left(1)
+	if not slot in ["q", "w", "e", "r"]:
+		return false
+	if key.get_extension() == "impact":
+		return Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() < HIT_US
+	var p := Vector2(_own_at.x, _own_at.z) / U
+	for list in [missiles, areas, strikes, beams]:
+		for d: Dictionary in list:
+			if d.side == "enemy" and d.champion == champion and String(d.action).left(1) == slot and _covers(d, p):
+				return true
+	return false
+
+
+## Whether the shape an ability is drawn as (units) reaches `p`, with a step to spare.
+static func _covers(d: Dictionary, p: Vector2) -> bool:
+	if d.has("center"):
+		return p.distance_to(d.center) < d.radius + SPARE
+	var from: Vector2 = d.at if d.has("at") else (d.origin if d.has("origin") else d.pos)
+	var v := p - from
+	var on := v.dot(d.dir)
+	var off := absf(v.cross(d.dir))
+	match d.get("shape", ""):
+		"rect":
+			return on > d.from - SPARE and on < d.to + SPARE and off < d.half_width + SPARE
+		"cone":
+			return v.length() < d.radius + SPARE and (v.length() < SPARE or absf(v.angle_to(d.dir)) < d.angle * 0.5 + 0.2)
+		"circle":
+			return (v - d.dir * d.get("ahead", 0.0)).length() < d.radius + SPARE
+	return on > -SPARE and on < d.get("length", SHOT_REACH) and off < d.radius + SPARE
+
+
+func _is_enemy(champion: String) -> bool:
+	for id in _remotes:
+		if _remotes[id].get("champion", "") == champion and not _remotes[id].ally:
+			return true
+	return false
 
 
 # ---- Every frame ---------------------------------------------------------------------------------
@@ -86,11 +143,9 @@ func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dicti
 			_begun = false
 		_phase = phase
 	var playing := phase == "playing"
-	var night: bool = settings.weather in ["night", "storm"]
-	var rain: bool = settings.weather in ["rain", "storm"]
-	sfx.bed("air.day", playing and not night)
-	sfx.bed("air.night", playing and night)
-	sfx.bed("weather.rain", playing and rain)
+	ambience.update(delta, playing, always if always != "" else settings.weather, sfx.look())
+	_own_at = own_pos if playing and own_pos != null and not own.get("dead", false) else Vector3.INF
+	_remotes = remotes
 	if phase == "lobby":
 		_lobby(delta)
 	if not playing:

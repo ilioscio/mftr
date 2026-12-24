@@ -1442,6 +1442,7 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
 
@@ -2017,7 +2018,7 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	if champion == "":
 		return   # minions and monsters: `sounds.gd` speaks for them
 	sounds.ending(champion, keys, pos)
-	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
+	var how: Dictionary = sounds.place(keys[0], champion == own_champion, champion, pos)
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
@@ -2605,7 +2606,8 @@ func _update_remotes(delta: float) -> void:
 				var ruin: Node3D = _fallen[id]
 				_fallen.erase(id)
 				if is_instance_valid(ruin):
-					var pile = ruin.get_meta("rubble", null)
+					_structure_stands(ruin, true)
+					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
 					if pile != null and is_instance_valid(pile):
 						pile.queue_free()
 					ruin.queue_free()
@@ -2897,6 +2899,9 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 		body.set_meta("outline", outline)
 		body.set_meta("placeholder_mesh", body.mesh)
 		_attach_model(body, color, "", pack, MINION_LIFT)
+		# The team's color is their whole robe: its folds are painted (29 §4.7).
+		for mat: ShaderMaterial in body.get_meta("flash_mats"):
+			mat.set_shader_parameter("painted_accent", 1.0)
 		_apply_model_mode(body)
 	return body
 
@@ -2976,6 +2981,7 @@ func _dress_map(geo: Dictionary) -> void:
 	add_child(view)
 	view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR)
 	_road_segments = view.road_segments
+	sounds.ambience.dress(geo)
 	_dress_sky(geo)
 
 
@@ -3276,6 +3282,7 @@ func _stone_impact(at: Vector3, size: float) -> void:
 
 
 func _leave_rubble(gone: Node3D) -> void:
+	_structure_stands(gone, false)
 	var kind: String = gone.get_meta("prop")
 	var pile := _prop_node("rubble", Color.WHITE)
 	if pile != null:
@@ -3286,6 +3293,13 @@ func _leave_rubble(gone: Node3D) -> void:
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
 	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+## The map's baked shade follows what stands (29 W2).
+func _structure_stands(body: Node3D, stands: bool) -> void:
+	var view := get_node_or_null("MapView")
+	if view != null:
+		view.structure_stands(Vector2(body.position.x, body.position.z), stands)
 
 
 func _make_turret(color: Color, collision_radius_u: float) -> Node3D:
