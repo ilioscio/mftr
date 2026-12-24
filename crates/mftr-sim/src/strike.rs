@@ -37,6 +37,12 @@ pub struct Strike {
     pub sweet: Option<Sweet>,
     /// The caster moves this far toward the cursor during the windup (walls stop it).
     pub step: f32,
+    /// Thrown back this far after it, over walls.
+    pub kick: f32,
+    /// Hits only the nearest champion in it.
+    pub first: bool,
+    /// The caster goes along with whoever it pushes.
+    pub follow: bool,
 }
 
 impl Strike {

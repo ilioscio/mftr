@@ -55,13 +55,16 @@ pub struct Chain {
 pub struct Burst {
     /// 0: none.
     pub radius: f32,
-    /// Share of the missile's damage.
+    /// Share of the missile's damage. A missile that bursts and doesn't pierce deals its damage
+    /// only here.
     pub share: f32,
     pub cc: Cc,
+    /// Instead of `cc`, when it's a wall it burst against (`Cc::None`: no difference).
+    pub wall_cc: Cc,
 }
 
 impl Burst {
-    pub const NONE: Burst = Burst { radius: 0.0, share: 0.0, cc: Cc::None };
+    pub const NONE: Burst = Burst { radius: 0.0, share: 0.0, cc: Cc::None, wall_cc: Cc::None };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +82,8 @@ pub struct Flight {
     pub chain: Chain,
     /// Flies back to its caster from where it ends, hitting again.
     pub returns: bool,
+    /// A wall it ends at pulls its caster in.
+    pub grapple: bool,
     pub burst: Burst,
 }
 
@@ -93,6 +98,7 @@ impl Flight {
         split: Split { range: 0.0, share: 0.0 },
         chain: Chain { count: 0, reach: 0.0, share: 0.0, again: false },
         returns: false,
+        grapple: false,
         burst: Burst::NONE,
     };
 

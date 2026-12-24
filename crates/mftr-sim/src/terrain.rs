@@ -23,8 +23,8 @@ pub enum FixtureKind {
     /// and the other team's missiles if `stops_shots`.
     Wall { stops_shots: bool },
     /// A one-way passage: a champion of either team who walks into the mouth at `a` is carried to
-    /// `b` at `speed`, through any wall between.
-    Tunnel { speed: f32 },
+    /// `b` at `speed`, through any wall between. Its owner's team gets a shield on the way.
+    Tunnel { speed: f32, shield: f32 },
     /// Hangs at `a`: its owner's missiles that touch it fly on from there at the nearest enemy
     /// within `reach`, dealing `amp` times the damage. The first `uses` do.
     Mirror { reach: f32, amp: f32, uses: u8 },
@@ -85,9 +85,10 @@ impl Fixture {
                 h.write_u8(0);
                 h.write_u8(stops_shots as u8);
             }
-            FixtureKind::Tunnel { speed } => {
+            FixtureKind::Tunnel { speed, shield } => {
                 h.write_u8(1);
                 h.write_f32(speed);
+                h.write_f32(shield);
             }
             FixtureKind::Mirror { reach, amp, uses } => {
                 h.write_u8(2);

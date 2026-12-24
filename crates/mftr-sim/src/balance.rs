@@ -14,6 +14,7 @@
 
 use crate::ability::{Ability, Cc, Effect};
 use crate::champion::{ChampionDef, ChampionId, max_rank};
+use crate::flight::WallRule;
 
 /// Points every champion may spend *(start)*.
 pub const BUDGET: f32 = 100.0;
@@ -92,9 +93,24 @@ pub fn hit_chance(a: &Ability) -> f32 {
         let need = half_width + TARGET_RADIUS;
         if cover < need * 0.9 { 0.95 } else { (need / cover).clamp(0.08, 0.85) }
     };
-    let secs = |d: crate::time::SimDuration| d.0 as f32 / crate::time::SUBTICKS_PER_SECOND as f32;
     match a.effect {
-        Effect::Line(s) => skillshot(secs(s.windup) + 0.7 * s.range / s.speed.max(1.0), s.radius),
+        Effect::Line(s) => {
+            let f = s.flight;
+            // It's aimed at people, not at the end of a very long roll.
+            let at = (0.7 * s.range).min(1000.0);
+            let p = skillshot(secs(s.windup) + crate::flight::time_to(s.speed.max(1.0), f.accel, at), s.radius);
+            // Second chances: past the first unit, from the sides, off a wall, at the next enemy.
+            let more = if f.pierce { 0.1 } else { 0.0 }
+                + if f.split.range > 0.0 { 0.12 } else { 0.0 }
+                + if matches!(f.walls, WallRule::Bank { .. }) { 0.06 } else { 0.0 }
+                + if f.chain.count > 0 { 0.1 } else { 0.0 }
+                + if f.burst.radius > 0.0 { f.burst.radius / 1500.0 } else { 0.0 };
+            (p + more).min(0.95)
+        }
+        Effect::Strike(s) => skillshot(secs(s.windup) + 0.15, s.shape.half_width()) * 0.8,
+        Effect::Raise(r) => skillshot(secs(r.windup) + secs(r.delay), r.radius),
+        Effect::Brace(_) => 0.6,
+        Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => 1.0,
         Effect::Area(s) if s.range == 0.0 => {
             // A nova: the target must be close, and a delayed one can be walked out of.
             if s.delay.0 == 0 { 0.6 } else { skillshot(secs(s.windup) + secs(s.delay), s.radius) * 0.7 }
@@ -115,7 +131,15 @@ fn cc_value(c: Cc) -> f32 {
         Cc::Root(d) => s(d) * 0.7,
         Cc::Pull(_) => 0.9,
         Cc::Slow { pct, duration } => s(duration) * pct as f32 / 100.0 * 0.5,
+        // A wall is there to be pushed into about a third of the time.
+        Cc::Push { distance, wall, through } => {
+            distance as f32 / 1200.0 + s(wall) * 0.35 + if through { 0.5 } else { 0.0 }
+        }
     }
+}
+
+fn secs(d: crate::time::SimDuration) -> f32 {
+    d.0 as f32 / crate::time::SUBTICKS_PER_SECOND as f32
 }
 
 /// The raw features of `def` at the reference.
@@ -140,8 +164,53 @@ pub fn features(def: &ChampionDef) -> Features {
         let dmg = |d: crate::ability::Damage| d.base + bonus + d.ad_ratio * ad + d.ap_ratio * ap;
         match a.effect {
             Effect::Line(s) => {
-                f.damage += dmg(s.damage) * p / cd;
-                f.control += cc_value(s.cc) * p / cd;
+                let fl = s.flight;
+                // What one good shot does in all: the halves, the jumps and the way back find a
+                // target of their own some of the time.
+                let jumps: f32 = (1..=fl.chain.count as i32).map(|i| fl.chain.share.powi(i) * 0.3).sum();
+                let share = if fl.burst.radius > 0.0 && !fl.pierce { fl.burst.share } else { 1.0 }
+                    + if fl.burst.radius > 0.0 && fl.pierce { fl.burst.share * 0.6 } else { 0.0 }
+                    + if fl.split.range > 0.0 { fl.split.share * 0.35 } else { 0.0 }
+                    + if fl.returns { 0.5 } else { 0.0 }
+                    + jumps;
+                let cc = cc_value(s.cc) + cc_value(fl.burst.cc).max(cc_value(fl.burst.wall_cc) * 0.4);
+                f.damage += dmg(s.damage) * share * p / cd;
+                f.control += cc * p / cd;
+                if fl.grapple {
+                    f.mobility += s.range * 0.3 / cd;
+                }
+            }
+            Effect::Strike(s) => {
+                let sweet = s.sweet.map_or(0.0, |w| (w.amp - 1.0) * 0.4);
+                f.damage += dmg(s.damage) * (1.0 + sweet) * p / cd;
+                f.control += cc_value(s.cc).max(s.sweet.map_or(0.0, |w| cc_value(w.cc)) * 0.6) * p / cd;
+                f.mobility += (s.step + s.kick + if s.follow { 300.0 } else { 0.0 }) / cd;
+            }
+            Effect::Raise(r) => {
+                if r.damage != crate::ability::Damage::NONE {
+                    f.damage += dmg(r.damage) * p / cd;
+                }
+                // A wall holds people up for part of the time it stands.
+                let hold = (r.length / 1000.0) * secs(r.duration) * 0.25;
+                f.control += (cc_value(r.cc) * p + hold) / cd;
+                f.protection += if r.stops_shots { secs(r.duration) * 20.0 } else { 0.0 } / cd;
+                if r.ride {
+                    f.mobility += r.length * 0.7 / cd;
+                }
+            }
+            Effect::Passage(q) => {
+                f.mobility += q.range * 1.2 / cd;
+                f.protection += q.shield * 1.4 / cd;
+            }
+            // Worth what its owner's shots gain: about two more hits' worth in its time.
+            Effect::Mirror(m) => f.damage += 70.0 * m.amp * (m.uses as f32).min(2.0) / cd,
+            Effect::Mist(m) => {
+                f.mobility += 120.0 * secs(m.duration) / cd;
+            }
+            Effect::Brace(b) => {
+                f.protection += (b.reduction as f32 * 2.2 * secs(b.duration)) / cd;
+                f.damage += (dmg(b.damage) + b.cap * 0.35) * p / cd;
+                f.control += cc_value(b.cc) * p / cd;
             }
             Effect::Area(s) => {
                 let pulses = 1.0 + s.pulses.share * s.pulses.count as f32;
@@ -151,6 +220,7 @@ pub fn features(def: &ChampionDef) -> Features {
             Effect::Beam(s) => {
                 f.damage += dmg(s.damage) * p / cd;
                 f.control += cc_value(s.cc) * p / cd;
+                f.mobility += s.recoil * secs(s.duration) * 0.6 / cd;
             }
             Effect::Lunge(l) => {
                 f.damage += dmg(l.damage) / cd;
@@ -159,7 +229,8 @@ pub fn features(def: &ChampionDef) -> Features {
             }
             Effect::Dash(d) => {
                 let veil = if d.veil.some() { 1.6 } else { 1.0 };
-                f.mobility += d.range * veil / cd;
+                let way = if d.through { 1.25 } else { 1.0 } * (1.0 + d.hops as f32 * 0.4);
+                f.mobility += (d.range + (d.skim - d.range).max(0.0) * 0.35) * way * veil / cd;
             }
             Effect::Blink(b) => f.mobility += b.range * 1.3 / cd,
             Effect::Shield(s) => f.protection += s.amount / cd,

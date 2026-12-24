@@ -4,6 +4,8 @@
 //! Every dodge-intended ability declares a [`ReactionClass`] and is checked against the D10
 //! reaction budget (03a §8) in tests.
 
+use crate::flight::Flight;
+use crate::strike::Strike;
 use crate::time::{SUBTICKS_PER_SECOND, SimDuration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,11 +49,18 @@ pub enum Cc {
         pct: u8,
         duration: SimDuration,
     },
+    /// Knocked `distance` units away from the blow, airborne on the way. Stopped by a wall it's
+    /// stunned `wall` longer; with `through` it goes through walls instead (25 §4.1).
+    Push {
+        distance: u16,
+        wall: SimDuration,
+        through: bool,
+    },
 }
 
 impl Cc {
     pub fn is_hard(self) -> bool {
-        matches!(self, Cc::Stun(_) | Cc::Root(_) | Cc::Knockup(_) | Cc::Pull(_))
+        matches!(self, Cc::Stun(_) | Cc::Root(_) | Cc::Knockup(_) | Cc::Pull(_) | Cc::Push { .. })
     }
 }
 
@@ -99,6 +108,8 @@ pub struct LineSkillshot {
     pub range: f32,
     pub damage: Damage,
     pub cc: Cc,
+    /// How it flies, beyond straight ahead (25 §4.2).
+    pub flight: Flight,
 }
 
 impl LineSkillshot {
@@ -108,7 +119,7 @@ impl LineSkillshot {
 
     /// Time from cast start until the missile reaches distance `d`.
     pub fn reaction_time(&self, d: f32) -> f32 {
-        secs(self.windup) + d / self.speed
+        secs(self.windup) + crate::flight::time_to(self.speed, self.flight.accel, d)
     }
 }
 
@@ -171,6 +182,8 @@ pub struct Beam {
     pub every: SimDuration,
     pub damage: Damage,
     pub cc: Cc,
+    /// The caster flies backwards at this speed while it fires, over walls (0: stands still).
+    pub recoil: f32,
 }
 
 impl Beam {
@@ -196,6 +209,104 @@ pub struct Dash {
     pub range: f32,
     pub speed: f32,
     pub veil: crate::veil::VeilSpec,
+    /// Passes through walls, coming down on the far side when that's near enough.
+    pub through: bool,
+    /// On touching a wall it follows the wall's contour, up to this far in all (0: slides).
+    pub skim: f32,
+    /// Landing beside any unit lets it be cast again within [`HOP_WINDOW`], this many times.
+    pub hops: u8,
+}
+
+impl Dash {
+    pub const fn plain(range: f32, speed: f32) -> Dash {
+        Dash { range, speed, veil: crate::veil::VeilSpec::NONE, through: false, skim: 0.0, hops: 0 }
+    }
+}
+
+/// How long the next hop waits, and how near a landing must be to a unit's edge to earn it.
+pub const HOP_WINDOW: SimDuration = SimDuration::from_millis(2500);
+pub const HOP_REACH: f32 = 110.0;
+
+/// Raising stone (25 §4.1): a wall that stands for a while.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Raise {
+    pub windup: SimDuration,
+    /// Max distance to its middle; ignored when it runs `along` the aim.
+    pub range: f32,
+    pub length: f32,
+    /// Half its thickness.
+    pub radius: f32,
+    /// From fire until it stands.
+    pub delay: SimDuration,
+    pub duration: SimDuration,
+    /// Runs out from the caster along the aim, not across it.
+    pub along: bool,
+    /// It rises in this many sections, `stagger` apart.
+    pub sections: u8,
+    pub stagger: SimDuration,
+    /// The caster rides its crest to the far end (any move order hops off).
+    pub ride: bool,
+    /// Stops the other team's missiles.
+    pub stops_shots: bool,
+    /// Dealt to whoever stands where a section rises, with `cc`.
+    pub damage: Damage,
+    pub cc: Cc,
+}
+
+/// A one-way passage through anything (25 §4.1), from the caster along the aim.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passage {
+    pub windup: SimDuration,
+    pub range: f32,
+    /// The mouth's size.
+    pub radius: f32,
+    pub delay: SimDuration,
+    pub duration: SimDuration,
+    /// How fast it carries whoever steps in.
+    pub speed: f32,
+    /// A shield for allies who take it.
+    pub shield: f32,
+}
+
+/// A thing hung in the air that sends its owner's shots at the nearest enemy (25 §4.1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mirror {
+    pub windup: SimDuration,
+    pub range: f32,
+    pub radius: f32,
+    pub delay: SimDuration,
+    pub duration: SimDuration,
+    pub reach: f32,
+    pub amp: f32,
+    pub uses: u8,
+}
+
+/// Mist along the wall nearest the cursor (25 §4.1): clouds that hide their caster like a veil.
+/// With no wall within `reach` of the cursor it's one cloud there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mist {
+    pub range: f32,
+    pub reach: f32,
+    pub clouds: u8,
+    pub gap: f32,
+    pub radius: f32,
+    pub duration: SimDuration,
+}
+
+/// Bracing: takes less damage and stores what it takes; at the end, or on a recast, it bursts out
+/// around the caster.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brace {
+    pub duration: SimDuration,
+    /// Percent less damage taken meanwhile.
+    pub reduction: u8,
+    /// Share of the damage taken that joins the burst.
+    pub stored: f32,
+    /// At most this much of it.
+    pub cap: f32,
+    pub radius: f32,
+    pub damage: Damage,
+    pub cc: Cc,
 }
 
 /// An instant teleport toward a point, landing short of walls.
@@ -253,6 +364,18 @@ pub enum Effect {
     Claim(Claim),
     /// A channeled beam along the aim.
     Beam(Beam),
+    /// A shape in front of the caster, hit at one instant after a windup (25 §4.3).
+    Strike(Strike),
+    /// A wall raised for a while.
+    Raise(Raise),
+    /// A tunnel.
+    Passage(Passage),
+    /// A mirror for the caster's shots.
+    Mirror(Mirror),
+    /// Mist along a wall.
+    Mist(Mist),
+    /// A brace that stores damage and gives it back.
+    Brace(Brace),
 }
 
 /// Claim (the jungler's utility spell, Smite-like): true damage to the monster or enemy minion
@@ -335,17 +458,29 @@ impl Ability {
             return Timing::NONE; // utility spells: instant, nothing to recover from
         }
         match self.effect {
-            Effect::Line(_) | Effect::Area(_) if slot == 3 => {
+            Effect::Strike(s) => {
+                // The blow is held, longer after a heavy one.
+                let heavy = s.windup >= ms(500);
+                Timing { follow_through: ms(if heavy { 350 } else { 220 }), hard_lock: ms(80), mobile: false }
+            }
+            Effect::Raise(r) if r.ride => Timing::NONE,
+            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) if slot == 3 => {
                 Timing { follow_through: ms(350), hard_lock: ms(150), mobile: false }
             }
-            Effect::Line(_) | Effect::Area(_) => Timing { follow_through: ms(200), ..Timing::NONE },
+            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) | Effect::Passage(_) => Timing { follow_through: ms(200), ..Timing::NONE },
             Effect::Dash(_) | Effect::Lunge(_) => Timing { follow_through: ms(80), ..Timing::NONE },
             // The channel is the follow-through, all of it locked; a short recovery after.
             Effect::Beam(b) => {
                 let channel = SimDuration(b.duration.0 + ms(250).0);
                 Timing { follow_through: channel, hard_lock: b.duration, mobile: false }
             }
-            Effect::Blink(_) | Effect::Shield(_) | Effect::Support(_) | Effect::Claim(_) => {
+            Effect::Blink(_)
+            | Effect::Shield(_)
+            | Effect::Support(_)
+            | Effect::Claim(_)
+            | Effect::Mirror(_)
+            | Effect::Mist(_)
+            | Effect::Brace(_) => {
                 Timing { mobile: true, ..Timing::NONE }
             }
         }
@@ -421,6 +556,7 @@ pub const TURRET_SHOT: Ability = Ability {
         range: 1100.0,
         damage: Damage::NONE,
         cc: Cc::None,
+        flight: Flight::NONE,
     }),
     reaction: ReactionClass::HardCc,
     per_rank: RankScaling::NONE,

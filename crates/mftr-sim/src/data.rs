@@ -54,7 +54,7 @@ impl fmt::Display for DataError {
 
 impl std::error::Error for DataError {}
 
-fn err<T>(at: &str, msg: impl Into<String>) -> Result<T, DataError> {
+pub(crate) fn err<T>(at: &str, msg: impl Into<String>) -> Result<T, DataError> {
     Err(DataError { at: at.to_string(), msg: msg.into() })
 }
 
@@ -522,7 +522,7 @@ fn stats(v: Value, at: &str) -> Result<Stats, DataError> {
     Ok(s)
 }
 
-fn damage(v: Value, at: &str) -> Result<Damage, DataError> {
+pub(crate) fn damage(v: Value, at: &str) -> Result<Damage, DataError> {
     let mut f = Fields::of(v, at, None)?;
     let (k, kat) = f.req("kind")?;
     let kind = match unit(k, &kat)?.as_str() {
@@ -541,12 +541,12 @@ fn damage(v: Value, at: &str) -> Result<Damage, DataError> {
     Ok(d)
 }
 
-fn cc(v: Value, at: &str) -> Result<Cc, DataError> {
+pub(crate) fn cc(v: Value, at: &str) -> Result<Cc, DataError> {
     let (name, fields) = variant(v, at)?;
     let Some(mut f) = fields else {
         return match name.as_str() {
             "None" => Ok(Cc::None),
-            other => err(at, format!("`{other}`: expected None, Stun, Root, Knockup, Pull or Slow")),
+            other => err(at, format!("`{other}`: expected None, Stun, Root, Knockup, Pull, Push or Slow")),
         };
     };
     let out = match name.as_str() {
@@ -562,13 +562,14 @@ fn cc(v: Value, at: &str) -> Result<Cc, DataError> {
             let pct = int(v, &a, 99)? as u8;
             Cc::Slow { pct, duration: f.ms("ms")? }
         }
-        other => return err(at, format!("`{other}(...)`: expected Stun, Root, Knockup, Pull or Slow")),
+        "Push" => crate::shapes::push(&mut f)?,
+        other => return err(at, format!("`{other}(...)`: expected Stun, Root, Knockup, Pull, Push or Slow")),
     };
     f.done()?;
     Ok(out)
 }
 
-fn cc_or(f: &mut Fields) -> Result<Cc, DataError> {
+pub(crate) fn cc_or(f: &mut Fields) -> Result<Cc, DataError> {
     match f.take("cc") {
         Some((v, at)) => cc(v, &at),
         None => Ok(Cc::None),
@@ -590,6 +591,7 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
             range: f.f32("range")?,
             damage: dmg(&mut f)?,
             cc: cc_or(&mut f)?,
+            flight: crate::shapes::flight(&mut f)?,
         }),
         "Area" => Effect::Area(DelayedArea {
             windup: f.ms("windup_ms")?,
@@ -614,10 +616,10 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
                 None => Pulses::NONE,
             },
         }),
-        "Dash" => Effect::Dash(Dash {
-            range: f.f32("range")?,
-            speed: f.f32("speed")?,
-            veil: match f.take("veil") {
+        "Dash" => {
+            let mut d = Dash::plain(f.f32("range")?, f.f32("speed")?);
+            crate::shapes::dash_extras(&mut f, &mut d)?;
+            d.veil = match f.take("veil") {
                 Some((v, a)) => {
                     let mut p = Fields::of(v, &a, None)?;
                     let out = VeilSpec { radius: p.f32("radius")?, duration: p.ms("duration_ms")? };
@@ -625,8 +627,9 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
                     out
                 }
                 None => VeilSpec::NONE,
-            },
-        }),
+            };
+            Effect::Dash(d)
+        }
         "Blink" => Effect::Blink(Blink { range: f.f32("range")? }),
         "Shield" => Effect::Shield(Shield { amount: f.f32("amount")?, duration: f.ms("duration_ms")? }),
         "Support" => Effect::Support(Support {
@@ -652,11 +655,19 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
             every: f.ms("every_ms")?,
             damage: dmg(&mut f)?,
             cc: cc_or(&mut f)?,
+            recoil: f.f32_or("recoil", 0.0)?,
         }),
         "Claim" => return err(at, "Claim is a utility spell, not a champion ability"),
-        other => {
-            return err(at, format!("`{other}`: expected Line, Area, Dash, Blink, Shield, Support, Lunge or Beam"));
-        }
+        other => match crate::shapes::effect(other, &mut f)? {
+            Some(e) => e,
+            None => {
+                let more = crate::shapes::EFFECTS.join(", ");
+                return err(
+                    at,
+                    format!("`{other}`: expected Line, Area, Dash, Blink, Shield, Support, Lunge, Beam, {more}"),
+                );
+            }
+        },
     };
     f.done()?;
     Ok(out)
@@ -850,20 +861,20 @@ fn passive(v: Value, at: &str) -> Result<Passive, DataError> {
 // --- Writing ----------------------------------------------------------------------------------
 
 /// Milliseconds that [`SimDuration::from_millis`] turns back into `d` exactly.
-fn ms_of(d: SimDuration) -> u64 {
+pub(crate) fn ms_of(d: SimDuration) -> u64 {
     let m = d.0 * 1000 / SUBTICKS_PER_SECOND;
     (m..=m + 1).find(|&m| SimDuration::from_millis(m) == d).unwrap_or_else(|| panic!("{d:?} isn't a whole millisecond"))
 }
 
 /// Joins `key: value` pairs, leaving out the ones equal to their default.
-struct Line(String);
+pub(crate) struct Line(String);
 
 impl Line {
-    fn new() -> Line {
+    pub(crate) fn new() -> Line {
         Line(String::new())
     }
 
-    fn put(&mut self, key: &str, value: impl fmt::Display) -> &mut Line {
+    pub(crate) fn put(&mut self, key: &str, value: impl fmt::Display) -> &mut Line {
         if !self.0.is_empty() {
             self.0.push_str(", ");
         }
@@ -871,21 +882,26 @@ impl Line {
         self
     }
 
-    fn opt(&mut self, key: &str, value: f32) -> &mut Line {
+    /// `key: true`, or nothing.
+    pub(crate) fn yes(&mut self, key: &str, value: bool) -> &mut Line {
+        if value { self.put(key, value) } else { self }
+    }
+
+    pub(crate) fn opt(&mut self, key: &str, value: f32) -> &mut Line {
         if value != 0.0 {
             self.put(key, value);
         }
         self
     }
 
-    fn opt_ms(&mut self, key: &str, d: SimDuration) -> &mut Line {
+    pub(crate) fn opt_ms(&mut self, key: &str, d: SimDuration) -> &mut Line {
         if d.0 != 0 {
             self.put(key, ms_of(d));
         }
         self
     }
 
-    fn wrap(&self, name: &str) -> String {
+    pub(crate) fn wrap(&self, name: &str) -> String {
         format!("{name}({})", self.0)
     }
 }
@@ -910,7 +926,7 @@ fn write_stats(s: &Stats) -> String {
     l.wrap("")
 }
 
-fn write_damage(d: &Damage) -> String {
+pub(crate) fn write_damage(d: &Damage) -> String {
     let kind = match d.kind {
         DamageKind::Physical => "Physical",
         DamageKind::Magic => "Magic",
@@ -919,7 +935,7 @@ fn write_damage(d: &Damage) -> String {
     Line::new().put("kind", kind).put("base", d.base).opt("ad_ratio", d.ad_ratio).opt("ap_ratio", d.ap_ratio).wrap("")
 }
 
-fn write_cc(c: Cc) -> String {
+pub(crate) fn write_cc(c: Cc) -> String {
     match c {
         Cc::None => "None".to_string(),
         Cc::Stun(d) => Line::new().put("ms", ms_of(d)).wrap("Stun"),
@@ -927,22 +943,26 @@ fn write_cc(c: Cc) -> String {
         Cc::Knockup(d) => Line::new().put("ms", ms_of(d)).wrap("Knockup"),
         Cc::Pull(to) => Line::new().put("to", to).wrap("Pull"),
         Cc::Slow { pct, duration } => Line::new().put("pct", pct).put("ms", ms_of(duration)).wrap("Slow"),
+        Cc::Push { distance, wall, through } => {
+            Line::new().put("distance", distance).opt_ms("wall_ms", wall).yes("through", through).wrap("Push")
+        }
     }
 }
 
-fn cc_field(l: &mut Line, c: Cc) {
+pub(crate) fn cc_field(l: &mut Line, c: Cc) {
     if c != Cc::None {
         l.put("cc", write_cc(c));
     }
 }
 
-fn write_effect(e: &Effect) -> String {
+pub(crate) fn write_effect(e: &Effect) -> String {
     match *e {
         Effect::Line(s) => {
             let mut l = Line::new();
             l.put("windup_ms", ms_of(s.windup)).put("speed", s.speed).put("radius", s.radius).put("range", s.range);
             l.put("damage", write_damage(&s.damage));
             cc_field(&mut l, s.cc);
+            crate::shapes::write_flight(&mut l, &s.flight);
             l.wrap("Line")
         }
         Effect::Area(s) => {
@@ -971,6 +991,10 @@ fn write_effect(e: &Effect) -> String {
                     Line::new().put("radius", d.veil.radius).put("duration_ms", ms_of(d.veil.duration)).wrap(""),
                 );
             }
+            l.yes("through", d.through).opt("skim", d.skim);
+            if d.hops > 0 {
+                l.put("hops", d.hops);
+            }
             l.wrap("Dash")
         }
         Effect::Blink(b) => Line::new().put("range", b.range).wrap("Blink"),
@@ -997,8 +1021,15 @@ fn write_effect(e: &Effect) -> String {
                 .put("every_ms", ms_of(s.every))
                 .put("damage", write_damage(&s.damage));
             cc_field(&mut l, s.cc);
+            l.opt("recoil", s.recoil);
             l.wrap("Beam")
         }
+        Effect::Strike(_)
+        | Effect::Raise(_)
+        | Effect::Passage(_)
+        | Effect::Mirror(_)
+        | Effect::Mist(_)
+        | Effect::Brace(_) => crate::shapes::write_effect(e).unwrap_or_default(),
         Effect::Claim(_) => panic!("Claim is a utility spell, not a champion ability"),
     }
 }
