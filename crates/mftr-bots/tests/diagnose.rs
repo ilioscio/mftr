@@ -377,7 +377,7 @@ fn dodging_by_tier() {
 fn time_in_a_fight() {
     use mftr_sim::{Order, SimTime};
     use std::collections::BTreeMap;
-    let mut sum: BTreeMap<String, [f64; 13]> = BTreeMap::new();
+    let mut sum: BTreeMap<String, [f64; 16]> = BTreeMap::new();
     let games: u64 = std::env::var("GAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
     for seed in 0..games {
         let mut all = ChampionId::ALL.to_vec();
@@ -442,6 +442,17 @@ fn time_in_a_fight() {
                 };
                 sum.entry(name).or_default()[k] += *amount as f64;
                 if k == 8 {
+                    // Who was there: allies and enemies about them, weighted by the damage.
+                    let about = |same: bool| {
+                        w.units()
+                            .iter()
+                            .filter(|u| u.kind == UnitKind::Champion && u.id != t.id && (u.team == t.team) == same)
+                            .filter(|u| u.state.alive() && u.state.pos.distance(t.state.pos) < 800.0)
+                            .count() as f64
+                    };
+                    let s = sum.entry(format!("{:?}", t.champion.unwrap())).or_default();
+                    s[12] += about(true) * *amount as f64;
+                    s[13] += about(false) * *amount as f64;
                     let name = format!("{:?}", w.unit(*source).unwrap().champion.unwrap());
                     sum.entry(name).or_default()[11] += *amount as f64;
                 }
@@ -452,7 +463,7 @@ fn time_in_a_fight() {
     for (c, s) in &sum {
         let m = s[1] / 1800.0;
         println!(
-            "{c:8} dead {:4.0} s  near {:4.0} s | in reach {:2.0}%  stunned {:2.0}%  slowed {:2.0}%  chasing {:2.0}%  in reach, not attacking {:2.0}% | swings {:4.1}  deals {:5.0}  takes: champions {:5.0} turrets {:4.0} minions {:4.0}",
+            "{c:8} dead {:4.0} s  near {:4.0} s | in reach {:2.0}%  stunned {:2.0}%  slowed {:2.0}%  chasing {:2.0}%  in reach, not attacking {:2.0}% | swings {:4.1}  deals {:5.0}  takes: champions {:5.0} turrets {:4.0} minions {:4.0} | hurt with {:.1} allies and {:.1} enemies about",
             s[0] / 30.0 / games as f64,
             s[1] / 30.0 / games as f64,
             100.0 * s[2] / s[1],
@@ -464,7 +475,9 @@ fn time_in_a_fight() {
             s[11] / m,
             s[8] / m,
             s[9] / m,
-            s[10] / m
+            s[10] / m,
+            s[12] / s[8],
+            s[13] / s[8]
         );
     }
 }

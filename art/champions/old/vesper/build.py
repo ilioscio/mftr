@@ -489,6 +489,16 @@ def e_land(armature):
     return _clip(armature, "e_land", 12, keys)
 
 
+def fly(armature):
+    # Lying out on the air with the cloak for wings: a slow beat, one hip dipping, then the other.
+    def lie(beat, roll):
+        return merge({"thigh_l": (16, 0, 0), "calf_l": (18, 0, 0), "foot_l": (48, 0, 0), "thigh_r": (26, 0, 0), "calf_r": (30, 0, 0), "foot_r": (50, 0, 0)},
+                     body(-8, lean=44, side=roll, hips=0.6, curl=-10, nod=-32),
+                     arm("l", 1.0, -0.15, 0.10 + beat, 1.0, -0.25, beat * 1.5), arm("r", 1.0, -0.15, 0.10 + beat, 1.0, -0.25, beat * 1.5), cape(62 + beat * 30, roll))
+    keys = [(0, lie(0.22, -4), hips(-0.06)), (12, lie(-0.18, 0), hips(-0.12)), (24, lie(0.22, 4), hips(-0.06)), (36, lie(-0.18, 0), hips(-0.12)), (48, lie(0.22, -4), hips(-0.06))]
+    return _clip(armature, "fly", 48, keys, loop=True)
+
+
 def r(armature):
     # On the Wing: down over her heels like a hawk leaving the fist, and up; both arms open, the
     # cloak with them, and she lies out on the air (the game lifts her: 25 §4.2).
@@ -576,7 +586,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [attack_1, idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_2, q, w, e_start, e_travel, e_land, r,
+OWN = [attack_1, idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_2, q, w, e_start, e_travel, e_land, r, fly,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

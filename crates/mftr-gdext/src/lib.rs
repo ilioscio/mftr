@@ -1540,6 +1540,7 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
                 Some(Effect::Throw(t)) => ("area", t.radius, t.range),
                 Some(_) => ("support", 0.0, 0.0),
@@ -1561,6 +1562,16 @@ impl MatchClient {
                 |e| matches!(e, Effect::Strike(s) if matches!(s.cc, mftr_sim::ability::Cc::Push { through: true, .. })),
             );
         d.set("through", through);
+        // A strike whose kick throws its owner back, and how wide a cone opens.
+        let strike = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .and_then(|e| if let Effect::Strike(s) = e { Some(s) } else { None });
+        d.set("kick", strike.is_some_and(|s| s.kick > 0.0));
+        if let Some(mftr_sim::strike::Shape::Cone { angle, .. }) = strike.map(|s| s.shape) {
+            d.set("angle", angle);
+        }
+        let dash = variant::of_action(&action.to_string()).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)));
+        d.set("skim", matches!(dash, Some(Effect::Dash(x)) if x.skim > 0.0));
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
