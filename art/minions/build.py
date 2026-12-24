@@ -17,7 +17,9 @@ Clips: idle, run, attack_1 (`fire` on the sim's windup), death and an additive f
 other block-outs this is a starting point: run once, then polish the .blend.
 """
 
+import math
 import os
+import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,22 +44,25 @@ KINDS = {
 
 # Palette. Robe and hood are the `accent` slot: the client paints them in the team color, and the
 # vertex color only sets the shade (folds, hem, the hood's rim).
-ROBE = (0.80, 0.80, 0.80)
-HOOD = (0.95, 0.95, 0.95)
-HEM = (0.45, 0.45, 0.45)
-RIM = (0.30, 0.30, 0.30)
-MANTLE = (0.62, 0.62, 0.62)
+ROBE = (0.92, 0.92, 0.92)
+HOOD = (1.0, 1.0, 1.0)
 VOID = (0.015, 0.015, 0.02)
 GLOW = (1.0, 1.0, 1.0)
 GLOVE = (0.17, 0.13, 0.11)
 PANTS = (0.14, 0.13, 0.15)
 BOOT = (0.24, 0.16, 0.10)
-LEATHER = (0.42, 0.27, 0.15)
-METAL = (0.72, 0.74, 0.78)
-IRON = (0.34, 0.35, 0.39)
-WOOD = (0.42, 0.26, 0.12)
-BRONZE = (0.74, 0.52, 0.24)
-HORN = (0.80, 0.74, 0.60)
+LEATHER = (0.22, 0.115, 0.05)
+METAL = (0.46, 0.48, 0.54)
+IRON = (0.17, 0.18, 0.215)
+WOOD = (0.22, 0.115, 0.045)
+BRONZE = (0.52, 0.30, 0.10)
+HORN = (0.62, 0.52, 0.35)
+BRASS = (0.66, 0.40, 0.10)
+CAPE = (0.88, 0.88, 0.88)
+FUR = (0.20, 0.135, 0.085)
+# What each kind's robe is edged with: soldiers in undyed wool, casters in gold thread, gunners in
+# tarred leather, brutes in fur.
+TRIM = {"melee": (0.42, 0.33, 0.20), "caster": (0.62, 0.38, 0.09), "siege": (0.10, 0.065, 0.045), "super": FUR}
 
 S = 1.0   # the current kind's scale and width (set by `build`)
 W = 1.0
@@ -100,39 +105,111 @@ def part(bone, a, b, sides, prof, slot, color):
     return (bone, pt(a), pt(b), sides, [(t, ru * wx * S * W, rv * wy * S) for t, ru, rv in prof], slot, color)
 
 
+def sewn(bone, a, b, sides, prof, slot, color, tones, pleat=0.0, dent=0.0, turn=0.5, side=1, even=False):
+    """A `part` painted as cloth or leather (29 §4.7): `tones` gives each ring its shade, so a hem
+    falls into shadow and a crown catches the light, and `pleat` folds it: every other edge drawn
+    in by that share of the radius and shaded by up to `dent`, no two folds alike, deepening down
+    the part (`even`: the same all along it). `side` -1 mirrors it to the right."""
+    def build(bm, layers, groups, mats):
+        deform, col = layers
+        def spot(q):
+            if isinstance(q[0], str):
+                q = mesh._resolve((q[0], q[1]))
+            else:
+                q = Vector(pt(q))
+            return Vector((q.x * side, q.y, q.z))
+        A, B = spot(a), spot(b)
+        axis = (B - A).normalized()
+        ref = Vector((1, 0, 0)) if abs(axis.x) < 0.9 else Vector((0, 0, 1))
+        u = (ref - axis * ref.dot(axis)).normalized()
+        v = axis.cross(u)
+        wx, wy = (1.0, 1.0) if RAW else _WIDEN
+        group = groups[bone if side == 1 else mesh._swap_side(bone)]
+        rng = random.Random(sides * 31 + len(prof))
+        depth = [rng.uniform(0.45, 1.0) if i % 2 else rng.uniform(0.0, 0.12) for i in range(sides)]
+        rings = []
+        for (t, ru, rv), tone in zip(prof, tones):
+            c = A.lerp(B, t)
+            ring = []
+            for i in range(1 if ru == 0 and rv == 0 else sides):
+                ang = 2 * math.pi * (i + turn) / sides
+                fold = 0.0 if ru == 0 else depth[i] * (1.0 if even else min(1.0, t * 1.4))
+                k = 1.0 - pleat * fold
+                w = bm.verts.new(c + u * (ru * wx * S * W * k * math.cos(ang)) + v * (rv * wy * S * k * math.sin(ang)))
+                w[deform][group] = 1.0
+                shade = tone * (1.0 - dent * fold)
+                ao = max(0.55, min(1.0, 0.55 + 0.45 * w.co.z / mesh.AO_HEIGHT))
+                w[col] = (*(min(1.0, x * shade) for x in color), ao)
+                ring.append(w)
+            rings.append(ring)
+        faces = []
+        for r0, r1 in zip(rings, rings[1:]):
+            for i in range(sides):
+                j = (i + 1) % sides
+                if len(r1) == 1:
+                    faces.append((r0[i], r0[j], r1[0]))
+                elif len(r0) == 1:
+                    faces.append((r1[j], r1[i], r0[0]))
+                else:
+                    faces.append((r0[i], r0[j], r1[j], r1[i]))
+        if len(rings[0]) > 1:
+            faces.append(tuple(reversed(rings[0])))
+        if len(rings[-1]) > 1:
+            faces.append(tuple(rings[-1]))
+        for f in faces:
+            f = bm.faces.new(f)
+            f.material_index = mats[slot]
+            f.smooth = False
+    return build
+
+
+def both(*args, **kw):
+    return [sewn(*args, side=1, **kw), sewn(*args, side=-1, **kw)]
+
+
 # --- Mesh -----------------------------------------------------------------------------------
 
-def body(hood_tip=1.10, hood_back=0.10):
+def body(kind, hood_tip=1.10, hood_back=0.10):
+    trim = TRIM[kind]
     c = [
-        # The robe: a skirt over the hips flaring to a darker hem, the torso, a mantle.
-        part("pelvis", (0, 0, 0.47), (0, 0, 0.13), 12, [(0, .10, .085), (.45, .125, .105), (1, .15, .13)], "accent", ROBE),
-        part("pelvis", (0, 0, 0.14), (0, 0, 0.11), 12, [(0, .152, .132), (1, .155, .135)], "accent", HEM),
+        # The robe: a pleated skirt falling into shadow over a trimmed hem, the torso, and a
+        # short cape over the shoulders, its edge standing off the body.
+        sewn("pelvis", (0, 0, 0.47), (0, 0, 0.145), 16, [(0, .10, .085), (.35, .122, .103), (.75, .146, .127), (1, .16, .14)],
+             "accent", ROBE, (0.6, 0.95, 0.7, 0.45), pleat=.16, dent=.6),
+        sewn("pelvis", (0, 0, 0.15), (0, 0, 0.108), 16, [(0, .158, .138), (1, .166, .146)], "cloth", trim, (1.0, 0.72), pleat=.1, dent=.3),
         part("spine_01", (0, 0, 0.44), (0, 0, 0.54), 12, [(0, .098, .082), (1, .10, .084)], "accent", ROBE),
-        part("chest", (0, 0, 0.53), (0, 0, 0.70), 12, [(0, .10, .084), (.5, .11, .088), (.85, .09, .075), (1, .06, .05)], "accent", ROBE),
-        part("chest", (0, 0.005, 0.62), (0, 0.005, 0.71), 12, [(0, .135, .105), (.6, .12, .095), (1, .075, .065)], "accent", MANTLE),
-        part("pelvis", (0, 0, 0.445), (0, 0, 0.485), 12, [(0, .108, .09), (1, .108, .09)], "cloth", LEATHER),
-        part("pelvis", (0, -0.088, 0.465), (0, -0.104, 0.465), 4, [(0, .022, .018), (1, .02, .016)], "metal", METAL),
-        # The hood: big and pointed, its tip falling back.
-        part("head", (0, 0.0, 0.665), (0, hood_back, hood_tip), 12,
-             [(0, .10, .095), (.12, .15, .14), (.33, .162, .152), (.55, .135, .128), (.75, .075, .072), (.9, .035, .035), (1, 0, 0)],
-             "accent", HOOD),
-        # No face: a darker rim, a void, and two eyes glowing in the team color.
-        part("head", (0, -0.09, 0.805), (0, -0.128, 0.805), 12, [(0, .108, .10), (1, .104, .096)], "accent", RIM),
-        part("head", (0, -0.095, 0.80), (0, -0.135, 0.80), 10, [(0, .088, .078), (1, .082, .072)], "cloth", VOID),
+        sewn("chest", (0, 0, 0.53), (0, 0, 0.70), 14, [(0, .10, .084), (.5, .11, .088), (.85, .09, .075), (1, .06, .05)],
+             "accent", ROBE, (0.62, 0.8, 0.7, 0.5)),
+        sewn("chest", (0, 0.004, 0.715), (0, 0.004, 0.575), 16, [(0, .07, .06), (.4, .125, .10), (1, .158, .122)],
+             "accent", CAPE, (0.55, 1.0, 0.75), pleat=.12, dent=.55),
+        sewn("chest", (0, 0.004, 0.582), (0, 0.004, 0.562), 16, [(0, .157, .122), (1, .16, .125)], "cloth", trim, (0.95, 0.7), pleat=.09, dent=.25),
+        # A broad belt with a buckle and a pouch on the hip.
+        sewn("pelvis", (0, 0, 0.435), (0, 0, 0.49), 14, [(0, .114, .096), (.5, .118, .10), (1, .112, .094)], "cloth", LEATHER, (0.6, 1.1, 0.8)),
+        part("pelvis", (0, -0.09, 0.463), (0, -0.112, 0.463), 4, [(0, .034, .028), (1, .03, .024)], "metal", BRASS),
+        sewn("pelvis", (0.105, -0.045, 0.46), (0.125, -0.06, 0.375), 6, [(0, .03, .026), (.6, .04, .032), (1, .028, .022)], "cloth", LEATHER, (1.25, 0.95, 0.55)),
+        # The hood: big and pointed, dark where it gathers at the neck, lit over the crown, a
+        # crease under the tip where it falls back.
+        sewn("head", (0, 0.0, 0.665), (0, hood_back, hood_tip), 18,
+             [(0, .10, .095), (.12, .15, .14), (.33, .164, .154), (.52, .142, .136), (.66, .10, .098), (.74, .083, .08), (.9, .042, .042), (1, 0, 0)],
+             "accent", HOOD, (0.3, 0.52, 0.8, 1.0, 0.95, 0.5, 0.85, 1.05), pleat=.05, dent=.4, even=True),
+        # The hood's edge, rolled back and sewn: a trim round the shadow where a face would be,
+        # with two eyes glowing in the team color.
+        sewn("head", (0, -0.085, 0.805), (0, -0.142, 0.803), 18, [(0, .125, .117), (.45, .124, .116), (1, .102, .094)], "cloth", trim, (0.55, 1.05, 0.62)),
+        part("head", (0, -0.10, 0.80), (0, -0.1435, 0.80), 12, [(0, .088, .080), (1, .088, .080)], "cloth", VOID),
     ]
-    for x in (0.032, -0.032):
-        c.append(part("head", (x, -0.128, 0.815), (x, -0.146, 0.815), 4, [(0, .017, .012), (1, .015, .011)], "accent_glow", GLOW))
+    for x in (0.034, -0.034):
+        c.append(part("head", (x, -0.136, 0.812), (x, -0.154, 0.812), 6, [(0, .019, .015), (1, .016, .013)], "accent_glow", GLOW))
     ua, fa, th, ca = "upperarm_l", "forearm_l", "thigh_l", "calf_l"
+    c += both(ua, (ua, 0), (ua, 1), 10, [(0, .054, .054), (.5, .052, .052), (1, .046, .046)], "accent", ROBE, (0.75, 0.85, 0.5), dent=.4)
+    c += both(fa, (fa, 0), (fa, .9), 12, [(0, .047, .047), (.55, .06, .06), (1, .076, .076)], "accent", ROBE, (0.5, 0.9, 0.62), pleat=.14, dent=.5)
+    c += both(fa, (fa, .84), (fa, .94), 12, [(0, .076, .076), (1, .08, .08)], "cloth", trim, (1.0, 0.7))
     left = [
-        part(ua, (ua, 0), (ua, 1), 8, [(0, .05, .05), (1, .048, .048)], "accent", ROBE),
-        part(fa, (fa, 0), (fa, .9), 8, [(0, .05, .05), (.6, .058, .058), (1, .07, .07)], "accent", ROBE),
-        part(fa, (fa, .82), (fa, .93), 8, [(0, .072, .072), (1, .072, .072)], "accent", HEM),
-        part("hand_l", ("hand_l", 0), ("hand_l", 1), 6, [(0, .034, .028), (1, .036, .026)], "cloth", GLOVE),
-        part("fingers_l", ("fingers_l", 0), ("fingers_l", 1), 6, [(0, .034, .024), (1, .022, .016)], "cloth", GLOVE),
+        part("hand_l", ("hand_l", 0), ("hand_l", 1), 6, [(0, .036, .03), (1, .038, .028)], "cloth", GLOVE),
+        part("fingers_l", ("fingers_l", 0), ("fingers_l", 1), 6, [(0, .036, .026), (1, .024, .018)], "cloth", GLOVE),
         part(th, (th, 0), (th, 1), 8, [(0, .055, .055), (1, .045, .045)], "cloth", PANTS),
-        part(ca, (ca, 0), (ca, 1), 8, [(0, .045, .045), (.5, .05, .05), (1, .042, .042)], "cloth", BOOT),
-        part("foot_l", ("foot_l", 0), ("foot_l", 1), 6, [(0, .045, .04), (1, .042, .03)], "cloth", BOOT),
-        part("toe_l", ("toe_l", 0), ("toe_l", 1), 6, [(0, .04, .028), (1, .03, .018)], "cloth", BOOT),
+        part(ca, (ca, 0), (ca, 1), 8, [(0, .045, .045), (.5, .052, .052), (1, .044, .044)], "cloth", BOOT),
+        part("foot_l", ("foot_l", 0), ("foot_l", 1), 6, [(0, .048, .043), (1, .045, .033)], "cloth", BOOT),
+        part("toe_l", ("toe_l", 0), ("toe_l", 1), 6, [(0, .043, .03), (1, .033, .02)], "cloth", BOOT),
     ]
     return c + left + [mesh._mirror_part(p) for p in left]
 
@@ -144,9 +221,14 @@ def melee_gear():
         part("hand_r", (-0.439, 0.03, 0.435), (-0.439, -0.03, 0.435), 6, [(0, .014, .014), (1, .014, .014)], "cloth", LEATHER),
         part("hand_r", (-0.40, -0.035, 0.435), (-0.478, -0.035, 0.435), 4, [(0, .014, .012), (1, .014, .012)], "metal", IRON),
         part("hand_r", (-0.439, -0.04, 0.435), (-0.439, -0.34, 0.435), 4, [(0, .022, .007), (.85, .02, .006), (1, 0, 0)], "metal", METAL),
-        part("forearm_l", (0.35, -0.05, 0.53), (0.35, -0.08, 0.53), 10, [(0, .092, .092), (1, .088, .088)], "cloth", WOOD),
-        part("forearm_l", (0.35, -0.052, 0.53), (0.35, -0.077, 0.53), 10, [(0, .1, .1), (1, .1, .1)], "metal", IRON),
-        part("forearm_l", (0.35, -0.08, 0.53), (0.35, -0.10, 0.53), 6, [(0, .03, .03), (1, 0, 0)], "metal", METAL),
+        # The shield: an iron rim, its face in the team's color darkening to the edge, a boss.
+        part("forearm_l", (0.35, -0.045, 0.53), (0.35, -0.077, 0.53), 12, [(0, .118, .118), (.5, .124, .124), (1, .116, .116)], "metal", IRON),
+        sewn("forearm_l", (0.35, -0.076, 0.53), (0.35, -0.096, 0.53), 12, [(0, .102, .102), (1, .045, .045)], "accent", ROBE, (0.5, 1.0), dent=.25),
+        part("forearm_l", (0.35, -0.09, 0.53), (0.35, -0.122, 0.53), 8, [(0, .042, .042), (.6, .03, .03), (1, 0, 0)], "metal", METAL),
+        # An iron cap over the hood, its brim shading the brow, and a plate on the sword shoulder.
+        part("head", (0, 0.012, 0.875), (0, 0.022, 0.915), 12, [(0, .172, .163), (.4, .176, .167), (1, .15, .143)], "metal", BRONZE),
+        part("head", (0, 0.022, 0.912), (0, 0.05, 1.0), 12, [(0, .149, .142), (.5, .128, .122), (1, .078, .076)], "metal", IRON),
+        part("upperarm_r", (-0.085, 0.0, 0.70), (-0.205, 0.0, 0.715), 10, [(0, .056, .056), (.45, .082, .078), (1, 0, 0)], "metal", IRON),
     ]
 
 
@@ -155,7 +237,13 @@ def caster_gear():
     return [
         part("hand_r", (-0.439, -0.02, 0.10), (-0.439, -0.02, 0.86), 6, [(0, .012, .012), (1, .016, .016)], "cloth", WOOD),
         part("hand_r", (-0.439, -0.02, 0.84), (-0.439, -0.02, 0.89), 8, [(0, .02, .02), (1, .04, .04)], "metal", BRONZE),
-        part("hand_r", (-0.439, -0.02, 0.87), (-0.439, -0.02, 0.99), 8, [(0, 0, 0), (.5, .05, .05), (1, 0, 0)], "accent_glow", GLOW),
+        part("hand_r", (-0.439, -0.02, 0.88), (-0.439, -0.02, 1.02), 10, [(0, 0, 0), (.25, .046, .046), (.55, .062, .062), (.82, .04, .04), (1, 0, 0)], "accent_glow", GLOW),
+        # Two bronze horns cradling the orb, a book at the hip, and a stole hanging down the front.
+        mesh.path_part("hand_r", [pt((-0.439 + .03, -0.02, 0.885)), pt((-0.439 + .078, -0.02, 0.94)), pt((-0.439 + .05, -0.02, 1.035))], 5, [(.012, .012), (.014, .014), (0, 0)], "metal", BRONZE),
+        mesh.path_part("hand_r", [pt((-0.439 - .03, -0.02, 0.885)), pt((-0.439 - .078, -0.02, 0.94)), pt((-0.439 - .05, -0.02, 1.035))], 5, [(.012, .012), (.014, .014), (0, 0)], "metal", BRONZE),
+        mesh.box_part("pelvis", pt((-0.128, -0.02, 0.41)), (0.04, 0.085, 0.10), "cloth", (0.22, 0.045, 0.03), rot=(0, 8, 0)),
+        mesh.box_part("pelvis", pt((-0.128, -0.02, 0.41)), (0.028, 0.092, 0.088), "cloth", (0.55, 0.47, 0.30), rot=(0, 8, 0)),
+        mesh.box_part("pelvis", pt((0, -0.128, 0.335)), (0.075, 0.016, 0.19), "cloth", (0.62, 0.38, 0.09), rot=(-10, 0, 0), taper=0.8),
     ]
 
 
@@ -168,13 +256,25 @@ WHEEL_R = [(-0.17, -0.36, 0.17), (-0.24, -0.36, 0.17)]
 
 def siege_gear():
     global RAW
+    # A gunner's leather apron over chest and lap, and brass goggles round the glowing eyes.
+    apron = [
+        mesh.box_part("pelvis", pt((0, -0.128, 0.33)), (0.17, 0.018, 0.21), "cloth", LEATHER, rot=(-9, 0, 0), taper=0.8, bevel=0.0),
+        mesh.box_part("chest", pt((0, -0.112, 0.565)), (0.13, 0.02, 0.10), "cloth", LEATHER, rot=(6, 0, 0), taper=0.75),
+    ]
+    for x in (0.036, -0.036):
+        apron.append(part("head", (x, -0.125, 0.812), (x, -0.158, 0.812), 8, [(0, .04, .036), (1, .034, .03)], "metal", BRASS))
+        apron.append(part("head", (x, -0.15, 0.812), (x, -0.162, 0.812), 8, [(0, .026, .023), (1, .025, .022)], "accent_glow", GLOW))
     RAW = True
-    g = [
+    g = apron + [
         part("extra_cart_1", (0, -0.13, 0.25), (0, -0.57, 0.25), 4, [(0, .21, .07), (1, .21, .07)], "cloth", WOOD),
         part("extra_cart_1", (0.20, -0.36, 0.17), (-0.20, -0.36, 0.17), 6, [(0, .018, .018), (1, .018, .018)], "metal", IRON),
         part("extra_cart_1", (0, -0.20, 0.31), (0, -0.52, 0.33), 4, [(0, .12, .08), (1, .12, .08)], "cloth", WOOD),
         part("extra_cart_1", (0.12, -0.50, 0.30), (0.12, -0.50, 0.80), 6, [(0, .01, .01), (1, .008, .008)], "cloth", WOOD),
         part("extra_cart_1", (0.12, -0.50, 0.78), (0.12, -0.36, 0.72), 4, [(0, .008, .055), (1, 0, 0)], "accent", ROBE),
+        # The gun's shield in the team's color, and rounds stacked behind it.
+        mesh.box_part("extra_cart_1", (0.0, -0.44 * S, 0.40 * S), (0.36 * S, 0.025 * S, 0.17 * S), "accent", ROBE, rot=(-14, 0, 0), taper=0.8, bevel=0.12),
+        part("extra_cart_1", (0.075, -0.20, 0.31), (0.075, -0.20, 0.385), 8, [(0, .034, .034), (.5, .04, .04), (1, .02, .02)], "metal", IRON),
+        part("extra_cart_1", (-0.075, -0.20, 0.31), (-0.075, -0.20, 0.385), 8, [(0, .034, .034), (.5, .04, .04), (1, .02, .02)], "metal", IRON),
         part("extra_barrel_1", (0, -0.22, 0.38), (0, -0.78, 0.42), 10,
              [(0, .075, .075), (.1, .088, .088), (.18, .07, .07), (.85, .058, .058), (.9, .07, .07), (1, .07, .07)], "metal", BRONZE),
         part("extra_barrel_1", (0, -0.15, 0.375), (0, -0.23, 0.38), 8, [(0, 0, 0), (.5, .04, .04), (1, .05, .05)], "metal", BRONZE),
@@ -257,12 +357,14 @@ def super_gear():
     # Armor over the robe (chest plate, pauldrons, a horned crown around the hood, gauntlets) and
     # a great maul in the right hand.
     g = [
-        part("chest", (0, -0.03, 0.55), (0, -0.035, 0.69), 8, [(0, .10, .07), (.5, .115, .08), (1, .09, .06)], "metal", IRON),
-        part("head", (0, 0.005, 0.69), (0, 0.01, 0.75), 12, [(0, .14, .135), (1, .135, .13)], "metal", IRON),
+        part("chest", (0, -0.045, 0.52), (0, -0.05, 0.64), 8, [(0, .10, .075), (.5, .118, .09), (1, .10, .07)], "metal", IRON),
+        # A fur ruff over the cape, and a tabard under the belt.
+        sewn("chest", (0, 0.01, 0.735), (0, 0.01, 0.645), 16, [(0, .085, .078), (.45, .15, .13), (1, .165, .14)], "cloth", FUR, (0.75, 1.25, 0.6), pleat=.16, dent=.4),
+        mesh.box_part("pelvis", pt((0, -0.135, 0.32)), (0.17 * S, 0.02 * S, 0.21 * S), "accent", ROBE, rot=(-9, 0, 0), taper=0.8),
     ] + maul()
     left = [
         part("upperarm_l", (0.09, 0.0, 0.69), (0.21, 0.0, 0.72), 8, [(0, .055, .055), (.45, .085, .08), (1, 0, 0)], "metal", IRON),
-        part("forearm_l", ("forearm_l", .55), ("forearm_l", .95), 8, [(0, .062, .062), (1, .07, .07)], "metal", IRON),
+        part("forearm_l", ("forearm_l", .5), ("forearm_l", .9), 10, [(0, .072, .072), (.8, .088, .088), (1, .084, .084)], "metal", IRON),
         part("head", (0.11, 0.02, 0.86), (0.24, 0.06, 1.02), 6, [(0, .035, .035), (.6, .022, .022), (1, 0, 0)], "cloth", HORN),
     ]
     return g + left + [mesh._mirror_part(p) for p in left]
@@ -394,7 +496,7 @@ def build(kind):
     rig.use_shape("minion", scale=S, x=W)
     mesh.AO_HEIGHT = 1.1 * S
     arm = rig.build_armature(name=f"minion_{kind}")
-    parts = body(hood_tip=1.16 if kind == "caster" else 1.10, hood_back=0.14 if kind == "caster" else 0.10)
+    parts = body(kind, hood_tip=1.16 if kind == "caster" else 1.10, hood_back=0.14 if kind == "caster" else 0.10)
     if kind == "siege":
         RAW = True
         rig.add_chain(arm, "cart", "root", [pt(p) for p in CART])

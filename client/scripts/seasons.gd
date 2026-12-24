@@ -9,8 +9,8 @@ extends RefCounted
 const NAMES := ["summer", "autumn", "winter"]
 
 const SUMMER := {
-	"sun_color": Color(1.0, 0.9, 0.76),
-	"sun_energy": 1.5,
+	"sun_color": Color(1.0, 0.89, 0.72),
+	"sun_energy": 1.62,
 	"sky_fill": Color(0.44, 0.54, 0.76),
 	"sky_fill_energy": 0.74,
 	"exposure": 1.08,
@@ -19,7 +19,7 @@ const SUMMER := {
 	"grade": [Color(0.0, 0.012, 0.035), Color(1.0, 0.985, 0.94)],
 	"haze": Color(0.55, 0.63, 0.75),
 	"ground": {
-		"grass_dark": Color(0.14, 0.235, 0.15), "grass_mid": Color(0.225, 0.325, 0.17), "grass_light": Color(0.37, 0.435, 0.215),
+		"grass_dark": Color(0.14, 0.235, 0.15), "grass_mid": Color(0.245, 0.34, 0.165), "grass_light": Color(0.435, 0.47, 0.21),
 		"grass_gloom": Color(0.11, 0.20, 0.185), "dirt": Color(0.47, 0.39, 0.295), "dirt_dark": Color(0.30, 0.235, 0.18),
 		"paving": Color(0.42, 0.45, 0.47), "paving_dark": Color(0.27, 0.30, 0.33),
 		"water_shallow": Color(0.24, 0.45, 0.42), "water_deep": Color(0.10, 0.27, 0.33), "foam": Color(0.62, 0.74, 0.70),
@@ -48,17 +48,22 @@ const AUTUMN := {
 	"haze": Color(0.62, 0.58, 0.58),
 	"ground": {
 		"grass_dark": Color(0.20, 0.23, 0.11), "grass_mid": Color(0.28, 0.28, 0.13), "grass_light": Color(0.42, 0.33, 0.15),
-		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.41, 0.325, 0.245), "dirt_dark": Color(0.28, 0.22, 0.17),
+		"grass_gloom": Color(0.15, 0.16, 0.12), "dirt": Color(0.415, 0.35, 0.275), "dirt_dark": Color(0.28, 0.235, 0.19),
 		"paving": Color(0.43, 0.43, 0.43), "paving_dark": Color(0.28, 0.28, 0.30),
 		"water_shallow": Color(0.26, 0.40, 0.38), "water_deep": Color(0.12, 0.24, 0.28), "foam": Color(0.62, 0.68, 0.64),
-		"mud": Color(0.25, 0.20, 0.14),
+		"mud": Color(0.25, 0.20, 0.14), "litter": Color(0.46, 0.27, 0.11), "litter_cover": 0.7,
 		"flower_a": Color(0.62, 0.22, 0.10), "flower_b": Color(0.72, 0.42, 0.10), "flower_c": Color(0.55, 0.16, 0.12),
 	},
 	"cliff": {
 		"rock": Color(0.29, 0.28, 0.28), "rock_dark": Color(0.16, 0.15, 0.16), "moss": Color(0.32, 0.30, 0.15),
 	},
 	"tint": Color(1.08, 0.94, 0.78),
-	"substitute": {},
+	# The broadleaves and shrubs turn, each tree toward a color of its own; the pines don't.
+	"substitute": {"tree_1": "tree_1_autumn", "bush_1": "bush_1_autumn"},
+	"turns": {
+		"tree_1": [Color(1.0, 0.55, 0.7), Color(1.0, 0.9, 1.0), Color(1.0, 1.0, 1.0), Color(1.0, 1.75, 1.2), Color(0.95, 2.1, 1.5)],
+		"bush_1": [Color(1.0, 0.7, 0.8), Color(1.0, 1.0, 1.0), Color(0.8, 1.9, 1.2), Color(0.45, 1.7, 1.1)],
+	},
 	"life": ["lily_pads", "fireflies"],
 	"motes": "leaves",
 	"clouds": 0.5,  # cloud cover (atmosphere.gd): more cloud than sun
@@ -79,7 +84,7 @@ const WINTER := {
 		"grass_gloom": Color(0.48, 0.53, 0.62), "dirt": Color(0.40, 0.36, 0.33), "dirt_dark": Color(0.30, 0.27, 0.26),
 		"paving": Color(0.50, 0.52, 0.56), "paving_dark": Color(0.33, 0.35, 0.40),
 		"water_shallow": Color(0.62, 0.74, 0.82), "water_deep": Color(0.38, 0.52, 0.64), "foam": Color(0.9, 0.93, 0.96),
-		"mud": Color(0.34, 0.33, 0.33),
+		"mud": Color(0.34, 0.33, 0.33), "litter_cover": -1.0,
 		"flower_a": Color(0.75, 0.8, 0.88), "flower_b": Color(0.7, 0.76, 0.86), "flower_c": Color(0.8, 0.84, 0.9),
 	},
 	"cliff": {
@@ -88,7 +93,7 @@ const WINTER := {
 	"tint": Color(0.86, 0.92, 1.04),
 	# Snow-laden pines, bare broadleaves among them, dry grass, bare shrubs in drifts.
 	"substitute": {
-		"pine_1": "pine_1_snow", "pine_2": "pine_2_snow", "pine_3": "tree_bare_1",
+		"pine_1": "pine_1_snow", "pine_2": "pine_2_snow", "tree_1": "tree_bare_1",
 		"grass_1": "grass_winter", "bush_1": "bush_winter",
 	},
 	"snow": 1.0,

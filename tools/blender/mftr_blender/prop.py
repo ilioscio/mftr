@@ -294,6 +294,108 @@ class Prop:
         for i in range(n):
             self.face((ring[(i + 1) % n], ring[i], center), slot, dark, var * 0.5, out=(0, 0, -1))
 
+    def shaped(self, pts, colors, faces, slot="cloth", ao=1.0):
+        """Faces that share their vertices, each vertex with a color of its own, so the shade runs
+        smoothly across them (a leaf dark at its stem and light at its tip). `faces` index `pts`,
+        counter-clockwise from outside."""
+        vs = []
+        for q, c in zip(pts, colors):
+            v = self.bm.verts.new((q[0], q[1], max(q[2], 0.0)))
+            v[self.deform][self.group] = 1.0
+            v[self.col] = (*(max(0.0, min(1.0, x)) for x in c), ao)
+            vs.append(v)
+        for f in faces:
+            face = self.bm.faces.new([vs[i] for i in f])
+            face.material_index = mesh.MATERIAL_SLOTS.index(slot)
+            face.smooth = False
+            self.tris += len(f) - 2
+
+    def leaf_clumps(self, clumps, dark, light, leaf, per_m2, slot="cloth"):
+        """Foliage (15 §4): each of `clumps` [(center, radius, height)] is a dark heart under a
+        shingling of broad leaves, their tips hanging out and down, lit on top and deep below.
+        What's buried in a neighbour isn't built. `leaf` is a leaf's length (m), `per_m2` how many
+        cover a square meter."""
+        def buried(q, own, k):
+            for i, (c, r, h) in enumerate(clumps):
+                d = q - Vector(c)
+                if i != own and (d.x / r) ** 2 + (d.y / r) ** 2 + (d.z / h) ** 2 < k:
+                    return True
+            return False
+
+        def shade(up, k):
+            t = max(0.0, min(1.0, 0.5 + 0.5 * up))
+            t = t * t * (3 - 2 * t)
+            return tuple((dark[i] + (light[i] - dark[i]) * t) * k for i in range(3))
+
+        for ci, (c, r, h) in enumerate(clumps):
+            c = Vector(c)
+            own = self.rng.uniform(0.86, 1.14)
+            tmp = bmesh.new()
+            bmesh.ops.create_icosphere(tmp, subdivisions=1, radius=0.84)
+            for f in tmp.faces:
+                pts = [c + Vector((v.co.x * r, v.co.y * r, v.co.z * h)) for v in f.verts]
+                if f.calc_center_median().z < -0.45 or all(buried(q, ci, 0.7) for q in pts):
+                    continue
+                self.shaped(pts, [shade(v.co.z * 1.2 - 0.25, 0.86 * own) for v in f.verts], [(0, 1, 2)], slot, ao=0.9)
+            tmp.free()
+            n = max(8, int(4 * math.pi * r * (r + h) / 2 * 0.72 * per_m2))
+            for i in range(n):
+                # Evenly over the ball (a golden spiral) from its crown to a little under its waist.
+                z = 1.0 - 1.42 * (i + 0.5) / n
+                a = i * 2.39996 + self.rng.uniform(-0.25, 0.25)
+                ring = math.sqrt(max(0.0, 1.0 - z * z))
+                nrm = Vector((math.cos(a) * ring, math.sin(a) * ring, z))
+                at = c + Vector((nrm.x * r, nrm.y * r, nrm.z * h))
+                if buried(at, ci, 0.92):
+                    continue
+                side = Vector((-math.sin(a), math.cos(a), 0.0))
+                fall = nrm.cross(side) * -1.0
+                if fall.z > 0:
+                    fall = -fall
+                turn = self.rng.uniform(-0.7, 0.7)
+                along = (fall * math.cos(turn) + side * math.sin(turn)).normalized()
+                across = nrm.cross(along).normalized()
+                size = leaf * self.rng.uniform(0.78, 1.25)
+                k = own * self.rng.uniform(0.92, 1.08)
+                root = at - along * size * 0.45 + nrm * size * 0.02
+                mid = at + along * size * 0.05 + nrm * size * 0.2
+                tip = at + along * size * 0.55 + nrm * size * 0.1
+                self.shaped([root, mid - across * size * 0.36, tip, mid + across * size * 0.36],
+                            [shade(z - 0.3, k * 0.92), shade(z - 0.08, k), shade(z + 0.16, k * 1.06), shade(z - 0.08, k)],
+                            [(0, 1, 2), (0, 2, 3)], slot)
+
+    def boughs(self, z, r, h, count, dark, light, rot=0.0, droop=0.2, snow=None, slot="cloth"):
+        """One whorl of a conifer: `count` boughs from the stem at `z + h` out to `r` and down,
+        each a fringed spray, folded along its middle, dark at the stem and light at its tips,
+        over a dark cone that closes the gaps. With `snow`, their backs are white with it."""
+        ring = 7
+        apex = Vector((0, 0, z + h * 0.94))
+        rim = [Vector((math.cos(rot + 2 * math.pi * i / ring) * r * 0.62, math.sin(rot + 2 * math.pi * i / ring) * r * 0.62, z + h * 0.18))
+               for i in range(ring)]
+        self.shaped([apex] + rim, [tuple(x * 0.8 for x in dark)] + [tuple(x * 0.45 for x in dark)] * ring,
+                    [(0, 1 + i, 1 + (i + 1) % ring) for i in range(ring)], slot, ao=0.75)
+        for i in range(count):
+            a = rot + 2 * math.pi * (i + self.rng.uniform(-0.18, 0.18)) / count
+            long = r * self.rng.uniform(0.84, 1.12)
+            low = -droop * r * self.rng.uniform(0.6, 1.3)
+            out = Vector((math.cos(a), math.sin(a), 0))
+            side = Vector((-math.sin(a), math.cos(a), 0))
+            wide = math.pi * r / count * 1.12
+            k = self.rng.uniform(0.82, 1.18)
+
+            def at(t, w, lift=0.0):
+                # Down along the whorl's cone, easing out toward the tip.
+                y = z + h * (1 - t) ** 1.25 + low * t * t + lift
+                return out * (long * t) + side * (wide * w) + Vector((0, 0, y - abs(w) * wide * 0.35))
+
+            pts = [at(0.06, 0.0), at(0.5, -1.0), at(0.72, -0.5), at(1.0, 0.0), at(0.72, 0.5), at(0.5, 1.0), at(0.5, 0.0, 0.1 * r)]
+            t = [0.1, 0.6, 0.6, 1.0, 0.6, 0.6, 0.5]
+            cols = [tuple((dark[j] + (light[j] - dark[j]) * q) * k for j in range(3)) for q in t]
+            if snow is not None:
+                white = [0.8, 0.15, 0.4, 0.0, 0.4, 0.15, 1.0]
+                cols = [tuple(c[j] + (snow[j] * self.rng.uniform(0.94, 1.04) - c[j]) * w for j in range(3)) for c, w in zip(cols, white)]
+            self.shaped(pts, cols, [(0, 1, 6), (6, 1, 2), (6, 2, 3), (6, 3, 4), (6, 4, 5), (0, 6, 5)], slot)
+
     def shingled_cone(self, c, z0, r, h, n, courses, slot, color, var=0.1, overhang=0.08, teeth=True):
         """A conical roof of overlapping shingle courses, each with a toothed lower edge."""
         for k in range(courses):

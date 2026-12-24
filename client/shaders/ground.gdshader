@@ -32,6 +32,9 @@ uniform vec3 water_shallow : source_color = vec3(0.24, 0.45, 0.42);
 uniform vec3 water_deep : source_color = vec3(0.10, 0.27, 0.33);
 uniform vec3 foam : source_color = vec3(0.62, 0.74, 0.70);
 uniform vec3 mud : source_color = vec3(0.24, 0.21, 0.15);
+// Leaves fallen under the trees: their color, and how thickly they lie.
+uniform vec3 litter : source_color = vec3(0.26, 0.17, 0.09);
+uniform float litter_cover = 0.35;
 
 // Local lights (15 §7, `map_view.gd`): the nearest lamps as (x, z, reach, strength) in meters,
 // and (r, g, b, flicker phase); fires flicker, crystals hardly.
@@ -94,12 +97,13 @@ vec3 paving_color(vec4 s, vec4 broad, vec4 fine, float amount, vec3 under) {
 vec3 water_color(vec2 p, float footprint, vec4 broad, vec4 fine, float b) {
 	float t = TIME;
 	vec2 flow = vec2(0.22, 0.17) * t;
-	vec4 r1 = w_paint(p * 0.8 - flow, W_WATER, footprint - 0.3);
+	float depth = smoothstep(0.36, 0.85, b + (broad.g - 0.5) * 0.12);
+	// Small and lively at the banks; out in the middle, where they fight, long and calm.
+	vec4 r1 = w_paint(p * 0.8 - flow, W_WATER, footprint - 0.3 + 1.6 * depth);
 	vec2 slope = r1.ba - 0.5;
 	if (world_detail >= 1) {
-		slope += w_paint(p.yx * 1.35 + flow.yx * 1.3 + 2.7, W_WATER, footprint + 0.4).ab - 0.5;
+		slope = slope * mix(1.0, 0.7, depth) + (w_paint(p.yx * 0.55 + flow.yx * 0.8 + 2.7, W_WATER, footprint - 0.4).ab - 0.5) * 0.9;
 	}
-	float depth = smoothstep(0.36, 0.85, b + (broad.g - 0.5) * 0.12);
 	vec3 c = mix(water_shallow, water_deep, depth);
 	if (world_detail >= 1 && depth < 0.98) {
 		vec4 bed = w_paint(p + slope * 0.5, W_DIRT, footprint + 0.5);
@@ -157,7 +161,16 @@ void fragment() {
 				// The verge: grass worn thin and dusty, then the shade its last tufts throw.
 				ground = mix(ground, ground * 0.55 + dirt * 0.32, smoothstep(-0.32, 0.0, over) * 0.55);
 				vec3 earth = dirt_color(d, broad, fine, c.r) * (0.72 + 0.28 * smoothstep(0.0, 0.16, over));
+				// Near the water it never dries.
+				earth *= mix(vec3(1.0), vec3(0.62, 0.64, 0.68), smoothstep(0.0, 0.22, c.b));
 				ground = mix(ground, earth, dirt_m);
+			}
+			// Leaf litter drifted under the trees and against the cliffs' feet.
+			float drift = litter_cover * (1.0 - smoothstep(0.03, 0.42, wall)) + (fine.b - 0.5) * 0.5 + (broad.r - 0.5) * 0.5 - 0.2;
+			if (drift > 0.0 && wall < 0.42 && world_detail >= 1) {
+				vec4 leaf = w_paint(p.yx * 0.75 + 3.1, W_LEAVES, footprint - 0.41);
+				float lies = smoothstep(0.7 - 0.25 * drift, 0.76 - 0.25 * drift, leaf.r);
+				ground = mix(ground, litter * (0.35 + 1.1 * leaf.r) * (0.7 + 0.6 * fine.r), lies * 0.85);
 			}
 			// Paving: slabs, coming loose toward the edge.
 			float pave = c0.g + (fine.r - 0.5) * 0.25;

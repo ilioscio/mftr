@@ -23,11 +23,17 @@ uniform int walker_count = 0;
 uniform float protected_glow = 0.0;
 // The season's snow (15 §9): how much of every upward facet is covered, and its color.
 uniform float snow = 0.0;
+// How patchily: 0.25 lies nearly everywhere it can (snow), more leaves bare ground (a rock's moss).
+uniform float snow_ragged = 0.25;
 uniform vec3 snow_color : source_color = vec3(0.86, 0.9, 0.96);
 
 // What it's covered in, from the painted materials (15 §3.1): 0 stone and wood, a soft wear;
-// 1 needles and leaves.
+// 1 needles and leaves: their light comes from the crown's round shape, not each leaf's face.
 uniform float leafy = 0.0;
+// 1 raw rock: grained and chipped, as the cliffs are.
+uniform float rocky = 0.0;
+// Whose leaves: 0 a broadleaf's, 1 a conifer's needles.
+uniform float needles = 0.0;
 // How high it stands (m, at scale 1), for the light falling off down a tree; 0 for none.
 uniform float crown_height = 0.0;
 
@@ -58,6 +64,11 @@ void vertex() {
 		vec3 local = vec3(lean.x, 0.0, lean.y) * mat3(MODEL_MATRIX);
 		VERTEX += local / max(dot(MODEL_MATRIX[0].xyz, MODEL_MATRIX[0].xyz), 0.01);
 	}
+	if (leafy > 0.0) {
+		vec3 crown = VERTEX - vec3(0.0, crown_height * 0.3, 0.0);
+		crown.y = max(crown.y, 0.0) * 0.8 + 0.25 * length(crown.xz);
+		NORMAL = normalize(mix(NORMAL, normalize(crown + vec3(0.0, 0.001, 0.0)), mix(0.93, 0.75, needles) * leafy));
+	}
 	up_tree = crown_height > 0.0 ? clamp(VERTEX.y / crown_height, 0.0, 1.0) : 1.0;
 	tint = instance_tint ? INSTANCE_CUSTOM.rgb * 2.0 : vec3(1.0);
 }
@@ -78,14 +89,22 @@ void fragment() {
 		if (snow > 0.0) {
 			// Snow settles on the facets that look up, ragged at its edge.
 			float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
-			float cover = smoothstep(0.42, 0.62, up + (g - 0.5) * 0.25) * snow;
+			float cover = smoothstep(0.42, 0.62, up + (g - 0.5) * snow_ragged) * snow;
 			c = mix(c, snow_color * (0.92 + 0.1 * g) * tint, cover);
 		}
 		c *= 0.84 + 0.32 * g;
-		if (leafy > 0.0 && world_detail >= 1) {
-			// Sprays of needles and leaves.
-			vec4 leaf = w_paint(p * 1.4, snow > 0.0 ? W_SNOW : W_GRASS, footprint + 0.5);
-			c *= mix(1.0, 0.45 + 1.15 * leaf.r, leafy);
+		if (rocky > 0.0) {
+			vec2 q = vec2(world_pos.x, world_pos.z * 0.829 - world_pos.y * 0.559) * 1.1;
+			vec4 r = w_paint(q, W_ROCK, w_footprint(q));
+			c *= 0.4 + 1.2 * r.r;
+		}
+		if (leafy > 0.0) {
+			// Its leaves, painted on the plane the camera looks at (it never turns), so they lie
+			// unstretched over every bough.
+			vec2 q = vec2(world_pos.x, world_pos.z * 0.829 - world_pos.y * 0.559);
+			vec4 leaf = w_paint(q, W_LEAVES, w_footprint(q));
+			vec2 spray = mix(leaf.rb, leaf.ga, needles);
+			c *= (0.12 + 1.85 * spray.x) * mix(0.7, 1.0, spray.y);
 		}
 		// The light falls off down into a tree.
 		c *= mix(vec3(0.56, 0.62, 0.74), vec3(1.16, 1.13, 1.0), up_tree * up_tree * (3.0 - 2.0 * up_tree));

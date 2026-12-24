@@ -84,31 +84,50 @@ static func finish_paint() -> void:
 ## Half-width, height, where the crown starts (m, at scale 1), how much light it takes and how
 ## pointed it is, for the baked shade (`shade::Caster`).
 const CASTERS := {
-	"pine": [1.1, 5.4, 0.9, 0.92, 0.94], "tree": [0.9, 4.2, 1.2, 0.4, 0.2], "rock": [0.8, 0.75, 0.0, 0.95, 0.5],
+	"pine": [1.1, 5.4, 0.9, 0.92, 0.94], "tree": [1.4, 4.3, 1.8, 0.92, 0.35], "tree_bare": [0.9, 4.2, 1.2, 0.4, 0.2], "rock": [0.8, 0.75, 0.0, 0.95, 0.5],
 	"bush": [0.75, 0.6, 0.0, 0.7, 0.45], "grass": [0.32, 0.22, 0.0, 0.32, 0.6], "stones": [0.35, 0.08, 0.0, 0.5, 0.2],
 }
 const STRUCTURE := [1.45, 5.0, 0.0, 1.0, 0.25]
 
 
-## The shade of everything that stands still (`mftr_client::shade`): `placed` is the scenery's
-## id -> transforms, `spots` where the structures stand (u).
-static func bake_shade(size_m: Vector2, placed: Dictionary, spots: Array, control: Image) -> ImageTexture:
-	var list := PackedFloat32Array()
-	for id: String in placed:
-		var c: Array = []
-		for k in CASTERS:
-			if id.begins_with(k):
-				c = CASTERS[k]
-		if c.is_empty():
-			continue
-		for item in placed[id]:
-			var t: Transform3D = item[0]
-			var s := t.basis.get_scale().x
-			list.append_array([t.origin.x, t.origin.z, c[0] * s, c[1] * s, c[2] * s, c[3], c[4]])
-	for p: Vector2 in spots:
-		list.append_array([p.x * U, p.y * U] + STRUCTURE)
+## The shade of everything that stands still (`mftr_client::shade`), baked on a thread of its own:
+## `_still` holds the scenery's casters, `_structures` where the structures stand (u) -> whether
+## they do.
+var _still := PackedFloat32Array()
+var _structures := {}
+var _shade_size := Vector2.ZERO
+var _shade_control: Image
+var _shade_mats: Array[ShaderMaterial] = []
+var _shade_due := false
+
+
+func _shade_start() -> void:
+	var list := _still.duplicate()
+	for p: Vector2 in _structures:
+		if _structures[p]:
+			list.append_array([p.x * U, p.y * U] + STRUCTURE)
 	var sun := Basis.from_euler(preload("res://scripts/weather.gd").SUN_ROTATION * (PI / 180.0)) * Vector3.FORWARD
-	return ImageTexture.create_from_image(MftrPaint.shade(size_m, list, control, CLIFF_M, sun))
+	MftrPaint.shade_start(_shade_size, list, _shade_control, CLIFF_M, sun)
+	_shade_due = true
+
+
+func _shade_finish() -> void:
+	_shade_due = false
+	var shade: Image = MftrPaint.shade_take()
+	if shade == null:
+		return
+	var texture := ImageTexture.create_from_image(shade)
+	for m in _shade_mats:
+		m.set_shader_parameter("shade_map", texture)
+
+
+## A structure fell or rose at `at` (m): its shade goes or comes back a moment later.
+func structure_stands(at: Vector2, stands: bool) -> void:
+	for p: Vector2 in _structures:
+		if (p * U).distance_to(at) < 1.0 and _structures[p] != stands:
+			_structures[p] = stands
+			_shade_start()
+			return
 
 
 static func prop_model(id: String) -> MftrModel:
@@ -208,11 +227,23 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		for m in mats:
 			var sway := 0.05 if id.begins_with("grass") else (0.012 if id.begins_with("pine") or id.begins_with("tree") else 0.0)
 			m.set_shader_parameter("sway", 0.08 if id.begins_with("flowers") else sway)
+			if id.begins_with("rock") or id.begins_with("stones"):
+				m.set_shader_parameter("rocky", 1.0)
+				if snow <= 0.0:
+					# Moss settles where snow would.
+					var cliff: Dictionary = season.get("cliff", {})
+					m.set_shader_parameter("snow", 0.8)
+					m.set_shader_parameter("snow_color", cliff.get("moss", Color(0.24, 0.34, 0.18)))
+					m.set_shader_parameter("snow_ragged", 1.7)
 			if id.begins_with("grass"):
 				m.set_shader_parameter("snow", 0.0)  # grass stands up out of the snow
 			if id.begins_with("pine") or id.begins_with("bush") or id.begins_with("tree"):
-				m.set_shader_parameter("leafy", 1.0)
+				# (Bare wood is lit as wood.)
+				m.set_shader_parameter("leafy", 0.0 if id in ["tree_bare_1", "bush_winter"] else 1.0)
 				m.set_shader_parameter("crown_height", 0.65 if id.begins_with("bush") else 5.0)
+				m.set_shader_parameter("needles", 1.0 if id.begins_with("pine") else 0.0)
+				if id.ends_with("_snow"):
+					m.set_shader_parameter("snow", 0.0)  # it's painted along their boughs
 			elif id.begins_with("grass"):
 				m.set_shader_parameter("crown_height", 0.55)
 				_grass_mats.append(m)
@@ -272,13 +303,25 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 	for m in [gm, wall_mat]:
 		m.set_shader_parameter("snow_ground", snow)
 	if control is Image:
-		var spots: Array = []
 		for st in geo.get("structures", []):
-			spots.append(st if st is Vector2 else st.pos)
-		var shade := bake_shade(size * U, dressing.placed, spots, control)
+			_structures[st if st is Vector2 else st.pos] = true
+		for id: String in dressing.placed:
+			var c: Array = []
+			for k in CASTERS:
+				if id.begins_with(k):
+					c = CASTERS[k]
+			if c.is_empty():
+				continue
+			for item in dressing.placed[id]:
+				var t: Transform3D = item[0]
+				var s := t.basis.get_scale().x
+				_still.append_array([t.origin.x, t.origin.z, c[0] * s, c[1] * s, c[2] * s, c[3], c[4]])
+		_shade_size = size * U
+		_shade_control = control
+		_shade_mats = [gm, wall_mat]
+		_shade_start()
 		var margin := MftrPaint.shade_margin()
 		for m in [gm, wall_mat]:
-			m.set_shader_parameter("shade_map", shade)
 			m.set_shader_parameter("shade_rect", Vector4(-margin, -margin, size.x * U + 2.0 * margin, size.y * U + 2.0 * margin))
 		wall_mat.set_shader_parameter("control", gm.get_shader_parameter("control"))
 		wall_mat.set_shader_parameter("control_on", gm.get_shader_parameter("control_on"))
@@ -304,6 +347,8 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 			var b := extrude(poly, BRUSH_M, brush_mat)
 			b.layers = LAYERS
 			add_child(b)
+	if _shade_due:
+		_shade_finish()  # baked while the rest was built
 
 
 ## The cliffs' material, for stone a champion raises (25 §4.1); null before the map is built.
@@ -449,6 +494,8 @@ static func soft_dot() -> GradientTexture2D:
 
 ## Each frame: the lamps nearest to what the camera looks at, to the ground shader.
 func _process(_delta: float) -> void:
+	if _shade_due and MftrPaint.shade_done():
+		_shade_finish()
 	if _ground_mat == null:
 		return
 	var cam := get_viewport().get_camera_3d()
