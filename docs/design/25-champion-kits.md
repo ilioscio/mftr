@@ -412,6 +412,18 @@ about 6):
 
 So no single cause was found. The last row is in use.
 
+**The budget formula moved with him.** What it charges for a brace was lowered at the same time, on
+an estimate from bot games (`balance.rs`), and only that brings his new numbers under the cap of
+110. The factors above aren't priced at all.
+
+| Kit | Old formula | New formula |
+|---|---|---|
+| His old numbers | 109.1 | 103.7 |
+| His new numbers | **116.9** | 109.8 |
+
+**Accepted for a playtest only.** The factors are a crutch, not balance. If a player finds him
+strong, they go, and how the bots play him is what's wrong.
+
 **It isn't the bridge.** The obvious reason, too few walls in one lane, doesn't hold: in Classic,
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
 with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
