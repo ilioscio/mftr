@@ -42,8 +42,8 @@ pub struct AreaRender {
     pub hard_cc: bool,
     /// The caster (its champion's VFX, A4b).
     pub owner: UnitId,
-    /// Spawn to detonation, which tells apart a kit's areas of the same radius.
-    pub delay: SimDuration,
+    pub slot: u8,
+    pub variant: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +57,7 @@ pub struct BeamRender {
     pub radius: f32,
     pub owner: UnitId,
     pub slot: u8,
+    pub variant: u8,
     /// Strikes so far, counting the first (a new one starts a pulse of light).
     pub strikes: u32,
 }
@@ -182,7 +183,8 @@ impl EffectBook {
                 detonated: at >= d,
                 hard_cc: a.cc.is_hard(),
                 owner: a.owner,
-                delay: SimDuration(a.detonate_at.0.saturating_sub(a.spawn_at.0)),
+                slot: a.slot,
+                variant: a.variant,
             });
         };
         for (&(seq, shot), a) in &self.predicted_areas {
@@ -215,6 +217,7 @@ impl EffectBook {
                 radius: c.spec.radius,
                 owner: c.owner,
                 slot: c.slot,
+                variant: c.variant,
                 strikes,
             });
         }

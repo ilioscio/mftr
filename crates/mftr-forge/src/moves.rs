@@ -188,7 +188,15 @@ pub fn own_clips(
 }
 
 fn is_ability_clip(name: &str) -> bool {
-    ["q", "w", "e", "r"].iter().any(|s| name == *s || name.starts_with(&format!("{s}_")))
+    ["q", "w", "e", "r"].iter().any(|s| of_slot(name, s).is_some())
+}
+
+/// What follows `slot` in the name of one of its clips or actions: its later stage (`2`–`4`,
+/// `variant::action`), a dash's part (`_start`), both, or nothing.
+fn of_slot<'a>(name: &'a str, slot: &str) -> Option<&'a str> {
+    let rest = name.strip_prefix(slot)?;
+    let part = rest.strip_prefix(['2', '3', '4']).unwrap_or(rest);
+    (part.is_empty() || part.starts_with('_')).then_some(rest)
 }
 
 /// The clip names (and their sidecar entries) that `moves` gives the model: the stance from the
@@ -241,9 +249,7 @@ pub fn clips(
         let (c, from) = parse(id).ok_or(format!("`{id}` isn't a move"))?;
         let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog", c.def().name))?;
         for a in &pack.model.animations {
-            let suffix =
-                if a.name == from { Some("") } else { a.name.strip_prefix(from).filter(|r| r.starts_with('_')) };
-            if let Some(rest) = suffix {
+            if let Some(rest) = of_slot(&a.name, from) {
                 take(pack, &a.name.clone(), &format!("{slot}{rest}"));
             }
         }
@@ -274,7 +280,10 @@ fn sidecar_clip(c: &mftr_pack::pose::Clip, name: &str) -> mftr_pack::sidecar::Cl
 /// Rename an event's action: `q.release` from `w` → `w.release`.
 fn rename(event: &str, from: &str, to: &str) -> Option<String> {
     let (action, phase) = event.split_once('.')?;
-    (action == from).then(|| format!("{to}.{phase}"))
+    if from == "attack" || to == "attack" {
+        return (action == from).then(|| format!("{to}.{phase}"));
+    }
+    of_slot(action, from).map(|stage| format!("{to}{stage}.{phase}"))
 }
 
 /// A color in the signature hue: colored ramps (not whites, greys or blacks) turn to `hue`,
@@ -369,6 +378,8 @@ mod tests {
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
         assert_eq!(rename("q.release", "q", "w").as_deref(), Some("w.release"));
         assert_eq!(rename("w.release", "q", "w"), None);
+        assert_eq!(rename("q3.fire", "q", "e").as_deref(), Some("e3.fire"));
+        assert!(is_ability_clip("q2") && is_ability_clip("e2_land") && !is_ability_clip("recall"));
         let red = rehue((0.2, 0.9, 0.8), 0);
         assert!(red.0 > red.1 && red.0 > red.2, "{red:?}");
         assert_eq!(rehue((1.0, 1.0, 1.0), 120), (1.0, 1.0, 1.0));

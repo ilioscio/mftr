@@ -295,7 +295,9 @@ fn doubles_are_deterministic() {
 fn casts(a: &Arena) -> Vec<(u8, u8)> {
     a.events
         .iter()
-        .filter_map(|e| if let SimEvent::CastStarted { slot, variant, .. } = e { Some((*slot, *variant)) } else { None })
+        .filter_map(
+            |e| if let SimEvent::CastStarted { slot, variant, .. } = e { Some((*slot, *variant)) } else { None },
+        )
         .collect()
 }
 

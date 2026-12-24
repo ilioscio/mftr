@@ -127,6 +127,8 @@ pub struct RemoteRender {
     pub windup: Option<(f32, Vec2)>,
     /// The ability slot of that windup (picks the cast animation).
     pub windup_slot: u8,
+    /// As which of its variants (`ability::variant`).
+    pub windup_variant: u8,
     pub champion: Option<ChampionId>,
     /// A minion's kind (which model to draw).
     pub minion: Option<mftr_sim::MinionKind>,
@@ -433,7 +435,7 @@ pub struct ClientSession {
     /// Newest of those, reported to the server in every input packet.
     snapshot_ack: Tick,
     /// Remote cast windups from `CastStarted` events: `(start, fire, aim)`.
-    remote_casts: BTreeMap<UnitId, (SimTime, SimTime, Vec2, u8)>,
+    remote_casts: BTreeMap<UnitId, (SimTime, SimTime, Vec2, u8, u8)>,
     effects: EffectBook,
     combat_text: Vec<CombatText>,
     /// Hits and crowd control on the own champion, and the recap of its latest death.
@@ -448,7 +450,7 @@ pub struct ClientSession {
     inspected: Option<msg::UnitInfo>,
     /// Casts with no windup (supports, shields, blinks) since the last take: `(unit, slot)`.
     /// Their animation can only start on the confirmed event (A6).
-    instant_casts: Vec<(UnitId, u8)>,
+    instant_casts: Vec<(UnitId, u8, u8)>,
     /// Item actives used since the last take: `(unit, item, point)` (18 §4), confirmed.
     item_uses: Vec<(UnitId, u8, Vec2)>,
     /// Veils (Shade's clouds) on the ground: `(owner, team, center, radius, from, until)`, in
@@ -1372,12 +1374,12 @@ impl ClientSession {
             }
             self.last_event_seq = *seq;
             match *e {
-                SimEvent::CastStarted { unit, at, dir, fire_at, slot, .. } => {
+                SimEvent::CastStarted { unit, at, dir, fire_at, slot, variant, .. } => {
                     if fire_at <= at {
-                        self.instant_casts.push((unit, slot));
+                        self.instant_casts.push((unit, slot, variant));
                     }
                     if unit != self.unit && fire_at > at {
-                        self.remote_casts.insert(unit, (at, fire_at, dir, slot));
+                        self.remote_casts.insert(unit, (at, fire_at, dir, slot, variant));
                     }
                 }
                 SimEvent::MissileSpawned(m) => self.book.on_spawn(m, self.unit, self.team, now),
@@ -1774,8 +1776,9 @@ impl ClientSession {
                         pos = interp.lerp(track.extrapolate(t_input), w);
                     }
                 }
-                let windup_slot = self.remote_casts.get(&track.latest.id).map_or(0, |c| c.3);
-                let windup = self.remote_casts.get(&track.latest.id).and_then(|&(at, fire, dir, _)| {
+                let (windup_slot, windup_variant) =
+                    self.remote_casts.get(&track.latest.id).map_or((0, 0), |c| (c.3, c.4));
+                let windup = self.remote_casts.get(&track.latest.id).and_then(|&(at, fire, dir, ..)| {
                     let t = if track.latest.team == self.team { t_interp } else { t_input } * SUBTICKS as f64;
                     let p = (t - at.0 as f64) / (fire.0 - at.0).max(1) as f64;
                     (0.0..1.0).contains(&p).then_some((p as f32, dir))
@@ -1789,6 +1792,7 @@ impl ClientSession {
                     pos,
                     windup,
                     windup_slot,
+                    windup_variant,
                     champion: l.champion,
                     minion: l.minion,
                     monster: l.monster,
@@ -1912,7 +1916,7 @@ impl ClientSession {
     }
 
     /// Instant casts since the last call (see `instant_casts`).
-    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8)> {
+    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8)> {
         std::mem::take(&mut self.instant_casts)
     }
 

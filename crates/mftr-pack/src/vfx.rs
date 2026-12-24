@@ -5,7 +5,7 @@
 //!
 //! Events are `<action>.<phase>`: actions `attack`, `q`, `w`, `e`, `r`, `d`, `f` or `*` (any);
 //! phases `release` (leaving the projectile socket), `projectile` (the projectile's style),
-//! `impact`, `detonate` (delayed areas), `start` and `land` (dashes), `fire` (the animation
+//! (a later stage of an ability is `q2`, `q3`, its empowered self `q4`: 25), `impact`, `detonate` (delayed areas), `start` and `land` (dashes), `fire` (the animation
 //! passing its `fire` marker: melee blows, novas, heals; A6), and `telegraph` (the look of a
 //! delayed area's ground indicator, 14 §4.4).
 
@@ -55,8 +55,32 @@ pub const TELEGRAPH_KITS: &[&str] =
     &["plain", "cracks", "rocks", "frost", "flames", "bones", "stars", "arrows", "sigil", "shadow"];
 pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "*"];
 /// `travel` streams a particle kit off a dashing champion every step until it lands.
-pub const PHASES: &[&str] =
-    &["release", "projectile", "impact", "detonate", "start", "travel", "land", "fire", "telegraph"];
+pub const PHASES: &[&str] = &[
+    "release",
+    "projectile",
+    "impact",
+    "detonate",
+    "start",
+    "travel",
+    "land",
+    "fire",
+    "telegraph",
+    // The kits' mechanics (25), named as their sounds are.
+    "ready",
+    "recast",
+    "empower",
+    "expire",
+    "beat",
+    "rise",
+    "enter",
+    "exit",
+    "wall",
+    "slam",
+    "bounce",
+    "split",
+    "swap",
+    "hatch",
+];
 
 #[derive(Clone, Debug, DeRon)]
 pub struct VfxFile {
@@ -109,7 +133,7 @@ pub fn check(f: &VfxFile) -> Vec<String> {
             out.push(at("events are `<action>.<phase>`".into()));
             continue;
         };
-        if !ACTIONS.contains(&action) {
+        if !ACTIONS.contains(&action) && mftr_sim::ability::variant::of_action(action).is_none() {
             out.push(at(format!("unknown action `{action}`")));
         }
         if !PHASES.contains(&phase) {
