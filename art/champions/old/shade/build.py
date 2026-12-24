@@ -345,20 +345,57 @@ def attack_4(armature):
     return _clip(armature, "attack_4", 29, keys, markers={"fire": 10})
 
 
-# Fan of Blades: dropped onto his heels, the arms thrown out by the turn.
-FAN = merge(plant((0.26, 0.10, 20), (0.26, -0.12, 20, 0.6)), body(0, lean=26, hips=0.5, curl=8),
-            edge("l", (0.95, -0.15, -0.10), (0.92, 0.10, 0.02)), edge("r", (0.95, -0.15, -0.10), (0.92, 0.10, 0.02)), scarf(34, 10))
+def q(armature):
+    # Crossing Sickle: the whole back winds up behind a low hand, the hip opens, the elbow, and the
+    # blade is let go flat from the wrist at full reach (`fire` 8); he follows it round, crouched.
+    wind = merge(plant((0.18, 0.30, -4, 0.2), (0.22, -0.28, 55)), body(-84, lean=30, side=-10, hips=0.6, curl=14, look=0), THROAT["l"],
+                 edge("r", (0.35, -0.70, -0.55), (0.30, -0.90, 0.05)), scarf(6, 8))
+    fling = merge(plant((0.22, 0.54, 20), (0.20, -0.34, 26, 0.85)), body(36, lean=32, side=6, hips=0.65, curl=6),
+                  edge("r", (0.35, 0.92, -0.05), (0.20, 0.96, 0.10)), CHAMBER["l"], scarf(28, -12))
+    round_ = merge(plant((0.22, 0.54, 28), (0.19, -0.32, 16, 1.0)), body(78, lean=36, side=12, hips=0.55, curl=12, look=14),
+                   edge("r", (-0.45, 0.80, -0.15), (-0.90, 0.25, 0.05)), edge("l", (0.80, -0.50, 0.05), (0.60, -0.70, 0.20)), scarf(18, -16))
+    keys = [(0, READY, DOWN), (4, wind, hips(0.30, -0.10, -0.07), "strike"), (8, fling, hips(0.36, 0.17, 0.04), "snap"), (10, round_, hips(0.40, 0.18, 0.06), "settle"),
+            (15, merge(round_, scarf(6, -4)), hips(0.39, 0.17, 0.06)), (24, READY, DOWN)]
+    return _clip(armature, "q", 24, keys, markers={"fire": 8})
 
 
 def w(armature):
-    # Wound up small with both blades at his throat, then the hips snap and the arms are flung
-    # out behind the turn (nova on `fire` 4); he stops dead, one hand on the ground of his balance.
-    tuck = merge(plant((0.22, 0.10, 0, 0.5), (0.22, -0.10, 40)), body(-60, lean=40, hips=0.6, curl=22, look=-40), THROAT["l"], THROAT["r"], scarf(4))
-    stop = merge(plant((0.34, 0.12, 40), (0.30, -0.16, 45)), body(26, lean=30, side=-6, hips=0.5, curl=6),
-                 edge("l", (0.92, -0.30, 0.10), (0.85, -0.30, 0.35)), edge("r", (0.80, 0.45, -0.35), (0.65, 0.70, -0.25)), scarf(20, -16))
-    keys = [(0, READY, DOWN), (2, tuck, hips(0.44), "snap"), (4, spin(FAN, 95), hips(0.40), "snap"), (6, spin(FAN, 205), hips(0.40), "snap"),
-            (9, spin(FAN, 325), hips(0.42), "settle"), (12, spin(stop, 360), hips(0.46)), (16, spin(merge(stop, scarf(8, -4)), 360), hips(0.44)), (24, spin(READY, 360), DOWN)]
-    return _clip(armature, "w", 24, keys, markers={"fire": 4})
+    # Shadow Double: a hand drawn down in front of the face like a curtain, the other already
+    # reaching for the way out. Over the legs, so he can walk straight on through it.
+    veil = merge(body(-20, lean=22, hips=0.5, curl=8, look=-6), edge("r", (0.30, 0.65, 0.65), (-0.70, 0.30, 0.60)), edge("l", (0.40, 0.50, -0.70), (-0.60, 0.55, 0.10)), scarf(10))
+    drawn = merge(body(-40, lean=40, side=-8, hips=0.5, curl=20, look=-16), edge("r", (0.15, 0.80, -0.55), (-0.75, 0.35, -0.50)), edge("l", (0.75, -0.55, -0.20), (0.55, -0.75, 0.05)), scarf(40, 14))
+    keys = [(0, READY, None), (2, veil, None, "strike"), (5, drawn, None, "settle"), (10, merge(drawn, scarf(12, 4)), None), (18, READY, None)]
+    return _clip(armature, "w", 18, keys, markers={"fire": 2}, layer="upper")
+
+
+def _arrive(armature, name):
+    # Trading places: he is simply there, folded over crossed blades, and opens like a trap.
+    folded = merge(plant((0.24, 0.26, 20), (0.24, -0.26, 35, 0.8)), body(-10, lean=54, hips=0.5, curl=26, nod=-10),
+                   edge("l", (0.15, 0.80, -0.45), (-0.85, 0.35, 0.30)), edge("r", (0.15, 0.80, -0.35), (-0.85, 0.35, 0.45)), scarf(60, 10))
+    opened = merge(plant((0.26, 0.38, 24), (0.24, -0.32, 30, 0.9)), body(-28, lean=30, side=-6, hips=0.6, curl=4),
+                   edge("l", (0.92, 0.10, -0.15), (0.80, 0.35, 0.25)), edge("r", (0.90, -0.30, -0.05), (0.85, -0.25, 0.35)), scarf(16, -8))
+    keys = [(0, folded, hips(0.52)), (2, folded, hips(0.52), "strike"), (6, opened, hips(0.40, 0.05, -0.02), "settle"), (11, merge(opened, scarf(4)), hips(0.38, 0.04, -0.02)), (20, READY, DOWN)]
+    return _clip(armature, name, 20, keys, markers={"fire": 1})
+
+
+def w2(armature):
+    return _arrive(armature, "w2")
+
+
+def r(armature):
+    # Four in the Field: he pulls himself together, blades crossed on his chest, and comes apart:
+    # up tall for the only time in his kit, arms thrown to the four corners, then down into the guard.
+    gather = merge(plant((0.16, 0.12, 0, 0.6), (0.16, -0.10, 20, 0.4)), body(0, lean=48, hips=0.5, curl=30, nod=6),
+                   edge("l", (0.05, 0.85, -0.10), (-0.80, 0.10, 0.60)), edge("r", (0.05, 0.85, 0.00), (-0.80, 0.10, 0.60)), scarf(2))
+    apart = merge(plant((0.34, 0.14, 30), (0.34, -0.14, 30, 0.2)), body(0, lean=-6, hips=0.5, curl=-18, nod=4),
+                  edge("l", (0.92, -0.15, 0.35), (0.85, 0.05, 0.55)), edge("r", (0.92, -0.15, 0.35), (0.85, 0.05, 0.55)), scarf(64, 12))
+    keys = [(0, gather, hips(0.46)), (3, gather, hips(0.48), "strike"), (6, apart, hips(0.10), "settle"), (13, merge(apart, body(0, lean=-3, hips=0.5, curl=-14, nod=6), scarf(30, -8)), hips(0.13)),
+            (26, READY, DOWN)]
+    return _clip(armature, "r", 26, keys, markers={"fire": 3})
+
+
+def r2(armature):
+    return _arrive(armature, "r2")
 
 
 STREAK = merge(edge("l", (0.30, -0.80, -0.45), (0.10, -0.75, 0.10)), edge("r", (0.20, 0.85, -0.10), (-0.85, 0.35, 0.10)),
@@ -377,18 +414,6 @@ def _trio(armature, slot, land_keys, travel=STREAK, land_frames=12):
     return start, loop, land
 
 
-def q_start(armature):
-    # Shadow Step: a streak past the mark, and the cut happens as he brakes: a low draw across
-    # with the right, the left reversed at his throat, back foot dragging.
-    brake = merge(plant((0.24, 0.46, 30), (0.22, -0.40, 40, 0.8)), body(58, lean=36, side=12, hips=0.6, curl=12, look=20),
-                  edge("r", (0.25, 0.90, -0.35), (-0.10, 0.90, -0.40)), CHAMBER["l"], scarf(40, -10))
-    drawn = merge(brake, plant((0.26, 0.46, 34), (0.22, -0.40, 30, 1.0)), body(-34, lean=30, side=-8, hips=0.6, curl=4, look=0),
-                  edge("r", (0.90, 0.30, -0.10), (0.85, -0.05, 0.20)), THROAT["l"], scarf(24, 12))
-    out = _trio(armature, "q", [(0, merge(STREAK, brake, scarf(60)), hips(0.38, 0.05, 0.05), "strike"), (3, drawn, hips(0.45, 0.10, -0.03), "settle"),
-                                (8, merge(drawn, body(-40, lean=29, side=-9, hips=0.6, curl=4, look=0), scarf(8, 6)), hips(0.44, 0.09, -0.04)), (15, READY, DOWN)], land_frames=15)
-    return out[0]
-
-
 def e_start(armature):
     # Veil Step: a low skating glide, one shoulder leading, and a long three-point skid.
     glide = merge(edge("l", (0.55, 0.55, -0.45), (-0.60, 0.55, 0.45)), edge("r", (0.75, -0.60, 0.05), (0.60, -0.70, 0.15)),
@@ -398,24 +423,6 @@ def e_start(armature):
                  merge(edge("r", (0.45, 0.55, -0.75), (0.25, 0.35, -0.90))), edge("l", (0.90, -0.35, 0.30), (0.70, -0.55, 0.50)), scarf(36, 10))
     out = _trio(armature, "e", [(0, skid, hips(0.56, -0.02, -0.06), "settle"), (6, merge(skid, body(-26, lean=44, side=-12, hips=0.5, curl=12, nod=-6), scarf(14, 6)), hips(0.54, 0.0, -0.05)),
                                 (14, READY, DOWN)], travel=glide, land_frames=14)
-    return out[0]
-
-
-def r_start(armature):
-    # Execution: he unfolds in the air like a hawk, both knives behind his head, and comes down
-    # through them. He stays there, folded over the hilts, dead still; then tears both out wide.
-    high = merge(edge("l", (0.70, -0.15, 0.80), (-0.30, -0.65, 0.35)), edge("r", (0.70, -0.15, 0.80), (-0.30, -0.65, 0.35)),
-                 {"thigh_l": (-78, -6, 0), "calf_l": (104, 0, 0), "foot_l": (14, 0, 0), "thigh_r": (-16, 6, 0), "calf_r": (92, 0, 0), "foot_r": (30, 0, 0)},
-                 body(0, lean=-4, hips=0.5, curl=-20, nod=14), scarf(70))
-    plunge = merge(plant((0.26, 0.34, 20), (0.22, -0.30, 24, 1.0)), body(0, lean=62, hips=0.5, curl=24, nod=10),
-                   edge("l", (0.12, 0.70, -0.70), (-0.22, 0.30, -0.92)), edge("r", (0.12, 0.70, -0.70), (-0.22, 0.30, -0.92)), scarf(26))
-    gather = merge(plunge, body(0, lean=68, hips=0.5, curl=30, nod=4), edge("l", (0.40, 0.45, -0.80), (-0.35, 0.40, -0.80)), edge("r", (0.40, 0.45, -0.80), (-0.35, 0.40, -0.80)))
-    rip = merge(plant((0.28, 0.28, 24), (0.28, -0.26, 34, 0.3)), body(0, lean=8, hips=0.5, curl=-16, nod=-4),
-                edge("l", (0.92, -0.30, 0.05), (0.85, -0.35, 0.30)), edge("r", (0.92, -0.30, 0.05), (0.85, -0.35, 0.30)), scarf(-10, 8))
-    out = _trio(armature, "r", [(0, merge(high, body(0, lean=16, hips=0.5, curl=-10)), hips(0.10, 0.0), "strike"), (3, plunge, hips(0.56, 0.08)),
-                                (10, merge(plunge, body(0, lean=65, hips=0.5, curl=27, nod=12), scarf(8)), hips(0.58, 0.08)), (17, gather, hips(0.60, 0.06), "strike"),
-                                (21, rip, hips(0.26, 0.02), "settle"), (28, merge(rip, body(0, lean=10, hips=0.5, curl=-12, nod=0), scarf(4)), hips(0.27, 0.0)), (38, READY, DOWN)],
-                travel=high, land_frames=38)
     return out[0]
 
 
@@ -491,7 +498,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, w, q_start, e_start, r_start,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, w2, e_start, r, r2,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

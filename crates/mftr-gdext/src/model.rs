@@ -17,6 +17,7 @@ use godot::classes::{
 use godot::prelude::*;
 use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, Drive, Phase};
 use mftr_pack::pose::Trs;
+use mftr_sim::ability::variant;
 
 #[derive(GodotClass)]
 #[class(base = RefCounted, no_init)]
@@ -640,8 +641,12 @@ impl MftrAnimator {
     /// An instant cast in `slot` (0 = q … 5 = f) or `-1` for an attack: play its clip from `fire`
     /// (A6; the drive never shows casts without a windup).
     #[func]
-    fn pulse(&mut self, slot: i64) {
-        let kind = if slot < 0 { ActionKind::Attack { variant: 1 } } else { ActionKind::Cast { slot: slot as u8 } };
+    fn pulse(&mut self, slot: i64, stage: i64) {
+        let kind = if slot < 0 {
+            ActionKind::Attack { variant: 1 }
+        } else {
+            ActionKind::Cast { slot: slot as u8, variant: stage as u8 }
+        };
         self.animator.pulse(&self.pack.library, kind);
     }
 
@@ -706,7 +711,8 @@ impl MftrAnimator {
     /// `remote_units()` entry (`dead`, `stunned`, `rooted`, `dashing` and the `anim_*` keys);
     /// `speed` is the displayed ground speed in u/s. Returns what happened, for sounds (A4c):
     /// `"foot"` for a footstep, `"attack"` or a slot's action (`"q"` … `"f"`) for a windup's start,
-    /// `"fire:<action>"` when that action passes its `fire` marker.
+    /// `"fire:<action>"` when that action passes its `fire` marker, and `"beat:<action>"` with it
+    /// when it was cast on the beat (25).
     #[func]
     fn drive(&mut self, mut skeleton: Gd<Skeleton3D>, unit: VarDictionary, speed: f32, dt: f32) -> PackedStringArray {
         let flag = |k: &str| unit.get(k).and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false);
@@ -715,7 +721,7 @@ impl MftrAnimator {
             |k: &str| unit.get(k).and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()).unwrap_or_default();
         let kind = match text("anim_action").as_str() {
             "attack" => Some(ActionKind::Attack { variant: int("anim_variant") as u8 }),
-            "cast" => Some(ActionKind::Cast { slot: int("anim_slot") as u8 }),
+            "cast" => Some(ActionKind::Cast { slot: int("anim_slot") as u8, variant: int("anim_stage") as u8 }),
             "continue" => Some(ActionKind::Continue),
             _ => None,
         };
@@ -731,6 +737,7 @@ impl MftrAnimator {
             rooted: flag("rooted"),
             dead: flag("dead"),
             hit: flag("hit"),
+            ready: flag("formed"),
             action: kind.map(|kind| Action { kind, phase, progress: progress.map(|p| p as f32) }),
         };
         let pose = self.animator.advance(&self.pack.library, &drive);
@@ -754,19 +761,28 @@ impl MftrAnimator {
         }
         last.clear();
         last.extend(pose.iter().map(|p| (p.t, p.s)));
-        const SLOTS: [&str; 6] = ["q", "w", "e", "r", "d", "f"];
         let action = |k: &ActionKind| match k {
             ActionKind::Attack { .. } => Some("attack"),
-            ActionKind::Cast { slot } => SLOTS.get(*slot as usize).copied(),
+            ActionKind::Cast { slot, variant } => Some(variant::action(*slot, *variant)).filter(|a| !a.is_empty()),
             ActionKind::Continue => None,
         };
         self.animator
             .events
             .iter()
-            .filter_map(|e| match e {
-                AnimEvent::Foot => Some("foot".to_string()),
-                AnimEvent::Start(k) => action(k).map(str::to_string),
-                AnimEvent::Fire(k) => action(k).map(|a| format!("fire:{a}")),
+            .flat_map(|e| {
+                // A blow struck on the beat says so too (25).
+                let beat = match e {
+                    AnimEvent::Fire(k @ ActionKind::Cast { variant: v, .. }) if v & variant::ON_BEAT != 0 => {
+                        action(k).map(|a| format!("beat:{a}"))
+                    }
+                    _ => None,
+                };
+                let name = match e {
+                    AnimEvent::Foot => Some("foot".to_string()),
+                    AnimEvent::Start(k) => action(k).map(str::to_string),
+                    AnimEvent::Fire(k) => action(k).map(|a| format!("fire:{a}")),
+                };
+                name.into_iter().chain(beat)
             })
             .map(|s| GString::from(s.as_str()))
             .collect()

@@ -313,7 +313,7 @@ impl Seen {
         Seen {
             id: u.id,
             team: u.team,
-            kind: u.kind,
+            kind: u.seeming(),
             pos: u.state.pos,
             radius: u.gameplay_radius,
             range: u.attack.map_or(0.0, |a| a.range),

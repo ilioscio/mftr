@@ -45,6 +45,7 @@ var lamp_reach := 1.0
 var nearest_lamps := []
 ## Units on the ground, (x, z, radius, strength) in meters, set by main each frame: the ground
 ## shader darkens a soft disc under the nearest OCCLUDERS_DRAWN (contact shadows, D80).
+var _rock: ShaderMaterial                 # the cliffs' (`rock_material`)
 var occluders := PackedVector4Array()
 const OCCLUDERS_DRAWN := 32
 static var _glow_spots := {}              # prop id -> [[local position, color, "fire"|"glow"|"crystal"]]
@@ -264,6 +265,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		disk.position = Vector3(f.center.x * U, 0.02, f.center.y * U)
 		add_child(disk)
 	var wall_mat := ShaderMaterial.new()
+	_rock = wall_mat
 	wall_mat.shader = load("res://shaders/wall.gdshader")
 	Seasons.apply_palette(season, "cliff", wall_mat)
 	Seasons.apply_palette(season, "ground", wall_mat)    # the tops are the ground's grass
@@ -302,6 +304,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 			var b := extrude(poly, BRUSH_M, brush_mat)
 			b.layers = LAYERS
 			add_child(b)
+
+
+## The cliffs' material, for stone a champion raises (25 §4.1); null before the map is built.
+func rock_material() -> ShaderMaterial:
+	return _rock
 
 
 ## Fire in a prop's braziers and the glow of its crystal (15 §7): small flames over each ember

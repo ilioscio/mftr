@@ -378,6 +378,17 @@ pub fn mitigate(u: &Unit, by: &Hitter, raw: f32, kind: DamageKind, attack: bool,
         if by.kind == UnitKind::Monster && p.find(|p| matches!(p, Passive::Hatchling(_))).is_some() {
             amount *= items::hatchling::MONSTER_CUT;
         }
+        if u.by_wall
+            && let Some((Passive::Bedrock { cut, .. }, _)) = p.find(|p| matches!(p, Passive::Bedrock { .. }))
+        {
+            amount *= 1.0 - cut;
+        }
+        let kit = &u.state.kit;
+        if kit.bracing(at)
+            && let Some(crate::ability::Effect::Brace(b)) = u.ability(kit.brace_slot).map(|a| a.effect)
+        {
+            amount *= 1.0 - b.reduction as f32 / 100.0;
+        }
     }
     amount
 }

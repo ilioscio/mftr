@@ -128,7 +128,7 @@ fn event_ok(event: &str) -> Result<(), String> {
         Some(("ping", what)) if PING_EVENTS.contains(&what) => Ok(()),
         Some(("ping", what)) => Err(format!("unknown ping `{what}` (allowed: {})", PING_EVENTS.join(", "))),
         Some((action, phase)) => {
-            if !ACTIONS.contains(&action) {
+            if !ACTIONS.contains(&action) && mftr_sim::ability::variant::of_action(action).is_none() {
                 Err(format!("unknown action `{action}`"))
             } else if !PHASES.contains(&phase) {
                 Err(format!("unknown phase `{phase}`"))

@@ -41,6 +41,7 @@ fn main() {
             println!("{}", Summary::header());
             for profile in profiles("all") {
                 let cfg = netlab::LabConfig {
+                    champions: &[],
                     profile,
                     clients: num("--clients", 10.0) as usize,
                     seconds: num("--seconds", 60.0),
