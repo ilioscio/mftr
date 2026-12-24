@@ -23,6 +23,11 @@ uniform float identity_mix = 0.0;
 // fill's vertex colors are written.
 uniform sampler2D paint : source_color, filter_linear, repeat_disable;
 uniform bool has_paint = false;
+// How tall the body is (m): a painted gradient darkens and cools it toward the feet, so the eye
+// goes to the head and the weapon and the legs settle on the ground (29 W4). 0 for none.
+uniform float body_height = 1.9;
+// The edge light that lifts a body off the ground behind it (29 W4), 0 for none.
+uniform float edge_light = 1.0;
 // 1 on the frame a hit lands, fading to 0 within ~3 frames.
 uniform float flash = 0.0;
 // Vertex colors are authored for a neutral studio light; the arena's sun and ambient are
@@ -53,8 +58,11 @@ varying flat int lip;
 // A hair vertex (22 §7 item 5, `mftr_blender.grooming`): (14 + along the lock, 0 at the root to 1
 // at the tip, 4 + across it, in strands' units: 12 strands to one).
 varying flat int hair;
+// How high on the body a point is (m over its feet), for the painted-in fall of light.
+varying float body_y;
 
 void vertex() {
+	body_y = VERTEX.y;
 	region = int(round(UV2.x * 256.0)) - 1;
 	bool eye = UV.x >= 1.99 && UV.x < 9.99;
 	eye_style = eye ? int(floor((UV.x - 2.0) * 0.5)) : -1;
@@ -167,19 +175,25 @@ void fragment() {
 	} else if (slot == 1) {
 		c = mix(c, identity * (0.55 + dot(COLOR.rgb, vec3(0.3333))), identity_mix);
 	}
-	ALBEDO = c * mix(0.6, 1.0, COLOR.a) * exposure;
-	ROUGHNESS = 1.0;
-	RIM = 0.25;
-	RIM_TINT = 0.5;
-	if (slot == 2) {
-		// Metal: a little darker under its highlight (light()), and the sky's sheen at
-		// grazing angles, so steel reads as steel and not as painted clay.
-		ALBEDO *= 0.82;
-		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-		EMISSION += vec3(0.42, 0.5, 0.62) * fres * 0.22 * mix(0.6, 1.0, COLOR.a);
-		RIM = 0.4;
+	// Occlusion tinted, not greyed: the creases of skin go warm, of cloth and metal cool.
+	vec3 crease = slot == 0 ? vec3(0.66, 0.5, 0.46) : vec3(0.52, 0.52, 0.6);
+	ALBEDO = c * mix(crease, vec3(1.0), COLOR.a) * exposure;
+	if (body_height > 0.0 && slot != 3 && slot != 5) {
+		ALBEDO *= mix(vec3(0.5, 0.53, 0.66), vec3(1.26, 1.23, 1.17), smoothstep(0.0, 0.85, body_y / body_height));
 	}
-	EMISSION = (slot == 3 ? c * 0.9 : (slot == 5 ? c * 1.4 : vec3(0.0))) + vec3(flash);
+	ROUGHNESS = 1.0;
+	RIM = 0.15;
+	RIM_TINT = 0.5;
+	vec3 sheen = vec3(0.0);
+	if (slot == 2) {
+		// Metal mirrors a painted sky: bright over a hard horizon, dark earth under it.
+		ALBEDO *= 0.7;
+		vec3 up = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float sky = smoothstep(-0.08, 0.12, up.y);
+		vec3 mirror = mix(vec3(0.1, 0.08, 0.07), mix(vec3(0.95, 0.92, 0.84), vec3(0.34, 0.44, 0.6), smoothstep(0.05, 0.85, up.y)), sky);
+		sheen = mirror * mix(c, vec3(dot(c, vec3(0.3333))), 0.25) * 0.55 * mix(0.35, 1.0, COLOR.a);
+	}
+	EMISSION = sheen * cloud_sun + (slot == 3 ? c * 0.9 : (slot == 5 ? c * 1.4 : vec3(0.0))) + vec3(flash);
 	if (region >= 0 && region == active_region) {
 		EMISSION += highlight * 0.32;
 	} else if (region >= 0 && region == mirror_region && active_region >= 0) {
@@ -201,7 +215,33 @@ void light() {
 		band = 0.7 + 0.3 * ndl;
 	}
 	float sun = LIGHT_IS_DIRECTIONAL ? cloud_sun : 1.0;
-	DIFFUSE_LIGHT += band * ATTENUATION * LIGHT_COLOR / PI * sun;
+	vec3 lit = vec3(band);
+	if (slot == 0 && eye_style < 0) {
+		// Skin: light bleeds red through the edge of the shadow.
+		lit += vec3(0.16, 0.03, 0.0) * smoothstep(0.0, 0.25, ndl) * (1.0 - smoothstep(0.25, 0.7, ndl));
+	}
+	DIFFUSE_LIGHT += lit * ATTENUATION * LIGHT_COLOR / PI * sun;
+	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	if (LIGHT_IS_DIRECTIONAL && eye_style < 0) {
+		// The edge light: along the silhouette's upper side as the camera sees it, in the light's
+		// own color (the moon's at night). It keeps most of itself in shadow: it's there to be read.
+		float side = smoothstep(-0.15, 0.75, NORMAL.y * 0.8 + NORMAL.x * 0.35);
+		float edge = smoothstep(0.3, 0.8, 1.0 - nv) * side * edge_light;
+		SPECULAR_LIGHT += (ALBEDO * 1.1 + 0.09) * edge * LIGHT_COLOR * mix(0.55, 1.0, ATTENUATION * sun);
+		if (slot == 1) {
+			// Cloth: a soft nap that catches light at a slant.
+			SPECULAR_LIGHT += ALBEDO * pow(1.0 - nv, 2.0) * 0.16 * band * LIGHT_COLOR * sun;
+		}
+	}
+	if (slot <= 1 && hair == 0 && eye_style < 0) {
+		// A broad soft highlight: polish on leather, warmth on a cheek.
+		float nh = clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0);
+		SPECULAR_LIGHT += (ALBEDO * 0.8 + 0.04) * pow(nh, 14.0) * 0.16 * ndl * ATTENUATION * LIGHT_COLOR * sun;
+	} else if (hair == 1) {
+		// Hair: a band of light across the locks.
+		float nh = clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0);
+		SPECULAR_LIGHT += (ALBEDO + 0.05) * smoothstep(0.55, 0.95, pow(nh, 9.0)) * 0.35 * ATTENUATION * LIGHT_COLOR * sun;
+	}
 	if (slot == 2 && eye_style < 0) {
 		// Metal's highlight: a crisp hot spot in a broad glow, tinted by the metal's color.
 		vec3 h = normalize(LIGHT + VIEW);
