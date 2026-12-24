@@ -4,6 +4,7 @@ use godot::classes::Image;
 use godot::classes::image::Format;
 use godot::prelude::*;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::thread::JoinHandle;
 
 use mftr_client::shade::{self, Caster, Shade};
@@ -28,15 +29,17 @@ fn mipmapped(size: usize, bytes: Vec<u8>) -> Gd<Image> {
 type Painting = JoinHandle<(Vec<Vec<u8>>, Vec<u8>)>;
 static PAINTING: Mutex<Option<Painting>> = Mutex::new(None);
 
-/// The shade being baked, if any.
-static SHADING: Mutex<Option<JoinHandle<Shade>>> = Mutex::new(None);
+/// The shades being baked, by job: the menu's backdrop and a demonstration (28) may build their
+/// maps at once. Dropped ones are job 0, kept until they end.
+static SHADING: Mutex<Vec<(i64, JoinHandle<Shade>)>> = Mutex::new(Vec::new());
+static JOBS: AtomicI64 = AtomicI64::new(1);
 
 /// Wait for a painting or a shade nobody took: the library is about to be unloaded (`model::stop_forges`).
 pub(crate) fn stop_painting() {
     if let Some(painting) = PAINTING.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = painting.join();
     }
-    if let Some(shading) = SHADING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    for (_, shading) in SHADING.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
         let _ = shading.join();
     }
 }
@@ -70,11 +73,17 @@ impl MftrPaint {
     }
 
     /// Bake the shade of what stands still on a map `size_m` across, on a thread of its own;
-    /// `shade_take()` gives it. A bake still under way is let go. `casters` holds seven floats each: x, z, radius, height,
+    /// `shade_take(job)` gives it. `casters` holds seven floats each: x, z, radius, height,
     /// crown, density and taper (`shade::Caster`). `control` is the ground control map, whose alpha
     /// says where the cliffs are; `sun` is the way the light travels.
     #[func]
-    fn shade_start(size_m: Vector2, casters: PackedFloat32Array, control: Gd<Image>, cliff_m: f32, sun: Vector3) {
+    fn shade_start(
+        size_m: Vector2,
+        casters: PackedFloat32Array,
+        control: Gd<Image>,
+        cliff_m: f32,
+        sun: Vector3,
+    ) -> i64 {
         let list: Vec<Caster> = casters
             .as_slice()
             .as_chunks::<7>()
@@ -93,22 +102,40 @@ impl MftrPaint {
             let (cx, cz) = ((x / texel) as usize, (z / texel) as usize);
             cx < w && cz < h && cliffs.get(cz * w + cx).is_some_and(|&c| c)
         };
-        *SHADING.lock().unwrap() = Some(std::thread::spawn(move || {
-            shade::bake((size_m.x, size_m.y), &list, cliff, cliff_m, [sun.x, sun.y, sun.z])
-        }));
+        let job = JOBS.fetch_add(1, Ordering::Relaxed);
+        let bake = move || shade::bake((size_m.x, size_m.y), &list, cliff, cliff_m, [sun.x, sun.y, sun.z]);
+        let mut shading = SHADING.lock().unwrap();
+        shading.retain(|(j, s)| *j != 0 || !s.is_finished());
+        shading.push((job, std::thread::spawn(bake)));
+        job
     }
 
-    /// Whether `shade_take()` would give a shade without waiting.
+    /// Nobody wants this job's shade any more.
     #[func]
-    fn shade_done() -> bool {
-        SHADING.lock().unwrap().as_ref().is_some_and(|s| s.is_finished())
+    fn shade_drop(job: i64) {
+        let mut shading = SHADING.lock().unwrap();
+        for (j, _) in shading.iter_mut().filter(|(j, _)| *j == job) {
+            *j = 0;
+        }
+        shading.retain(|(j, s)| *j != 0 || !s.is_finished());
     }
 
-    /// The shade last started, waiting for it if need be, as an RG8 image reaching
-    /// `shade_margin()` past each edge; null if none was.
+    /// Whether `shade_take(job)` would give a shade without waiting.
     #[func]
-    fn shade_take() -> Option<Gd<Image>> {
-        let s = SHADING.lock().unwrap().take()?.join().expect("baking the shade");
+    fn shade_done(job: i64) -> bool {
+        SHADING.lock().unwrap().iter().any(|(j, s)| *j == job && s.is_finished())
+    }
+
+    /// This job's shade, waiting for it if need be, as an RG8 image reaching
+    /// `shade_margin()` past each edge; null if there is no such job.
+    #[func]
+    fn shade_take(job: i64) -> Option<Gd<Image>> {
+        let handle = {
+            let mut shading = SHADING.lock().unwrap();
+            let i = shading.iter().position(|(j, _)| *j == job && job != 0)?;
+            shading.swap_remove(i).1
+        };
+        let s = handle.join().expect("baking the shade");
         let bytes = PackedByteArray::from(s.rg);
         Image::create_from_data(s.width as i32, s.height as i32, false, Format::RG8, &bytes)
     }

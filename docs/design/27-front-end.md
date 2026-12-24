@@ -22,9 +22,9 @@ Someone who has just installed the game wants to play it. So:
 | **Play vs bots** | Mode, map, bots and champion around the chosen champion, and Play |
 | **Join a server** | An address, play or spectate, recent servers one click away. Advanced: the blind playtest and a champion for duel servers |
 | **Host for friends** | The three steps to run a server, the hosting guide, and where the server program is |
-| **Champions** | The roster up close, and "Play … now". The catalog grows here |
+| **Champions** | The catalog ([28](28-champion-catalog.md)): everyone up close, their abilities with live demonstrations, and Play |
 | **Workshop** | The champion creator and the map editor: what each is for, what can be done with the result, and **Play it now** |
-| **Result** | After a match against bots: won or lost, everyone's numbers, Play again |
+| **Result** | After a match against bots: won or lost, everyone by name with the damage they dealt to champions, Play again |
 
 Queues, connecting, champion select, loading and the match menu use the same stage, colors and
 type. The match menu is titled **Menu** and says that the match goes on: nothing pauses.
@@ -42,12 +42,13 @@ the editors.
 ## 3. The living backdrop
 
 `client/scripts/stage.gd` builds the map with the match's own code in a SubViewport with a world of
-its own, and puts a champion on the lane before blue's outer turret. Each page has a view of it,
+its own, and puts a champion on the lane before blue's outer turret, with a key and a rim light of its own. Each page has a view of it,
 and the camera glides from one to the next.
 
 - **The menu never waits for it.** Pages draw at once over a flat backdrop. The map is built half a
-  second later in three steps, a frame each, and fades in. The three frames take about 40, 350 and
-  150 ms in a debug build, so there is a short hitch then.
+  second later, about 5 ms a frame over some 45 frames (`pace.gd`; the baked shade on a thread of
+  its own), and fades in. The longest single piece takes 40 to 65 ms in a debug build; it was 350 ms
+  when the map was built in three steps.
 - **At most 30 pictures a second,** except while the camera glides, and at most 1440 lines.
 - **In layers where it would cost too much.** With World detail under High, on integrated graphics,
   or where a whole picture takes over 9 ms of GPU time, the map is a still and only the champion is

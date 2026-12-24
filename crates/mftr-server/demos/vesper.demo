@@ -1,0 +1,41 @@
+# Vesper's demonstrations (28 §3, `demo.rs`).
+[p] Vantage
+say Beside a wall she shoots farther.
+wall 150
+foe -560,0
+for 5
+0.6 hit foe
+
+[q] Thermal
+say Through everyone in line. Over a wall it rides the air and barely tires.
+wall 380
+foe 280,0
+foe2 900,0
+for 5
+0.8 q 1000,0
+
+[w] Duskline
+say Mist along the wall. Inside it, nobody sees her.
+wall 300
+foe -250,0
+for 7
+0.7 w 300,0
+1.2 go 230,-180
+3.8 hit foe
+
+[e] Skim
+say A dash that runs along the wall it meets.
+wall 300
+foe 60,-560
+for 5.5
+0.8 e 280,-160
+2.4 hit foe
+
+[r] On the Wing
+say Six seconds in the air: over walls, faster, farther.
+wall 330
+foe 760,0
+for 8
+0.7 r foe
+1.1 go 520,0
+2.8 hit foe

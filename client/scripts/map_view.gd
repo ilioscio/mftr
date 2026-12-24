@@ -67,6 +67,11 @@ static func paint_world() -> void:
 	finish_paint()
 
 
+## Whether they are, or could be without waiting.
+static func painted() -> bool:
+	return _paint != null or MftrPaint.done()
+
+
 ## The materials must be there from here on: waits for what's still being painted.
 static func finish_paint() -> void:
 	if _paint != null:
@@ -98,7 +103,7 @@ var _structures := {}
 var _shade_size := Vector2.ZERO
 var _shade_control: Image
 var _shade_mats: Array[ShaderMaterial] = []
-var _shade_due := false
+var _shade_job := 0               # the bake under way, 0 without one
 
 
 func _shade_start() -> void:
@@ -107,18 +112,23 @@ func _shade_start() -> void:
 		if _structures[p]:
 			list.append_array([p.x * U, p.y * U] + STRUCTURE)
 	var sun := Basis.from_euler(preload("res://scripts/weather.gd").SUN_ROTATION * (PI / 180.0)) * Vector3.FORWARD
-	MftrPaint.shade_start(_shade_size, list, _shade_control, CLIFF_M, sun)
-	_shade_due = true
+	MftrPaint.shade_drop(_shade_job)
+	_shade_job = MftrPaint.shade_start(_shade_size, list, _shade_control, CLIFF_M, sun)
 
 
 func _shade_finish() -> void:
-	_shade_due = false
-	var shade: Image = MftrPaint.shade_take()
+	var shade: Image = MftrPaint.shade_take(_shade_job)
+	_shade_job = 0
 	if shade == null:
 		return
 	var texture := ImageTexture.create_from_image(shade)
 	for m in _shade_mats:
 		m.set_shader_parameter("shade_map", texture)
+
+
+func _exit_tree() -> void:
+	MftrPaint.shade_drop(_shade_job)
+	_shade_job = 0
 
 
 ## A structure fell or rose at `at` (m): its shade goes or comes back a moment later.
@@ -204,7 +214,7 @@ static func make_ground() -> MeshInstance3D:
 ## river, ground, cliffs }` (game units; `ground` the ground control map, an Image, 15 §3;
 ## `cliffs` the cliffs' meshes and outcrops, 15 §4); `ground` is
 ## sized and shaded for it. Fountains take the ally or enemy color.
-func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -> void:
+func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, pace = null) -> void:
 	finish_paint()
 	var size: Vector2 = geo.size
 	var season := Seasons.get_season(geo.get("season", "summer"))
@@ -248,7 +258,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 				m.set_shader_parameter("crown_height", 0.55)
 				_grass_mats.append(m)
 		return [model.static_mesh(), mats]
-	dressing.build(geo, materials_for)
+	await dressing.build(geo, materials_for, pace)
 	for c in dressing.get_children():
 		c.layers = LAYERS
 	var fountains: Array = geo.get("fountains", [])
@@ -259,7 +269,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		var life := preload("res://scripts/life.gd").new()
 		life.name = "Life"
 		add_child(life)
+		if pace != null:
+			await pace.rest()
 		life.build(geo, control, season, materials_for)
+		if pace != null:
+			await pace.rest()
 	Seasons.apply_palette(season, "ground", gm)
 	if control is Image and not fountains.is_empty():
 		# A lane map (Horde's have only blue's fountain): the ground's materials come from its
@@ -331,6 +345,8 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 	# The cliffs (15 §4), built whole from the wall pieces (`maps::cliffs`): one mesh per group.
 	var cliffs: Dictionary = geo.get("cliffs", {})
 	for tris in cliffs.get("groups", []):
+		if pace != null:
+			await pace.rest()
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = tris
@@ -347,7 +363,9 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 			var b := extrude(poly, BRUSH_M, brush_mat)
 			b.layers = LAYERS
 			add_child(b)
-	if _shade_due:
+	if _shade_job != 0:
+		while pace != null and _shade_job != 0 and not MftrPaint.shade_done(_shade_job):
+			await pace.wait()
 		_shade_finish()  # baked while the rest was built
 
 
@@ -494,7 +512,7 @@ static func soft_dot() -> GradientTexture2D:
 
 ## Each frame: the lamps nearest to what the camera looks at, to the ground shader.
 func _process(_delta: float) -> void:
-	if _shade_due and MftrPaint.shade_done():
+	if _shade_job != 0 and MftrPaint.shade_done(_shade_job):
 		_shade_finish()
 	if _ground_mat == null:
 		return

@@ -14,6 +14,9 @@ const DIM := Color(0.55, 0.6, 0.66)
 # Ability glyphs (64×64, white on transparent); tinted per champion when drawn on the icon's
 # backdrop. One per kind of effect, so every ability reads at a glance.
 const GLYPHS := {
+	# A champion's passive, and the champion itself (the catalog, 28).
+	"passive": '<path d="M32 6l22 26-22 26L10 32z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><path d="M32 20l10 12-10 12-10-12z" fill="#fff"/>',
+	"champion": '<circle cx="32" cy="20" r="11" fill="#fff"/><path d="M10 56c0-14 9-22 22-22s22 8 22 22z" fill="#fff"/>',
 	# A bolt flying up-right, with a trail.
 	"line": '<path d="M14 50L44 20" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".45"/><path d="M30 34L48 16" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M52 12L36 16L48 28Z" fill="#fff"/><path d="M10 46l6 6M16 40l6 6" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".5"/>',
 	# A target ring with a burst inside.

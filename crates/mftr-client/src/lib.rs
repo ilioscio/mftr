@@ -977,6 +977,15 @@ impl ClientSession {
         self.issue(CommandKind::RerollAugment(choice), now)
     }
 
+    /// Whether our champion is in its base, a few steps from its fountain and the shop there.
+    pub fn at_home(&self) -> bool {
+        const STEPS: f32 = 900.0;
+        self.world.unit(self.unit).is_some_and(|u| {
+            self.world.map().layout.fountains[u.team as usize]
+                .is_some_and(|(c, r)| (u.state.pos - c).length() <= r + STEPS)
+        })
+    }
+
     /// Whether the shop is open for the own champion right now (predicted state).
     pub fn can_shop(&self) -> bool {
         self.world.unit(self.unit).is_some_and(|u| mftr_sim::world::can_shop(u, self.world.map(), &self.rules))

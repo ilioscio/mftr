@@ -2218,15 +2218,32 @@ impl World {
         }
     }
 
-    /// Reset for a new match after one ended: structures, relics and minions are replaced,
-    /// champions return to their spawn at full health (tick and unit ids keep counting).
-    pub fn restart_match(&mut self) {
-        self.units.retain(|u| u.kind == UnitKind::Champion);
-        self.missiles.clear();
+    /// Take everything off the map: units, and all that's in the air or on the ground.
+    pub fn clear_field(&mut self) {
+        let now = SimTime::end_of(self.tick);
+        self.units.clear();
+        self.events.extend(self.missiles.drain(..).map(|m| SimEvent::MissileExpired { id: m.id, at: now }));
         self.struck.clear();
         self.areas.clear();
         self.channels.clear();
         self.bolts.clear();
+        self.veils.clear();
+        self.sweeps.clear();
+        self.swept.clear();
+        self.impacts.clear();
+        // Walls end now, so that the map without them is put back in the next step.
+        for f in self.fixtures.iter_mut().filter(|f| f.until > now) {
+            f.until = now;
+            self.events.push(SimEvent::FixtureGone { id: f.id, at: now });
+        }
+    }
+
+    /// Reset for a new match after one ended: structures, relics and minions are replaced,
+    /// champions return to their spawn at full health (tick and unit ids keep counting).
+    pub fn restart_match(&mut self) {
+        let champions: Vec<Unit> = self.units.iter().filter(|u| u.kind == UnitKind::Champion).cloned().collect();
+        self.clear_field();
+        self.units = champions;
         for u in self.units.iter_mut() {
             let mut progress = self.rules.progress();
             progress.augment_seed = self.rng.next_u32();
@@ -7201,8 +7218,19 @@ mod tests {
                 predicted.set_fixtures(full.fixtures().to_vec());
                 predicted.replace_others(me, proxies);
                 predicted.step(&c);
+                // A mote walked over is the server's to give, like damage is.
+                let motes = |w: &World| {
+                    let is = |u: &&Unit| u.state.alive() && u.summon.is_some_and(|s| s.kind == SummonKind::Mote);
+                    w.units().iter().filter(is).count()
+                };
+                let lit = motes(&full);
                 full.step(&c);
                 full.take_events();
+                if motes(&full) < lit {
+                    let given = full.unit(me).unwrap().state;
+                    let st = &mut predicted.unit_mut(me).unwrap().state;
+                    (st.fx, st.health) = (given.fx, given.health);
+                }
                 assert!(
                     predicted.unit(me).unwrap().state.bits_eq(&full.unit(me).unwrap().state),
                     "{champ:?} tick {k}\n{:?}\n{:?}",

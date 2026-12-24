@@ -21,6 +21,7 @@ var sfx                           # scripts/sfx.gd
 var client
 var settings
 var ambience                      # scripts/ambience.gd
+var always := ""                  # the weather heard whatever the settings say (a demonstration's)
 var _own_at := Vector3.INF        # where we stand, while we do
 var _remotes := {}
 var unit_pos: Callable            # id -> world position or null
@@ -156,7 +157,7 @@ func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dicti
 			_begun = false
 		_phase = phase
 	var playing := phase == "playing"
-	ambience.update(delta, playing, settings.weather, sfx.look())
+	ambience.update(delta, playing, always if always != "" else settings.weather, sfx.look())
 	_own_at = own_pos if playing and own_pos != null and not own.get("dead", false) else Vector3.INF
 	_remotes = remotes
 	if phase == "lobby":

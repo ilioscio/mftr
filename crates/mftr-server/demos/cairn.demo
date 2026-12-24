@@ -1,0 +1,43 @@
+# Cairn's demonstrations (28 §3, `demo.rs`).
+[p] Bedrock
+say Beside any wall, his own stones too, he takes less damage.
+wall 420
+foe 330,0 Rook
+for 5.5
+0.0 foe hit me
+0.6 w 170,0
+1.8 hit foe
+
+[q] Rolling Stone
+say It gathers speed. Against a wall, the burst throws them up instead of slowing them.
+wall 900
+foe 830,70
+for 5
+0.8 q 900,0
+
+[w] Standing Stone
+say Nobody walks, looks or shoots through it.
+foe 760,0 Quill
+for 6
+0.9 w 380,0
+1.9 foe q me
+3.0 foe go 100,0
+
+[e] Hollow Way
+say One way, through anything, for anyone who steps in.
+wall 420
+foe 720,120
+ally -120,90 Vesper
+for 7
+0.8 e 900,0
+1.4 go 60,0
+1.7 ally go 0,0
+3.2 hit foe
+
+[r] The Long Wall
+say He rides its crest. Whoever is in the way is thrown up.
+foe 520,20
+foe2 980,-20
+for 7.5
+0.8 r 1200,0
+4.6 go 700,250

@@ -1,6 +1,6 @@
 //! Today's champion kits (25), in play: the shipped files, not the unit tests' classic ones.
 
-use mftr_sim::ability::Effect;
+use mftr_sim::ability::{Effect, Rider};
 use mftr_sim::balance::{BUDGET, over, price};
 use mftr_sim::kit::SummonKind;
 use mftr_sim::mask::{Masks, seems};
@@ -555,4 +555,159 @@ fn curtain_call_raises_a_champion() {
     assert_eq!(a.summons(SummonKind::Bones).len(), 0, "it's using them");
     a.wait(12.0);
     assert_eq!(a.summons(SummonKind::Risen).len(), 0);
+}
+
+const PAL: PlayerId = PlayerId(3);
+
+/// Lumen with an ally beside her and an enemy across from them.
+fn lumen(ally: Vec2, foe: Vec2) -> (Arena, UnitId, UnitId, UnitId) {
+    let (mut a, me, enemy) = Arena::new(ChampionId::Lumen, ChampionId::Rook, foe.x);
+    a.w.unit_mut(enemy).unwrap().state.pos = Vec2::new(2000.0, 2000.0) + foe;
+    let pal = a.w.spawn_champion(PAL, Team::Blue, ChampionId::Wren, Vec2::new(2000.0, 2000.0) + ally);
+    (a, me, pal, enemy)
+}
+
+#[test]
+fn the_tide_mends_friends_and_hurts_enemies() {
+    let (mut a, me, pal, foe) = lumen(Vec2::new(300.0, 0.0), Vec2::new(600.0, 0.0));
+    a.w.unit_mut(pal).unwrap().state.health = 200.0;
+    a.w.unit_mut(me).unwrap().state.health = 200.0;
+    a.cast(0, a.pos(foe));
+    a.wait(1.2);
+    let healed: Vec<_> = a
+        .events
+        .iter()
+        .filter_map(|e| if let SimEvent::Healed { unit, amount, .. } = e { Some((*unit, *amount)) } else { None })
+        .filter(|(_, amount)| *amount > 20.0)
+        .collect();
+    assert_eq!(healed.len(), 1, "one friend, once, and not herself: {healed:?}");
+    assert_eq!(healed[0].0, pal);
+    let tide = a.w.unit(me).unwrap().ability(0).unwrap();
+    let Some(Rider::Mend { heal, heal_ap }) = tide.riders.iter().find(|r| matches!(r, Rider::Mend { .. })) else {
+        panic!("the Tide mends")
+    };
+    assert!((healed[0].1 - (heal + heal_ap * 60.0)).abs() < 0.1, "{healed:?}");
+    assert_eq!(a.damage_to(foe).len(), 1, "it goes on through him");
+    assert!(a.damage_to(pal).is_empty());
+}
+
+#[test]
+fn she_rides_in_a_friend_and_nothing_touches_her() {
+    let (mut a, me, pal, foe) = lumen(Vec2::new(400.0, 0.0), Vec2::new(650.0, 0.0));
+    a.cast(1, a.pos(pal));
+    a.wait(0.3);
+    let u = a.w.unit(me).unwrap();
+    assert!(u.state.kit.riding(a.now()) && !u.targetable(), "light can't be aimed at");
+    assert!(a.w.unit(pal).unwrap().state.shield > 60.0, "her friend is shielded");
+    // Carried along, whatever she orders.
+    let to = Vec2::new(2400.0, 2500.0);
+    let go = |p: Vec2| CommandKind::MoveTo(QPoint::from_vec2(p));
+    a.step(&[(PAL, go(to)), (ME, go(Vec2::new(1000.0, 2000.0)))]);
+    a.wait(1.0);
+    assert!(a.pos(me).distance(a.pos(pal)) < 5.0, "{:?} {:?}", a.pos(me), a.pos(pal));
+    assert!(a.pos(pal).y > 2250.0);
+    // High Water comes from where they are.
+    a.w.unit_mut(foe).unwrap().state.pos = a.pos(pal) + Vec2::new(200.0, 0.0);
+    a.cast(2, Vec2::ZERO);
+    a.wait(0.7);
+    assert_eq!(a.damage_to(foe).len(), 1, "the ring burst from her friend");
+    // Out again, toward the cursor.
+    let inside = a.pos(pal);
+    a.cast(1, inside + Vec2::new(0.0, -600.0));
+    a.wait(0.1);
+    let u = a.w.unit(me).unwrap();
+    assert!(!u.state.kit.riding(a.now()) && u.targetable());
+    assert!(a.pos(me).y < inside.y - 180.0, "she steps out: {:?} from {inside:?}", a.pos(me));
+    assert!(a.w.unit(me).unwrap().state.cooldowns[1] > a.now());
+}
+
+#[test]
+fn a_ride_ends_by_itself_or_when_its_host_falls() {
+    let (mut a, me, pal, _) = lumen(Vec2::new(300.0, 0.0), Vec2::new(5000.0, 0.0));
+    a.cast(1, a.pos(pal));
+    a.wait(3.8);
+    assert!(a.w.unit(me).unwrap().state.kit.riding(a.now()));
+    a.wait(0.4);
+    assert!(a.w.unit(me).unwrap().targetable(), "four seconds and no more");
+
+    let (mut a, me, pal, _) = lumen(Vec2::new(300.0, 0.0), Vec2::new(5000.0, 0.0));
+    a.cast(1, a.pos(pal));
+    a.wait(0.5);
+    a.w.unit_mut(pal).unwrap().state.respawn_at = Some(SimTime(u64::MAX));
+    a.wait(0.1);
+    assert!(a.w.unit(me).unwrap().targetable(), "she stands where they fell");
+}
+
+#[test]
+fn nobody_rides_in_light_or_in_nobody() {
+    let (mut a, me, pal, _) = lumen(Vec2::new(1500.0, 0.0), Vec2::new(5000.0, 0.0));
+    a.cast(1, a.pos(pal));
+    a.wait(0.1);
+    let st = &a.w.unit(me).unwrap().state;
+    assert!(!st.kit.riding(a.now()) && st.cooldowns[1] <= a.now(), "too far: no cast, no cooldown");
+    // Two Lumens: she can't ride in somebody who's riding in her, or both would be nowhere.
+    let (mut a, me, _, _) = lumen(Vec2::new(4000.0, 0.0), Vec2::new(5000.0, 0.0));
+    let two = a.w.spawn_champion(PlayerId(4), Team::Blue, ChampionId::Lumen, a.pos(me) + Vec2::new(300.0, 0.0));
+    let ride = |at: Vec2| CommandKind::Cast { slot: 1, target: QPoint::from_vec2(at) };
+    a.step(&[(ME, ride(a.pos(two)))]);
+    a.step(&[(PlayerId(4), ride(a.pos(me)))]);
+    a.wait(0.2);
+    assert!(a.w.unit(me).unwrap().state.kit.riding(a.now()));
+    assert!(!a.w.unit(two).unwrap().state.kit.riding(a.now()), "somebody has to have feet");
+}
+
+#[test]
+fn homecoming_brings_a_friend_and_throws_them_on() {
+    let (mut a, me, pal, foe) = lumen(Vec2::new(-1500.0, 0.0), Vec2::new(600.0, 0.0));
+    a.w.unit_mut(me).unwrap().state.progress.ranks[3] = 1;
+    a.cast(3, a.pos(pal));
+    a.wait(0.3);
+    assert!(!a.w.unit(pal).unwrap().targetable(), "light on its way");
+    a.wait(1.0);
+    assert!(a.pos(pal).distance(a.pos(me)) < 5.0, "she holds them");
+    let mark = a.pos(foe);
+    a.cast(3, mark);
+    a.wait(0.5);
+    assert!(a.damage_to(foe).is_empty(), "in the air: there's time to leave the mark");
+    a.wait(0.8);
+    assert!(a.pos(pal).distance(mark) < 60.0, "landed: {:?}", a.pos(pal));
+    assert_eq!(a.damage_to(foe).len(), 1);
+    assert!((a.damage_to(foe)[0]) > 80.0);
+    assert!(a.w.unit(foe).unwrap().state.stunned_until > a.now(), "thrown up");
+    let p = a.w.unit(pal).unwrap();
+    assert!(p.targetable() && p.state.can_move(a.now()), "they fight on");
+    a.cast(3, mark);
+    assert!(!a.w.unit(pal).unwrap().state.kit.riding(a.now()), "once");
+}
+
+#[test]
+fn a_friend_who_was_called_can_say_no() {
+    let (mut a, me, pal, _) = lumen(Vec2::new(-800.0, 0.0), Vec2::new(5000.0, 0.0));
+    a.w.unit_mut(me).unwrap().state.progress.ranks[3] = 1;
+    a.cast(3, a.pos(pal));
+    a.wait(0.6);
+    a.step(&[(PAL, CommandKind::Stop)]);
+    a.wait(0.1);
+    let p = a.w.unit(pal).unwrap();
+    assert!(p.targetable() && p.state.can_move(a.now()));
+    // Nothing in her hands: the throw throws nobody.
+    a.cast(3, Vec2::new(2600.0, 2000.0));
+    a.wait(1.5);
+    assert!(a.pos(pal).distance(a.pos(me)) < 200.0);
+}
+
+#[test]
+fn motes_heal_a_friend_and_make_her_stronger() {
+    let (mut a, me, pal, _) = lumen(Vec2::new(200.0, 0.0), Vec2::new(5000.0, 0.0));
+    a.wait(10.5);
+    let motes = a.summons(SummonKind::Mote);
+    assert_eq!(motes.len(), 1);
+    let before = a.w.unit(me).unwrap().stats.ability_power;
+    a.w.unit_mut(pal).unwrap().state.health = 200.0;
+    let at = a.pos(motes[0]);
+    a.step(&[(PAL, CommandKind::MoveTo(QPoint::from_vec2(at)))]);
+    a.wait(1.5);
+    assert!(a.summons(SummonKind::Mote).is_empty(), "taken");
+    assert!(a.w.unit(pal).unwrap().state.health >= 219.0);
+    assert_eq!(a.w.unit(me).unwrap().stats.ability_power, before + 1.0);
 }

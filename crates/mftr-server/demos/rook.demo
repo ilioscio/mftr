@@ -1,0 +1,43 @@
+# Rook's demonstrations (28 §3, `demo.rs`).
+[p] Resonance
+say His abilities leave rings. The next blow spends them all.
+foe 200,0
+for 6.5
+0.8 q foe
+1.8 q foe
+2.8 q foe
+4.0 hit foe
+
+[q] Three Tolls
+say Sweep, reach, overhead. Struck on the beat, each hits harder.
+foe 200,0
+for 6
+0.8 q foe
+1.78 q foe
+2.76 q foe
+
+[w] Counter-Toll
+say The next ability that would touch him does nothing, and the bell answers.
+foe 290,0 Bastion
+for 5
+0.9 w foe
+1.05 foe q me
+
+[e] Follow the Weight
+say He throws the maul's weight, and goes with it.
+foe 450,0
+for 5
+0.8 e foe
+1.6 hit foe
+
+[r] The Great Bell
+say Bigger, longer, louder. Recast: everything it stored leaves in one wave.
+foe 220,0
+foe2 560,60
+for 9
+0.7 r foe
+1.4 hit foe
+2.2 q foe
+3.2 q foe
+4.2 q foe
+5.6 r foe2
