@@ -94,7 +94,7 @@ func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dicti
 
 func _us(own: Dictionary, pos: Vector3) -> void:
 	var was := _own
-	_own = own.duplicate()
+	_own = own
 	var moved := _own_pos.distance_to(pos)
 	_own_pos = pos
 	if was.is_empty():
@@ -136,9 +136,11 @@ func _others(remotes: Dictionary) -> void:
 				_recall(id, was.recalling, u.recalling, pos, false, false)
 			elif int(u.plates) < int(was.plates):
 				_at("structure.plate", pos, "World", Sfx.ULTIMATE, 0.0, 1.5)
-		_units[id] = {"kind": u.kind, "minion_kind": u.minion_kind, "health": u.health, "max_health": u.max_health, "shield": u.shield,
-			"plates": u.plates, "recalling": u.recalling, "champion": u.champion, "ally": u.ally, "big": u.get("big", false),
-			"pos": pos if pos != null else (was.pos if was != null else Vector3.INF)}
+		# Each frame's facts are a new dictionary: the last one is kept as it is.
+		u["at"] = pos if pos != null else (was.at if was != null else Vector3.INF)
+		_units[id] = u
+	if _units.size() == remotes.size():
+		return
 	var gone := _units.keys().filter(func(id): return not remotes.has(id))
 	# Structures fall one at a time: when several go at once the match was reset.
 	var reset: bool = gone.filter(func(id): return _units[id].kind in ["turret", "gatehouse", "base"]).size() > 2
@@ -148,23 +150,15 @@ func _others(remotes: Dictionary) -> void:
 		_units.erase(id)
 
 
-## A unit we no longer see. Structures are always seen, so one that's gone fell; anything else
-## died only if we last saw it at no health.
+## Structures are always seen, so one we no longer see fell. (Whatever else dies is told, `notice`.)
 func _gone(u: Dictionary) -> void:
-	if u.pos == Vector3.INF:
+	if u.at == Vector3.INF:
 		return
 	match u.kind:
 		"turret", "gatehouse":
-			_at("structure.fall", u.pos, "Own", Sfx.VITAL, 0.0, 4.0)
+			_at("structure.fall", u.at, "Own", Sfx.VITAL, 0.0, 4.0)
 		"base":
-			_at("base.fall", u.pos, "Own", Sfx.VITAL, 0.0, 9.0)
-		"minion":
-			if u.health <= 0.0:
-				var big: bool = u.minion_kind in ["siege", "super"]
-				_at("minion.siege.death" if big else "minion.death", u.pos, "World", Sfx.MINION)
-		"monster":
-			if u.health <= 0.0:
-				_at("monster.death", u.pos, "World", Sfx.WORLD, 2.0 if u.big else 0.0)
+			_at("base.fall", u.at, "Own", Sfx.VITAL, 0.0, 9.0)
 
 
 func _shield(was: Dictionary, now: Dictionary, pos: Vector3, ours: bool) -> void:
@@ -308,8 +302,18 @@ func notice(n: Dictionary, me: int) -> void:
 				sfx.play_flat("death.own", "Own")
 				return
 			var victim: Dictionary = _units.get(int(n.unit), {})
-			if victim.get("kind", "") != "champion":
-				return
+			match victim.get("kind", ""):
+				"minion":
+					var big: bool = victim.minion_kind in ["siege", "super"]
+					_at("minion.siege.death" if big else "minion.death", victim.at, "World", Sfx.MINION)
+					return
+				"monster":
+					_at("monster.death", victim.at, "World", Sfx.WORLD, 2.0 if victim.get("big", false) else 0.0)
+					return
+				"champion":
+					pass
+				_:
+					return
 			if n.killer == me:
 				sfx.play_flat("kill.multi" if _t - _last_kill < MULTI_WINDOW else "kill.own", "Own")
 				_last_kill = _t
