@@ -204,6 +204,8 @@ impl EffectBook {
             if at < c.spawn_at.0 as f64 || at >= end.0 as f64 {
                 continue;
             }
+            // It comes from its caster, who may be flying backwards (25 §3.3).
+            let c = Channel { origin: c.origin_at(SimTime(at as u64)), ..*c };
             let length = c.first_on_beam(units.iter().copied()).map_or(c.spec.range, |(_, along)| along);
             let strikes = ((at - c.spawn_at.0 as f64) / c.spec.every.0.max(1) as f64) as u32 + 1;
             out.push(BeamRender {

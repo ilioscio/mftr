@@ -9,12 +9,16 @@ use crate::content::ContentId;
 use crate::delta::{self, UnitUpdate};
 use crate::packet::PacketHeader;
 use mftr_sim::ability::{Beam, Cc, Damage, DamageKind, LineSkillshot, Pulses, SLOTS};
+use mftr_sim::flight::{Burst, Chain, Flight, Split, WallRule};
 use mftr_sim::gear::{Fx, Gear};
 use mftr_sim::items::INVENTORY;
 use mftr_sim::kit::{Kit, SummonKind};
 use mftr_sim::map::MapId;
 use mftr_sim::ping::{Ping, PingKind};
-use mftr_sim::world::{BufferedCast, DamageOrigin, EchoCast, MAX_PATH, Path, Progress, Recovery, Rules, Trade, UNDO};
+use mftr_sim::terrain::{Fixture, FixtureKind};
+use mftr_sim::world::{
+    BufferedCast, DamageOrigin, DashMode, EchoCast, MAX_PATH, Path, Progress, Recovery, Rules, Trade, UNDO,
+};
 use mftr_sim::{
     Area, AttackWindup, Bolt, Cast, ChampionId, Channel, Command, CommandKind, DashMove, MinionKind, Missile, Order,
     PlayerId, QPoint, SimDuration, SimEvent, SimTime, SubTick, Team, Tick, UnitId, UnitKind, UnitState, Vec2,
@@ -828,6 +832,12 @@ fn write_cc(w: &mut BitWriter, cc: Cc) {
             w.write(pct as u64, 7);
             write_duration(w, duration);
         }
+        Cc::Push { distance, wall, through } => {
+            w.write(6, 3);
+            w.write_u16(distance);
+            write_duration(w, wall);
+            w.write_bool(through);
+        }
     }
 }
 
@@ -839,6 +849,7 @@ fn read_cc(r: &mut BitReader) -> Result<Cc, DecodeError> {
         3 => Cc::Knockup(read_duration(r)?),
         4 => Cc::Pull(r.read_u16()?),
         5 => Cc::Slow { pct: r.read(7)? as u8, duration: read_duration(r)? },
+        6 => Cc::Push { distance: r.read_u16()?, wall: read_duration(r)?, through: r.read_bool()? },
         _ => return Err(DecodeError::Invalid("cc kind")),
     })
 }
@@ -853,6 +864,130 @@ fn write_line_spec(w: &mut BitWriter, s: &LineSkillshot) {
     w.write_f32(s.damage.ad_ratio);
     w.write_f32(s.damage.ap_ratio);
     write_cc(w, s.cc);
+    write_flight(w, &s.flight);
+}
+
+/// How a missile flies (25 §4.2): one bit when it's straight and ends at its first hit.
+fn write_flight(w: &mut BitWriter, f: &Flight) {
+    w.write_bool(!f.is_none());
+    if f.is_none() {
+        return;
+    }
+    for b in [f.pierce, f.to_point, f.returns, f.grapple] {
+        w.write_bool(b);
+    }
+    write_f32_0(w, f.bow);
+    write_f32_0(w, f.accel);
+    match f.walls {
+        WallRule::Ignore => w.write(0, 2),
+        WallRule::Stop => w.write(1, 2),
+        WallRule::Bank { times, refill, amp } => {
+            w.write(2, 2);
+            w.write_u8(times);
+            w.write_f32(refill);
+            w.write_f32(amp);
+        }
+        WallRule::Soar { cost } => {
+            w.write(3, 2);
+            w.write_f32(cost);
+        }
+    }
+    write_f32_0(w, f.split.range);
+    write_f32_0(w, f.split.share);
+    w.write_bool(f.chain.count > 0);
+    if f.chain.count > 0 {
+        w.write_u8(f.chain.count);
+        w.write_f32(f.chain.reach);
+        w.write_f32(f.chain.share);
+        w.write_bool(f.chain.again);
+    }
+    w.write_bool(f.burst != Burst::NONE);
+    if f.burst != Burst::NONE {
+        w.write_f32(f.burst.radius);
+        w.write_f32(f.burst.share);
+        write_cc(w, f.burst.cc);
+        write_cc(w, f.burst.wall_cc);
+    }
+}
+
+fn read_flight(r: &mut BitReader) -> Result<Flight, DecodeError> {
+    let mut f = Flight::NONE;
+    if !r.read_bool()? {
+        return Ok(f);
+    }
+    for b in [&mut f.pierce, &mut f.to_point, &mut f.returns, &mut f.grapple] {
+        *b = r.read_bool()?;
+    }
+    f.bow = read_f32_0(r)?;
+    f.accel = read_f32_0(r)?;
+    f.walls = match r.read(2)? {
+        0 => WallRule::Ignore,
+        1 => WallRule::Stop,
+        2 => WallRule::Bank { times: r.read_u8()?, refill: read_finite(r)?, amp: read_finite(r)? },
+        _ => WallRule::Soar { cost: read_finite(r)? },
+    };
+    f.split = Split { range: read_f32_0(r)?, share: read_f32_0(r)? };
+    if r.read_bool()? {
+        f.chain = Chain { count: r.read_u8()?, reach: read_finite(r)?, share: read_finite(r)?, again: r.read_bool()? };
+    }
+    if r.read_bool()? {
+        f.burst = Burst { radius: read_finite(r)?, share: read_finite(r)?, cc: read_cc(r)?, wall_cc: read_cc(r)? };
+    }
+    if f.accel < 0.0 {
+        return Err(DecodeError::Invalid("missile flight"));
+    }
+    Ok(f)
+}
+
+fn write_fixture(w: &mut BitWriter, f: &Fixture) {
+    w.write_u32(f.id);
+    w.write_u32(f.owner.0);
+    write_team(w, f.team);
+    write_vec2(w, f.a);
+    write_vec2(w, f.b);
+    w.write_f32(f.radius);
+    write_time(w, f.from);
+    write_time(w, f.until);
+    w.write(f.slot as u64, 3);
+    w.write_u32(f.cast_seq);
+    match f.kind {
+        FixtureKind::Wall { stops_shots } => {
+            w.write(0, 2);
+            w.write_bool(stops_shots);
+        }
+        FixtureKind::Tunnel { speed, shield } => {
+            w.write(1, 2);
+            w.write_f32(speed);
+            w.write_f32(shield);
+        }
+        FixtureKind::Mirror { reach, amp, uses } => {
+            w.write(2, 2);
+            w.write_f32(reach);
+            w.write_f32(amp);
+            w.write_u8(uses);
+        }
+    }
+}
+
+fn read_fixture(r: &mut BitReader) -> Result<Fixture, DecodeError> {
+    Ok(Fixture {
+        id: r.read_u32()?,
+        owner: UnitId(r.read_u32()?),
+        team: read_team(r)?,
+        a: read_vec2(r)?,
+        b: read_vec2(r)?,
+        radius: read_finite(r)?,
+        from: read_time(r)?,
+        until: read_time(r)?,
+        slot: r.read(3)? as u8,
+        cast_seq: r.read_u32()?,
+        kind: match r.read(2)? {
+            0 => FixtureKind::Wall { stops_shots: r.read_bool()? },
+            1 => FixtureKind::Tunnel { speed: read_finite(r)?, shield: read_finite(r)? },
+            2 => FixtureKind::Mirror { reach: read_finite(r)?, amp: read_finite(r)?, uses: r.read_u8()? },
+            _ => return Err(DecodeError::Invalid("fixture kind")),
+        },
+    })
 }
 
 fn read_line_spec(r: &mut BitReader) -> Result<LineSkillshot, DecodeError> {
@@ -864,7 +999,7 @@ fn read_line_spec(r: &mut BitReader) -> Result<LineSkillshot, DecodeError> {
     let kind = read_damage_kind(r)?;
     let damage = Damage { kind, base: read_finite(r)?, ad_ratio: read_finite(r)?, ap_ratio: read_finite(r)? };
     let cc = read_cc(r)?;
-    Ok(LineSkillshot { windup, speed, radius, range, damage, cc })
+    Ok(LineSkillshot { windup, speed, radius, range, damage, cc, flight: read_flight(r)? })
 }
 
 fn write_damage(w: &mut BitWriter, d: &Damage) {
@@ -903,6 +1038,8 @@ fn write_channel(w: &mut BitWriter, c: &Channel) {
     write_duration(w, c.spec.every);
     write_damage(w, &c.spec.damage);
     write_cc(w, c.spec.cc);
+    write_f32_0(w, c.spec.recoil);
+    write_time(w, c.moved);
     write_time(w, c.spawn_at);
     write_time(w, c.end_at);
     w.write_f32(c.power);
@@ -921,7 +1058,9 @@ fn read_channel(r: &mut BitReader) -> Result<Channel, DecodeError> {
     if every.0 == 0 {
         return Err(DecodeError::Invalid("beam spec"));
     }
-    let spec = Beam { windup, range, radius, duration, every, damage: read_damage(r)?, cc: read_cc(r)? };
+    let (damage, cc) = (read_damage(r)?, read_cc(r)?);
+    let spec = Beam { windup, range, radius, duration, every, damage, cc, recoil: read_f32_0(r)? };
+    let moved = read_time(r)?;
     Ok(Channel {
         id,
         owner,
@@ -936,6 +1075,7 @@ fn read_channel(r: &mut BitReader) -> Result<Channel, DecodeError> {
         slot: r.read(3)? as u8,
         strikes: r.read_u8()?,
         variant: r.read(3)? as u8,
+        moved,
     })
 }
 
@@ -953,10 +1093,18 @@ fn write_missile(w: &mut BitWriter, m: &Missile) {
     w.write(m.slot as u64, 3);
     w.write_u8(m.item);
     w.write(m.variant as u64, 3);
+    let turned = m.lean != 0.0 || m.bend != 0.0 || m.leg > 0 || m.pass > 0;
+    w.write_bool(turned);
+    if turned {
+        w.write_f32(m.lean);
+        w.write_f32(m.bend);
+        w.write_u8(m.leg);
+        w.write_u8(m.pass);
+    }
 }
 
 fn read_missile(r: &mut BitReader) -> Result<Missile, DecodeError> {
-    Ok(Missile {
+    let mut m = Missile {
         id: r.read_u32()?,
         owner: UnitId(r.read_u32()?),
         team: read_team(r)?,
@@ -970,7 +1118,15 @@ fn read_missile(r: &mut BitReader) -> Result<Missile, DecodeError> {
         slot: r.read(3)? as u8,
         item: r.read_u8()?,
         variant: r.read(3)? as u8,
-    })
+        lean: 0.0,
+        bend: 0.0,
+        leg: 0,
+        pass: 0,
+    };
+    if r.read_bool()? {
+        (m.lean, m.bend, m.leg, m.pass) = (read_finite(r)?, read_finite(r)?, r.read_u8()?, r.read_u8()?);
+    }
+    Ok(m)
 }
 
 /// Event-list record kind for a volley: several missiles from one cast (Multishot) share all
@@ -1112,6 +1268,7 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_time(w, b.launched_at);
             w.write_f32(b.power);
             write_damage_kind(w, b.kind);
+            w.write(b.leg as u64, 3);
         }
         SimEvent::AttackLanded { id, target, at, hit } => {
             w.write(7, EVENT_BITS);
@@ -1231,6 +1388,22 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_time(w, *from);
             write_time(w, *until);
         }
+        SimEvent::FixturePlaced(f) => {
+            w.write(25, EVENT_BITS);
+            write_fixture(w, f);
+        }
+        SimEvent::FixtureGone { id, at } => {
+            w.write(26, EVENT_BITS);
+            w.write_u32(*id);
+            write_time(w, *at);
+        }
+        SimEvent::Slammed { unit, by, pos, at } => {
+            w.write(27, EVENT_BITS);
+            w.write_u32(unit.0);
+            w.write_u32(by.0);
+            write_vec2(w, *pos);
+            write_time(w, *at);
+        }
     }
 }
 
@@ -1287,6 +1460,7 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
             launched_at: read_time(r)?,
             power: read_finite(r)?,
             kind: read_damage_kind(r)?,
+            leg: r.read(3)? as u8,
         }),
         7 => SimEvent::AttackLanded { id: r.read_u32()?, target: unit(r)?, at: read_time(r)?, hit: r.read_bool()? },
         8 => SimEvent::Damage {
@@ -1339,6 +1513,9 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
             from: read_time(r)?,
             until: read_time(r)?,
         },
+        25 => SimEvent::FixturePlaced(read_fixture(r)?),
+        26 => SimEvent::FixtureGone { id: r.read_u32()?, at: read_time(r)? },
+        27 => SimEvent::Slammed { unit: unit(r)?, by: unit(r)?, pos: read_vec2(r)?, at: read_time(r)? },
         _ => return Err(DecodeError::Invalid("event kind")),
     })
 }
@@ -1414,6 +1591,7 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
         }
         w.write_u32(d.recover.0 as u32);
         w.write(d.variant as u64, 3);
+        w.write(d.mode as u64, 3);
     }
     write_time(w, s.stunned_until);
     write_time(w, s.rooted_until);
@@ -1572,12 +1750,16 @@ fn write_kit(w: &mut BitWriter, k: &Kit) {
         write_duration(w, k.form.duration);
         w.write_f32(k.form.reach);
         let f = &k.form;
-        for b in [f.attack_damage_pct, f.attack_speed_pct, f.resist_pct, f.speed_pct, f.wide_pct, f.bank_pct] {
+        for b in
+            [f.attack_damage_pct, f.attack_speed_pct, f.resist_pct, f.speed_pct, f.wide_pct, f.bank_pct, f.frail_pct]
+        {
             w.write_u8(b);
         }
         w.write_bool(f.flying);
     }
     write_f32_0(w, k.bank);
+    write_time0(w, k.brace_until);
+    w.write(k.brace_slot as u64, 3);
     write_f32_0(w, k.stored);
     write_time0(w, k.flying_until);
     write_id0(w, k.ride);
@@ -1623,12 +1805,15 @@ fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
             &mut f.speed_pct,
             &mut f.wide_pct,
             &mut f.bank_pct,
+            &mut f.frail_pct,
         ] {
             *b = r.read_u8()?;
         }
         f.flying = r.read_bool()?;
     }
     k.bank = read_f32_0(r)?;
+    k.brace_until = read_time0(r)?;
+    k.brace_slot = r.read(3)? as u8;
     k.stored = read_f32_0(r)?;
     k.flying_until = read_time0(r)?;
     k.ride = read_id0(r)?;
@@ -1812,7 +1997,9 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
         let (dir, to, speed, end_at) = (read_vec2(r)?, read_vec2(r)?, read_finite(r)?, read_time(r)?);
         let strike = if r.read_bool()? { Some((UnitId(r.read_u32()?), r.read(4)? as u8)) } else { None };
         let recover = SimDuration(r.read_u32()? as u64);
-        Some(DashMove { dir, to, speed, end_at, strike, recover, variant: r.read(3)? as u8 })
+        let variant = r.read(3)? as u8;
+        let mode = *DashMode::ALL.get(r.read(3)? as usize).ok_or(DecodeError::Invalid("dash mode"))?;
+        Some(DashMove { dir, to, speed, end_at, strike, recover, variant, mode })
     } else {
         None
     };
@@ -3219,6 +3406,7 @@ mod tests {
                 strike: Some((UnitId(23), 11)),
                 recover: SimDuration(154),
                 variant: 2,
+                mode: DashMode::Recoil,
             }),
             stunned_until: SimTime(99_999),
             rooted_until: SimTime(99_998),
@@ -3332,10 +3520,13 @@ mod tests {
                     speed_pct: 4,
                     wide_pct: 5,
                     bank_pct: 6,
+                    frail_pct: 7,
                     flying: true,
                 },
                 form_until: SimTime(74),
                 bank: 123.5,
+                brace_until: SimTime(79),
+                brace_slot: 1,
                 stored: 8.25,
                 flying_until: SimTime(75),
                 ride: UnitId(9),
@@ -3438,7 +3629,9 @@ mod tests {
                 every: SimDuration::from_millis(250),
                 damage: Damage { kind: DamageKind::Magic, base: 280.0, ad_ratio: 0.0, ap_ratio: 1.1 },
                 cc: Cc::None,
+                recoil: 270.5,
             },
+            moved: SimTime(8_000),
             spawn_at: SimTime(8_000),
             end_at: SimTime(12_500),
             power: 40.0,
@@ -3446,8 +3639,26 @@ mod tests {
             slot: 3,
             strikes: 0,
         };
-        let Effect::Area(hail) = ChampionId::Wren.def().abilities[3].effect else { panic!() };
+        let Effect::Area(hail) = ChampionId::Ember.def().abilities[1].effect else { panic!() };
+        let fixture = |id, kind| Fixture {
+            id,
+            owner: UnitId(3),
+            team: Team::Blue,
+            a: Vec2::new(1.0, 2.5),
+            b: Vec2::new(400.0, 2.5),
+            radius: 45.0,
+            from: SimTime(9_000),
+            until: SimTime(12_000),
+            slot: 1,
+            cast_seq: 5,
+            kind,
+        };
         let events = [
+            SimEvent::FixturePlaced(fixture(1, FixtureKind::Wall { stops_shots: true })),
+            SimEvent::FixturePlaced(fixture(2, FixtureKind::Tunnel { speed: 1100.0, shield: 60.0 })),
+            SimEvent::FixturePlaced(fixture(3, FixtureKind::Mirror { reach: 800.0, amp: 1.25, uses: 3 })),
+            SimEvent::FixtureGone { id: 3, at: SimTime(10_000) },
+            SimEvent::Slammed { unit: UnitId(3), by: UnitId(4), pos: Vec2::new(1.5, 2.0), at: SimTime(10_001) },
             SimEvent::BeamStarted(beam),
             SimEvent::BeamInterrupted { id: 13, at: SimTime(9_000) },
             SimEvent::AreaSpawned(Area {
@@ -3516,6 +3727,7 @@ mod tests {
                     }
                     Effect::Area(s) => ccs.push(s.cc),
                     Effect::Lunge(l) => ccs.push(l.cc),
+                    Effect::Strike(s) => ccs.push(s.cc),
                     _ => {}
                 }
             }
@@ -3532,6 +3744,29 @@ mod tests {
             assert_eq!(read_cc(&mut r).unwrap(), *cc);
         }
         assert!(specs.len() >= 7 && ccs.len() >= 10);
+        // Part way through an arc, on its second leg.
+        let m = Missile {
+            id: 9,
+            owner: UnitId(3),
+            team: Team::Red,
+            origin: Vec2::new(10.5, 20.25),
+            dir: Vec2::new(0.0, 1.0),
+            spec: specs[0],
+            spawn_at: SimTime(5_000),
+            cast_seq: 41,
+            power: 140.0,
+            shot: 2,
+            slot: 1,
+            item: 0,
+            variant: 1,
+            lean: 0.5,
+            bend: -0.25,
+            leg: 2,
+            pass: 1,
+        };
+        let mut w = BitWriter::new();
+        write_missile(&mut w, &m);
+        assert_eq!(read_missile(&mut BitReader::new(&w.finish())).unwrap(), m);
     }
 
     #[test]
@@ -3555,6 +3790,10 @@ mod tests {
             shot: 2,
             slot: 5,
             item: 67,
+            lean: 0.0,
+            bend: 0.0,
+            leg: 0,
+            pass: 0,
         };
         let area = Area {
             variant: 0,
@@ -3590,6 +3829,7 @@ mod tests {
             launched_at: SimTime(6_100),
             power: 66.0,
             kind: DamageKind::True,
+            leg: 2,
         };
         let remote = |id, kind, team, champion| RemoteUnit {
             kit: Default::default(),
@@ -3758,6 +3998,10 @@ mod tests {
             shot,
             slot: 0,
             item: 0,
+            lean: 0.0,
+            bend: 0.0,
+            leg: 0,
+            pass: 0,
         };
         let volley = [
             m(20, Vec2::new(1.0, 0.0), 0),
