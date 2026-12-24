@@ -269,7 +269,7 @@ fn champion_packs_need_the_full_set_and_their_kit() {
 fn fire_frames_follow_the_sim_data() {
     use mftr_sim::ChampionId;
     let vesper = ChampionId::Vesper.def();
-    // 18% of 1/0.8 s = 225 ms = 6.75 frames; Longshot winds up 250 ms = 7.5 frames.
+    // 15.3% of 1/0.68 s = 225 ms = 6.75 frames; Longshot winds up 250 ms = 7.5 frames.
     assert!((mftr_pack::rules::expected_fire_frame(vesper, "attack_1").unwrap() - 6.75).abs() < 1e-3);
     assert!((mftr_pack::rules::expected_fire_frame(vesper, "q").unwrap() - 7.5).abs() < 1e-3);
     assert_eq!(mftr_pack::rules::expected_fire_frame(vesper, "e_start"), None);
