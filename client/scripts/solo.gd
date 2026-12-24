@@ -2,6 +2,9 @@ extends Node
 ## Play vs bots (13 §9): what to play, and the hidden server this game starts for it. The
 ## server (`mftr-server --local`, shipped beside the game) is a process of our own on a loopback
 ## port it picks itself; it ends when we leave the match, when we quit, and when we crash.
+##
+## Hosting for friends (13 §10) is the same with `--home`: a port the home network can reach, and
+## champion select for everyone instead of a match at once.
 
 signal ready_to_join(address: String)
 signal lost(why: String)
@@ -30,10 +33,15 @@ const CHOOSE_S := 8.0
 
 # Static: leaving a match reloads the scene, and the server must outlive nothing by accident.
 static var server: MftrLocal = null
+static var hosting := false            # …and it's for friends
+static var port: int = MftrLan.port()  # where friends reach it; another once this one was taken
+static var listen := "0.0.0.0"         # tests keep to this computer
+const KEY := "user://host.key"         # friends' games remember it
 
 var mode := "aram"
 var map := ""                          # a map file, or "" for the mode's own
 var tier := 0
+var versus := false                    # hosting: friends against each other, not all against bots
 var champion := ""                     # "" = random; a name, or a champion file's path
 
 var _waited := 0.0
@@ -54,6 +62,7 @@ func load_choices() -> void:
 	map = cfg.get_value("solo", "map", map)
 	tier = clampi(cfg.get_value("solo", "tier", tier), 0, TIERS.size() - 1)
 	champion = cfg.get_value("solo", "champion", champion)
+	versus = cfg.get_value("solo", "versus", versus)
 	if mode_info(mode).is_empty():
 		mode = "aram"
 	if map != "" and not maps(mode).any(func(m): return m.path == map and m.problem == ""):
@@ -68,6 +77,7 @@ func save_choices() -> void:
 	cfg.set_value("solo", "map", map)
 	cfg.set_value("solo", "tier", tier)
 	cfg.set_value("solo", "champion", champion)
+	cfg.set_value("solo", "versus", versus)
 	cfg.save(PATH)
 
 
@@ -123,8 +133,24 @@ func summary() -> String:
 
 ## ---- The server ----------------------------------------------------------------------------
 
-static func active() -> bool:
+## Our own server is up, for us or for friends.
+static func running() -> bool:
 	return server != null and server.status() != ""
+
+
+## …for a match against bots, by ourselves.
+static func active() -> bool:
+	return running() and not hosting
+
+
+## …for friends.
+static func is_hosting() -> bool:
+	return running() and hosting
+
+
+## Whether everyone plays together, against bots.
+func together() -> bool:
+	return not versus or mode == "horde"
 
 
 ## The match server's program, beside the game; "" when it's missing.
@@ -133,15 +159,21 @@ static func program() -> String:
 		ProjectSettings.globalize_path("res://..") if OS.has_feature("editor") else "")
 
 
-## Starts the server for the choices; `ready_to_join` or `lost` follows. What's wrong, or "".
-func start() -> String:
+## Starts the server for the choices, for friends too if `for_friends`; `ready_to_join` or `lost`
+## follows. What's wrong, or "".
+func start(for_friends := false) -> String:
 	var exe := program()
 	if exe == "":
 		return "The match server that belongs beside the game is missing. Install MFTR again to play vs bots."
 	var args := PackedStringArray(["--modes", mode + "-coop", "--bot-tier", TIERS[tier].to_lower(), "--pick",
 		"--max-matches", "1", "--workers", "1", "--player-champions", "on", "--champion-budget", "off"])
+	if for_friends:
+		args = PackedStringArray(["--home", "--bind", "%s:%d" % [listen, port], "--key", ProjectSettings.globalize_path(KEY),
+			"--modes", mode + ("-coop" if together() else "-versus"), "--bot-tier", TIERS[tier].to_lower(), "--pick",
+			"--max-matches", "1", "--workers", "1", "--player-champions", "on"])
 	if map != "":
 		args.append_array(["--map", map])
+	hosting = for_friends
 	if server == null:
 		server = MftrLocal.create()
 	_waited = 0.0
@@ -155,9 +187,10 @@ func start() -> String:
 
 
 func stop() -> void:
-	if active():
+	if running():
 		print("MFTR: match server %d stopped" % server.pid())
 		server.stop()
+	hosting = false
 
 
 func _process(delta: float) -> void:

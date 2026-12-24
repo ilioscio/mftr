@@ -78,7 +78,7 @@ Bastion's page, then on his Q:
 | | The champion | A demonstration |
 |---|---|---|
 | RTX 5070, High | 666 fps | 590 fps |
-| AMD integrated graphics, High | 176 fps | 38 fps |
+| AMD integrated graphics, High | 176 fps | 38 fps, before its edges were smoothed at 2x there instead of 4x (18% faster) |
 | AMD integrated graphics, Medium | 267 fps | 75 fps |
 | AMD integrated graphics, Low | 250 fps | 137 fps |
 

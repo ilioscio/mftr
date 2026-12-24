@@ -231,6 +231,8 @@ struct Front {
 
 pub struct Hub {
     cfg: HubConfig,
+    /// Hosting for friends (13 §10): the connection of the player who hosts.
+    host: Option<ClientKey>,
     instances: Vec<Instance>,
     /// Which instance each placed connection talks to.
     routes: BTreeMap<ClientKey, u32>,
@@ -249,6 +251,7 @@ impl Hub {
         assert!(!cfg.queues.is_empty(), "a server offers at least one queue");
         assert!(cfg.queues.len() <= msg::MAX_QUEUES, "at most {} queues", msg::MAX_QUEUES);
         Self {
+            host: None,
             instances: Vec::new(),
             routes: BTreeMap::new(),
             front: BTreeMap::new(),
@@ -262,6 +265,29 @@ impl Hub {
 
     pub fn queues(&self) -> &[QueueSpec] {
         &self.cfg.queues
+    }
+
+    /// `key` is the player who hosts: champion select waits for them.
+    pub fn set_host(&mut self, key: ClientKey) {
+        self.host = Some(key);
+    }
+
+    /// Hosting for friends: what the Join page of a friend's game shows of it (13 §10).
+    pub fn game(&self) -> mftr_net::lan::Game {
+        let q = &self.cfg.queues[0];
+        let inst = self.instances.iter().max_by_key(|i| i.core.connected_humans());
+        let seats = if q.scenario == Scenario::Horde { mftr_sim::horde::PLAYERS } else { self.cfg.base.max_players };
+        mftr_net::lan::Game {
+            protocol: PROTOCOL_VERSION,
+            release: mftr_net::RELEASE.to_string(),
+            mode: q.scenario.mode().label().to_string(),
+            map: q.map_name.clone(),
+            coop: q.coop,
+            playing: inst.is_some_and(|i| !i.core.in_champion_select()),
+            humans: inst.map_or(0, |i| i.core.connected_humans().min(255) as u8),
+            // Humans' seats: in co-op the other team is bots.
+            seats: if q.coop && q.scenario != Scenario::Horde { seats.div_ceil(2) } else { seats },
+        }
     }
 
     pub fn instances(&self) -> &[Instance] {
@@ -372,6 +398,7 @@ impl Hub {
     fn place(&mut self, from: ClientKey, id: u32, hello: &[u8], now: f64) -> Vec<(ClientKey, Vec<u8>)> {
         self.front.remove(&from);
         let Some(inst) = self.instances.iter_mut().find(|i| i.id == id) else { return Vec::new() };
+        inst.core.host = self.host;
         let out = inst.core.handle_packet(from, hello, now);
         if inst.core.knows(from) {
             self.routes.insert(from, id);
