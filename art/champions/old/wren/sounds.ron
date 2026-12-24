@@ -1,57 +1,124 @@
-// Wren's sounds (A14): string and steel. A crossbow's snapping twang and a thunk where the bolt
-// lands, Ricochet's ringing ping, Caltrops' jingling toss and scatter, a quick rush for Pounce
-// and a thump on landing, Hail of Arrows' high twang and whistling, drumming volley, and a short
-// whistle for her emote. Footsteps, death and respawn come from the library. A recipe for
-// `mftr-tools sfx build`.
+// Wren's sounds (docs 25 §3.5, 26 §5): a wooden crossbow, coins and tin, feathers.
+// Register: high-middle, short, no tail. Motif: a snap, then a tick wherever it bounces.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "wren",
     sounds: [
-        (name: "twang", events: ["attack.release"], volume: 0.4, pitch: 0.08, layers: [
-            (wave: "triangle", freq: (220.0, 180.0), env: (0.0, 0.01, 0.12), gain: 0.5, vibrato: (0.5, 40.0)),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.0, 0.05), gain: 0.5, highpass: 2000.0),
+        (name: "cocks", events: ["attack.cast"], level: -37, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "wood", size: 0.5, hard: 0.8, ring: 0.3)),
+            (at: 0.04, gain: -2, strike: (of: "leather", size: 0.5, hard: 0.9)),
         ]),
-        (name: "thunk", events: ["attack.impact"], volume: 0.45, pitch: 0.08, layers: [
-            (wave: "sine", freq: (200.0, 90.0), env: (0.0, 0.01, 0.08), gain: 0.8, punch: 0.6),
-            (wave: "noise", freq: (3000.0, 800.0), env: (0.0, 0.0, 0.05), gain: 0.5, lowpass: (3000.0, 800.0)),
+        (name: "snap", events: ["attack.release"], level: -27, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "wood", size: 0.8, hard: 1.0, ring: 0.3, rough: 0.3)),
+            (gain: 1, strike: (of: "leather", size: 0.7, hard: 1.0)),
+            (gain: -1, whoosh: (of: "arrow", over: 0.12, peak: 0.12, speed: 1.6, size: 0.7)),
         ]),
-        (name: "ricochet_shot", events: ["q.release"], volume: 0.5, layers: [
-            (wave: "triangle", freq: (260.0, 200.0), env: (0.0, 0.01, 0.15), gain: 0.5, vibrato: (0.5, 40.0)),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.05, 0.1), gain: 0.4, highpass: 3000.0),
+        (name: "bolt_hits", events: ["attack.impact"], level: -26, pitch: 0.07, takes: 3, glue: 0.85, warm: 5, layers: [
+            (strike: (of: "flesh", size: 0.8, hard: 0.9)),
+            (gain: 1, strike: (of: "wood", size: 0.6, hard: 0.9, ring: 0.2, rough: 0.5)),
         ]),
-        (name: "ping", events: ["q.impact"], volume: 0.5, pitch: 0.06, layers: [
-            (wave: "metal", freq: (3200.0, 2600.0), env: (0.0, 0.01, 0.25), gain: 0.5),
-            (wave: "sine", freq: (1800.0, 900.0), env: (0.0, 0.01, 0.15), gain: 0.3),
+        // Off one thing and on to the next: the tick everything of hers has.
+        (name: "tick", events: ["attack.bounce", "r.bounce"], level: -27, pitch: 0.09, takes: 3, glue: 0.85, warm: 4, layers: [
+            (strike: (of: "iron", size: 0.7, hard: 1.0, ring: 0.14, rough: 0.4)),
+            (gain: 0, strike: (of: "wood", size: 0.5, hard: 1.0, ring: 0.2)),
+            (at: 0.01, gain: -3, whoosh: (of: "arrow", over: 0.1, peak: 0.2, speed: 1.6, size: 0.6)),
         ]),
-        (name: "jingle", events: ["w.release"], volume: 0.4, layers: [
-            (wave: "metal", freq: (4200.0, 3800.0), env: (0.0, 0.02, 0.1), gain: 0.35),
-            (wave: "metal", freq: (3600.0, 3400.0), env: (0.0, 0.02, 0.1), gain: 0.3, delay: 0.06),
-            (wave: "metal", freq: (4800.0, 4400.0), env: (0.0, 0.02, 0.1), gain: 0.25, delay: 0.12),
+
+        // Q: a snap and a hiss; each bank ticks on stone.
+        (name: "winds_up", events: ["q.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (scrape: (of: "wood", size: 0.8, rate: [(0, 28), (0.2, 80)], over: 0.21, rough: 0.5)),
+            (at: 0.2, gain: 0, strike: (of: "wood", size: 0.6, hard: 0.9, ring: 0.3)),
         ]),
-        (name: "scatter", events: ["w.detonate"], volume: 0.5, crush: (bits: 10, hold: 1), layers: [
-            (wave: "metal", freq: (4000.0, 3000.0), env: (0.0, 0.02, 0.2), gain: 0.4, vibrato: (0.4, 30.0)),
-            (wave: "noise", freq: (8000.0, 3000.0), env: (0.0, 0.05, 0.2), gain: 0.4, highpass: 2500.0),
+        (name: "bank_shot", events: ["q.release"], level: -23, pitch: 0.05, takes: 2, glue: 0.85, warm: 4, layers: [
+            (strike: (of: "wood", size: 1.2, hard: 1.0, ring: 0.3, rough: 0.4)),
+            (gain: 1, strike: (of: "leather", size: 1.0, hard: 1.0)),
+            (gain: 0, thump: (from: 190, to: 75, fall: 0.02, t60: 0.12)),
+            (gain: 0, whoosh: (of: "arrow", over: 0.3, peak: 0.1, speed: 1.6)),
         ]),
-        (name: "spring", events: ["e.start"], volume: 0.35, pitch: 0.06, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.02, 0.04, 0.12), gain: 0.8, lowpass: (900.0, 3000.0), highpass: 200.0),
+        (name: "off_the_wall", events: ["q.bounce"], level: -23, pitch: 0.07, takes: 3, glue: 0.85, warm: 5, layers: [
+            (strike: (of: "stone", size: 0.8, hard: 1.0, ring: 0.2, rough: 0.5)),
+            (gain: 0, strike: (of: "iron", size: 0.8, hard: 1.0, ring: 0.12)),
+            (at: 0.01, gain: -1, whoosh: (of: "arrow", over: 0.16, peak: 0.15, speed: 1.7)),
+            (at: 0.01, gain: -5, grains: (of: "stone", count: 9, size: (0.1, 0.3), over: 0.12, ring: 0.25)),
         ]),
-        (name: "pounce", events: ["e.land"], volume: 0.5, pitch: 0.06, layers: [
-            (wave: "sine", freq: (150.0, 50.0), env: (0.0, 0.01, 0.16), gain: 0.9, punch: 0.7),
-            (wave: "noise", freq: (2500.0, 600.0), env: (0.0, 0.01, 0.12), gain: 0.5, lowpass: (2500.0, 600.0)),
+        (name: "bank_hits", events: ["q.impact"], level: -21, pitch: 0.06, takes: 2, glue: 0.85, warm: 9, layers: [
+            (strike: (of: "flesh", size: 1.1, hard: 0.9)),
+            (gain: 1, strike: (of: "wood", size: 1.0, hard: 1.0, ring: 0.2, rough: 0.6)),
+            (gain: 1, thump: (from: 200, to: 65, fall: 0.03, t60: 0.15)),
         ]),
-        (name: "volley", events: ["r.fire"], volume: 0.55, layers: [
-            (wave: "triangle", freq: (330.0, 260.0), env: (0.0, 0.01, 0.18), gain: 0.5, vibrato: (0.5, 40.0)),
-            (wave: "sine", freq: (1400.0, 2400.0), env: (0.05, 0.3, 0.2), gain: 0.25),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.05, 0.3, 0.2), gain: 0.2, highpass: 3500.0),
+        (name: "stuck_in_stone", events: ["q.wall"], level: -28, pitch: 0.06, takes: 1, layers: [
+            (strike: (of: "stone", size: 0.8, hard: 0.8, ring: 0.2, rough: 0.6)),
+            (gain: 0, strike: (of: "wood", size: 0.7, hard: 0.8, ring: 0.35)),
         ]),
-        (name: "hail", events: ["r.detonate"], volume: 0.75, crush: (bits: 9, hold: 1), echo: (delay: 0.07, feedback: 0.35), layers: [
-            (wave: "sine", freq: (180.0, 70.0), env: (0.0, 0.01, 0.1), gain: 0.7, punch: 0.6),
-            (wave: "sine", freq: (170.0, 65.0), env: (0.0, 0.01, 0.1), gain: 0.6, punch: 0.6, delay: 0.06),
-            (wave: "sine", freq: (190.0, 72.0), env: (0.0, 0.01, 0.1), gain: 0.6, punch: 0.6, delay: 0.13),
-            (wave: "noise", freq: (4000.0, 1000.0), env: (0.0, 0.1, 0.3), gain: 0.5, lowpass: (4000.0, 1000.0)),
+
+        // W: a tin coin flicked spinning into the air; it hangs; a bolt glances off it.
+        (name: "takes_one", events: ["w.cast"], level: -36, takes: 1, layers: [
+            (whoosh: (of: "cloth", over: 0.09, peak: 0.6, size: 0.6)),
+            (gain: -3, strike: (of: "leather", size: 0.5, hard: 0.7)),
         ]),
-        (name: "whistle", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "sine", freq: (1200.0, 1800.0), env: (0.02, 0.1, 0.05), gain: 0.4),
-            (wave: "sine", freq: (1800.0, 1100.0), env: (0.02, 0.15, 0.1), gain: 0.4, delay: 0.2),
+        (name: "flicks", events: ["w.fire"], level: -28, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "coin", size: 2.2, hard: 0.6, ring: 0.16)),
+            (gain: 1, whoosh: (of: "cloth", over: 0.14, peak: 0.3, size: 0.6, speed: 1.4)),
+            (at: 0.05, gain: -2, grains: (of: "leather", count: 9, size: (0.2, 0.4), over: 0.24, shape: "even", hard: 0.9)),
+        ]),
+        (name: "hangs", events: ["w.rise"], level: -31, takes: 1, layers: [
+            (grains: (of: "leather", count: 16, size: (0.2, 0.4), over: 0.4, shape: "even", hard: 0.9)),
+            (gain: -1, env: (0.05, 0.1, 0.3), noise: (band: [(0, 1700), (0.4, 1100)], q: 0.9, color: "pink", gust: (0.9, 26))),
+            (gain: -4, strike: (of: "iron", size: 0.8, hard: 0.5, ring: 0.14)),
+        ]),
+        (name: "off_the_coin", events: ["w.bounce"], level: -21, pitch: 0.07, takes: 3, glue: 0.85, warm: 5, layers: [
+            (strike: (of: "coin", size: 2.1, hard: 1.0, ring: 0.16)),
+            (gain: 2, strike: (of: "iron", size: 1.0, hard: 1.0, ring: 0.14, rough: 0.6)),
+            (gain: 1, thump: (from: 210, to: 80, fall: 0.02, t60: 0.12)),
+            (at: 0.01, gain: 0, whoosh: (of: "arrow", over: 0.24, peak: 0.12, speed: 1.7)),
+        ]),
+        (name: "coin_drops", events: ["w.expire"], level: -34, pitch: 0.05, takes: 1, layers: [
+            (low: [(0, 5000)], grains: (of: "coin", count: 2, size: (2.0, 2.4), over: 0.05, ring: 0.14, bounce: 0.45)),
+            (strike: (of: "earth", size: 0.5, hard: 0.4)),
+        ]),
+
+        // E: cloth and a light foot.
+        (name: "hops", events: ["e.start"], level: -26, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.8, hard: 0.6)),
+            (gain: 1, whoosh: (of: "cloth", over: 0.24, peak: 0.3, size: 0.8, speed: 1.6)),
+            (at: 0.02, gain: -5, grains: (of: "leather", count: 12, size: (0.18, 0.35), over: 0.2, shape: "even", hard: 0.8)),
+        ]),
+        (name: "lands", events: ["e.land"], level: -29, pitch: 0.07, takes: 2, layers: [
+            (strike: (of: "leather", size: 0.8, hard: 0.5)),
+            (gain: 0, strike: (of: "earth", size: 0.6, hard: 0.5)),
+        ]),
+
+        // R: a heavier snap, then the clatter that runs from one enemy to the next.
+        (name: "winches", events: ["r.cast"], level: -25, takes: 1, layers: [
+            (gain: 0, swell: [(0, -5), (0.38, 0)], scrape: (of: "wood", size: 1.4, rate: [(0, 15), (0.36, 70)], over: 0.37, rough: 0.5)),
+            (gain: -2, grains: (of: "iron", count: 9, size: (0.5, 0.8), over: 0.34, shape: "even", ring: 0.14)),
+        ]),
+        (name: "big_snap", events: ["r.release"], level: -17, takes: 1, stereo: true, room: (of: "field", wet: -13), glue: 0.8, warm: 3, cut: 0.9, layers: [
+            (gain: 2, strike: (of: "wood", size: 2.0, hard: 1.0, ring: 0.35, rough: 0.5)),
+            (gain: 2, strike: (of: "leather", size: 1.7, hard: 1.0)),
+            (gain: 2, boom: (size: 1.1, crack: 0.5, bright: 0.4, rumble: 0.25)),
+            (gain: 1, whoosh: (of: "arrow", over: 0.5, peak: 0.1, speed: 1.4, size: 1.6)),
+        ]),
+        (name: "one_after_another", events: ["r.impact"], level: -20, pitch: 0.07, takes: 3, glue: 0.85, warm: 8, layers: [
+            (strike: (of: "flesh", size: 1.2, hard: 0.9)),
+            (gain: 1, strike: (of: "wood", size: 1.1, hard: 1.0, ring: 0.2, rough: 0.6)),
+            (gain: 1, thump: (from: 210, to: 60, fall: 0.03, t60: 0.17)),
+            (at: 0.01, gain: -3, grains: (of: "wood", count: 14, size: (0.1, 0.35), over: 0.15, ring: 0.2)),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -44, pitch: 0.09, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.6, hard: 0.4)),
+        ]),
+        (name: "tosses_a_coin", events: ["unit.emote"], level: -29, sings: "a coin", layers: [
+            (low: [(0, 6000)], strike: (of: "coin", size: 1.7, hard: 0.7, ring: 0.4)),
+            (at: 0.08, gain: -4, grains: (of: "leather", count: 14, size: (0.1, 0.2), over: 0.4, shape: "even", hard: 0.9)),
+            (at: 0.56, gain: 0, strike: (of: "leather", size: 0.8, hard: 0.7)),
+        ]),
+        (name: "falls", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -11), cut: 1.6, layers: [
+            (env: (0.02, 0.1, 0.4), throat: (pitch: [(0, 300), (0.45, 200)], mouth: [(0, "eh"), (0.45, "oh")], size: 0.8, breath: 0.75, rough: 0.4)),
+            (at: 0.4, gain: 1, strike: (of: "flesh", size: 1.2, hard: 0.5)),
+            (at: 0.43, gain: 0, strike: (of: "wood", size: 1.2, hard: 0.7, ring: 0.4)),
+            (at: 0.5, gain: -4, low: [(0, 5000)], grains: (of: "coin", count: 5, size: (1.8, 2.4), over: 0.3, ring: 0.14, bounce: 0.3)),
         ]),
     ],
 )

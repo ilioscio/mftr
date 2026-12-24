@@ -243,7 +243,7 @@ in the recording's own time. So each sound can be compared with everything else 
 
 ## 8. Not done yet
 
-- Four champions (Quill, Wren, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
+- Ember still has his first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
 - Music.
 

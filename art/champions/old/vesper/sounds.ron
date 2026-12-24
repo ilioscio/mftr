@@ -46,7 +46,7 @@
             (whoosh: (of: "cloth", over: 0.32, peak: 0.4)),
             (gain: -4, env: (0.1, 0.05, 0.2), noise: (band: [(0, 1400), (0.3, 500)], q: 0.7, color: "pink")),
         ]),
-        (name: "duskline", events: ["w.detonate", "w.rise"], level: -22, stereo: true, takes: 2, room: (of: "ether", wet: -8), layers: [
+        (name: "duskline", events: ["w.rise"], level: -22, stereo: true, takes: 2, room: (of: "ether", wet: -8), layers: [
             (env: (0.12, 0.25, 1.1), noise: (band: [(0, 1900), (0.5, 800), (1.4, 300)], q: 0.7, color: "pink", gust: (0.4, 5), wide: true)),
             (gain: -5, env: (0.18, 0.3, 1.0), tone: (of: "breath", notes: [110, 164.8, 220], glide: [(0, 0), (1.2, -2)])),
             (gain: -5, thump: (from: 95, to: 44, fall: 0.08, t60: 0.4)),
@@ -61,11 +61,11 @@
             (gain: -1, whoosh: (of: "cloth", over: 0.12, peak: 0.4), again: (3, 0.075, 2)),
             (gain: -6, strike: (of: "leather", size: 1.2, hard: 0.5)),
         ]),
-        (name: "skim_wall", events: ["e.wall", "e.bounce"], level: -26, takes: 3, layers: [
+        (name: "skim_wall", events: ["e.wall"], level: -26, takes: 3, layers: [
             (scrape: (of: "leather", size: 0.9, rate: [(0, 210), (0.25, 320)], over: 0.28, rough: 1.0, grit: 0.6)),
             (gain: -2, env: (0.03, 0.12, 0.16), noise: (band: [(0, 1500), (0.25, 2400)], q: 0.8, color: "pink", gust: (0.7, 60))),
         ]),
-        (name: "alight", events: ["e.land", "r.land"], level: -29, pitch: 0.06, takes: 3, layers: [
+        (name: "alight", events: ["e.land"], level: -29, pitch: 0.06, takes: 3, layers: [
             (strike: (of: "earth", size: 0.9, hard: 0.4, rough: 0.8)),
             (at: 0.06, gain: -3, strike: (of: "earth", size: 0.8, hard: 0.4, rough: 0.8)),
             (gain: -2, whoosh: (of: "cloth", over: 0.18, peak: 0.3)),
@@ -76,16 +76,11 @@
             (whoosh: (of: "cloth", over: 0.3, peak: 0.6, size: 1.6)),
             (gain: -2, whoosh: (of: "heavy", over: 0.36, peak: 0.7)),
         ]),
-        (name: "on_the_wing", events: ["r.release", "r.start"], level: -17, stereo: true, room: (of: "field", wet: -9), layers: [
+        (name: "on_the_wing", events: ["r.empower"], level: -17, stereo: true, room: (of: "field", wet: -9), layers: [
             (thump: (from: 120, to: 48, fall: 0.05, t60: 0.28), again: (3, 0.24, 2)),
             (gain: 1, whoosh: (of: "body", over: 0.28, peak: 0.35, speed: 1.2), again: (3, 0.24, 2)),
             (gain: -3, whoosh: (of: "cloth", over: 0.2, peak: 0.3, size: 1.5), again: (3, 0.24, 2)),
             (gain: -2, env: (0.25, 0.4, 0.8), noise: (band: [(0, 300), (0.6, 1300), (1.4, 700)], q: 0.8, color: "pink", gust: (0.4, 9), wide: true)),
-        ]),
-        (name: "snare", events: ["r.impact"], level: -20, takes: 2, room: (of: "field", wet: -14), layers: [
-            (strike: (of: "leather", size: 1.8, hard: 0.7, rough: 0.7)),
-            (gain: -1, thump: (from: 150, to: 58, fall: 0.03, t60: 0.2)),
-            (at: 0.03, gain: -4, scrape: (of: "leather", size: 1.2, rate: [(0, 160), (0.25, 50)], over: 0.26, rough: 0.9)),
         ]),
         (name: "wings_fold", events: ["r.expire"], level: -26, layers: [
             (whoosh: (of: "body", over: 0.45, peak: 0.3)),
