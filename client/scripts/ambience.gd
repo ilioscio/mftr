@@ -8,8 +8,8 @@ extends Node
 const Sfx := preload("res://scripts/sfx.gd")
 const U := 0.01                   # metres a unit
 
-const RIVER_NEAR := 5.0           # metres from its course: as loud as it gets
-const RIVER_FAR := 26.0
+const RIVER_NEAR := 1.0           # metres from its bank: as loud as it gets
+const RIVER_FAR := 20.0
 const FOUNTAIN_FAR := 20.0
 const WOODS_FAR := 16.0           # metres from a wall, where the trees stand
 const DETAIL_EVERY := [7.0, 19.0] # seconds between small sounds, at random
@@ -82,8 +82,11 @@ func _around(p: Vector2) -> Dictionary:
 	var out := {}
 	var river: PackedVector2Array = _geo.get("river", PackedVector2Array())
 	var d := INF
-	for i in range(1, river.size()):
-		d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, river[i - 1], river[i])))
+	if Geometry2D.is_point_in_polygon(p, river):   # its outline
+		d = 0.0
+	else:
+		for i in river.size():
+			d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, river[i - 1], river[i])))
 	out["river"] = _fade(d * U, RIVER_NEAR, RIVER_FAR)
 	d = INF
 	for f in _geo.get("fountains", []):
