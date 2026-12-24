@@ -31,7 +31,7 @@
 
         // Q, Raise: the staff goes into gravel; something works its way up; the bones break out;
         // then each one that stands rattles together from loose to tight.
-        (name: "staff_lifts", events: ["q.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+        (name: "staff_lifts", events: ["q.cast"], level: -29, pitch: 0.05, takes: 2, layers: [
             (whoosh: (of: "cloth", over: 0.24, peak: 0.7, size: 1.0)),
             (gain: -3, grains: (of: "bone", count: 12, size: (0.12, 0.4), over: 0.22, shape: "rise", ring: 0.35)),
         ]),
@@ -79,7 +79,7 @@
 
         // E, Pull the Soul: her breath goes in, a thread flies out; a gasp is torn backwards out of
         // them; it is set down, and later slips home.
-        (name: "breathes_in", events: ["e.cast"], level: -30, pitch: 0.04, takes: 2, layers: [
+        (name: "breathes_in", events: ["e.cast"], level: -28, pitch: 0.04, takes: 2, layers: [
             (env: (0.2, 0.06, 0.04), throat: (pitch: [(0, 170), (0.3, 215)], mouth: [(0, "oh"), (0.3, "eh")], size: 0.95, breath: 0.97, rough: 0.4)),
             (gain: -5, whoosh: (of: "cloth", over: 0.3, peak: 0.8, size: 0.8)),
         ]),
