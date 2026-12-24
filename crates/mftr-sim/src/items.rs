@@ -303,10 +303,40 @@ pub enum Passive {
     Quest,
     /// A jungle hatchling (18 §7).
     Hatchling(Hatchling),
+    /// Within `reach` of a wall, the holder takes `cut` less damage (25 §3.1).
+    Bedrock {
+        reach: f32,
+        cut: f32,
+    },
+    /// Enemy champions the holder pushes into a wall take `base + per_level` magic damage, and
+    /// `shield` of it shields the holder (25 §3.2).
+    Shatter {
+        base: f32,
+        per_level: f32,
+        shield: f32,
+    },
+    /// Abilities deal up to `amp` more to targets `near` to `far` away (25 §3.3).
+    Trajectory {
+        near: f32,
+        far: f32,
+        amp: f32,
+    },
+    /// Basic attacks bounce to the nearest other enemy within `reach` for `share` of the damage,
+    /// once more from level `more_at` (0: never) (25 §3.4).
+    Ricochet {
+        reach: f32,
+        share: f32,
+        more_at: u8,
+    },
+    /// Within `reach` of a wall, basic attacks reach `bonus` farther (25 §3.5).
+    Vantage {
+        reach: f32,
+        bonus: f32,
+    },
 }
 
 /// Kinds of unique passives (one of each counts).
-pub const PASSIVE_KINDS: usize = 31;
+pub const PASSIVE_KINDS: usize = 36;
 
 impl Passive {
     /// Its kind (an index below `PASSIVE_KINDS`), `None` for no passive.
@@ -344,6 +374,11 @@ impl Passive {
             Passive::Remains { .. } => 28,
             Passive::Motes { .. } => 29,
             Passive::Furnace { .. } => 30,
+            Passive::Bedrock { .. } => 31,
+            Passive::Shatter { .. } => 32,
+            Passive::Trajectory { .. } => 33,
+            Passive::Ricochet { .. } => 34,
+            Passive::Vantage { .. } => 35,
         })
     }
 
@@ -377,6 +412,11 @@ impl Passive {
             Passive::Remains { radius, .. } => radius,
             Passive::Motes { heal, .. } => heal,
             Passive::Furnace { stacks, .. } => stacks as f32,
+            Passive::Bedrock { cut, .. } => cut,
+            Passive::Shatter { base, .. } => base,
+            Passive::Trajectory { amp, .. } => amp,
+            Passive::Ricochet { share, .. } => share,
+            Passive::Vantage { bonus, .. } => bonus,
         }
     }
 }

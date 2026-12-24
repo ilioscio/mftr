@@ -37,7 +37,9 @@ pub struct Kit {
     pub form: FormSpec,
     pub form_until: SimTime,
     pub bank: f32,
-    /// Damage braced against (25: Bastion).
+    /// Bracing (`Effect::Brace`) until then, from this slot, with this much stored.
+    pub brace_until: SimTime,
+    pub brace_slot: u8,
     pub stored: f32,
     /// Over walls and units until then.
     pub flying_until: SimTime,
@@ -75,6 +77,8 @@ impl Kit {
         form: FormSpec::NONE,
         form_until: SimTime(0),
         bank: 0.0,
+        brace_until: SimTime(0),
+        brace_slot: 0,
         stored: 0.0,
         flying_until: SimTime(0),
         ride: UnitId(0),
@@ -128,6 +132,14 @@ impl Kit {
         self.guard_until > at
     }
 
+    pub fn bracing(&self, at: SimTime) -> bool {
+        self.brace_until > at
+    }
+
+    pub fn end_brace(&mut self) {
+        (self.brace_until, self.brace_slot, self.stored) = (SimTime(0), 0, 0.0);
+    }
+
     pub fn formed(&self, at: SimTime) -> bool {
         self.form_until > at
     }
@@ -176,6 +188,9 @@ impl Kit {
         if self.guard_until.0 != 0 && self.guard_until <= s1 {
             (self.guard_until, self.guard_slot, self.guard_variant) = (SimTime(0), 0, 0);
         }
+        if self.brace_until.0 != 0 && self.brace_until <= s1 {
+            self.end_brace();
+        }
         if self.form_until.0 != 0 && self.form_until <= s1 {
             self.end_form();
         }
@@ -195,6 +210,13 @@ impl Kit {
             if t.0 != 0 && *t <= s1 {
                 *t = SimTime(0);
             }
+        }
+    }
+
+    pub fn take_form(&mut self, f: FormSpec, at: SimTime) {
+        (self.form, self.form_until, self.bank) = (f, at.plus(f.duration), 0.0);
+        if f.flying {
+            self.flying_until = self.form_until;
         }
     }
 
@@ -224,11 +246,15 @@ impl Kit {
         h.write_u64(self.form_until.0);
         h.write_f32(self.form.reach);
         let f = &self.form;
-        for b in [f.attack_damage_pct, f.attack_speed_pct, f.resist_pct, f.speed_pct, f.wide_pct, f.bank_pct] {
+        for b in
+            [f.attack_damage_pct, f.attack_speed_pct, f.resist_pct, f.speed_pct, f.wide_pct, f.bank_pct, f.frail_pct]
+        {
             h.write_u8(b);
         }
         h.write_u8(f.flying as u8);
         h.write_f32(self.bank);
+        h.write_u64(self.brace_until.0);
+        h.write_u8(self.brace_slot);
         h.write_f32(self.stored);
         h.write_u64(self.flying_until.0);
         h.write_u32(self.ride.0);
