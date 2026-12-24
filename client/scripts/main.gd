@@ -1436,6 +1436,10 @@ func _apply_shadows() -> void:
 func _apply_display() -> void:
 	var vp := get_viewport()
 	var aa: String = settings.antialias
+	# A demonstration is a second world on screen: on integrated graphics, 2x is a fifth faster and
+	# hard to tell from 4x at that size.
+	if demo_of != null and aa == "msaa4" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		aa = "msaa2"
 	vp.msaa_3d = {"msaa4": Viewport.MSAA_4X, "msaa2": Viewport.MSAA_2X}.get(aa, Viewport.MSAA_DISABLED)
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED
 	var scale: float = settings.render_scale / 100.0
