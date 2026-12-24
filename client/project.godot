@@ -135,9 +135,18 @@ world_detail={
 "type": "int",
 "value": 2
 }
-world_noise={
+
+world_paint={
+"type": "sampler2DArray",
+"value": ""
+}
+world_macro={
 "type": "sampler2D",
 "value": ""
+}
+baked_sun={
+"type": "float",
+"value": 0.0
 }
 
 [rendering]

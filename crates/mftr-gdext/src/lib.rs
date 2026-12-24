@@ -27,7 +27,7 @@ mod creator;
 mod itemtext;
 mod maps;
 mod model;
-mod noise;
+mod paint;
 mod particles;
 mod practice;
 mod release;

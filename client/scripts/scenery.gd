@@ -29,6 +29,8 @@ var _lane_mid := Vector2.ZERO
 var _across := Vector2.ZERO
 
 var _probe_camera_side := false
+## What was placed, as `_batches` (kept for the baked shade, 15 §7).
+var placed := {}
 var _batches := {}                        # prop id -> [Transform3D, Color]
 var _rng := RandomNumberGenerator.new()
 ## The season (15 §9): a tint over every prop, and props swapped for their seasonal variants.
@@ -360,4 +362,5 @@ func _flush(materials_for: Callable) -> void:
 		for i in mats.size():
 			mm.mesh.surface_set_material(i, mats[i])
 		add_child(node)
-	_batches.clear()
+	placed = _batches
+	_batches = {}

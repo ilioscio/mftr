@@ -1498,6 +1498,7 @@ func _rebuild() -> void:
 		mat.shader = load("res://shaders/champion_model.gdshader")
 		mat.set_shader_parameter("slot", SLOTS.find(slots[i]))
 		mat.set_shader_parameter("team_accent", TEAM)
+		mat.set_shader_parameter("edge_light", 0.25)   # the studio has a rim light of its own
 		var paint: ImageTexture = m.surface_paint(i)
 		if paint != null:
 			mat.set_shader_parameter("paint", paint)

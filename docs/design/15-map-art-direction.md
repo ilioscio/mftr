@@ -7,8 +7,8 @@ procedural materials) and sits beside [14](14-champion-art-direction.md) (the ch
 The map is where every match happens, so it has to look finished. It also has to be honest
 (05 §1: the ground and scenery are the lowest-contrast layer), it has to work for **every map
 the map editor makes** ([12](12-map-editor.md), D56), and it has to take **seasonal variants**.
-The style stays ours: low-poly models (smooth bends, crisp creases, D80), procedural materials,
-no texture files. What makes
+The style stays ours: low-poly models (smooth bends, crisp creases, D80), materials painted by
+code when the client starts (§3.1), no texture files. What makes
 it feel modern is the light and the shaders, not more polygons.
 
 ## 1. Rules
@@ -66,6 +66,26 @@ lane dirt's edge (`ground.rs` `FORD_DRY` / `FORD_WET`), so it holds wherever a m
 river. It's paint only: the river was never a wall, and it's the same ground to walk on. Lily pads
 keep a pad's width from any dirt, so none lies over a lane's edge.
 
+### 3.1 Painted materials (D91)
+
+The materials' surfaces are paintings, made by `mftr_client::materials` on worker threads as the
+client starts and shared by the ground, the cliffs and the props: six tiling layers of 1024² texels
+over 8 m. The season colors them.
+
+| Layer | R | G | B | A |
+|---|---|---|---|---|
+| Grass | tone | seed heads | openness | height |
+| Dirt | tone | stones | openness | height |
+| Paving | tone | the slab's own number | openness | height (0 in the joints) |
+| Rock | tone | where moss would grow | openness | height |
+| Water | foam's lace | light on the bed | ripple slope, across | ripple slope, down |
+| Snow | tone | glints | openness | height |
+
+A tone's middle is the palette's middle, so a season's colors come out as written (tested). Four
+broad noises in a second texture vary tone and hue over meters. `cargo run --release -p
+mftr-client --example materials -- OUT_DIR` writes the layers as images to look at. The thinking
+behind them is in [29 §4.1](29-visual-quality.md#41-painted-materials-d91).
+
 ## 4. Walls, cliffs and rocks
 
 - Cliffs keep their 1.4 m height and their polygons (the sim's walls). Their faces are dark stone
@@ -110,6 +130,10 @@ little more detail with the larger budget. They stay hooded and faceless, in tea
 - **One world lighting model** shared by ground, cliffs and props: a wrapped diffuse with a cool
   tint in the shadowed side, the cloud shadows, and occlusion (vertex occlusion on props, the wall
   distance on the ground).
+- **The still world's shade (D92)**, baked as a map is built (`mftr_client::shade`): how open each
+  spot is to the sky past the cliffs, trees, rocks and structures, and whether the sun reaches it.
+  The ground and the cliff tops use the first always, and the second when shadows are off.
+- **A grade per season** (`seasons.gd` `grade`), over the whole picture (29 §4.4).
 - **Occlusion** from what the map knows: props' baked vertex occlusion, the ground darkened at
   every wall's foot and in the forest's gloom (the control map's wall distance). (The client's
   Mobile renderer has no screen-space ambient occlusion.) Faces turned from the sun take a little

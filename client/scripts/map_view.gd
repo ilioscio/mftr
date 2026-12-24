@@ -32,6 +32,10 @@ var road_segments := PackedVector4Array()
 ## big ground mesh would hit the renderer's per-object light limit with real lights).
 var _lamps := []
 var _ground_mat: ShaderMaterial
+var _grass_mats: Array[ShaderMaterial] = []
+## The nearest units the grass leans away from; none at low world detail (`bend_grass`).
+const WALKERS := 8
+var bend_grass := true
 const LAMPS_DRAWN := 16
 ## The weather's (D82): after dark the lamps' pools burn brighter and reach farther.
 var lamp_boost := 1.0
@@ -46,6 +50,64 @@ const OCCLUDERS_DRAWN := 32
 static var _glow_spots := {}              # prop id -> [[local position, color, "fire"|"glow"|"crystal"]]
 static var _fire_mat: ParticleProcessMaterial
 static var _fire_mesh: QuadMesh
+
+
+static var _paint: Texture2DArray          # the `world_paint` and `world_macro` shader globals
+static var _macro: ImageTexture           # (kept: a global holds only the RID)
+
+
+## The world's painted materials (15 §3.1), made once as the client starts, on threads.
+static func paint_world() -> void:
+	MftrPaint.start()
+	while not MftrPaint.done():
+		await Engine.get_main_loop().process_frame
+		if _paint != null:
+			return
+	finish_paint()
+
+
+## The materials must be there from here on: waits for what's still being painted.
+static func finish_paint() -> void:
+	if _paint != null:
+		return
+	var images := MftrPaint.take()
+	if images.is_empty():
+		return
+	_macro = ImageTexture.create_from_image(images.pop_back())
+	_paint = Texture2DArray.new()
+	_paint.create_from_images(images)
+	RenderingServer.global_shader_parameter_set("world_paint", _paint.get_rid())
+	RenderingServer.global_shader_parameter_set("world_macro", _macro.get_rid())
+
+
+## Half-width, height, where the crown starts (m, at scale 1), how much light it takes and how
+## pointed it is, for the baked shade (`shade::Caster`).
+const CASTERS := {
+	"pine": [1.1, 5.4, 0.9, 0.92, 0.94], "tree": [0.9, 4.2, 1.2, 0.4, 0.2], "rock": [0.8, 0.75, 0.0, 0.95, 0.5],
+	"bush": [0.75, 0.6, 0.0, 0.7, 0.45], "grass": [0.32, 0.22, 0.0, 0.32, 0.6], "stones": [0.35, 0.08, 0.0, 0.5, 0.2],
+}
+const STRUCTURE := [1.45, 5.0, 0.0, 1.0, 0.25]
+
+
+## The shade of everything that stands still (`mftr_client::shade`): `placed` is the scenery's
+## id -> transforms, `spots` where the structures stand (u).
+static func bake_shade(size_m: Vector2, placed: Dictionary, spots: Array, control: Image) -> ImageTexture:
+	var list := PackedFloat32Array()
+	for id: String in placed:
+		var c: Array = []
+		for k in CASTERS:
+			if id.begins_with(k):
+				c = CASTERS[k]
+		if c.is_empty():
+			continue
+		for item in placed[id]:
+			var t: Transform3D = item[0]
+			var s := t.basis.get_scale().x
+			list.append_array([t.origin.x, t.origin.z, c[0] * s, c[1] * s, c[2] * s, c[3], c[4]])
+	for p: Vector2 in spots:
+		list.append_array([p.x * U, p.y * U] + STRUCTURE)
+	var sun := Basis.from_euler(preload("res://scripts/weather.gd").SUN_ROTATION * (PI / 180.0)) * Vector3.FORWARD
+	return ImageTexture.create_from_image(MftrPaint.shade(size_m, list, control, CLIFF_M, sun))
 
 
 static func prop_model(id: String) -> MftrModel:
@@ -123,6 +185,7 @@ static func make_ground() -> MeshInstance3D:
 ## `cliffs` the cliffs' meshes and outcrops, 15 §4); `ground` is
 ## sized and shaded for it. Fountains take the ally or enemy color.
 func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -> void:
+	finish_paint()
 	var size: Vector2 = geo.size
 	var season := Seasons.get_season(geo.get("season", "summer"))
 	snow = season.get("snow", 0.0)
@@ -146,6 +209,12 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 			m.set_shader_parameter("sway", 0.08 if id.begins_with("flowers") else sway)
 			if id.begins_with("grass"):
 				m.set_shader_parameter("snow", 0.0)  # grass stands up out of the snow
+			if id.begins_with("pine") or id.begins_with("bush") or id.begins_with("tree"):
+				m.set_shader_parameter("leafy", 1.0)
+				m.set_shader_parameter("crown_height", 0.65 if id.begins_with("bush") else 5.0)
+			elif id.begins_with("grass"):
+				m.set_shader_parameter("crown_height", 0.55)
+				_grass_mats.append(m)
 		return [model.static_mesh(), mats]
 	dressing.build(geo, materials_for)
 	for c in dressing.get_children():
@@ -198,7 +267,17 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 	wall_mat.shader = load("res://shaders/wall.gdshader")
 	Seasons.apply_palette(season, "cliff", wall_mat)
 	Seasons.apply_palette(season, "ground", wall_mat)    # the tops are the ground's grass
+	for m in [gm, wall_mat]:
+		m.set_shader_parameter("snow_ground", snow)
 	if control is Image:
+		var spots: Array = []
+		for st in geo.get("structures", []):
+			spots.append(st if st is Vector2 else st.pos)
+		var shade := bake_shade(size * U, dressing.placed, spots, control)
+		var margin := MftrPaint.shade_margin()
+		for m in [gm, wall_mat]:
+			m.set_shader_parameter("shade_map", shade)
+			m.set_shader_parameter("shade_rect", Vector4(-margin, -margin, size.x * U + 2.0 * margin, size.y * U + 2.0 * margin))
 		wall_mat.set_shader_parameter("control", gm.get_shader_parameter("control"))
 		wall_mat.set_shader_parameter("control_on", gm.get_shader_parameter("control_on"))
 		wall_mat.set_shader_parameter("map_size", size * U)
@@ -412,6 +491,10 @@ func _upload_occluders(look: Vector3) -> void:
 	packed.resize(OCCLUDERS_DRAWN)
 	_ground_mat.set_shader_parameter("occluders", packed)
 	_ground_mat.set_shader_parameter("occluder_count", n)
+	packed.resize(WALKERS)
+	for m in _grass_mats:
+		m.set_shader_parameter("walkers", packed)
+		m.set_shader_parameter("walker_count", mini(n, WALKERS) if bend_grass else 0)
 
 
 ## CSGPolygon3D extrudes along local -Z; rotating +90° about X lays the polygon on the ground

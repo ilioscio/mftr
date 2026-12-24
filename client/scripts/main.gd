@@ -869,7 +869,6 @@ func _connect(address: String) -> void:
 ## casts an area and a skillshot, issues one move order, saves a screenshot and quits.
 var _shot_path := ""
 var perf_report = null                  # `--perf-report SECONDS` (perf_report.gd)
-var world_noise: ImageTexture            # the `world_noise` shader global (kept: the global holds its RID)
 var _shot_timer := 0.0
 var _shot_moved := false
 var _shot_at := 1.05                     # `--shot-at <seconds>` after joining
@@ -1104,11 +1103,7 @@ func _update_shot(delta: float) -> void:
 
 
 func _build_world() -> void:
-	# The world's noise (05 §2, D81), which the ground and cliffs build their materials from.
-	var t0 := Time.get_ticks_msec()
-	world_noise = ImageTexture.create_from_image(MftrNoise.world_image())
-	RenderingServer.global_shader_parameter_set("world_noise", world_noise.get_rid())
-	print("MFTR: world noise baked in %d ms" % (Time.get_ticks_msec() - t0))
+	MapView.paint_world()
 	# Light (05 §5): a warm late-afternoon sun with soft shadows, a cool sky fill so shade reads
 	# blue rather than grey, a filmic tonemap, bloom on what glows (crystals, braziers,
 	# missiles), a light haze with depth, and a gentle grade.
@@ -1310,6 +1305,8 @@ func _apply_graphics() -> void:
 	_apply_shadows()
 	RenderingServer.global_shader_parameter_set("world_detail", WORLD_DETAIL_LEVELS[settings.world_detail])
 	weather.set_detail(settings.world_detail)
+	if has_node("MapView"):
+		get_node("MapView").bend_grass = settings.world_detail != "low"
 	world_env.glow_enabled = settings.bloom
 	if atmosphere != null:
 		atmosphere.set_enabled(settings.atmosphere, settings.atmosphere)
@@ -1331,6 +1328,8 @@ const SHADOW_LEVELS := {
 func _apply_shadows() -> void:
 	var level: Array = SHADOW_LEVELS.get(settings.shadow_quality, [])
 	sun.shadow_enabled = not level.is_empty()
+	# Without shadows, the still world's baked ones stand in (15 §7).
+	RenderingServer.global_shader_parameter_set("baked_sun", 1.0 if level.is_empty() else 0.0)
 	if level.is_empty():
 		return
 	RenderingServer.directional_shadow_atlas_set_size(level[0], true)
@@ -1630,6 +1629,7 @@ func _attach_model(body: MeshInstance3D, team: Color, champion: String, pack: Mf
 		m.set_shader_parameter("team_accent", team)
 		m.set_shader_parameter("identity", CHAMPION_COLORS.get(champion, Color(0.5, 0.5, 0.5)))
 		m.set_shader_parameter("identity_mix", 0.6 if template else 0.0)
+		m.set_shader_parameter("body_height", _body_height(source))
 		# A champion made in the creator: its brush strokes and decals (CR5b).
 		var paint: ImageTexture = source.surface_paint(i)
 		if paint != null:
@@ -1649,6 +1649,17 @@ func _attach_model(body: MeshInstance3D, team: Color, champion: String, pack: Mf
 		"life": _face_life(model.get_node("Skeleton")),
 		"springs": springs,
 	})
+
+
+## How tall a model stands (m), for the painted fall of light down it (29 W4).
+var _body_heights := {}
+func _body_height(source: MftrModel) -> float:
+	if not _body_heights.has(source):
+		var node: Node3D = source.instantiate()
+		var mesh: MeshInstance3D = node.get_node("Skeleton/Mesh")
+		_body_heights[source] = clampf(mesh.mesh.get_aabb().end.y, 0.4, 2.6)
+		node.free()
+	return _body_heights[source]
 
 
 ## A forged champion's eyes look about and blink (22 §2.4); null for a model without eye bones.
@@ -1954,7 +1965,7 @@ func _make_shield_bubble() -> MeshInstance3D:
 	sphere.radius = 0.8
 	sphere.height = 1.9
 	bubble.mesh = sphere
-	bubble.material_override = _unshaded(Color(0.95, 0.95, 1.0), 0.22)
+	bubble.material_override = Glows.bubble_material(Color(0.9, 0.94, 1.0))
 	bubble.visible = false
 	return bubble
 
@@ -3114,7 +3125,7 @@ func _make_protected_dome(radius_m: float, lift: float) -> MeshInstance3D:
 	sphere.height = radius_m * 2.0
 	dome.mesh = sphere
 	dome.position = Vector3(0, lift - 1.2, 0)
-	dome.material_override = _unshaded(Color(0.85, 0.9, 1.0), 0.12)
+	dome.material_override = Glows.bubble_material(Color(0.85, 0.9, 1.0), 0.5)
 	dome.visible = false
 	return dome
 
@@ -3333,16 +3344,7 @@ func _make_missile(side: String, radius_u: float, hard_cc: bool, champion := "",
 	body.material_override = m
 	body.position = Vector3(0, 0.08, 0)
 	root.add_child(body)
-	var impact := MeshInstance3D.new()
-	impact.name = "Impact"
-	var sphere := SphereMesh.new()
-	sphere.radius = radius_u * 2.4 * UNITS_TO_METERS
-	sphere.height = radius_u * 4.8 * UNITS_TO_METERS
-	impact.mesh = sphere
-	impact.position = Vector3(0, 0.25, 0)
-	impact.material_override = _unshaded(Color(1.0, 0.95, 0.7), 0.8)
-	impact.visible = false
-	root.add_child(impact)
+	root.set_meta("flash", [style.get("color", color), style.get("core", color.lightened(0.7)), radius_u * 5.0 * UNITS_TO_METERS])
 	return root
 
 
@@ -3393,9 +3395,12 @@ func _update_missiles() -> void:
 				arm.visible = true
 				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
 		node.get_node("Body").visible = not m.impact
-		node.get_node("Impact").visible = m.impact
+		if m.impact and node.has_meta("flash"):
+			var f: Array = node.get_meta("flash")
+			node.remove_meta("flash")
+			Glows.flash(self, world + Vector3(0, 0.6, 0), f[0], f[1], clampf(f[2], 1.1, 3.5))
 		for c in node.get_children():
-			if c.name != "Body" and c.name != "Impact" and c.name != "Arm" and c.name != "Grab":
+			if c.name != "Body" and c.name != "Arm" and c.name != "Grab":
 				c.visible = not m.impact
 		if m.impact and node.has_meta("vfx") and not node.has_meta("impacted"):
 			node.set_meta("impacted", true)
@@ -3725,12 +3730,7 @@ func _update_bolts() -> void:
 		var key: int = b.key
 		seen[key] = true
 		if not bolt_nodes.has(key):
-			var node := MeshInstance3D.new()
-			var sphere := SphereMesh.new()
-			sphere.radius = 0.09
-			sphere.height = 0.18
-			node.mesh = sphere
-			node.material_override = _unshaded(_side_color(b.side).lightened(0.4))
+			var node := Glows.bolt(_side_color(b.side), 0.3)
 			add_child(node)
 			bolt_nodes[key] = node
 			var champ: String = b.get("champion", "")
@@ -3742,7 +3742,7 @@ func _update_bolts() -> void:
 					vfx.decorate(node, e, 0.09, 0.0)
 					# The bolt itself in the champion's color (14 §4.4).
 					var ramp: PackedColorArray = e.ramp
-					node.material_override = _unshaded(ramp[0])
+					node.material_override = Glows.bolt_material(ramp[0])
 				node.set_meta("vfx", champ)
 			else:
 				sounds.bolt(b, Vector3(b.pos.x * UNITS_TO_METERS, 1.0, b.pos.y * UNITS_TO_METERS))
@@ -3754,6 +3754,9 @@ func _update_bolts() -> void:
 			var bolt: Node3D = bolt_nodes[key]
 			if bolt.has_meta("vfx"):
 				_vfx_play(bolt.get_meta("vfx"), "attack", "impact", bolt.position, Vector3.ZERO, 0.0, "atkhit%d" % key)
+			else:
+				var hue: Color = bolt.material_override.get_shader_parameter("color")
+				Glows.flash(self, bolt.position, hue, hue.lightened(0.75), 0.6)
 			bolt.queue_free()
 			bolt_nodes.erase(key)
 
@@ -5719,14 +5722,7 @@ func _blink_marks(from: Vector3, to: Vector3) -> void:
 	origin.material_override = _unshaded(Color(1.0, 0.85, 0.35), 0.9)
 	origin.position = Vector3(from.x, 0.05, from.z)
 	_add_fx(origin, 1.5, 0.0)
-	var burst := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.4
-	sphere.height = 0.8
-	burst.mesh = sphere
-	burst.material_override = _unshaded(Color(1.0, 0.95, 0.75), 0.8)
-	burst.position = Vector3(to.x, 0.6, to.z)
-	_add_fx(burst, 0.3, 2.5)
+	Glows.flash(self, Vector3(to.x, 0.8, to.z), Color(1.0, 0.82, 0.35), Color(1.0, 0.97, 0.85), 2.4)
 
 
 func _update_fx(delta: float) -> void:
@@ -5748,6 +5744,7 @@ func _update_fx(delta: float) -> void:
 ## The window is shop.gd's; here are its hooks: opening it, the item under the mouse, the HUD's
 ## quick-buy strip.
 
+const Glows := preload("res://scripts/glows.gd")
 const ItemIcons := preload("res://scripts/item_icons.gd")
 
 var shop                                 # shop.gd's window
