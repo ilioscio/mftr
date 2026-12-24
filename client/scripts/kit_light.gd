@@ -76,6 +76,10 @@ func tick(delta: float) -> void:
 			var host := _host(people, id, p[4], body.position)
 			_fly(_suns[id], body.position, host, delta, id)
 			if host != null:
+				if host == main.own_body and not _suns[id].has_meta("inside") and _light_of(people, id, p[5]) == p[5]:
+					# Somebody goes inside us. The rest hear where they went from; we hear it here.
+					_suns[id].set_meta("inside", true)
+					main._sfx_play(p[5], ["w.enter"], Vector3(host.position.x, 1.0, host.position.z))
 				_shining[host] = _now()
 		elif _suns.has(id):
 			_suns[id].queue_free()

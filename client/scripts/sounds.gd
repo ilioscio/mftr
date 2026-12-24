@@ -9,11 +9,14 @@ const Sfx := preload("res://scripts/sfx.gd")
 const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow": "bone"}
 ## Long sounds of things that can end early, and the event that ends them: a boulder's roll stops
 ## when it bursts. `<champion>/<event>` -> the event it breaks off.
-const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire"}
+const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire",
+		"Lumen/r2.detonate": "Lumen/r2.start"}
+const BEAM_ECHO := 0.8             # seconds of a beam's sound that may outlast it
 const U := 0.01                   # metres a unit
 const SPARE := 90.0               # units past an ability's edge that still count as aimed at us
 const SHOT_REACH := 1500.0        # how far ahead a missile is ours to worry about
 const HIT_US := 1.3               # metres from us that a hit is on us
+const OUT_OF_US := 3.2            # and that who was inside us steps out to
 const BIG_GOLD := 150.0
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
@@ -66,6 +69,12 @@ func ending(champion: String, keys: Array, pos: Vector3) -> void:
 			sfx.hush_near(ended, pos)
 
 
+## A beam is gone. If it was cut short its roar stops with it; one that ran its time is already in
+## its last echo, which stays.
+func beam_over(champion: String, action: String, pos: Vector3) -> void:
+	sfx.hush_near("%s/%s.release" % [champion, action], pos, BEAM_ECHO)
+
+
 ## How a champion's `<action>.<phase>` or `unit.<what>` sits in the mix.
 func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dictionary:
 	ours = ours and _nearer_us(champion, pos)
@@ -87,7 +96,19 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 		# What's coming at us is ours to hear: over the others' fights, and never without a voice.
 		how.bus = "Own"
 		how.rank = Sfx.VITAL
+	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _carries_us(champion, key, pos):
+		how.bus = "Own"
+		how.rank = Sfx.VITAL
 	return how
+
+
+## Whether a friend's ability has hold of us: somebody goes inside us or comes out, or we are
+## called and thrown. It happens to us, so it is ours to hear.
+func _carries_us(champion: String, key: String, pos: Vector3) -> bool:
+	var near := OUT_OF_US if key.get_extension() == "land" else HIT_US
+	if not key.left(1) in ["q", "w", "e", "r"] or Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() > near:
+		return false
+	return client.action_info(champion, key.left(1)).get("shape", "") in ["ride", "call"]
 
 
 ## Whether an enemy's ability sound is about us: it landed on us, or what it belongs to is drawn
