@@ -20,6 +20,11 @@
         (event: "q.impact", kit: "slash", ramp: [(1.0, 0.96, 1.0), (0.84, 0.48, 1.0), (0.46, 0.14, 0.70), (0.20, 0.06, 0.32)], count: 22, size: 0.8, arc: 140, tilt: 35, lifetime: 0.25),
         (event: "q.impact", kit: "burst", ramp: [(0.96, 0.86, 1.0), (0.74, 0.40, 1.0), (0.36, 0.10, 0.56)], count: 12, speed: 3.4, lifetime: 0.5),
 
+        // From the Dark: a white cut, and smoke driven out behind it.
+        (event: "passive.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.94, 0.72, 1.0), (0.56, 0.22, 0.84)], count: 12, size: 1.4, lifetime: 0.25),
+        (event: "passive.impact", kit: "slash", ramp: [(1.0, 1.0, 1.0), (0.90, 0.60, 1.0), (0.40, 0.12, 0.62)], count: 26, size: 1.2, arc: 170, tilt: 60, lifetime: 0.28),
+        (event: "passive.impact", kit: "smoke", ramp: [(0.40, 0.16, 0.58), (0.16, 0.05, 0.26), (0.06, 0.02, 0.10)], count: 10, speed: 1.6, lifetime: 0.7),
+
         // W Shadow Double: cold smoke closes over him; where a double falls it bursts into it, a
         // shock running out as far as the slow reaches.
         (event: "w.fire", kit: "smoke", ramp: [(0.40, 0.32, 0.52), (0.24, 0.18, 0.34), (0.12, 0.09, 0.18)], count: 12, speed: 0.9, size: 1.1, lifetime: 0.8),
