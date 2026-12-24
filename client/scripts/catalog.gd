@@ -419,7 +419,7 @@ func _set_stage() -> void:
 	_demo.view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_waiting.add_sibling(_demo.view)
 	_demo.start(PackedStringArray(front.host._saved_champions()))
-	_demo.play(shown, maxi(tab - 1, 1))
+	_demo.play(shown, tab - 1 if tab > 0 else 1)  # (a champion's own page: Q is ready behind it)
 
 
 func _process(delta: float) -> void:
