@@ -345,7 +345,7 @@ fn influences_and_weights_are_checked() {
 
 #[test]
 fn committed_vfx_load_and_cover_the_kit() {
-    // The library defaults every particle phase; Vesper styles all five of her actions.
+    // The library defaults every particle phase; Vesper styles all of her actions.
     let lib = validate_file(&art("library/biped/export/biped_library.glb"));
     assert!(lib.summary.iter().any(|s| s.starts_with("vfx: ")), "{:?}", lib.summary);
     let events = |rel: &str| -> Vec<String> {
