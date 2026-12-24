@@ -357,7 +357,7 @@ fn committed_vfx_load_and_cover_the_kit() {
         assert!(lib.contains(&format!("*.{phase}")), "library lacks *.{phase}");
     }
     let vesper = events("champions/old/vesper/export/vesper.glb");
-    for event in ["attack.projectile", "q.projectile", "w.projectile", "w.detonate", "e.start", "r.projectile"] {
+    for event in ["attack.projectile", "q.projectile", "w.rise", "e.start", "e.wall", "r.empower"] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
     // The rig is not a pack and has no effects.
@@ -407,12 +407,13 @@ fn committed_sounds_decode_and_cover_the_kit() {
         "q.cast",
         "q.release",
         "q.impact",
-        "w.cast",
         "w.rise",
+        "w.expire",
         "e.start",
+        "e.wall",
         "e.land",
-        "r.cast",
-        "r.start",
+        "r.empower",
+        "r.expire",
     ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }

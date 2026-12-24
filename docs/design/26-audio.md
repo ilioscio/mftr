@@ -147,7 +147,7 @@ small ones, not one large one.
   swells as it comes round, and bursts. E: a mortar's thud and scattering dirt. R: a rising charge, then a torn,
   steady roar for as long as the beam holds. It is noise, never a held note.
 - **Wren.** Q: a snap and a hiss; each bank ticks on stone. W: a coin spun up, a glint when a bolt takes it. E: cloth
-  and a light foot, brighter with each hop. R: a heavier snap, then a clatter that runs from enemy to enemy.
+  and a light foot. R: a heavier snap, then a clatter that runs from enemy to enemy.
 - **Shade.** Q: a thin whirl, dry enough for four at once. W: to him, a breath; to enemies, nothing, since any sound
   would tell them which is real. The double bursts as straw and cold air. E: cloth snapping shut. R: a hush, then the
   four appearing one after another. Passive: a cold, close bite.
@@ -159,7 +159,10 @@ small ones, not one large one.
   drawn tight and let go, many small landings. E: a gasp pulled backwards, tearing. R: a circle of bones chattering,
   a low breath under it; a champion rising is the same rattle, larger.
 - **Lumen.** Q: a slow wave, in and out. W: water closing overhead, and opening again. E: a drop, half a second of
-  drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking.
+  drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking. The friend
+  hears which it is: being ridden sinks and closes over them (`w.enter`, for them alone), being called rises, being
+  thrown is a gust that lasts the flight. Where they will land the sea draws back under three knocks that close up,
+  for the enemy who stands there.
 - **Ember.** Cold casts are short and dry: a spurt, a puff, a gust. White-hot ones have the draught first and a body
   under them: Q a roaring lance, W ground that crackles for its 4 s, E the blast left behind. The third stoke is a
   soft ignition only he hears close. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
@@ -188,7 +191,12 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
 - **Held sounds** of things that can end early (Cairn's boulder rolls up to 2 s) are broken off by the event that
-  ends them: `ENDS` in `sounds.gd`.
+  ends them: `ENDS` in `sounds.gd`; a beam's roar goes with the beam (`beam_over`).
+- **`cast`** is the start of a windup. An area that opens around its caster with a delay instead of a windup
+  (Lumen's High Water) sounds its own `cast` as it opens. One thrown onto the ground has its `release` at the
+  thrower, or, if the champion binds one, a `start` at its mark (the throw is then its `fire`).
+- **A press can raise both `fire` and `release`.** Bind one: `release` for whatever is thrown or shot, `fire` for the
+  rest. An event nobody binds falls back to the shared bank (`*.release`), except `fire`, which stays silent.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
   event, or `""` for none. A control of ours does it with the signals `picked` and `refused`.
 
@@ -209,6 +217,8 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 - **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
   what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
   lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.
+- **What a friend does with you** is yours to hear too: being ridden, called or thrown moves to the Own bus
+  (`_carries_us`).
 - **Two of the same champion:** a sound is yours if you are nearer to it than they are (`_nearer_us`).
 - **Distance** is measured from what the camera looks at. Full loudness within 9 m, 4 dB down at the edge
   of the screen (15 m), then falling fast and losing its highs until it's gone at 34 m. Ultimates carry
@@ -243,7 +253,7 @@ in the recording's own time. So each sound can be compared with everything else 
 
 ## 8. Not done yet
 
-- Four champions (Quill, Wren, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
+- Ember still has his first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
 - Music.
 

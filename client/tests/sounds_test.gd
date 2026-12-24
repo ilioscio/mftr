@@ -13,6 +13,12 @@ var own := {"level": 4, "gold": 500.0, "items": [0, 0], "ranks": [1, 1, 1, 0], "
 var remotes := {}
 
 
+## Stands in for the client: Lumen rides with W and calls with R.
+class Kits:
+	func action_info(champion: String, action: String) -> Dictionary:
+		return {"shape": {"w": "ride", "r": "call"}.get(action, "line") if champion == "Lumen" else "line"}
+
+
 func _init() -> void:
 	_run.call_deferred()
 
@@ -89,6 +95,15 @@ func _run() -> void:
 	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing
 	fails += 0 if cut else 1
 	print("%s  a boulder's burst ends its own roll" % ("PASS" if cut else "FAIL"))
+	# So does a beam cut short, but not the echo of one that ran its time.
+	var roar = sfx.play("Quill/r.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	sfx.hush_near("Quill/r.release", Vector3(1, 0, 0), 60.0)
+	await create_timer(0.3).timeout
+	var stays: bool = roar != null and roar.playing
+	sounds.beam_over("Quill", "r", Vector3(1, 0, 0))
+	await create_timer(0.3).timeout
+	fails += 0 if stays and not roar.playing else 1
+	print("%s  a beam cut short takes its roar with it" % ("PASS" if stays and not roar.playing else "FAIL"))
 	_aimed()
 	print("sounds: %d failures" % fails)
 	# A stream still playing when the engine quits is reported as leaked.
@@ -132,3 +147,13 @@ func _aimed() -> void:
 	var miss: bool = sounds.aimed("Rook", "q.impact", far, [shot], [], [], [])
 	fails += 0 if hit and not miss else 1
 	print("%s  a hit on us, not one beside us" % ("PASS" if hit and not miss else "FAIL"))
+	# A friend inside us, or calling and throwing us, is ours to hear; what they do elsewhere is theirs.
+	sounds.client = Kits.new()
+	var here := Vector3(0.5, 1, 0)
+	var held := true
+	for c in [["Lumen", "w.enter", here, "Own"], ["Lumen", "r.start", here, "Own"], ["Lumen", "r2.fire", here, "Own"],
+			["Lumen", "w.start", far, "Abilities"], ["Lumen", "q.release", here, "Abilities"], ["Cairn", "w.start", here, "Abilities"]]:
+		held = held and sounds.place(c[1], false, c[0], c[2]).bus == c[3]
+	sounds.client = null
+	fails += 0 if held else 1
+	print("%s  being ridden, called and thrown are ours to hear" % ("PASS" if held else "FAIL"))
