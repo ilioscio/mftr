@@ -121,7 +121,47 @@ Each champion has materials, a register and a motif, so they're told apart in a 
 | **Bastion** | Quarried stone, frost in the joints, an iron chain | The lowest | Stone grinds before every blow |
 | **Vesper** | Yew and gut, feathers, the air that lifts them | Middle, dry, close | Wood creaks taut, the string cracks, air opens behind it |
 
-The other eight follow with their new kits.
+| **Cairn** | Granite in the open, moss, antler and a wooden staff | Low, dry and wide | One stone set on another: a knock, then the settling |
+| **Quill** | Glass, brass rings, the thin air high up | High and clear, with a deep recoil | A brass click, then something small thrown very far |
+| **Wren** | A wooden crossbow, coins and tin, feathers | High-middle, short, no tail | A snap, then a tick wherever it bounces, each a little higher |
+| **Shade** | Cloth, straw, thin steel, cold breath | Quiet, dry, above the voice | A breath in, and the cut comes out of the silence |
+| **Rook** | A cast bell with a stone maul inside it, iron, leather | Low-middle, long tails | The toll. The only champion who rings |
+| **Marrow** | Dry bone, sinew, gravel, her own breath | Middle, brittle, uneven | Bones rattle together, then stand up |
+| **Lumen** | Water, breath, a bowed glass rim | Middle-high, soft edges, no crack | A wave drawing in and letting go |
+| **Ember** | Gas and flame, soot, a furnace's draught | Wide: a hiss on top, a body below | Air sucked in, then ignition |
+
+Three champions could be mistaken for one another in stone or metal, so each keeps to its own: Bastion *grinds* and
+is wet with frost, Cairn *knocks* and is dry, Rook *rings*. Marrow's bones are never struck like Cairn's stones: many
+small ones, not one large one.
+
+**Each ability has a shape in time**, so it is known by its outline even under other sounds:
+
+- **Cairn.** Q: a roll that quickens, then a burst; harder with stone in it on a wall. W: a rumble for the half second
+  it takes to rise, stopped by a slam; crumbling when it goes. E: earth opening, then a hollow draught at each mouth.
+  R: a run of slabs, one after another, going away from him. Shield (passive): no sound of its own.
+- **Quill.** Q: a glass dart; the split is one crack into two that part left and right. W: a long curve of air that
+  swells as it comes round, and bursts. E: a mortar's thud and scattering dirt. R: a rising charge, then a torn,
+  steady roar for as long as the beam holds. It is noise, never a held note.
+- **Wren.** Q: a snap and a hiss; each bank ticks on stone. W: a coin spun up, a glint when a bolt takes it. E: cloth
+  and a light foot, brighter with each hop. R: a heavier snap, then a clatter that runs from enemy to enemy.
+- **Shade.** Q: a thin whirl, dry enough for four at once. W: to him, a breath; to enemies, nothing, since any sound
+  would tell them which is real. The double bursts as straw and cold air. E: cloth snapping shut. R: a hush, then the
+  four appearing one after another. Passive: a cold, close bite.
+- **Rook.** Q: three blows on a muffled bell, each lower in weight and higher in pitch; on the beat the bell is
+  unmuffled and rings true, so the ear learns the rhythm. W: the bell held and humming, then the biggest single stroke
+  in the game when it answers. E: chain and air, a landing. R: the hum of a tower under everything; Knell is one low
+  toll rolling away. Passive: the rings let go as one short chord.
+- **Marrow.** Q: spikes cracking upward through gravel, then rattles gathering into something that stands. W: sinew
+  drawn tight and let go, many small landings. E: a gasp pulled backwards, tearing. R: a circle of bones chattering,
+  a low breath under it; a champion rising is the same rattle, larger.
+- **Lumen.** Q: a slow wave, in and out. W: water closing overhead, and opening again. E: a drop, half a second of
+  drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking.
+- **Ember.** Cold casts are short and dry: a spurt, a puff, a gust. White-hot ones have the draught first and a body
+  under them: Q a roaring lance, W ground that crackles for its 4 s, E the blast left behind. The third stoke is a
+  soft ignition only he hears close. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
+
+**Tones are rationed.** Rook's bell and Lumen's glass rim may hold a pitch, and say so with `sings`. The others get
+theirs from noise and struck things. Rook's stays short of a second and a half except in his ultimate.
 
 ## 6. Events
 
