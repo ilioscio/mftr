@@ -759,7 +759,10 @@ impl MftrAnimator {
         }
         let last = &mut self.written.1;
         let all = last.is_empty();
-        for (i, p) in pose.iter().enumerate() {
+        // Out of the camera's view (`unseen`): time goes on and its events play, but nobody
+        // sees the pose, and leaving the skeleton alone spares the engine posing and skinning it.
+        let unseen = flag("unseen") && !all;
+        for (i, p) in pose.iter().enumerate().filter(|_| !unseen) {
             let b = i as i32;
             skeleton.set_bone_pose_rotation(b, Quaternion::new(p.r[0], p.r[1], p.r[2], p.r[3]));
             if all || last[i].0 != p.t {
@@ -769,8 +772,10 @@ impl MftrAnimator {
                 skeleton.set_bone_pose_scale(b, Vector3::new(p.s[0], p.s[1], p.s[2]));
             }
         }
-        last.clear();
-        last.extend(pose.iter().map(|p| (p.t, p.s)));
+        if !unseen {
+            last.clear();
+            last.extend(pose.iter().map(|p| (p.t, p.s)));
+        }
         let action = |k: &ActionKind| match k {
             ActionKind::Attack { .. } => Some("attack"),
             ActionKind::Cast { slot, variant } => Some(variant::action(*slot, *variant)).filter(|a| !a.is_empty()),

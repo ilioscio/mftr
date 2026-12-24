@@ -116,6 +116,7 @@ const MapView := preload("res://scripts/map_view.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 var use_models := true
 var hovered_body: Node3D = null
+const FACES_M := 12.0                    # nearer than this, eyes move and blink
 const TURN_RATE := deg_to_rad(4500.0)    # 10 §3: a 180° turn in ~40 ms
 const FLASH_TIME := 0.05                 # 10 §4.4: 2-3 frames of white on the target
 const OUTLINE_WIDTH := 0.025
@@ -1067,11 +1068,11 @@ func _update_shot(delta: float) -> void:
 		_shot_season = ""
 	if _shot_ping and _shot_timer > _shot_at - 2.0 and _shot_timer - delta <= _shot_at - 2.0:
 		var c := client.own_position()
-		client.ping("group", c + (client.map_geometry().size / 2.0 - c).normalized() * 600.0, -1)
+		client.ping("group", c + (_map_geo.size / 2.0 - c).normalized() * 600.0, -1)
 		_ping_gesture = {"start": overlay.size / 2.0 + Vector2(220, -60), "at": c}
 	# Everything aims toward the arena's center, whichever side we spawned on.
 	var own := client.own_position()
-	var size: Vector2 = client.map_geometry().size
+	var size: Vector2 = _map_geo.size
 	var inward := (size / 2.0 - own).normalized()
 	var side := Vector2(-inward.y, inward.x)
 	if not _shot_moved and _shot_timer > 1.0:
@@ -1510,7 +1511,7 @@ func _process_demo(delta: float) -> void:
 		_build_map()
 	if not _map_built:
 		return
-	_place_camera(_to_world(_shot_look if _shot_look != null else client.map_geometry().size / 2.0))
+	_place_camera(_to_world(_shot_look if _shot_look != null else _map_geo.size / 2.0))
 	_process_world(delta)
 	sounds.frame(delta, client.phase(), {}, null, remote_info, false)
 	_update_fx(delta)
@@ -1965,6 +1966,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var carried: bool = dashing and int(info.dash_slot) < 0
 	if carried:
 		info["dashing"] = false
+	info["unseen"] = not _in_view(p)
 	for e in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var champ: String = info.get("champion", "")
 		if e == "foot":
@@ -1977,8 +1979,16 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 			body.set_meta("wound_" + e, Time.get_ticks_msec())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	info["dashing"] = dashing
-	if rig.get("life") != null and not info.get("dead", false):
+	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
+	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
 		rig.life.tick(rig.skeleton, delta)
+
+
+## Whether any of a body standing at `p` can be on screen, its shadow and what it swings included.
+func _in_view(p: Vector3) -> bool:
+	if camera.is_position_in_frustum(p) or camera.global_position.distance_to(p) < FACES_M:
+		return true
+	return camera.is_position_in_frustum(p + (_look_point - p).limit_length(5.0))
 
 
 func _flash(id: int) -> void:
@@ -2616,7 +2626,7 @@ func _update_camera(delta: float, dead: bool) -> void:
 		# Scripted captures follow the champion, or look where `--look` says.
 		cam.center(client.own_position() if _shot_look == null else _shot_look)
 	var units_per_px := CAMERA_DISTANCE_U / camera_zoom * 2.0 * tan(deg_to_rad(CAMERA_VFOV_DEG) / 2.0) / maxf(1.0, get_viewport().get_visible_rect().size.y)
-	cam.update(delta, settings, client.own_position(), client.map_geometry().size, get_viewport(), units_per_px, free)
+	cam.update(delta, settings, client.own_position(), _map_geo.size, get_viewport(), units_per_px, free)
 	_place_camera(_to_world(cam.focus))
 	var confine: bool = settings.confine_cursor and free and _shot_path == ""
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if confine else Input.MOUSE_MODE_VISIBLE
@@ -2746,12 +2756,12 @@ func _update_remotes(delta: float) -> void:
 				if _road_segments.size() > 1:
 					# Several lanes: along the nearest road, away from its own fountain.
 					dir = _road_direction(u.pos)
-					for f in client.map_geometry().fountains:
+					for f in _map_geo.fountains:
 						if f.ally == u.ally and dir.dot(u.pos - f.center) < 0.0:
 							dir = -dir
 				elif _lane_axis.size() == 2:
 					dir = _lane_axis[1]
-					var half: float = (client.map_geometry().size / 2.0 - _lane_axis[0]).dot(dir)
+					var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
 					if (u.pos - _lane_axis[0]).dot(dir) > half:
 						dir = -dir
 				body.rotation.y = atan2(dir.x, dir.y)
@@ -6926,7 +6936,7 @@ func _update_spectator_camera() -> void:
 	if not remote_info.has(spectate_target):
 		spectate_target = -1
 		_spectate_next()
-	var target: Vector2 = client.map_geometry().size / 2.0
+	var target: Vector2 = _map_geo.size / 2.0
 	if remote_info.has(spectate_target):
 		target = remote_info[spectate_target].pos
 	if _shot_look != null:

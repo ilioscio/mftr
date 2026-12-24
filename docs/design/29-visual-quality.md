@@ -195,9 +195,11 @@ Whoever Lumen throws is light all through, with a halo and such a trail; so is t
 
 ### 4.11 Rook's rings, spent
 
-The blow that spends his rings strikes a bell (`bell_toll.gd`): bronze light around the one who was hit,
-swinging from the blow, that holds for half a second and fades over 0.4 s. Each ring that was spent
-rolls out as a wave, so three rings are three waves. The waves show no area: only the one inside is hurt.
+The blow that spends his rings rings a small bronze bell over the victim's head (`bell_toll.gd`): solid
+metal with a dark lip and a clapper, clear of the health bar, its mouth tipped to the camera so its outline
+reads. It swings from the blow for 0.6 s and throws off one wave for each ring spent, so three rings are
+three waves. Nothing is drawn on the ground, since a shape there would say an area: the first version, a
+see-through bell round the victim, was taken for one and hid both fighters.
 
 ## 5. Cost
 

@@ -158,7 +158,7 @@ func hit(c: Dictionary) -> void:
 		var from = main._unit_world_pos(int(c.source))
 		var toll := BellToll.new()
 		add_child(toll)
-		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, _bell(), main.vfx.snowy)
+		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, main.vfx)
 		body.remove_meta("rung")
 	if champ != "" and p != null:
 		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])

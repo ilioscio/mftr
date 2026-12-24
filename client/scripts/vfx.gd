@@ -182,6 +182,11 @@ func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorAr
 		o.get("stretch", d.stretch)]))
 
 
+## A flat ring in the air opening from `r0` to `r1` m across the middle in `life` s: a sound's wave.
+func ripple(at: Vector3, r0: float, r1: float, life: float, ramp: Array) -> void:
+	_emit(at, Vector3.ZERO, life, r0 * 2.0, PackedColorArray(ramp), RING, {"grow": r1 / r0 - 1.0, "rot": 0.0})
+
+
 func _rand_dir(up_bias := 0.0) -> Vector3:
 	var d := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1) + up_bias, _rng.randf_range(-1, 1))
 	return d.normalized() if d.length() > 0.01 else Vector3.UP
