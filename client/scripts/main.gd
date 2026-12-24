@@ -4997,7 +4997,7 @@ func _tab_label(text: String, size: int, color: Color) -> Label:
 ## On the result page (`most`: the match's highest damage), with the champion's name and the damage
 ## it dealt to champions, and without its spells.
 func _score_row(r: Dictionary, mirrored: bool, most := 0) -> Control:
-	var dead: bool = r.respawn > 0.0
+	var dead: bool = r.respawn > 0.0 and most == 0
 	var row := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.32, 0.06, 0.06, 0.85) if dead else (Color(0.13, 0.11, 0.06, 0.9) if r.you else Color(0.05, 0.065, 0.085, 0.85))

@@ -39,7 +39,7 @@ The page watches as a spectator through a second instance of the main scene in a
 match, on a summer's day whatever the season and weather, and without the menus, the HUD, the settings
 or the window. It shares the champions' models, the portraits and the sound banks with the game. The
 camera holds everyone in the scene and follows whoever is carried out of it. The server and the
-second instance start with the page, on two of this computer's ports for nobody else (127.0.0.1), and
+second instance start with the page, reachable from this computer only (127.0.0.1), and
 end with it. While a demonstration is on, the stage behind it isn't drawn.
 
 ### Scripts
@@ -72,7 +72,19 @@ ability must be cast, and every ability that deals damage by its own shape must 
 
 ## 4. Cost
 
-EDIT_COST
+Measured at 1920×1080 with uncapped frames in a debug build, one run each, the average of 4 s on
+Bastion's page, then on his Q:
+
+| | The champion | A demonstration |
+|---|---|---|
+| RTX 5070, High | 666 fps | 590 fps |
+| AMD integrated graphics, High | 176 fps | 38 fps |
+| AMD integrated graphics, Medium | 267 fps | 75 fps |
+| AMD integrated graphics, Low | 250 fps | 137 fps |
+
+A demonstration draws what a match draws, on about half of the window, with the Graphics settings. The page
+first draws without it and sets its stage 0.8 s later. That, and each champion's first
+appearance in a scene, costs one or a few frames of 60 to 350 ms in a debug build.
 
 ## 5. Open
 

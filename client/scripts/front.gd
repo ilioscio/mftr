@@ -823,7 +823,11 @@ func _page_result() -> void:
 		for x in rows:
 			side.add_child(host._score_row(x, not ally, most))
 		board.add_child(side)
-	_gap(v, 10)
+	var key := _label("Gold: minions killed   ·   Orange: damage dealt to champions", "HintLabel")
+	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline(key)
+	v.add_child(key)
+	_gap(v, 6)
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 14)
