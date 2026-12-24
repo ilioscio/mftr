@@ -183,7 +183,8 @@ The client plays them with their effects through `_vfx_play`. Everything else is
   `hit.cloth plate stone wood bone`. A critical strike adds `hit.crit`, and being hit adds `hit.own`. So
   weapons and materials combine without a file for each pair. Ticks of damage under about 1% don't knock.
 - **Turrets** warn once (`turret.warn`) when their first shot is aimed at you, before it arrives.
-- **Checked** by `client/tests/sounds_test.gd`: gold, levels, kills, deaths, trades and a turret's warning.
+- **Checked** by `client/tests/sounds_test.gd` (gold, levels, kills, deaths, trades, a turret's warning, what is
+  aimed at us) and `client/tests/ambience_test.gd`.
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
 - **Held sounds** of things that can end early (Cairn's boulder rolls up to 2 s) are broken off by the event that
@@ -199,12 +200,15 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structures   ducks under Abilities
                   │           ├─ Attacks     others' attacks and hits     ducks under Abilities
                   │           ├─ Abilities   others' abilities            ducks under Own
-                  │           └─ Own         ours, hard crowd control, kills
+                  │           └─ Own         ours, what's aimed at us, hard crowd control, kills
                   ├─ Interface
                   └─ Ambience                                             ducks under Own
 ```
 
 - **Ducking** is a sidechained compressor on each bus: 4 to 6 dB, back in a quarter of a second.
+- **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
+  what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
+  lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.
 - **Distance** is measured from what the camera looks at. Full loudness within 9 m, 4 dB down at the edge
   of the screen (15 m), then falling fast and losing its highs until it's gone at 34 m. Ultimates carry
   a third farther, and a falling structure is heard everywhere.
@@ -212,11 +216,35 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
   ultimate, vital; one more if it's yours). When voices run out, the least of rank, loudness and time left
   gives way, or the newcomer isn't started. One event holds at most four voices.
 
+### Ambience
+
+`client/scripts/ambience.gd` mixes beds by where the camera looks, and `sfx.gd bed` fades them.
+
+| Bed | Where and when |
+|---|---|
+| `air.day`, `air.winter`, `air.night` | Everywhere: one of the three, by season and weather |
+| `place.river` | Within 20 m of the river's bank; a third as strong in winter, half under ice |
+| `place.forest` | Within 16 m of a wall, where the trees stand; silent in winter |
+| `place.fountain` | Within 20 m of a fountain |
+| `place.gorge` | The Bridge |
+| `weather.rain` | Rain and storms, with thunder |
+
+Each bed swells and sinks on two slow waves of its own, and no two loops are equally long, so the whole doesn't come
+round again. Every 7 to 19 seconds a small sound plays near the camera: leaves (dry in autumn), a bough, pebbles, water,
+snow sliding off a branch. None of them sounds like a person (no steps, no twigs snapping), because in this game a
+rustle would read as an enemy. The beds are encoded at a lower quality than the rest (`LOOP_QUALITY`): they're long
+and play at -36 LUFS or below.
+
+### Checking the mix in a match
+
+`--sound-record FILE.wav` saves the mix and each bus by itself (`FILE.own.wav`…), and `--sound-log` prints every sound
+in the recording's own time. So each sound can be compared with everything else at the moment it starts.
+
 ## 8. Not done yet
 
 - Five champions (Quill, Wren, Marrow, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
-- Ambience by map and season, a 5v5's mix tuned as a whole, music.
+- Music.
 
 ## 9. Working on sounds
 
