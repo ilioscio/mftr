@@ -329,7 +329,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         let rank = kit::rank(me, slot, true);
         // A form's bank goes out for a kill or at its end; until then it goes on ringing.
         let bank = crate::hooks::bank(c, slot);
-        let ult = slot == 3 && bank.is_none();
+        let ult = slot == 3 && bank.is_none() && !crate::hooks::burning_out(c);
         if let Some(from) = crate::hooks::beat_wait(a, c, slot, target) {
             a.wake_at(from);
             continue;

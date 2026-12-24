@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn more_power_costs_more_and_auto_fit_brings_it_back() {
-        let mut d = *ChampionId::Ember.def();
+        let mut d = *crate::classic::ember().def();
         let base = price(&d).total();
         if let Effect::Line(s) = &mut d.abilities[0].effect {
             s.damage.base *= 3.0;
@@ -645,11 +645,11 @@ mod tests {
         let fitted = auto_fit(&d);
         assert!(over(&fitted).is_none());
         // A wider, slower skillshot lands more often.
-        let mut wide = *ChampionId::Ember.def();
+        let mut wide = *crate::classic::ember().def();
         if let Effect::Line(s) = &mut wide.abilities[0].effect {
             s.radius = 100.0;
         }
-        assert!(hit_chance(&wide.abilities[0]) > hit_chance(&ChampionId::Ember.def().abilities[0]));
+        assert!(hit_chance(&wide.abilities[0]) > hit_chance(&crate::classic::ember().def().abilities[0]));
     }
 
     #[test]

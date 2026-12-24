@@ -1418,7 +1418,7 @@ impl ServerCore {
                 let st = &u.state;
                 let hp = |v: f32| v.round().clamp(0.0, u16::MAX as f32) as u16;
                 let remote = RemoteUnit {
-                    kit: mftr_net::msg::KitView::of(u, s1),
+                    kit: mftr_net::msg::KitView::seen(u, self.game.world.units(), s1),
                     summon: u.summon.map(|s| (s.kind, s.owner)),
                     id: u.id,
                     kind: u.kind,

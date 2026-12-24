@@ -629,6 +629,8 @@ fn a_ride_ends_by_itself_or_when_its_host_falls() {
     assert!(a.w.unit(me).unwrap().state.kit.riding(a.now()));
     a.wait(0.4);
     assert!(a.w.unit(me).unwrap().targetable(), "four seconds and no more");
+    let apart = a.pos(me).distance(a.pos(pal));
+    assert!((90.0..160.0).contains(&apart), "beside her friend, not on top: {apart}");
 
     let (mut a, me, pal, _) = lumen(Vec2::new(300.0, 0.0), Vec2::new(5000.0, 0.0));
     a.cast(1, a.pos(pal));
@@ -710,4 +712,229 @@ fn motes_heal_a_friend_and_make_her_stronger() {
     assert!(a.summons(SummonKind::Mote).is_empty(), "taken");
     assert!(a.w.unit(pal).unwrap().state.health >= 219.0);
     assert_eq!(a.w.unit(me).unwrap().stats.ability_power, before + 1.0);
+}
+
+/// Ember, a friend (a Rook, 300 u behind him) and `foe`, `gap` ahead of him.
+fn ember(foe: ChampionId, gap: f32) -> (Arena, UnitId, UnitId, UnitId) {
+    let (mut a, me, them) = Arena::new(ChampionId::Ember, foe, gap);
+    let pal = a.w.spawn_champion(PlayerId(3), Team::Blue, ChampionId::Rook, Vec2::new(1700.0, 2000.0));
+    a.wait(0.1);
+    (a, me, them, pal)
+}
+
+/// Three spells that go nowhere near anybody.
+fn stoke(a: &mut Arena, me: UnitId) {
+    for slot in [0, 1, 2] {
+        a.cast(slot, a.pos(me) - Vec2::new(0.0, 300.0));
+        a.wait(0.8);
+    }
+    let u = a.w.unit(me).unwrap();
+    assert_eq!(u.state.kit.heat, 3);
+    assert!(u.state.kit.white_hot(ChampionId::Ember.def().passive, a.now()), "three stokes");
+}
+
+#[test]
+fn every_fourth_spell_is_white_hot() {
+    let (mut a, me, foe, _) = ember(ChampionId::Quill, 900.0);
+    let behind = a.w.spawn_champion(PlayerId(4), Team::Red, ChampionId::Wren, Vec2::new(2950.0, 2000.0));
+    // Cold, the jab doesn't reach.
+    a.cast(0, a.pos(foe));
+    a.wait(4.0);
+    assert!(a.damage_to(foe).is_empty());
+    stoke(&mut a, me);
+    a.wait(4.0);
+    a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(Vec2::new(2000.0, 2000.0))))]);
+    a.wait(1.2);
+    assert_eq!(casts(&a).last(), Some(&(2, 0)));
+    a.cast(0, a.pos(foe));
+    assert_eq!(casts(&a).last(), Some(&(0, 3)), "the empowered one");
+    a.wait(0.9);
+    for id in [foe, behind] {
+        assert_eq!(a.damage_to(id).len(), 1, "through the whole line");
+        assert!(a.w.unit(id).unwrap().state.stunned_until > a.now());
+    }
+    assert_eq!(a.w.unit(me).unwrap().state.kit.heat, 0, "and he's cold");
+}
+
+#[test]
+fn the_furnace_cools() {
+    let (mut a, me, ..) = ember(ChampionId::Quill, 1500.0);
+    stoke(&mut a, me);
+    a.wait(10.5);
+    assert_eq!(a.w.unit(me).unwrap().state.kit.heat, 0);
+    a.cast(1, a.pos(me));
+    assert_eq!(casts(&a).last(), Some(&(1, 0)));
+}
+
+#[test]
+fn white_hot_ground_burns_on_and_a_white_hot_blink_explodes() {
+    let (mut a, me, foe, _) = ember(ChampionId::Quill, 500.0);
+    stoke(&mut a, me);
+    a.wait(9.0 - 0.8);
+    a.cast(1, a.pos(foe));
+    a.wait(6.0);
+    let burns = a.damage_to(foe);
+    assert_eq!(burns.len(), 9, "the burst and eight burns: {burns:?}");
+    assert!(burns[1] < burns[0] * 0.25);
+
+    let (mut a, me, foe, _) = ember(ChampionId::Quill, 500.0);
+    for slot in [0, 1] {
+        a.cast(slot, a.pos(me) + Vec2::new(0.0, 300.0));
+        a.wait(1.0);
+    }
+    a.wait(4.0);
+    a.cast(0, a.pos(me) + Vec2::new(0.0, 300.0));
+    a.wait(1.0);
+    a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(a.pos(foe) - Vec2::new(140.0, 0.0))))]);
+    a.wait(1.5);
+    let from = a.pos(me);
+    a.cast(2, from - Vec2::new(350.0, 0.0));
+    assert!(a.pos(me).x < from.x - 300.0);
+    a.wait(1.0);
+    assert_eq!(a.damage_to(foe).len(), 1, "what he left explodes");
+}
+
+/// He takes a copy, casts it once, and it's gone; the same champion can't be robbed again soon.
+#[test]
+fn a_stolen_ultimate_is_cast_once() {
+    let (mut a, me, foe, _) = ember(ChampionId::Quill, 600.0);
+    a.cast(3, a.pos(foe));
+    let k = a.w.unit(me).unwrap().state.kit;
+    assert_eq!((k.stolen, k.loaded(a.now())), (Some(ChampionId::Quill), true));
+    assert_eq!(a.w.unit(me).unwrap().ability(3).unwrap().name, "Starfall Lance");
+    assert_eq!(a.w.unit(foe).unwrap().ability(3).unwrap().name, "Starfall Lance", "a copy: she keeps hers");
+    a.cast(3, a.pos(foe));
+    a.wait(3.0);
+    let n = a.damage_to(foe).len();
+    assert!(n > 0);
+    // Not a second time, and nothing to steal until it's forgotten.
+    a.cast(3, a.pos(foe));
+    a.wait(3.0);
+    assert_eq!(a.damage_to(foe).len(), n);
+    a.wait(10.0);
+    assert_eq!(a.w.unit(me).unwrap().ability(3).unwrap().name, "Stolen Fire");
+    a.w.unit_mut(me).unwrap().state.cooldowns[3] = SimTime(0);
+    a.cast(3, a.pos(foe));
+    assert_eq!(a.w.unit(me).unwrap().state.kit.stolen, None, "she was robbed less than a minute ago");
+    a.wait(45.0);
+    a.w.unit_mut(me).unwrap().state.pos = Vec2::new(2000.0, 2000.0); // (the recoil)
+    a.cast(3, a.pos(foe));
+    assert_eq!(a.w.unit(me).unwrap().state.kit.stolen, Some(ChampionId::Quill));
+    // Unused, it burns out.
+    a.wait(25.5);
+    assert_eq!(a.w.unit(me).unwrap().state.kit.stolen, None);
+}
+
+#[test]
+fn an_ember_steals_nothing_from_an_ember() {
+    let (mut a, me, foe, _) = ember(ChampionId::Ember, 500.0);
+    a.cast(3, a.pos(foe));
+    let st = &a.w.unit(me).unwrap().state;
+    assert_eq!(st.kit.stolen, None);
+    assert!(st.can_cast(a.now(), 3), "and it costs nothing");
+}
+
+/// Every other champion's ultimate, in his hands, does what it does in theirs.
+#[test]
+fn he_can_use_all_nine() {
+    use ChampionId as C;
+    for c in ChampionId::ALL.into_iter().filter(|c| *c != C::Ember) {
+        let name = c.def().name;
+        let (mut a, me, foe, pal) = ember(c, 300.0);
+        a.cast(3, a.pos(foe));
+        a.wait(0.2);
+        assert!(a.w.unit(me).unwrap().state.kit.loaded(a.now()), "{name}");
+        // Whatever it does with attack damage, it does with his ability power.
+        let mine = a.w.unit(me).unwrap().ability(3).unwrap();
+        for (_, mut e) in mine.effects() {
+            assert!(e.damage_mut().is_none_or(|d| d.ad_ratio == 0.0), "{name}");
+        }
+        if c == C::Wren {
+            a.w.spawn_champion(PlayerId(4), Team::Red, C::Quill, Vec2::new(2500.0, 2200.0));
+        }
+        let (from, them) = (a.pos(me), a.pos(foe));
+        a.cast(3, if c == C::Lumen { a.pos(pal) } else { them });
+        assert!(a.w.unit(me).unwrap().state.kit.spent, "{name}: it was cast");
+        let kit = |a: &Arena| a.w.unit(me).unwrap().state.kit;
+        match c {
+            C::Bastion => {
+                a.wait(1.0);
+                assert!(!a.damage_to(foe).is_empty(), "{name}: the punch lands");
+                assert!(a.pos(foe).x > them.x + 200.0, "{name}: and drives them back");
+                assert!(a.pos(me).x > from.x + 100.0, "{name}: he follows");
+                assert!(kit(&a).formed(a.now()), "{name}: Unbound");
+            }
+            C::Cairn => {
+                a.wait(2.2);
+                assert!(!a.damage_to(foe).is_empty(), "{name}: the wall throws them up");
+                assert!(a.pos(me).x > from.x + 300.0, "{name}: he rides its crest: {:?}", a.pos(me));
+            }
+            C::Quill => {
+                a.wait(3.0);
+                assert!(a.damage_to(foe).len() >= 5, "{name}: {:?}", a.damage_to(foe));
+                assert!(a.pos(me).x < from.x - 200.0, "{name}: the recoil");
+            }
+            C::Vesper => {
+                assert!(kit(&a).flying(a.now()));
+                a.wait(6.5);
+                assert!(!kit(&a).flying(a.now()));
+            }
+            C::Wren => {
+                a.wait(3.0);
+                assert!(a.damage_to(foe).len() >= 2, "{name}: it comes back for more");
+            }
+            C::Rook => {
+                assert!(kit(&a).formed(a.now()));
+                a.wait(1.6);
+                assert_eq!(kit(&a).stage_at(3, a.now()), 1, "{name}: the wave waits");
+                a.step(&[(ME, CommandKind::Attack(foe))]);
+                a.wait(3.0);
+                let hits = a.damage_to(foe).len();
+                assert!(hits > 0 && kit(&a).bank > 0.0, "{name}: it banks what he deals");
+                a.cast(3, a.pos(foe));
+                a.wait(1.2);
+                let wave = a.damage_to(foe)[hits..].iter().copied().fold(0.0, f32::max);
+                assert!(wave > 50.0, "{name}: and lets it out: {wave}");
+                assert_eq!(kit(&a).bank, 0.0);
+            }
+            C::Shade => {
+                a.wait(0.6);
+                let doubles = a.summons(SummonKind::Effigy);
+                assert_eq!(doubles.len(), 3, "{name}: four Embers in the field");
+                let to = a.pos(doubles[0]);
+                let d = a.w.unit(doubles[0]).unwrap();
+                assert_eq!(seems(d, Some(Team::Red)).0, UnitKind::Champion);
+                assert_eq!(d.champion, Some(C::Ember));
+                a.cast(3, to);
+                a.wait(0.1);
+                assert!(a.pos(me).distance(to) < 60.0, "{name}: he trades places");
+            }
+            C::Marrow => {
+                a.wait(1.8);
+                assert!(!a.damage_to(foe).is_empty(), "{name}");
+                assert_eq!(a.w.unit(foe).unwrap().state.kit.doom_by, me, "{name}: marked for him");
+                a.w.unit_mut(foe).unwrap().state.health = 1.0;
+                a.step(&[(ME, CommandKind::Attack(foe))]);
+                a.wait(2.0);
+                let [up] = a.summons(SummonKind::Risen)[..] else { panic!("{name}: they get up for him") };
+                assert_eq!(a.w.unit(up).unwrap().team, Team::Blue);
+            }
+            C::Lumen => {
+                a.wait(0.8);
+                assert_eq!(a.w.unit(pal).unwrap().state.kit.ride, me, "{name}: the friend comes");
+                a.cast(3, a.pos(foe));
+                a.wait(1.2);
+                assert!(!a.damage_to(foe).is_empty(), "{name}: and lands on them");
+            }
+            C::Ember => unreachable!(),
+            _ => panic!("{name}'s ultimate hasn't been tried in Ember's hands"),
+        }
+        // Once: whatever it left open closes in the end, and his own is back.
+        a.wait(15.0);
+        let u = a.w.unit(me).unwrap();
+        if u.state.alive() {
+            assert_eq!((u.state.kit.stolen, u.state.kit.stage_at(3, a.now())), (None, 0), "{name}");
+            assert_eq!(u.ability(3).unwrap().name, "Stolen Fire", "{name}");
+        }
+    }
 }

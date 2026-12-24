@@ -110,6 +110,17 @@ impl MatchClient {
         }
     }
 
+    /// The name of the champion whose ability `unit` casts from `slot`: its own, or whoever it
+    /// stole the ultimate from (25). Effects, sounds and marks are made by that name.
+    fn whose(
+        &self,
+        champions: &std::collections::BTreeMap<UnitId, ChampionId>,
+        unit: UnitId,
+        slot: u8,
+    ) -> &'static str {
+        self.session.lender(unit, slot).or_else(|| champions.get(&unit).copied()).map_or("", |c| c.def().name)
+    }
+
     /// Every champion this client knows about, by unit: its own and the remote ones.
     fn champions_by_unit(&self) -> std::collections::BTreeMap<UnitId, ChampionId> {
         let mut out: std::collections::BTreeMap<UnitId, ChampionId> = self
@@ -1062,9 +1073,8 @@ impl MatchClient {
         let champions = self.champions_by_unit();
         for a in self.session.areas_render(self.now()) {
             let mut d = VarDictionary::new();
-            let champion = champions.get(&a.owner).copied();
             d.set("owner", a.owner.0 as i64);
-            d.set("champion", champion.map_or("", |c| c.def().name));
+            d.set("champion", self.whose(&champions, a.owner, a.slot));
             d.set("action", variant::action(a.slot, a.variant));
             d.set("key", a.key as i64);
             d.set("center", Vector2::new(a.center.x, a.center.y));
@@ -1089,7 +1099,7 @@ impl MatchClient {
         for s in self.session.strikes_render(self.now()) {
             let mut d = VarDictionary::new();
             d.set("unit", s.unit.0 as i64);
-            d.set("champion", champions.get(&s.unit).map_or("", |c| c.def().name));
+            d.set("champion", self.whose(&champions, s.unit, s.slot));
             d.set("action", variant::action(s.slot, s.variant));
             d.set("side", side_name(s.side));
             d.set("at", Vector2::new(s.at.x, s.at.y));
@@ -1120,7 +1130,7 @@ impl MatchClient {
             let mut d = VarDictionary::new();
             d.set("key", r.key as i64);
             d.set("owner", f.owner.0 as i64);
-            d.set("champion", champions.get(&f.owner).map_or("", |c| c.def().name));
+            d.set("champion", self.whose(&champions, f.owner, f.slot));
             d.set("action", variant::action(f.slot, 0));
             d.set("ours", r.ours);
             d.set("own", r.own);
@@ -1154,7 +1164,7 @@ impl MatchClient {
         for b in self.session.beams_render(self.now()) {
             let mut d = VarDictionary::new();
             d.set("owner", b.owner.0 as i64);
-            d.set("champion", champions.get(&b.owner).map_or("", |c| c.def().name));
+            d.set("champion", self.whose(&champions, b.owner, b.slot));
             d.set("action", variant::action(b.slot, b.variant));
             d.set("key", b.key as i64);
             d.set("origin", Vector2::new(b.origin.x, b.origin.y));
@@ -1298,8 +1308,7 @@ impl MatchClient {
         let champions = self.champions_by_unit();
         for m in self.session.missiles_render(self.now()) {
             let mut d = VarDictionary::new();
-            let champion = champions.get(&m.owner).copied();
-            d.set("champion", champion.map_or("", |c| c.def().name));
+            d.set("champion", self.whose(&champions, m.owner, m.slot));
             d.set("action", if m.item == 0 { variant::action(m.slot, m.variant) } else { "" });
             d.set("key", m.key as i64);
             d.set("pos", Vector2::new(m.pos.x, m.pos.y));
@@ -1428,7 +1437,7 @@ impl MatchClient {
         let champ = self.session.champion();
         let slot = slot.clamp(0, 5) as u8;
         let spell = if slot == 5 { st.progress.f_spell() } else { None };
-        let Some(a) = spell.or_else(|| champ.ability(slot)) else { return d };
+        let Some(a) = spell.or_else(|| own_ability(&st, champ, slot)) else { return d };
         let (stats, _) = items::champion_stats(champ.def(), &st.progress.stats_key());
         let ranked = slot < 4 && self.session.rules().ranked;
         let max_rank: u8 = if !ranked {
@@ -1625,12 +1634,14 @@ impl MatchClient {
         d
     }
 
-    /// Casts with no windup since the last call (A6): `[{ unit, slot, variant, action }]`, own included.
+    /// Casts with no windup since the last call (A6): `[{ unit, slot, variant, action, lender }]`,
+    /// own included; `lender`: whose ultimate it is, if stolen.
     #[func]
     fn take_instant_casts(&mut self) -> VarArray {
         let mut out = VarArray::new();
         for (unit, slot, v) in self.session.take_instant_casts() {
             let mut d = VarDictionary::new();
+            d.set("lender", self.session.lender(unit, slot).map_or("", |c| c.def().name));
             d.set("unit", unit.0 as i64);
             d.set("slot", slot as i64);
             d.set("variant", v as i64);
@@ -1698,7 +1709,8 @@ impl MatchClient {
         // F may be an augment's spell in its place.
         let spell = self.session.own_state_now().and_then(|s| s.progress.f_spell());
         for slot in 0..SLOTS as u8 {
-            let a = if slot == 5 { spell.or_else(|| champ.ability(slot)) } else { champ.ability(slot) };
+            let own = self.session.own_state_now().map_or(champ.ability(slot), |s| own_ability(&s, champ, slot));
+            let a = if slot == 5 { spell.or(own) } else { own };
             names.push(&a.map_or("", |a| a.name).to_variant());
         }
         d.set("abilities", &names);
@@ -1874,7 +1886,7 @@ impl MatchClient {
             // A3: what the animator shows, retimed to the predicted sim times (10 §4.3).
             let walking = s.can_move(t) && s.heading().is_some();
             let windup_of = |slot: u8, v: u8| {
-                champ.ability(slot).and_then(|a| a.effect_of(v).windup()).unwrap_or(mftr_sim::SimDuration(0))
+                own_ability(&s, champ, slot).and_then(|a| a.effect_of(v).windup()).unwrap_or(mftr_sim::SimDuration(0))
             };
             let progress = |end: mftr_sim::SimTime, len: mftr_sim::SimDuration| {
                 if len.0 == 0 { 1.0 } else { (1.0 - end.secs_since(t) / (len.0 as f32 / 1920.0)).clamp(0.0, 1.0) }
@@ -1902,8 +1914,10 @@ impl MatchClient {
             d.set("slowed", s.slow > 0 && s.slowed_until > t);
             self.own_kit(&mut d, &s, champ, t);
             let mut cds = VarArray::new();
-            for c in s.cooldowns {
-                cds.push(&c.secs_since(t).to_variant());
+            for (slot, c) in s.cooldowns.iter().enumerate() {
+                // A stolen ultimate is there to cast whatever the theft's own cooldown.
+                let ready = slot == 3 && s.kit.loaded(t);
+                cds.push(&if ready { 0.0 } else { c.secs_since(t) }.to_variant());
             }
             d.set("cooldowns", &cds);
         }
@@ -2043,6 +2057,8 @@ impl MatchClient {
                 d.set(name, on);
             }
             d.set("rings", u.kit.rings as i64);
+            d.set("loot", u.kit.loot.map_or("", |c| c.def().name));
+            d.set("lent", u.kit.spent);
             if let Some((p, dir)) = u.windup {
                 d.set("windup", p);
                 d.set("windup_dir", Vector2::new(dir.x, dir.y));
@@ -2627,6 +2643,14 @@ fn item_lines(it: &items::Item) -> VarArray {
     out
 }
 
+/// The ability in a champion's `slot` as its state has it: R may hold somebody else's (25).
+fn own_ability(s: &mftr_sim::UnitState, champ: ChampionId, slot: u8) -> Option<mftr_sim::ability::Ability> {
+    match s.kit.stolen {
+        Some(from) if slot == 3 => from.ability(3).map(mftr_sim::bonds::stolen),
+        _ => champ.ability(slot),
+    }
+}
+
 /// A monster kind's key for the client ("warden", "hound_alpha", …).
 fn monster_key(m: mftr_sim::jungle::MonsterKind) -> &'static str {
     m.key()
@@ -2637,6 +2661,7 @@ impl MatchClient {
     /// `stage_opens`/`stage_left: [seconds]`, `beats: [{ from, to } seconds from now, or {}]`,
     /// `heat`, `heat_max`, `heat_left`, `hot`, `stealth`, `dark`, `guard`, `form` (seconds left),
     /// `form_len`, `bank`, `stored`, `flying`, `riding` (seconds), `stolen` (the ultimate's name),
+    /// `loot` (its champion), `loaded` (seconds it can still be cast), `lent` (it was cast),
     /// `rings` on us, `doomed` (seconds).
     fn own_kit(&self, d: &mut VarDictionary, s: &mftr_sim::UnitState, champ: ChampionId, t: mftr_sim::SimTime) {
         let k = &s.kit;
@@ -2650,7 +2675,7 @@ impl MatchClient {
             lefts.push(&(if open { left(k.stage_until[i]) } else { 0.0 }).to_variant());
             let mut b = VarDictionary::new();
             if open
-                && let Some(a) = champ.ability(i as u8)
+                && let Some(a) = own_ability(s, champ, i as u8)
                 && a.recast.has_beat()
             {
                 let last = k.stage_from[i].0.saturating_sub(a.recast.gap.0);
@@ -2684,7 +2709,7 @@ impl MatchClient {
         }
         d.set("held", k.held);
         d.set("passive_name", champ.def().about.passive);
-        let form = (0..4).filter_map(|i| champ.ability(i));
+        let form = (0..4).filter_map(|i| own_ability(s, champ, i));
         let form = form
             .filter(|a| {
                 matches!(a.effect, mftr_sim::ability::Effect::Form(_))
@@ -2699,6 +2724,11 @@ impl MatchClient {
         d.set("stored", k.stored);
         let stolen = k.stolen.filter(|_| k.stolen_until > t).and_then(|c| c.ability(3));
         d.set("stolen", stolen.map_or("", |a| a.name));
+        // Whose it is; `lent` once it was cast, and how long it can still be.
+        let lent = k.spent && k.stolen.is_some();
+        d.set("loot", k.stolen.filter(|_| k.stolen_until > t).map_or("", |c| c.def().name));
+        d.set("lent", lent);
+        d.set("loaded", if k.loaded(t) { left(k.stolen_until) } else { 0.0 });
         let strings = (0..4u8)
             .find(|i| champ.ability(*i).is_some_and(|a| matches!(a.effect, mftr_sim::ability::Effect::Strings(_))));
         d.set("needs_puppets", strings.map_or(-1, |i| i as i64));
