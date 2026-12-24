@@ -1268,6 +1268,8 @@ impl MatchClient {
                 Some(Effect::Area(r)) if r.range == 0.0 => ("nova", r.radius, 0.0),
                 Some(Effect::Area(r)) => ("area", r.radius, r.range),
                 Some(Effect::Dash(_) | Effect::Lunge(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::Effigy(e)) => ("effigy", e.radius, e.range),
+                Some(Effect::Guard(g)) => ("nova", g.radius, 0.0),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
@@ -2327,6 +2329,10 @@ impl MatchClient {
         ] {
             d.set(name, left(until));
         }
+        d.set("passive_name", champ.def().about.passive);
+        let form = (0..4).filter_map(|i| champ.ability(i));
+        let form = form.filter(|a| matches!(a.effect, mftr_sim::ability::Effect::Form(_))).map(|a| a.name).next();
+        d.set("form_name", form.unwrap_or("Form"));
         d.set("form_len", k.form.duration.0 as f32 / 1920.0);
         d.set("bank", k.bank);
         d.set("stored", k.stored);
