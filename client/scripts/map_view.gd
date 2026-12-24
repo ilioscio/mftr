@@ -380,7 +380,7 @@ func _process(_delta: float) -> void:
 		var marker = l[0]   # untyped: a fallen structure's lamp may be freed
 		if not is_instance_valid(marker) or not marker.is_visible_in_tree():
 			continue
-		var at := marker.global_position
+		var at: Vector3 = marker.global_position
 		near.append([Vector2(at.x - look.x, at.z - look.z).length_squared(), at, l])
 	near.sort_custom(func(a, b): return a[0] < b[0])
 	nearest_lamps = near.slice(0, 8).map(func(n): return [n[1], n[2][1], n[2][2], n[2][3]])

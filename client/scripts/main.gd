@@ -2904,7 +2904,7 @@ func _update_collapses(delta: float) -> void:
 	const G := 9.8
 	for c in collapses.duplicate():
 		c.t += delta
-		var skel: Skeleton3D = c.skel
+		var skel = c.skel   # untyped: a reset match frees fallen structures
 		if not is_instance_valid(skel):
 			collapses.erase(c)
 			continue
