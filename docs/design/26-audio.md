@@ -170,6 +170,8 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 
 - Eight champions still have their first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
+- Cairn's boulder, when he gets his sounds: `q.detonate` is it bursting (on an enemy or a wall), `q.wall` the
+  extra stone hit on top.
 - Ambience by map and season, a 5v5's mix tuned as a whole, music.
 
 ## 9. Working on sounds
