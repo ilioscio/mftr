@@ -1226,7 +1226,7 @@ func _save() -> void:
 	if file_path == "":
 		var named := name_edit.text.strip_edges()
 		if named == "" or DEFAULT_MAPS.any(func(d): return d[1].to_lower() == named.to_lower()):
-			named = "My %s" % (named if named != "" else "map")
+			named = "My %s" % (named.trim_prefix("The ") if named != "" else "map")
 			spec.name = named
 			name_edit.text = named
 		file_path = _free_path(named)
