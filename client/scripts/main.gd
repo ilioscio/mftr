@@ -1395,14 +1395,7 @@ func _build_backdrop() -> void:
 	stage = Stage.new()
 	backdrop.add_child(stage)
 	stage.setup(_model_for, _model_ready, CHAMPION_COLORS)
-	stage_view = TextureRect.new()
-	stage_view.texture = stage.texture
-	stage_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	stage_view.stretch_mode = TextureRect.STRETCH_SCALE
-	stage_view.set_anchors_preset(Control.PRESET_FULL_RECT)
-	stage_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage_view.modulate.a = 0.0
-	backdrop.add_child(stage_view)
+	backdrop.add_child(stage.view)
 	# Behind the panels of joining and champion select: the picture a little darker.
 	stage_dim = ColorRect.new()
 	stage_dim.color = Color(0.02, 0.026, 0.045)
@@ -1414,7 +1407,6 @@ func _build_backdrop() -> void:
 
 const Stage := preload("res://scripts/stage.gd")
 var stage: Node                          # stage.gd: the living backdrop (null when headless)
-var stage_view: TextureRect
 var stage_dim: ColorRect
 var _stage_loading := false
 var _stage_wait := 0.0
@@ -1431,9 +1423,9 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	if stage == null:
 		return
 	if not backdrop.visible:
+		stage.view.queue_free()
 		stage.queue_free()
 		stage = null
-		stage_view.texture = null
 		return
 	if not _stage_loading:
 		# Not in the menu's first moments, while it slides in, nor when a match is on its way.
@@ -1442,7 +1434,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 			_stage_loading = true
 			_load_stage()
 		return
-	stage.set_quality(settings.world_detail == "low", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
+	stage.set_quality(settings.world_detail == "high", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
 	stage.set_size(Vector2(get_window().size))
 	# An editor over everything, or a match loading: the last picture stays, and costs nothing.
 	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0
@@ -1456,14 +1448,14 @@ func _update_backdrop(phase: String, delta: float) -> void:
 		for slot in _last_lobby.get("slots", []):
 			if slot.you and slot.champion != "":
 				stage.show_champion(slot.champion)
-	stage_view.modulate.a = stage.alpha
+	stage.view.modulate.a = stage.alpha
 	bg.visible = stage.alpha < 1.0
 	var dim := 0.0 if menu_panel != null else (0.72 if loading_panel != null else 0.35)
 	stage_dim.modulate.a = lerpf(stage_dim.modulate.a, dim, minf(1.0, delta * 6.0))
 
 
 func _load_stage() -> void:
-	stage.set_quality(settings.world_detail == "low", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
+	stage.set_quality(settings.world_detail == "high", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
 	stage.set_size(Vector2(get_window().size))
 	var text := ""
 	if solo.map != "":

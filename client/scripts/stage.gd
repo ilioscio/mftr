@@ -4,8 +4,9 @@ extends Node
 ## 2D backdrop; this loads behind them in steps, a frame each, and fades in when it's drawn.
 ##
 ## A world of its own in a SubViewport, so nothing of it reaches the match, drawn no more often
-## than `FPS` and at the Graphics settings' render scale: it must cost integrated graphics less
-## than the match does. On the Low preset it's a still, drawn again only when something changes.
+## than `FPS`. Where drawing the whole map that often is too much (World detail under High, or a
+## graphics chip that's integrated or turns out slow), it comes apart into layers: the map a still, drawn again
+## only when the view changes, and the champion alone living in front of it.
 
 signal shown_champion(champion: String)
 
@@ -19,7 +20,9 @@ const ALLY := Color(0.35, 0.62, 1.0)
 const ENEMY := Color(0.95, 0.32, 0.26)
 const FPS := 30.0
 const GLIDE_S := 0.9                     # the camera's way from one page's view to the next
-const SWAP_S := 0.35                     # a champion's fade out, and the next one's in
+const TOO_SLOW_MS := 9.0                 # a whole picture's GPU time past which it's layered
+const BODY_LAYER := 16                   # the champion's render layer (the map is on 1 and 2)
+const REDRAW := 3                        # frames a still takes to settle (its lamps come a frame late)
 
 ## Where the camera stands for each page, in the champion's own frame: `at` its position (right,
 ## up, ahead of the champion, m), `aim` how high it looks (m), `side` where on the screen the
@@ -33,10 +36,10 @@ const VIEWS := {
 	"lobby": {"at": Vector3(1.8, 1.15, 5.3), "aim": 0.78, "side": 0.0, "fov": 34.0},
 }
 
-var texture: ViewportTexture
+var view: Control                        # what to put on screen
 var alpha := 0.0                         # how far it has faded in
 var champion := ""                       # who stands there, or is on the way
-var still := false                       # a still, not a moving picture (Low)
+var layered := false                     # the map a still, the champion live over it
 var load_ms := []                        # what each step of loading took (measurements)
 
 var _model_for: Callable                 # champion -> MftrModel
@@ -44,6 +47,12 @@ var _model_ready: Callable               # champion -> bool, without waiting for
 var _colors := {}
 var _port: SubViewport
 var _camera: Camera3D
+var _near: SubViewport                   # the champion alone, when layered
+var _near_camera: Camera3D
+var _near_view: TextureRect
+var _cost := 0.0                         # the least GPU ms of the last whole pictures
+var _counted := 0
+var _slow := false                       # …and that was too much here
 var _env: Environment
 var _sun: DirectionalLight3D
 var _air: Node3D
@@ -51,8 +60,6 @@ var _spot := Transform3D()               # where the champion stands, its front 
 var _body: Node3D
 var _rig := {}
 var _wanted := ""
-var _swap := 0.0                         # -1..0 fading the old one out, 0..1 the new one in
-var _fade_mat: Array = []
 var _view := {}                          # the camera now
 var _from := {}
 var _to := {}
@@ -61,9 +68,10 @@ var _name := "home"                      # the view we're at
 var _fits := {}                          # view -> [top, bottom, the view made to fit]
 var _t := 0.0
 var _due := 0.0
-var _dirty := 6                          # frames a still has to be drawn again
+var _dirty := REDRAW                     # frames a still has to be drawn again
 var _loaded := false
 var _quality := ""
+var _rich := true
 var _scale := 1.0
 var _elapsed := 0.0                      # animation time owed since the last frame drawn
 
@@ -79,25 +87,63 @@ func setup(model_for: Callable, model_ready: Callable, colors: Dictionary) -> vo
 	_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_port.size = Vector2i(64, 64)
 	add_child(_port)
-	texture = _port.get_texture()
+	RenderingServer.viewport_set_measure_render_time(_port.get_viewport_rid(), true)
+	_near = SubViewport.new()
+	_near.transparent_bg = true
+	_near.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_near.size = Vector2i(64, 64)
+	add_child(_near)
+	view = Control.new()
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.modulate.a = 0.0
+	for port: SubViewport in [_port, _near]:
+		var r := TextureRect.new()
+		r.texture = port.get_texture()
+		r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r.stretch_mode = TextureRect.STRETCH_SCALE
+		r.set_anchors_preset(Control.PRESET_FULL_RECT)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		view.add_child(r)
+		_near_view = r
+	var over := CanvasItemMaterial.new()
+	over.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	_near_view.material = over
+	_near_view.visible = false
 
 
-## The Graphics settings: the render scale, the edges and the shadows; Low draws a still.
-func set_quality(preset_low: bool, render_scale: float, antialias: String, shadows: bool, bloom: bool) -> void:
-	var key := str([preset_low, render_scale, antialias, shadows, bloom])
+## The Graphics settings: how much of the map lives, the render scale, the edges, the shadows.
+func set_quality(rich: bool, render_scale: float, antialias: String, shadows: bool, bloom: bool) -> void:
+	var key := str([rich, render_scale, antialias, shadows, bloom])
 	if key == _quality:
 		return
 	_quality = key
-	still = preset_low
+	_rich = rich
+	_slow = RenderingServer.get_video_adapter_type() in [RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, RenderingDevice.DEVICE_TYPE_CPU]
+	_counted = 0
 	_scale = clampf(render_scale / 100.0, 0.5, 1.0)
 	_port.msaa_3d = {"msaa4": Viewport.MSAA_4X, "msaa2": Viewport.MSAA_2X}.get(antialias, Viewport.MSAA_DISABLED)
 	_port.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if antialias == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED
+	_near.msaa_3d = Viewport.MSAA_4X if antialias == "msaa4" else Viewport.MSAA_2X
 	if _sun != null:
-		_sun.shadow_enabled = shadows
 		_env.glow_enabled = bloom
 	set_meta("shadows", shadows)
 	set_meta("bloom", bloom)
-	_dirty = 6
+	_split()
+
+
+## Whole or in layers, as the settings and this computer have it.
+func _split() -> void:
+	layered = _slow or not _rich
+	_near_view.visible = layered
+	if _rig.has("shadow"):
+		_rig.shadow.visible = layered
+	if _camera != null:
+		# Drawn once, the map's shadows are free: without them the champion floats.
+		_sun.shadow_enabled = layered or get_meta("shadows", true)
+		_camera.cull_mask = 0xFFFFF & ~BODY_LAYER if layered else 0xFFFFF
+	_near.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_dirty = REDRAW
 
 
 ## The window's size in real pixels. More than 1440 lines of a soft backdrop aren't seen.
@@ -107,7 +153,8 @@ func set_size(px: Vector2) -> void:
 	if _port.size != want or not is_equal_approx(_port.scaling_3d_scale, _scale):
 		_port.size = want
 		_port.scaling_3d_scale = _scale
-		_dirty = 6
+		_near.size = want
+		_dirty = REDRAW
 
 
 ## Build the map `text` (map text, 12) dressed for `season`, a step a frame.
@@ -160,7 +207,7 @@ func load_map(text: String, season: String) -> void:
 	RenderingServer.global_shader_parameter_set("fog_on", 0.0)
 	_aim_sun()
 	_loaded = true
-	_dirty = 6
+	_dirty = REDRAW
 	_place_body()
 
 
@@ -178,6 +225,7 @@ func _light(season: String) -> void:
 	_env.tonemap_white = 4.0
 	_env.adjustment_enabled = true
 	_sun = DirectionalLight3D.new()
+	_sun.layers = 0xFFFFF  # for the champion's own camera too
 	_sun.shadow_enabled = get_meta("shadows", true)
 	_sun.shadow_opacity = 0.85
 	_sun.shadow_blur = 1.6
@@ -216,6 +264,19 @@ func _light(season: String) -> void:
 	_camera.far = 260.0
 	_port.add_child(_camera)
 	_camera.make_current()
+	# The champion's own camera: nothing behind it, the same light.
+	_near.world_3d = _port.find_world_3d()
+	_near_camera = Camera3D.new()
+	_near_camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	_near_camera.cull_mask = BODY_LAYER
+	var bare: Environment = _env.duplicate()
+	bare.background_mode = Environment.BG_CLEAR_COLOR
+	bare.glow_enabled = false
+	bare.fog_enabled = false
+	_near_camera.environment = bare
+	_near.add_child(_near_camera)
+	_near_camera.make_current()
+	_split()
 
 
 ## The sun over the camera's shoulder, a little to the side: the champion's face is lit and its
@@ -296,7 +357,6 @@ func _stand(who: String) -> void:
 		_body.queue_free()
 		_body = null
 	_rig = {}
-	_fade_mat = []
 	champion = who
 	var source: MftrModel = _model_for.call(who)
 	if source == null:
@@ -305,6 +365,7 @@ func _stand(who: String) -> void:
 	var model: Node3D = source.instantiate()
 	_body.add_child(model)
 	var mesh: MeshInstance3D = model.get_node("Skeleton/Mesh")
+	mesh.layers = BODY_LAYER
 	var slots := source.surface_slots()
 	for i in slots.size():
 		var m := ShaderMaterial.new()
@@ -319,10 +380,16 @@ func _stand(who: String) -> void:
 			m.set_shader_parameter("paint", paint)
 			m.set_shader_parameter("has_paint", true)
 		mesh.set_surface_override_material(i, m)
+	# Its shadow on the map's still, where the map's camera doesn't see the champion.
+	var shadow: MeshInstance3D = mesh.duplicate()
+	shadow.layers = 1
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	shadow.visible = layered
+	mesh.get_parent().add_child(shadow)
 	var skeleton: Skeleton3D = model.get_node("Skeleton")
 	var life := FaceLife.new()
 	_rig = {"skeleton": skeleton, "animator": source.new_animator(), "springs": Springs.attach(model, source),
-		"life": life if life.setup(skeleton) else null, "model": model, "tall": mesh.mesh.get_aabb().end.y}
+		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y}
 	_place_body()
 	for i in 12:
 		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
@@ -337,7 +404,7 @@ func _place_body() -> void:
 	if _body.get_parent() == null:
 		_port.add_child(_body)
 	_body.transform = _spot
-	_dirty = 6
+	_dirty = REDRAW
 
 
 ## ---- The camera ----------------------------------------------------------------------------------
@@ -368,10 +435,10 @@ func _head_for(to: Dictionary) -> void:
 	_from = _view.duplicate()
 	_to = to
 	_glide = 0.0
-	if still:
+	if layered:
 		_glide = 1.0
 		_view = _to.duplicate()
-		_dirty = 6
+		_dirty = REDRAW
 
 
 func _place_camera() -> void:
@@ -382,7 +449,7 @@ func _place_camera() -> void:
 	elif _view != _to:
 		_view = _to.duplicate()
 	# The champion's front is +Z; seen from there its left is +X, the screen's left is -X.
-	var sway := Vector3(sin(_t * 0.21) * 0.1, sin(_t * 0.16 + 1.0) * 0.04, 0.0) if not still else Vector3.ZERO
+	var sway := Vector3(sin(_t * 0.21) * 0.1, sin(_t * 0.16 + 1.0) * 0.04, 0.0) if not layered else Vector3.ZERO
 	var at: Vector3 = _view.at
 	var eye := _spot * (at + sway)
 	var aim := _spot * Vector3(0.0, _view.aim, 0.0)
@@ -392,6 +459,8 @@ func _place_camera() -> void:
 	var aspect := float(_port.size.x) / maxf(_port.size.y, 1.0)
 	var half := atan(tan(deg_to_rad(_view.fov) / 2.0) * aspect)
 	_camera.rotate_object_local(Vector3.UP, atan(tan(half) * float(_view.side)))
+	_near_camera.fov = _camera.fov
+	_near_camera.transform = _camera.transform
 
 
 ## ---- Each frame ------------------------------------------------------------------------------------
@@ -401,6 +470,7 @@ var frozen := false:
 	set(on):
 		if on and not frozen:
 			_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_near.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		frozen = on
 
 
@@ -412,15 +482,11 @@ func _process(delta: float) -> void:
 		_stand(_wanted)
 	if _glide < 1.0:
 		_glide = minf(1.0, _glide + delta / GLIDE_S)
-	alpha = minf(1.0, alpha + delta / 0.8) if _dirty < 4 or not still else alpha
+	if _dirty <= 0 or not layered:
+		alpha = minf(1.0, alpha + delta / 0.8)
 	_due -= delta
 	_elapsed += delta
-	if still:
-		if _dirty <= 0:
-			_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
-			return
-		_dirty -= 1
-	elif _due > 0.0:
+	if _dirty <= 0 and _due > 0.0:
 		return
 	# Never faster than FPS, except while the camera glides: a pan at 30 judders.
 	_due = maxf(_due + 1.0 / FPS, 0.0) if _glide >= 1.0 else 0.0
@@ -433,4 +499,25 @@ func _process(delta: float) -> void:
 		# The motes stay past the champion: one a hand from the lens is a grey disc.
 		_air.update(_elapsed, _spot * Vector3(0.0, 0.0, -17.0))
 	_elapsed = 0.0
-	_port.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_port.render_target_update_mode = SubViewport.UPDATE_ONCE if _dirty > 0 or not layered else SubViewport.UPDATE_DISABLED
+	if layered:
+		_near.render_target_update_mode = SubViewport.UPDATE_ONCE
+	else:
+		_watch_cost()
+	_dirty = maxi(0, _dirty - 1)
+
+
+## A whole picture that takes this computer too long comes apart into layers.
+func _watch_cost() -> void:
+	var ms := RenderingServer.viewport_get_measured_render_time_gpu(_port.get_viewport_rid())
+	if ms <= 0.0 or alpha < 0.3:
+		return
+	# The quickest of a second's pictures: another program's work, or a shader's first use,
+	# makes some of them slow anywhere.
+	_cost = minf(_cost, ms) if _counted > 0 else ms
+	_counted += 1
+	if _counted >= 25:
+		_counted = 0
+		if _cost > TOO_SLOW_MS:
+			_slow = true
+			_split()

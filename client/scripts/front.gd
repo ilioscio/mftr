@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 	# Random: another of the roster every few seconds, never the same twice running.
 	if solo.champion == "" and page in ["home", "play"]:
 		_random_in -= delta
-		if _random == "" or (_random_in <= 0.0 and not stage.still):
+		if _random == "" or _random_in <= 0.0:
 			_random_in = RANDOM_S
 			var others := Array(host.roster).filter(func(n): return n != _random)
 			_random = others.pick_random() if not others.is_empty() else ""
