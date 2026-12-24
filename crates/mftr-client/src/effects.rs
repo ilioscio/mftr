@@ -15,7 +15,7 @@
 //! Damage is never predicted: health changes and numbers come from the server.
 
 use crate::missiles::Side;
-use mftr_sim::{Area, Bolt, Channel, SUBTICKS, SimDuration, SimTime, Team, UnitId, Vec2};
+use mftr_sim::{Area, Bolt, Channel, SUBTICKS, SimTime, Team, UnitId, Vec2};
 use std::collections::BTreeMap;
 
 /// How long a detonation flash stays visible (seconds).

@@ -66,6 +66,34 @@ pub fn stats(it: &Item) -> Vec<Line> {
 pub fn passive(p: &Passive) -> Option<(&'static str, String)> {
     Some(match *p {
         Passive::None => return None,
+        Passive::Bedrock { cut, .. } => {
+            ("Bedrock", format!("Near any wall, your own stones included, you take {} less damage.", pct(cut)))
+        }
+        Passive::Shatter { base, per_level, shield } => (
+            "Shatter",
+            format!(
+                "Enemy champions you drive into a wall take {base} (+{per_level} per level) magic damage, and you gain a shield of {} of it.",
+                pct(shield)
+            ),
+        ),
+        Passive::Trajectory { near, far, amp } => (
+            "Trajectory",
+            format!(
+                "Your abilities deal more the farther away the target is, from {near} units up to {} more at {far}.",
+                pct(amp)
+            ),
+        ),
+        Passive::Ricochet { reach, share, more_at } => (
+            "Ricochet",
+            format!(
+                "Your basic attacks bounce to another enemy within {reach} units for {} of the damage{}.",
+                pct(share),
+                if more_at > 0 { format!(", and to one more from level {more_at}") } else { String::new() }
+            ),
+        ),
+        Passive::Vantage { reach, bonus } => {
+            ("Vantage", format!("Within {reach} units of a wall, your basic attacks reach {bonus} farther."))
+        }
         Passive::OnHitMagic { base, ap_ratio } if ap_ratio > 0.0 => {
             ("Arc", format!("Basic attacks deal {base} (+{} AP) magic damage.", pct(ap_ratio)))
         }

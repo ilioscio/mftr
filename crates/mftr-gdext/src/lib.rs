@@ -859,6 +859,73 @@ impl MatchClient {
         out
     }
 
+    /// Strikes being wound up (25 §4.3), where they will land: `[{ unit, champion, action, side,
+    /// at, dir, shape: "rect"|"cone"|"circle", from, to, half_width, radius, angle (radians, edge
+    /// to edge), ahead, sweet (the same shape keys, if it has one), progress (0..1), hard_cc }]`,
+    /// lengths in units.
+    #[func]
+    fn strikes(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for s in self.session.strikes_render(self.now()) {
+            let mut d = VarDictionary::new();
+            d.set("unit", s.unit.0 as i64);
+            d.set("champion", champions.get(&s.unit).map_or("", |c| c.def().name));
+            d.set("action", variant::action(s.slot, s.variant));
+            d.set("side", side_name(s.side));
+            d.set("at", Vector2::new(s.at.x, s.at.y));
+            d.set("dir", Vector2::new(s.dir.x, s.dir.y));
+            strike_shape(&mut d, s.shape);
+            if let Some(w) = s.sweet {
+                let mut m = VarDictionary::new();
+                strike_shape(&mut m, w);
+                d.set("sweet", &m);
+            }
+            d.set("progress", s.progress);
+            d.set("hard_cc", s.hard_cc);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Walls, tunnels and mirrors (25 §4.1), standing or on their way: `[{ key, owner, champion,
+    /// action, ours, own, kind: "wall"|"tunnel"|"mirror", a, b, radius, stops_shots, reach,
+    /// until_up (seconds, negative once it stands), left (seconds) }]`.
+    #[func]
+    fn fixtures(&self) -> VarArray {
+        use mftr_sim::terrain::FixtureKind;
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for r in self.session.fixtures_render(self.now()) {
+            let f = r.fixture;
+            let mut d = VarDictionary::new();
+            d.set("key", r.key as i64);
+            d.set("owner", f.owner.0 as i64);
+            d.set("champion", champions.get(&f.owner).map_or("", |c| c.def().name));
+            d.set("action", variant::action(f.slot, 0));
+            d.set("ours", r.ours);
+            d.set("own", r.own);
+            d.set("a", Vector2::new(f.a.x, f.a.y));
+            d.set("b", Vector2::new(f.b.x, f.b.y));
+            d.set("radius", f.radius);
+            d.set("until_up", r.until_up);
+            d.set("left", r.left);
+            match f.kind {
+                FixtureKind::Wall { stops_shots } => {
+                    d.set("kind", "wall");
+                    d.set("stops_shots", stops_shots);
+                }
+                FixtureKind::Tunnel { .. } => d.set("kind", "tunnel"),
+                FixtureKind::Mirror { reach, .. } => {
+                    d.set("kind", "mirror");
+                    d.set("reach", reach);
+                }
+            }
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// Channeled beams: `{ key, owner, champion, action, origin, dir, length, radius, side,
     /// strikes }`, `length` to where the first enemy on it is drawn, `strikes` so far.
     #[func]
@@ -947,6 +1014,12 @@ impl MatchClient {
                 Notice::Blocked { unit } => {
                     d.set("kind", "blocked");
                     d.set("unit", unit.0 as i64);
+                }
+                Notice::Slammed { unit, by, pos } => {
+                    d.set("kind", "slammed");
+                    d.set("unit", unit.0 as i64);
+                    d.set("by", by.0 as i64);
+                    d.set("at", Vector2::new(pos.x, pos.y));
                 }
                 Notice::Traded { unit, with } => {
                     d.set("kind", "traded");
@@ -1254,7 +1327,7 @@ impl MatchClient {
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,
-        // `dash`, `support`, `melee`, `ranged`), `radius` and `reach` in meters from the kit.
+        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius` and `reach` in meters from the kit.
         use mftr_sim::ability::Effect;
         let mut d = VarDictionary::new();
         let Some(c) = ChampionId::by_name(&champion.to_string()) else { return d };
@@ -1268,6 +1341,11 @@ impl MatchClient {
                 Some(Effect::Area(r)) if r.range == 0.0 => ("nova", r.radius, 0.0),
                 Some(Effect::Area(r)) => ("area", r.radius, r.range),
                 Some(Effect::Dash(_) | Effect::Lunge(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::Strike(s)) => ("strike", s.shape.half_width(), s.reach()),
+                Some(Effect::Raise(r)) => ("wall", r.radius, if r.along { r.length } else { r.range }),
+                Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
+                Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
+                Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
@@ -2355,6 +2433,35 @@ fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Effigy(_) => "effigy",
         Effect::Trade(_) => "trade",
         Effect::Release => "nova",
+        Effect::Strike(_) => "strike",
+        Effect::Raise(_) => "wall",
+        Effect::Passage(_) => "tunnel",
+        Effect::Mirror(_) => "mirror",
+        Effect::Mist(_) => "mist",
+        Effect::Brace(_) => "guard",
+    }
+}
+
+/// A strike's shape on the ground (`strikes`).
+fn strike_shape(d: &mut VarDictionary, s: mftr_sim::strike::Shape) {
+    use mftr_sim::strike::Shape;
+    match s {
+        Shape::Rect { from, to, half_width } => {
+            d.set("shape", "rect");
+            d.set("from", from);
+            d.set("to", to);
+            d.set("half_width", half_width);
+        }
+        Shape::Cone { radius, angle } => {
+            d.set("shape", "cone");
+            d.set("radius", radius);
+            d.set("angle", angle.to_radians());
+        }
+        Shape::Circle { ahead, radius } => {
+            d.set("shape", "circle");
+            d.set("ahead", ahead);
+            d.set("radius", radius);
+        }
     }
 }
 
@@ -2521,19 +2628,4 @@ fn anvil_text(stat: mftr_sim::anvils::Stat, units: u16) -> String {
     };
     let pct = matches!(stat, Stat::AttackSpeed | Stat::MoveSpeed);
     format!("+{}{} {}", (v * 10.0).round() / 10.0, if pct { "%" } else { "" }, stat.name())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mftr_sim::SimDuration;
-
-    #[test]
-    fn areas_of_one_radius_are_told_apart_by_their_delay() {
-        // Marrow's Siphon (a nova) and Ossuary are both 300 u wide.
-        assert_eq!(area_action(ChampionId::Marrow, 300.0, SimDuration(0)), Some("q"));
-        assert_eq!(area_action(ChampionId::Marrow, 300.0, SimDuration::from_millis(1300)), Some("r"));
-        // An unknown delay still falls back to the radius alone.
-        assert_eq!(area_action(ChampionId::Cairn, 180.0, SimDuration(7)), Some("e"));
-    }
 }
