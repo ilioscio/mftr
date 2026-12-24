@@ -83,7 +83,7 @@ func _edge(ci: CanvasItem, r: Rect2, frac: float, color: Color, w: float) -> voi
 func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float) -> void:
 	var rows := []
 	for p in [["stealth", "Unseen", Color(0.62, 0.45, 0.95)], ["dark", String(status.get("passive_name", "Empowered")), Color(0.8, 0.5, 1.0)],
-			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
+			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["brace", "Braced", Color(0.55, 0.85, 1.0)], ["flying", "Flying", Color(0.4, 0.95, 0.85)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
 			["doomed", "Doomed", Color(0.7, 0.9, 0.6)], ["heat_left", "", Color(1.0, 0.55, 0.2)]]:
 		var left := float(status.get(p[0], 0.0))
 		if left <= 0.0:
@@ -93,6 +93,8 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 		var label: String = p[1]
 		if p[0] == "form" and float(status.get("bank", 0.0)) >= 1.0:
 			label += "  +%d" % roundi(status.bank)
+		if p[0] == "brace" and float(status.get("stored", 0.0)) >= 1.0:
+			label += "  +%d" % roundi(status.stored)
 		if p[0] == "heat_left":
 			label = "White-hot" if status.get("hot", false) else "Heat %d / %d" % [status.heat, status.heat_max]
 		rows.append([label, left, p[2], _full[p[0]]])

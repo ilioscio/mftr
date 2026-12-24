@@ -1768,7 +1768,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float) ->
 	match info.get("shape", ""):
 		"nova":
 			_vfx_play(champion, action, "fire", ground, Vector3.ZERO, float(info.radius))
-		"melee", "line", "area":
+		"melee", "line", "area", "strike", "wall", "tunnel":
 			_vfx_play(champion, action, "fire", ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
 		_:
 			_vfx_play(champion, action, "fire", ground + Vector3(0, 1.3, 0), Vector3.UP)

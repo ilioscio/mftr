@@ -67,6 +67,7 @@ func _show_strikes() -> void:
 		seen[s.unit] = true
 		if not _strikes.has(s.unit):
 			_strikes[s.unit] = _decal(s.champion, s.action, s.side)
+			main._vfx_play(s.champion, s.action, "start", _ground(s.at, 0.9), Vector3.ZERO, 0.0, "start%d_%s" % [s.unit, s.action])
 		var node: MeshInstance3D = _strikes[s.unit]
 		var m: ShaderMaterial = node.material_override
 		var b := _shape(m, "shape", "dims", s)
@@ -412,12 +413,17 @@ func _lift_bodies(delta: float) -> void:
 	if main.own_body != null:
 		var id: int = main.client.own_unit_id()
 		seen[id] = true
-		_lift(id, main.own_body, float(main.own_status.get("flying", 0.0)) > 0.0, main.own_status.get("dashing", false), delta)
+		var s: Dictionary = main.own_status
+		_lift(id, main.own_body, float(s.get("flying", 0.0)) > 0.0, s.get("dashing", false), delta)
+		_formed(main.own_body, s.get("champion", ""), float(s.get("form", 0.0)) > 0.0)
+		_brace(main.own_body, float(s.get("brace", 0.0)) > 0.0, clampf(float(s.get("stored", 0.0)) / 250.0, 0.0, 1.0), delta)
 	for id in main.remote_info:
 		var u: Dictionary = main.remote_info[id]
 		if u.champion != "" and main.remote_bodies.has(id):
 			seen[id] = true
 			_lift(id, main.remote_bodies[id], u.get("flying", false), u.get("dashing", false), delta)
+			_formed(main.remote_bodies[id], u.champion, u.get("formed", false))
+			_brace(main.remote_bodies[id], u.get("bracing", false), 0.4, delta)
 	for id in _lifts.keys():
 		if not seen.has(id):
 			_lifts.erase(id)
@@ -446,6 +452,64 @@ func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> 
 	model.position.y = float(model.get_meta("ground_y")) + lift
 	# Under the ground while the tunnel carries them.
 	model.visible = not _trips.has(id)
+
+
+## A form taken or lost, said once each way.
+func _formed(body: Node3D, champion: String, on: bool) -> void:
+	if bool(body.get_meta("formed", false)) == on:
+		return
+	body.set_meta("formed", on)
+	var p := Vector3(body.global_position.x, 0.9, body.global_position.z)
+	main._vfx_play(champion, "r", "empower" if on else "expire", p, Vector3.UP, 1.0)
+
+
+## Bracing: plates of ice closed round whoever does it, brighter the more they hold.
+func _brace(body: Node3D, on: bool, full: float, delta: float) -> void:
+	var shell: Node3D = body.get_node_or_null("IceShell")
+	if shell == null:
+		if not on:
+			return
+		shell = Node3D.new()
+		shell.name = "IceShell"
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.55, 0.85, 1.0, 0.45)
+		mat.roughness = 0.1
+		mat.metallic_specular = 1.0
+		mat.rim_enabled = true
+		mat.rim = 1.0
+		mat.emission_enabled = true
+		mat.emission = Color(0.25, 0.6, 0.95)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		for i in 14:
+			var plate := MeshInstance3D.new()
+			var prism := PrismMesh.new()
+			prism.size = Vector3(rng.randf_range(0.42, 0.62), rng.randf_range(0.7, 1.15), 0.10)
+			plate.mesh = prism
+			plate.material_override = mat
+			plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var row := i % 2
+			var a := TAU * (i + 0.5 * row) / 14.0
+			plate.set_meta("at", Vector3(sin(a), 0.55 + 0.85 * row, cos(a)))
+			plate.rotation = Vector3(rng.randf_range(-0.35, 0.05), a, rng.randf_range(-0.3, 0.3) + (PI if row == 1 else 0.0))
+			shell.add_child(plate)
+		shell.set_meta("shut", 0.0)
+		body.add_child(shell)
+	var shut := move_toward(float(shell.get_meta("shut")), 1.0 if on else 0.0, delta * (10.0 if on else 14.0))
+	shell.set_meta("shut", shut)
+	shell.visible = shut > 0.0
+	if not shell.visible:
+		return
+	shell.position = Vector3(0, -body.global_position.y, 0)
+	shell.rotation.y += delta * 0.5
+	for plate in shell.get_children():
+		var at: Vector3 = plate.get_meta("at")
+		var r := lerpf(1.9, 1.0, shut * shut)
+		plate.position = Vector3(at.x * r, at.y, at.z * r)
+		plate.scale = Vector3.ONE * maxf(0.05, shut)
+	var m: StandardMaterial3D = (shell.get_child(0) as MeshInstance3D).material_override
+	m.emission_energy_multiplier = 0.5 + 2.0 * full
 
 
 func _off_line(p: Vector2, a: Vector2, b: Vector2) -> float:
