@@ -1,6 +1,7 @@
 // Bastion's VFX (A6, 14 §4): ice blue. His fists land with a white star, ice shards and frost
-// cracks; the grapple is his own fist flung out on his arm, its stones strung on the ice core; Bulwark rings him in frost; Tremor cracks the
-// ground and sends a shock to the area's edge; Upheaval heaves ice and stone up in a column.
+// cracks; the grapple is his own fist flung out on his arm, its stones strung on the ice core; Rimeguard shuts ice over
+// him and throws it off; Haymaker is a white wall of air in front of a fist; Breakthrough
+// breaks the armor that was holding him back; and whoever meets a wall leaves frost cracks in it.
 // Instances of the client's VFX kit (05 §5.1); hand-authored next to the export; validated by
 // `mftr-tools pack validate`.
 (
@@ -16,24 +17,46 @@
         (event: "q.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 6),
         (event: "q.impact", kit: "burst", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 12, speed: 3.0),
 
-        // W Bulwark: a ring of frost around him and motes rising.
-        (event: "w.fire", kit: "shock", ramp: [(0.90, 0.98, 1.0), (0.50, 0.86, 1.0), (0.20, 0.52, 0.90)], size: 1.0, lifetime: 0.25),
-        (event: "w.fire", kit: "flare", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 14, speed: 1.8, lifetime: 0.5),
+        // The hook bites stone instead, and he comes to it.
+        (event: "q.wall", kit: "shards", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 10, speed: 4.0),
+        (event: "q.wall", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 10, speed: 2.0),
+        (event: "q.wall", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 6),
 
-        // E Tremor: the fists hit, the ground cracks, a shock runs to the slow's edge.
+        // Shatter: somebody meets a wall. The hit everything else in the kit is for.
+        (event: "passive.slam", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 12, size: 1.4),
+        (event: "passive.slam", kit: "shards", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 22, speed: 6.5, size: 1.1, lifetime: 0.7),
+        (event: "passive.slam", kit: "crack", ramp: [(0.82, 0.96, 1.0), (0.36, 0.74, 1.0), (0.14, 0.40, 0.76), (0.20, 0.19, 0.18)], count: 7, size: 1.2, lifetime: 1.1),
+        (event: "passive.slam", kit: "ring", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], speed: 1.8),
+
+        // W Rimeguard: ice closes over him, and bursts off.
+        (event: "w.fire", kit: "vortex", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 20, lifetime: 0.4),
+        (event: "w.fire", kit: "flare", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 12, speed: 1.4, lifetime: 0.4),
+        (event: "w2.fire", kit: "shock", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], size: 1.4, lifetime: 0.35),
+        (event: "w2.fire", kit: "shards", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 30, speed: 7.0, size: 1.1, lifetime: 0.6),
+        (event: "w2.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 8, size: 1.1),
+        (event: "w2.fire", kit: "crack", ramp: [(0.82, 0.96, 1.0), (0.36, 0.74, 1.0), (0.14, 0.40, 0.76), (0.20, 0.19, 0.18)], count: 6, size: 1.1, lifetime: 0.9),
+
+        // E Haymaker: the air goes white in front of the fist.
         (event: "e.telegraph", kit: "frost", ramp: [(0.86, 0.97, 1.0), (0.24, 0.56, 0.86)]),
-        (event: "e.fire", kit: "crack", ramp: [(0.82, 0.96, 1.0), (0.36, 0.74, 1.0), (0.14, 0.40, 0.76), (0.20, 0.19, 0.18)], count: 7, lifetime: 1.0),
-        (event: "e.fire", kit: "shock", ramp: [(0.90, 0.98, 1.0), (0.50, 0.86, 1.0), (0.20, 0.52, 0.90)]),
-        (event: "e.fire", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 16, speed: 2.2, size: 1.3),
+        (event: "e.fire", kit: "slash", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 30, size: 1.4, lifetime: 0.2),
+        (event: "e.fire", kit: "burst", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 16, speed: 5.5, lifetime: 0.3),
+        (event: "e.fire", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 10, speed: 1.8, size: 1.8),
+        (event: "e.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 12, size: 1.3),
+        (event: "e.impact", kit: "shards", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 14, speed: 5.0, size: 0.91, lifetime: 0.5),
 
-        // R Upheaval: a frost-cracked ground indicator; the fists go in; then the area heaves:
-        // ice columns, shards, a ring, dust, all on the knock-up.
+        // R Breakthrough: he gathers, goes, and what was holding him back falls off.
         (event: "r.telegraph", kit: "frost", ramp: [(0.86, 0.97, 1.0), (0.24, 0.56, 0.86)]),
-        (event: "r.fire", kit: "crack", ramp: [(0.82, 0.96, 1.0), (0.36, 0.74, 1.0), (0.14, 0.40, 0.76), (0.20, 0.19, 0.18)], count: 6, size: 1.2, lifetime: 1.0),
-        (event: "r.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 8, size: 1.4),
-        (event: "r.detonate", kit: "pillar", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.22, 0.56, 0.94), (0.12, 0.30, 0.62)], count: 36),
-        (event: "r.detonate", kit: "burst", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90), (0.36, 0.34, 0.31)], count: 26, speed: 5.0, lifetime: 0.5),
-        (event: "r.detonate", kit: "ring", ramp: [(0.90, 0.98, 1.0), (0.50, 0.86, 1.0), (0.20, 0.52, 0.90)], speed: 1.6),
-        (event: "r.detonate", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 18, speed: 2.4, size: 1.4),
+        (event: "r.start", kit: "vortex", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 36, speed: 3.2, lifetime: 0.6, size: 0.7),
+        (event: "r.fire", kit: "crack", ramp: [(0.82, 0.96, 1.0), (0.36, 0.74, 1.0), (0.14, 0.40, 0.76), (0.20, 0.19, 0.18)], count: 9, size: 1.5, lifetime: 1.2),
+        (event: "r.fire", kit: "burst", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90), (0.36, 0.34, 0.31)], count: 30, speed: 7.0, lifetime: 0.45),
+        (event: "r.fire", kit: "shock", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], size: 1.5, lifetime: 0.35),
+        (event: "r.fire", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 20, speed: 3.2, size: 2.5),
+        (event: "r.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.70, 0.94, 1.0), (0.26, 0.62, 0.96)], count: 16, size: 1.7),
+        (event: "r.impact", kit: "pillar", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90), (0.12, 0.30, 0.62)], count: 26),
+        (event: "r.impact", kit: "shards", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 26, speed: 7.5, size: 1.2, lifetime: 0.7),
+        (event: "r.empower", kit: "shards", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 24, speed: 5.0, size: 1.5, lifetime: 0.8),
+        (event: "r.empower", kit: "embers", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 24, speed: 1.6),
+        (event: "r.expire", kit: "dust", ramp: [(0.52, 0.50, 0.47), (0.42, 0.40, 0.38), (0.32, 0.31, 0.30)], count: 14, speed: 1.2, size: 2),
+        (event: "r.expire", kit: "smoke", ramp: [(0.92, 0.98, 1.0), (0.55, 0.88, 1.0), (0.20, 0.52, 0.90)], count: 6, size: 1.8),
     ],
 )
