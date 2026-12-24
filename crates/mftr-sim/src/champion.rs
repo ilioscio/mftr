@@ -460,8 +460,8 @@ mod tests {
     #[test]
     fn attack_timers_are_exact_subticks() {
         let a = ChampionId::Vesper.def().attack;
-        assert_eq!(a.period().0, 2400); // 1 / 0.8 s
-        assert_eq!(a.windup().0, 432); // 18% of it
+        assert_eq!(a.period().0, 2824); // 1 / 0.68 s
+        assert_eq!(a.windup().0, 432); // 15.3% of it
         assert_eq!(ChampionId::by_name("ember"), Some(ChampionId::Ember));
         assert_eq!(ChampionId::from_u8(1), Some(ChampionId::Vesper));
     }
@@ -530,7 +530,7 @@ mod rank_tests {
         let ember = ChampionId::Ember.def();
         assert_eq!(ember.stats_at(1), ember.stats);
         let l18 = ChampionId::Vesper.def().stats_at(18);
-        assert!((l18.max_health - (620.0 + 96.0 * 17.0)).abs() < 1e-3);
+        assert!((l18.max_health - (590.0 + 96.0 * 17.0)).abs() < 1e-3);
         let q = ember.abilities[0];
         assert_eq!(q.cooldown_at(5).0, q.cooldown.0 - 4 * SimDuration::from_millis(500).0);
         assert_eq!(q.bonus_damage_at(3), 80.0);

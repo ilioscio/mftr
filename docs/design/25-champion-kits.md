@@ -132,15 +132,16 @@ shoot at it.
 
 *Strong next to terrain and late; weak where there's none, and fragile when found.*
 
-- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 75 u farther.
+- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 75 u farther. In the open
+  her reach is short for a marksman (425 u): the walls make it a long one.
 - **Q Thermal.** An arrow through everything in its line. Over walls it rides the air: that
   distance costs only a fifth of its range.
 - **W Duskline.** Mist runs along the wall nearest the cursor, following its contour, for 5 s.
   Inside it she can't be seen until she attacks or casts.
 - **E Skim.** A dash. If it meets a wall she skims along it, around its corners, up to three times
   as far.
-- **R On the Wing.** For 6 s she flies: over walls and units, 15% faster, her attacks reaching 100 u
-  farther.
+- **R On the Wing.** For 6 s she flies: over walls and units, 15% faster, attacking 15% faster and
+  75 u farther.
 
 *Decision:* flying over a wall is brilliant until the six seconds are over. *Skill:* planning a
 skim along a wall that ends where you want to be. *Counterplay:* fight her away from walls, sweep

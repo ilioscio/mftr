@@ -1951,7 +1951,7 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	if champion == "":
 		return   # minions and monsters: `sounds.gd` speaks for them
 	sounds.ending(champion, keys, pos)
-	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
+	var how: Dictionary = sounds.place(keys[0], champion == own_champion, champion, pos)
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
@@ -2531,7 +2531,7 @@ func _update_remotes(delta: float) -> void:
 				_fallen.erase(id)
 				if is_instance_valid(ruin):
 					_structure_stands(ruin, true)
-					var pile = ruin.get_meta("rubble", null)
+					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
 					if pile != null and is_instance_valid(pile):
 						pile.queue_free()
 					ruin.queue_free()
@@ -2901,6 +2901,7 @@ func _dress_map(geo: Dictionary) -> void:
 	add_child(view)
 	view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR)
 	_road_segments = view.road_segments
+	sounds.ambience.dress(geo)
 	_dress_sky(geo)
 
 
