@@ -1,0 +1,340 @@
+## What is heard, and when (26 §6): turns what the client knows (units, hits, notices, purchases)
+## into sounds for `sfx.gd` to play. It only looks: it reads the same per-frame facts the picture
+## is drawn from, so it can't tell a player anything the picture doesn't.
+extends Node
+
+const Sfx := preload("res://scripts/sfx.gd")
+
+## What each official champion is made of, for the sound of being hit; anyone else is in cloth.
+const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow": "bone"}
+const BIG_GOLD := 150.0
+const MULTI_WINDOW := 10.0        # seconds between kills that count together
+
+var sfx                           # scripts/sfx.gd
+var client
+var settings
+var unit_pos: Callable            # id -> world position or null
+
+var _t := 0.0
+var _phase := ""
+var _units := {}                  # id -> what we last knew of it
+var _own := {}                    # own_status, last frame
+var _own_pos := Vector3.ZERO
+var _recalls := {}                # id (-1 us) -> [voice, key]
+var _hits := {}                   # source and target -> when
+var _warned := {}                 # turret -> when it last shot at us
+var _last_kill := -100.0
+var _begun := false
+var _lobby_t := 0.0
+var _count := -1
+var _was_ready := false
+var _shop := false
+
+
+func setup(sfx_, client_, settings_, unit_pos_: Callable) -> void:
+	sfx = sfx_
+	client = client_
+	settings = settings_
+	unit_pos = unit_pos_
+	get_tree().node_added.connect(_on_node)
+
+
+## One of the game's own sounds in the world.
+func _at(event: String, pos: Vector3, bus: String, rank: int, gain := 0.0, reach := 1.0) -> AudioStreamPlayer3D:
+	return sfx.play(event, sfx.bank(event), pos, {"bus": bus, "rank": rank, "gain": gain, "reach": reach})
+
+
+## How a champion's `<action>.<phase>` or `unit.<what>` sits in the mix.
+func place(key: String, ours: bool) -> Dictionary:
+	var how := {"bus": "Own" if ours else "Abilities", "rank": Sfx.ABILITY}
+	if key.begins_with("unit.foot"):
+		how = {"bus": "World", "rank": Sfx.STEP, "gain": 0.0 if ours else -3.0}
+	elif key.begins_with("attack."):
+		how = {"bus": "Own" if ours else "Attacks", "rank": Sfx.ATTACK, "gain": 0.0 if ours else -2.0}
+	elif key.begins_with("r."):
+		# Ultimates carry: hearing one start off screen is part of the game, as seeing it is.
+		how.rank = Sfx.ULTIMATE
+		how.reach = 1.35
+	elif key == "cc.hard":
+		how = {"bus": "Own", "rank": Sfx.VITAL}
+	if ours:
+		how.rank += 1
+	return how
+
+
+# ---- Every frame ---------------------------------------------------------------------------------
+
+func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dictionary, shop_open: bool) -> void:
+	_t += delta
+	if phase != _phase:
+		if phase == "lobby" and _phase != "":
+			sfx.play_flat("ui.match")
+		if phase != "playing":
+			_units.clear()
+			_own = {}
+			_begun = false
+		_phase = phase
+	var playing := phase == "playing"
+	var night: bool = settings.weather in ["night", "storm"]
+	var rain: bool = settings.weather in ["rain", "storm"]
+	sfx.bed("air.day", playing and not night)
+	sfx.bed("air.night", playing and night)
+	sfx.bed("weather.rain", playing and rain)
+	if phase == "lobby":
+		_lobby(delta)
+	if not playing:
+		return
+	if shop_open != _shop:
+		_shop = shop_open
+		sfx.play_flat("shop.open" if _shop else "shop.close")
+	if own_pos != null and not own.is_empty():
+		_us(own, own_pos)
+	_others(remotes)
+
+
+func _us(own: Dictionary, pos: Vector3) -> void:
+	var was := _own
+	_own = own.duplicate()
+	var moved := _own_pos.distance_to(pos)
+	_own_pos = pos
+	if was.is_empty():
+		if not _begun and int(own.get("level", 1)) <= 3:
+			sfx.play_flat("match.begin")
+		_begun = true
+		return
+	if int(own.level) > int(was.level):
+		sfx.play_flat("level.up", "Own")
+	if _sum(own.get("ranks", [])) > _sum(was.get("ranks", [])):
+		sfx.play_flat("ability.rank")
+	var now_cd: Array = own.get("cooldowns", [])
+	var was_cd: Array = was.get("cooldowns", [])
+	if now_cd.size() > 3 and was_cd.size() > 3 and float(was_cd[3]) > 0.0 and float(now_cd[3]) <= 0.0 and not own.get("dead", false):
+		sfx.play_flat("ability.ult")
+	_shield(was, own, pos, true)
+	_recall(-1, float(was.get("recall", 0.0)) > 0.0, float(own.get("recall", 0.0)) > 0.0, pos, true, moved > 12.0)
+	# Trades show as gold and items changing together.
+	if own.get("items", []) != was.get("items", []):
+		var spent: float = float(was.gold) - float(own.gold)
+		if spent >= 1.0:
+			sfx.play_flat("shop.buy")
+		elif spent <= -1.0:
+			sfx.play_flat("shop.sell")
+
+
+func _others(remotes: Dictionary) -> void:
+	var fresh := _units.is_empty()
+	for id in remotes:
+		var u: Dictionary = remotes[id]
+		var was = _units.get(id)
+		var pos = unit_pos.call(id)
+		if was == null:
+			if u.kind == "ward" and u.ally and not fresh and pos != null:
+				_at("ward.place", pos, "World", Sfx.WORLD)
+		elif pos != null:
+			if u.kind == "champion":
+				_shield(was, u, pos, false)
+				_recall(id, was.recalling, u.recalling, pos, false, false)
+			elif int(u.plates) < int(was.plates):
+				_at("structure.plate", pos, "World", Sfx.ULTIMATE, 0.0, 1.5)
+		_units[id] = {"kind": u.kind, "minion_kind": u.minion_kind, "health": u.health, "max_health": u.max_health, "shield": u.shield,
+			"plates": u.plates, "recalling": u.recalling, "champion": u.champion, "ally": u.ally, "big": u.get("big", false),
+			"pos": pos if pos != null else (was.pos if was != null else Vector3.INF)}
+	for id in _units.keys():
+		if not remotes.has(id):
+			_gone(_units[id])
+			_units.erase(id)
+
+
+## A unit we no longer see. Structures are always seen, so one that's gone fell; anything else
+## died only if we last saw it at no health.
+func _gone(u: Dictionary) -> void:
+	if u.pos == Vector3.INF:
+		return
+	match u.kind:
+		"turret", "gatehouse":
+			_at("structure.fall", u.pos, "Own", Sfx.VITAL, 0.0, 4.0)
+		"base":
+			_at("base.fall", u.pos, "Own", Sfx.VITAL, 0.0, 9.0)
+		"minion":
+			if u.health <= 0.0:
+				var big: bool = u.minion_kind in ["siege", "super"]
+				_at("minion.siege.death" if big else "minion.death", u.pos, "World", Sfx.MINION)
+		"monster":
+			if u.health <= 0.0:
+				_at("monster.death", u.pos, "World", Sfx.WORLD, 2.0 if u.big else 0.0)
+
+
+func _shield(was: Dictionary, now: Dictionary, pos: Vector3, ours: bool) -> void:
+	var bus := "Own" if ours else "World"
+	var big: float = maxf(30.0, float(now.get("max_health", 0.0)) * 0.04)
+	if float(now.get("shield", 0.0)) > float(was.get("shield", 0.0)) + big:
+		_at("unit.shield", pos, bus, Sfx.WORLD)
+	elif float(was.get("shield", 0.0)) > 1.0 and float(now.get("shield", 0.0)) <= 0.0 and float(now.health) < float(was.health):
+		_at("unit.shield_break", pos, bus, Sfx.ATTACK)
+
+
+## The channel starts, is broken off, or takes them home.
+func _recall(id: int, was: bool, now: bool, pos: Vector3, ours: bool, home: bool) -> void:
+	if now and not was:
+		var voice := _at("unit.recall", pos + Vector3(0, 0.6, 0), "Own" if ours else "World", Sfx.WORLD)
+		_recalls[id] = voice
+	elif was and not now:
+		sfx.hush(_recalls.get(id), "unit.recall")
+		_recalls.erase(id)
+		if home:
+			sfx.play_flat("unit.recalled", "Own")
+
+
+func _lobby(delta: float) -> void:
+	_lobby_t -= delta
+	if _lobby_t > 0.0:
+		return
+	_lobby_t = 0.1
+	var l: Dictionary = client.lobby_state()
+	if l.is_empty():
+		return
+	var left := ceili(float(l.starts_in))
+	if left != _count and left <= 5 and left > 0:
+		sfx.play_flat("ui.tick")
+	_count = left
+	for s in l.slots:
+		if s.you:
+			if s.ready and not _was_ready:
+				sfx.play_flat("ui.confirm")
+			_was_ready = s.ready
+
+
+static func _sum(a) -> int:
+	var n := 0
+	for v in a:
+		n += int(v)
+	return n
+
+
+# ---- Events --------------------------------------------------------------------------------------
+
+## A hit or a heal the server confirmed (`take_combat_text`): what struck, on what it struck. The
+## champion's own weapon already sounded; this is the target's side of it.
+func combat(c: Dictionary, me: int) -> void:
+	var pos = unit_pos.call(int(c.target))
+	if pos == null:
+		return
+	pos += Vector3(0, 0.8, 0)
+	var total: float = c.amount + c.absorbed
+	var ours: bool = c.source == me or c.target == me
+	var target: Dictionary = _own if c.target == me else _units.get(int(c.target), {})
+	var most: float = maxf(1.0, float(target.get("max_health", 1000.0)))
+	var tag := Vector2i(int(c.source), int(c.target))
+	if c.heal:
+		# Real heals, not regeneration.
+		if total >= maxf(30.0, most * 0.03) and _t - float(_hits.get(tag, -10.0)) > 1.2:
+			_hits[tag] = _t
+			_at("unit.heal", pos, "Own" if ours else "World", Sfx.WORLD)
+		return
+	if _t - float(_hits.get(tag, -10.0)) < 0.12:
+		return
+	if _hits.size() > 400:
+		_hits.clear()
+	_hits[tag] = _t
+	var from: Dictionary = {"kind": "champion"} if c.source == me else _units.get(int(c.source), {})
+	match from.get("kind", ""):
+		"minion":
+			_at("minion.%s.hit" % from.minion_kind, pos, "World", Sfx.MINION, 2.0 if c.target == me else 0.0)
+			return
+		"turret", "gatehouse", "base":
+			_at("turret.hit", pos, "Own" if c.target == me else "World", Sfx.ABILITY if c.target == me else Sfx.WORLD)
+		"monster":
+			_at("monster.hit", pos, "World", Sfx.WORLD)
+		_:
+			# Burns and other small ticks don't knock.
+			if total < maxf(8.0, most * 0.012):
+				return
+			_at("hit." + _made_of(target), pos, "Own" if ours else "Attacks", Sfx.ATTACK, clampf(total / most * 14.0, 0.0, 6.0) - 3.0)
+			if c.get("crit", false):
+				_at("hit.crit", pos, "Own" if ours else "Attacks", Sfx.ABILITY)
+	if c.target == me:
+		_at("hit.own", pos, "Own", Sfx.ABILITY, clampf(total / most * 30.0, 0.0, 7.0) - 2.0)
+
+
+func _made_of(u: Dictionary) -> String:
+	match u.get("kind", "champion"):
+		"turret", "gatehouse", "base":
+			return "stone"
+		"minion":
+			return "plate" if u.minion_kind == "super" else "wood"
+		"ward":
+			return "wood"
+	return MADE_OF.get(u.get("champion", ""), "cloth")
+
+
+## A bolt no champion shot (minions', turrets'), as it appears.
+func bolt(b: Dictionary, pos: Vector3) -> void:
+	var from: Dictionary = _units.get(int(b.owner), {})
+	match from.get("kind", ""):
+		"minion":
+			var siege: bool = from.minion_kind in ["siege", "super"]
+			_at("minion.siege.shot" if siege else "minion.caster.shot", pos, "World", Sfx.MINION)
+		"turret", "gatehouse", "base":
+			_at("turret.shot", pos, "World", Sfx.ATTACK, 0.0, 1.3)
+			if from.ally or _own.is_empty() or _own.get("dead", false):
+				return
+			var to := Vector2(_own_pos.x - pos.x, _own_pos.z - pos.z)
+			if to.length() < 12.0 and to.normalized().dot(Vector2(b.dir.x, b.dir.y)) > 0.985:
+				# Aimed at us: said once, not with every shot.
+				if _t - float(_warned.get(int(b.owner), -10.0)) > 4.0:
+					sfx.play_flat("turret.warn", "Own")
+				_warned[int(b.owner)] = _t
+
+
+## The server's notices (`take_notices`).
+func notice(n: Dictionary, me: int) -> void:
+	match n.kind:
+		"reward":
+			if n.gold >= BIG_GOLD:
+				sfx.play_flat("gold.big", "Own")
+			elif n.gold >= 1.0:
+				sfx.play_flat("gold.gain", "Own")
+		"ping":
+			sfx.play_flat("ping." + String(n.ping))
+		"horde_won":
+			sfx.play_flat("match.victory")
+		"match_ended":
+			sfx.play_flat("match.victory" if n.won else "match.defeat")
+		"died":
+			if n.unit == me:
+				sfx.play_flat("death.own", "Own")
+				return
+			var victim: Dictionary = _units.get(int(n.unit), {})
+			if victim.get("kind", "") != "champion":
+				return
+			if n.killer == me:
+				sfx.play_flat("kill.multi" if _t - _last_kill < MULTI_WINDOW else "kill.own", "Own")
+				_last_kill = _t
+			else:
+				sfx.play_flat("kill.enemy" if victim.ally else "kill.ally")
+
+
+## A key pressed for an ability that isn't ready. The last moments of a cooldown are buffered, so
+## they aren't refused.
+func tried(slot: int) -> void:
+	var cds: Array = _own.get("cooldowns", [])
+	if slot < cds.size() and float(cds[slot]) > 0.4:
+		sfx.play_flat("ui.deny")
+
+
+# ---- The interface -------------------------------------------------------------------------------
+
+## Every button in the game sounds, without its panel having to know. A button can carry its own
+## event in the meta `sound` ("" for none).
+func _on_node(n: Node) -> void:
+	if n is BaseButton:
+		n.mouse_entered.connect(func():
+			if not n.disabled and n.get_meta("sound", "ui.click") != "":
+				sfx.play_flat("ui.hover"))
+		n.button_down.connect(func():
+			var back: bool = n is Button and n.text in ["Back", "Cancel", "Close", "Leave", "Resume", "×", "✕"]
+			var s: String = n.get_meta("sound", "ui.back" if back else "ui.click")
+			if s != "" and not n.disabled:
+				sfx.play_flat(s))
+	elif n is TabContainer:
+		n.tab_clicked.connect(func(_i): sfx.play_flat("ui.click"))

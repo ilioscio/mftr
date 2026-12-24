@@ -306,10 +306,18 @@ fn base64(b: &[u8]) -> String {
 /// sound for the same event, with whole abilities played in their timing.
 pub fn page(new: &Path, old: Option<&Path>) -> Result<String, String> {
     let mut data = String::from("[");
+    // What a pack ships unchanged isn't new.
+    let before: std::collections::HashSet<Vec<u8>> = match old {
+        Some(dir) => packs(dir)?.into_iter().flat_map(|p| p.sounds.into_iter().map(|(_, ogg)| ogg)).collect(),
+        None => Default::default(),
+    };
     for (which, dir) in [("new", Some(new)), ("old", old)] {
         let Some(dir) = dir else { continue };
         for p in packs(dir)? {
             for (s, ogg) in &p.sounds {
+                if which == "new" && before.contains(ogg) {
+                    continue;
+                }
                 let m = measure::report(&decoded(ogg)?);
                 let events: Vec<String> = s.events.iter().map(|e| format!("\"{e}\"")).collect();
                 data += &format!(

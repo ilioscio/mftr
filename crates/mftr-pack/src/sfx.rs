@@ -110,6 +110,11 @@ pub fn parse(text: &str) -> Result<SfxFile, String> {
     parse_under(text, &PACK)
 }
 
+/// A binding of the game's own, a champion's or a bank's.
+pub fn parse_binding(text: &str) -> Result<SfxFile, String> {
+    parse_under(text, &BANK)
+}
+
 fn parse_under(text: &str, caps: &Caps) -> Result<SfxFile, String> {
     if text.len() > caps.binding {
         return Err(format!("sfx file is {} bytes, over the {} byte cap", text.len(), caps.binding));

@@ -10,7 +10,7 @@
             (scrape: (of: "stone", size: 3.2, rate: [(0, 40), (0.14, 120), (0.22, 60)], over: 0.22, rough: 0.8, grit: 0.7)),
             (gain: -8, env: (0.07, 0.03, 0.14), whoosh: (of: "heavy", over: 0.25, peak: 0.7)),
         ]),
-        (name: "fist", events: ["attack.fire", "attack.impact"], level: -23, pitch: 0.05, takes: 4, room: (of: "field", wet: -16), layers: [
+        (name: "fist", events: ["attack.fire", "attack.impact", "e.impact"], level: -23, pitch: 0.05, takes: 4, room: (of: "field", wet: -16), layers: [
             (strike: (of: "stone", size: 3.4, hard: 0.55, rough: 0.6)),
             (gain: -1, thump: (from: 150, to: 46, fall: 0.03, t60: 0.24)),
             (gain: -7, env: (0.001, 0.008, 0.09), noise: (band: [(0, 3600), (0.08, 900)], q: 0.5)),
@@ -18,7 +18,7 @@
         ]),
 
         // Passive, Shatter: frost cracks over the shield he takes from them.
-        (name: "shatter", events: ["passive.impact", "passive.empower"], level: -21, takes: 2, room: (of: "field", wet: -13), layers: [
+        (name: "shatter", events: ["passive.empower"], level: -21, takes: 2, room: (of: "field", wet: -13), layers: [
             (strike: (of: "ice", size: 3.0, hard: 0.9, rough: 0.9)),
             (gain: -3, thump: (from: 180, to: 60, fall: 0.03, t60: 0.2)),
             (at: 0.02, gain: -4, grains: (of: "ice", count: 46, size: (0.3, 1.6), over: 0.45, bounce: 0.3)),
@@ -43,7 +43,7 @@
             (gain: -5, strike: (of: "flesh", size: 1.6, hard: 0.5)),
             (at: 0.05, gain: -6, grains: (of: "iron", count: 18, size: (1.0, 2.0), over: 0.24, shape: "burst", ring: 0.4)),
         ]),
-        (name: "hook_wall", events: ["q.wall", "q.start"], level: -20, takes: 2, room: (of: "field", wet: -13), layers: [
+        (name: "hook_wall", events: ["q.wall"], level: -20, takes: 2, room: (of: "field", wet: -13), layers: [
             (strike: (of: "stone", size: 2.4, hard: 0.95, rough: 0.8)),
             (gain: -3, strike: (of: "iron", size: 2.4, hard: 0.9, ring: 0.4)),
             (at: 0.05, gain: -4, scrape: (of: "iron", size: 2.0, rate: [(0, 40), (0.35, 150)], over: 0.4, rough: 0.6, ring: 0.3)),
@@ -56,7 +56,7 @@
         ]),
 
         // W, Rimeguard: frost creeps over him and locks; it lets go in a burst of ice.
-        (name: "rime_locks", events: ["w.fire"], level: -23, takes: 2, room: (of: "field", wet: -13), layers: [
+        (name: "rime_locks", events: ["w.fire", "w.start"], level: -23, takes: 2, room: (of: "field", wet: -13), layers: [
             (scrape: (of: "ice", size: 1.8, rate: [(0, 40), (0.28, 420)], over: 0.32, rough: 1.0, grit: 0.4)),
             (gain: -5, env: (0.16, 0.05, 0.3), noise: (band: [(0, 900), (0.25, 3600), (0.5, 1500)], q: 0.8, gust: (0.7, 50))),
             (at: 0.27, gain: 1, strike: (of: "ice", size: 4.2, hard: 0.55, rough: 0.6)),
@@ -79,7 +79,7 @@
             (at: 0.02, gain: -6, whoosh: (of: "body", over: 0.35, peak: 0.1, speed: 1.6)),
             (at: 0.03, gain: -11, grains: (of: "slate", count: 26, size: (0.12, 0.6), over: 0.45, bounce: 0.35)),
         ]),
-        (name: "into_wall", events: ["e.slam", "e.wall"], level: -17, takes: 2, room: (of: "field", wet: -11), layers: [
+        (name: "into_wall", events: ["passive.slam", "e.slam"], level: -17, takes: 2, room: (of: "field", wet: -11), layers: [
             (boom: (size: 0.9, crack: 0.5, bright: 0.45, rumble: 0.6)),
             (gain: 0, strike: (of: "stone", size: 5.5, hard: 0.7, rough: 0.9)),
             (gain: -5, strike: (of: "flesh", size: 1.8, hard: 0.5)),
@@ -93,13 +93,13 @@
             (gain: -2, swell: [(0, -18), (0.8, 0)], env: (0.5, 0.25, 0.12), noise: (band: [(0, 90), (0.8, 260)], q: 0.8, color: "brown", gust: (0.4, 14), wide: true)),
             (at: 0.2, gain: -8, grains: (of: "slate", count: 40, size: (0.1, 0.6), over: 0.6, shape: "rise")),
         ]),
-        (name: "breakthrough", events: ["r.fire", "r.release"], level: -14, stereo: true, glue: 0.5, room: (of: "canyon", wet: -10), layers: [
+        (name: "breakthrough", events: ["r.fire"], level: -14, stereo: true, glue: 0.5, room: (of: "canyon", wet: -10), layers: [
             (boom: (size: 1.8, crack: 1.0, bright: 0.65, rumble: 0.9)),
             (gain: 1, strike: (of: "stone", size: 7, hard: 0.7, rough: 0.9)),
             (at: 0.03, gain: -3, whoosh: (of: "body", over: 0.6, peak: 0.1, speed: 1.8)),
             (at: 0.05, gain: -3, grains: (of: "stone", count: 90, size: (0.15, 2.2), over: 1.1, bounce: 0.4, wide: 0.9)),
         ]),
-        (name: "through_stone", events: ["r.detonate", "r.impact", "r.slam", "r.wall"], level: -15, stereo: true, glue: 0.5, takes: 2, room: (of: "canyon", wet: -11), layers: [
+        (name: "through_stone", events: ["r.detonate", "r.impact"], level: -15, stereo: true, glue: 0.5, takes: 2, room: (of: "canyon", wet: -11), layers: [
             (strike: (of: "stone", size: 8, hard: 0.8, rough: 1.0)),
             (gain: 1, boom: (size: 1.5, crack: 0.5, bright: 0.5, rumble: 1.0)),
             (at: 0.02, gain: 0, grains: (of: "stone", count: 130, size: (0.15, 2.8), over: 1.2, bounce: 0.4, wide: 1.0)),

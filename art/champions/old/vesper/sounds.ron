@@ -76,7 +76,7 @@
             (whoosh: (of: "cloth", over: 0.3, peak: 0.6, size: 1.6)),
             (gain: -2, whoosh: (of: "heavy", over: 0.36, peak: 0.7)),
         ]),
-        (name: "on_the_wing", events: ["r.release", "r.fire", "r.empower"], level: -17, stereo: true, room: (of: "field", wet: -9), layers: [
+        (name: "on_the_wing", events: ["r.release", "r.start"], level: -17, stereo: true, room: (of: "field", wet: -9), layers: [
             (thump: (from: 120, to: 48, fall: 0.05, t60: 0.28), again: (3, 0.24, 2)),
             (gain: 1, whoosh: (of: "body", over: 0.28, peak: 0.35, speed: 1.2), again: (3, 0.24, 2)),
             (gain: -3, whoosh: (of: "cloth", over: 0.2, peak: 0.3, size: 1.5), again: (3, 0.24, 2)),

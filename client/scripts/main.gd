@@ -13,6 +13,7 @@ extends Node3D
 ## damage numbers), and the blind playtest
 ## options `--blind [seed]`, `--blind-rounds N`, `--blind-seconds S`, `--blind-auto`. `--menu-join`
 ## (scripted checks) opens the menu and joins the first remembered server through it.
+## `--sound-log` prints every sound as it starts and `--sound-record FILE.wav` keeps the mix (26 §9).
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Splashes = preload("res://scripts/splashes.gd")
@@ -116,9 +117,10 @@ var _vfx_tables := {}                    # champion name -> { event: [effect] }
 var _vfx_recent := {}                    # dedupe key -> time (a prediction and its confirmation)
 const PARTICLE_KITS := ["flare", "burst", "ring", "dust", "slash", "flash", "crack", "pillar", "shock", "rocks", "rain",
 		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning"]
-# A4c: the SFX player and each champion's sounds by event, from its pack's `<id>.sfx.ron`,
-# falling back to the shared library's (as the VFX do).
+# The sound player, what decides what's heard, and each champion's sounds by event, from its
+# pack's `<id>.sfx.ron`, falling back to the game's bank (26).
 var sfx: Node3D
+var sounds: Node
 var _sfx_tables := {}                    # champion name -> { event: [sound] }
 # Player settings (Esc → Settings): camera, minimap, keybinds. The camera rig scrolls the view.
 var settings = preload("res://scripts/settings.gd").new()
@@ -147,7 +149,11 @@ func _ready() -> void:
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
 	add_child(sfx)
+	sfx.load_banks(_art_root())
 	client = MatchClient.new()
+	sounds = preload("res://scripts/sounds.gd").new()
+	add_child(sounds)
+	sounds.setup(sfx, client, settings, _unit_world_pos)
 	add_child(client)
 	# The champions forged from their recipes take seconds each: start them all now, on
 	# worker threads, kept in the player's data folder between launches (D78). When any has to
@@ -489,6 +495,10 @@ func _ready() -> void:
 			i += 1
 		elif args[i] == "--no-update-check":
 			_update_check = false
+		elif args[i] == "--sound-log":
+			pass  # sfx.gd reads these two
+		elif args[i] == "--sound-record" and i + 1 < args.size():
+			i += 1
 		elif args[i] == "--champion" and i + 1 < args.size():
 			if not client.set_champion(args[i + 1]):
 				push_error("MFTR: unknown champion %s" % args[i + 1])
@@ -1141,6 +1151,7 @@ func _build_world() -> void:
 	weather.name = "Weather"
 	add_child(weather)
 	weather.setup(e, sun)
+	weather.thunder.connect(func(event: String, gain: float): sfx.play_flat(event, "Ambience", gain))
 
 	# A soft vignette over the view (15 §7): the corners darker, the fight brighter.
 	var vig_layer := CanvasLayer.new()
@@ -1243,11 +1254,11 @@ func _dump_item_icons(path: String) -> void:
 ## The Audio settings, applied when they change (or the window gains or loses focus).
 func _apply_audio() -> void:
 	var muted: bool = settings.mute_in_background and not _focused
-	var want := [settings.master_volume, settings.effects_volume, settings.interface_volume, muted]
+	var want := [settings.master_volume, settings.effects_volume, settings.interface_volume, settings.ambience_volume, muted]
 	if want == _audio_applied:
 		return
 	_audio_applied = want
-	sfx.apply_volumes(settings.master_volume, settings.effects_volume, settings.interface_volume, muted)
+	sfx.apply_volumes(settings.master_volume, settings.effects_volume, settings.interface_volume, settings.ambience_volume, muted)
 
 
 func _notification(what: int) -> void:
@@ -1791,26 +1802,27 @@ func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, di
 	_sfx_play(champion, [action + "." + phase, "*." + phase], pos)
 
 
-## Plays a champion's sound for the first of `keys` it (or else the shared library) binds, at
-## `pos` (A4c, 11 §3.2).
+## Plays a champion's sound for the first of `keys` it (or else the game's bank) binds, at `pos`
+## (26 §6).
 func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
-	if champion == "":
-		return
-	var tables := [_sfx_table(champion)]
-	if champion_model != null:
-		tables.append(_sfx_table(""))
-	for t in tables:
-		for key in keys:
-			if t.has(key):
-				sfx.play(champion + "/" + key, t[key], pos)
-				return
+	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
+	var t := _sfx_table(champion)
+	for key in keys:
+		if t.has(key):
+			sfx.play(champion + "/" + key, t[key], pos, how)
+			return
+	for key in keys:
+		var shared: Array = sfx.bank(key)
+		if not shared.is_empty():
+			sfx.play(champion + "/" + key, shared, pos, how)
+			return
 
 
 func _sfx_table(champion: String) -> Dictionary:
 	if not _sfx_tables.has(champion):
-		var model: MftrModel = champion_model if champion == "" else _model_for(champion)
+		var model: MftrModel = null if champion == "" else _model_for(champion)
 		var table := {}
-		if model != null and (champion == "" or model != champion_model):
+		if model != null and model != champion_model:
 			for s in model.sounds():
 				for event in s.events:
 					if not table.has(event):
@@ -2073,6 +2085,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(SLOT_ACTIONS[slot], false, true):
 			var aim = _cursor_ground()
 			if aim != null:
+				sounds.tried(slot)
 				client.cast(slot, aim)
 				# Our own dash is predicted before its event arrives: note its slot now.
 				_note_dash(own_body, own_status.get("champion", ""), slot)
@@ -2210,6 +2223,7 @@ func _process(delta: float) -> void:
 	_update_beams()
 	_update_bolts()
 	_update_combat_text(delta)
+	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop_panel != null and shop_panel.visible)
 	_update_fx(delta)
 	_update_click_marker(delta)
 	_update_net_graph()
@@ -2294,11 +2308,9 @@ func _show_statuses(body: Node3D, stunned: bool, rooted: bool, shield: float, sl
 
 
 ## A recalling champion stands in a column of light in its team's color, a ring at its feet;
-## its `unit.recall` sound plays as the channel starts.
+## `sounds.gd` plays the channel.
 func _show_recall(body: Node3D, on: bool, color: Color, champion: String) -> void:
 	var beam: Node3D = body.get_node_or_null("Recall")
-	if on and (beam == null or not beam.visible):
-		_sfx_play(champion, ["unit.recall"], body.global_position)
 	if beam == null:
 		if not on:
 			return
@@ -2884,7 +2896,6 @@ func _collapse(body: Node3D) -> void:
 			pt.tilt = 0.0
 			pt.slide = Vector3.ZERO
 	collapses.append({"body": body, "skel": skel, "parts": parts, "t": 0.0, "rubble": false})
-	_sfx_play("", ["structure.fall"], body.global_position)
 
 
 func _update_collapses(delta: float) -> void:
@@ -3705,6 +3716,8 @@ func _update_bolts() -> void:
 					var ramp: PackedColorArray = e.ramp
 					node.material_override = _unshaded(ramp[0])
 				node.set_meta("vfx", champ)
+			else:
+				sounds.bolt(b, Vector3(b.pos.x * UNITS_TO_METERS, 1.0, b.pos.y * UNITS_TO_METERS))
 		var bolt: Node3D = bolt_nodes[key]
 		bolt.position = Vector3(b.pos.x * UNITS_TO_METERS, 1.0, b.pos.y * UNITS_TO_METERS)
 		bolt.rotation = Vector3(0, -atan2(b.dir.y, b.dir.x), 0)
@@ -3767,7 +3780,7 @@ func _finish_ping(pos: Vector2) -> void:
 	client.ping(kind, g.at, target)
 
 
-## A ping arrived: on the ground and the minimap for a few seconds, in the feed, with its sound.
+## A ping arrived: on the ground and the minimap for a few seconds, in the feed.
 func _add_ping(n: Dictionary) -> void:
 	pings.append({"kind": n.ping, "at": n.at, "target": n.target, "age": 0.0})
 	if pings.size() > 8:
@@ -3777,9 +3790,6 @@ func _add_ping(n: Dictionary) -> void:
 	if n.target >= 0 and remote_info.has(n.target) and n.ping in ["attack", "defend", "assist"]:
 		text += " " + _name_of(n.target)
 	notices.append({"text": "%s: %s" % [who, text], "age": 0.0})
-	if champion_model != null:
-		var table := _sfx_table("")
-		sfx.play_flat(table.get("ping." + String(n.ping), table.get("ping.alert", [])))
 
 
 ## Pings on the ground: a ring that pulses then fades, the call above it; and the wheel while
@@ -3851,6 +3861,7 @@ func _name_of(id: int) -> String:
 func _update_combat_text(delta: float) -> void:
 	var me := client.own_unit_id() if not client.is_spectator() else spectate_target
 	for c in client.take_combat_text():
+		sounds.combat(c, me)
 		if not c.heal:
 			_flash(c.target)
 		if c.source != me and c.target != me:
@@ -3878,6 +3889,7 @@ func _update_combat_text(delta: float) -> void:
 		var size := clampf(19.0 + total / 28.0, 19.0, 34.0) * (1.3 if crit else 1.0)
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
 	for n in client.take_notices():
+		sounds.notice(n, me)
 		var text := ""
 		if n.kind == "died":
 			if not remote_info.has(n.unit) and n.unit != client.own_unit_id():
@@ -3894,8 +3906,6 @@ func _update_combat_text(delta: float) -> void:
 			match_banner = "VICTORY"
 			match_banner_subtitle = "20 waves cleared! Endless survival begins."
 			match_banner_age = 0.0
-			if champion_model != null:
-				sfx.play_flat(_sfx_table("").get("match.victory", []))
 			continue
 		elif n.kind == "match_ended":
 			if shopkeepers != null:
@@ -3909,8 +3919,6 @@ func _update_combat_text(delta: float) -> void:
 				else:
 					match_banner_subtitle = "Base destroyed on wave %d. A new match starts shortly." % horde_status.get("wave", 0)
 			match_banner_age = 0.0
-			if champion_model != null:
-				sfx.play_flat(_sfx_table("").get("match.victory" if n.won else "match.defeat", []))
 			continue
 		elif n.kind == "blinked":
 			_blink_marks(_to_world(n.from), _to_world(n.to))

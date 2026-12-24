@@ -199,10 +199,6 @@
             (at: 0.03, gain: -4, grains: (of: "wood", count: 34, size: (0.3, 1.6), over: 0.6, bounce: 0.4)),
             (at: 0.1, gain: -10, grains: (of: "iron", count: 8, size: (0.8, 1.6), over: 0.4, ring: 0.5)),
         ]),
-        // A wave sets out: a far horn, on the team's side of the map.
-        (name: "wave", events: ["minion.spawn"], level: -31, room: (of: "canyon", wet: -5), layers: [
-            (env: (0.09, 0.55, 0.4), low: [(0, 500), (0.25, 1300), (0.9, 600)], tone: (of: "brass", notes: [110, 146.8], detune: 6)),
-        ]),
         (name: "monster_blow", events: ["monster.hit"], level: -27, pitch: 0.07, takes: 3, layers: [
             (strike: (of: "flesh", size: 1.8, hard: 0.5, rough: 0.7)),
             (gain: -4, env: (0.004, 0.02, 0.1), noise: (band: [(0, 2400), (0.1, 700)], q: 0.7, color: "pink", gust: (0.8, 120))),
