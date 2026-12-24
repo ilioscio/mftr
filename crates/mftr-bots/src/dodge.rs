@@ -113,6 +113,21 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
     }
     for m in world.missiles().iter().filter(|m| m.team != me.team) {
         let at = m.position_at(now);
+        if m.lean != 0.0 || m.spec.flight.accel > 0.0 {
+            // An arc, or one gathering speed: where and when its own flight first reaches us.
+            const LOOK: u64 = mftr_sim::time::SUBTICKS_PER_SECOND / 20;
+            let step = |k: u64| SimTime(now.0 + k * LOOK);
+            let hit = (0..60).map(step).take_while(|t| *t <= m.end_at()).find(|t| {
+                let ahead = m.position_at(*t);
+                (p - ahead).length() <= m.spec.radius + r
+            });
+            if let Some(t) = hit {
+                let (there, dir) = (m.position_at(t), m.heading_at(t));
+                let out = off_line(map, me, there, dir, m.spec.radius, prefer);
+                push(ThreatKey::Missile(m.id), t.secs_since(now), out, m.spec.cc.is_hard());
+            }
+            continue;
+        }
         let rel = p - at;
         let along = rel.dot(m.dir);
         let left = m.spec.range - m.origin.distance(at);

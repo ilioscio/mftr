@@ -419,7 +419,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
                 {
                     continue;
                 }
-                (aim_at, value_of(target) * chance, chance)
+                (aim_at, (value_of(target) + crate::ground::throw_worth(c, &ab, target, dps)) * chance, chance)
             }
         };
         // No mana: a basic ability is worth casting at any fair chance (it comes back); hard
@@ -535,6 +535,9 @@ pub fn fight(a: &mut Agent, c: &Ctx, chase: bool, prefer: Option<UnitId>) -> Opt
     let dive = c.dive
         || (target.kind == UnitKind::Champion && c.b.enemy_turrets_covering(target.state.pos, 120.0).next().is_some());
     let c = &Ctx { dive, ..*c };
+    if let Some(cmd) = crate::ground::fight(a, c, target) {
+        return Some(cmd);
+    }
     if let Some(cmd) = cast_best(a, c, target, true) {
         return Some(cmd);
     }
@@ -787,6 +790,9 @@ pub fn escape(a: &mut Agent, c: &Ctx, safe: Vec2) -> Option<CommandKind> {
             .filter(|e| e.state.pos.distance(me.state.pos) < 650.0)
             .min_by(|x, y| x.state.pos.distance(me.state.pos).total_cmp(&y.state.pos.distance(me.state.pos)))
             .copied()?;
+    if let Some(cmd) = crate::ground::escape(c, safe, chaser) {
+        return Some(cmd);
+    }
     // Slow or stop it.
     for slot in 0..6u8 {
         if !me.can_cast(now, slot) {

@@ -493,6 +493,9 @@ impl Agent {
         if let Some(cmd) = micro::actives(c, self.local) {
             return Some(cmd);
         }
+        if let Some(cmd) = crate::ground::reflex(self, c) {
+            return Some(cmd);
+        }
         if let Some(cmd) = micro::veil(c) {
             return Some(cmd);
         }
