@@ -16,6 +16,7 @@ pub mod body;
 pub mod brows;
 pub mod eyes;
 pub mod face;
+pub mod finish;
 pub mod grip;
 pub mod image;
 pub mod libmoves;
@@ -324,6 +325,7 @@ impl Catalog {
             going(stop)?;
         }
         self.settle(&mut model, looks);
+        finish::apply(&mut model);
         let side = sidecar::Sidecar {
             id: name.to_string(),
             kind: "champion".to_string(),

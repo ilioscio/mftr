@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use godot::classes::audio_stream_wav::Format;
 use godot::classes::image::Format as ImageFormat;
-use godot::classes::mesh::{ArrayType, PrimitiveType};
+use godot::classes::mesh::{ArrayCustomFormat, ArrayFormat, ArrayType, PrimitiveType};
 use godot::classes::{
     ArrayMesh, AudioStreamWav, Image, ImageTexture, MeshInstance3D, Node3D, RefCounted, Skeleton3D, Skin,
 };
@@ -792,7 +792,17 @@ impl MftrModel {
             let index: PackedInt32Array =
                 sm.indices.chunks(3).flat_map(|t| [t[0] as i32, t[2] as i32, t[1] as i32]).collect();
             arrays.set(ArrayType::INDEX.ord() as usize, &index.to_variant());
-            mesh.add_surface_from_arrays(PrimitiveType::TRIANGLES, &arrays);
+            // A skinned mesh carries where each vertex rests (CUSTOM0), so what's painted on it by
+            // place (cloth's folds, 29 §4.8) moves with the body instead of swimming over it.
+            let mut flags = 0u64;
+            if skinned {
+                let rest: PackedFloat32Array = src.iter().flat_map(|&v| prim.positions[v as usize]).collect();
+                arrays.set(ArrayType::CUSTOM0.ord() as usize, &rest.to_variant());
+                flags = (ArrayCustomFormat::RGB_FLOAT.ord() as u64) << ArrayFormat::CUSTOM0_SHIFT.ord();
+            }
+            mesh.add_surface_from_arrays_ex(PrimitiveType::TRIANGLES, &arrays)
+                .flags(ArrayFormat::from_ord(flags))
+                .done();
         }
         mesh
     }
