@@ -65,7 +65,12 @@ knowing the G key. Four shopkeepers to start, a random pair each match.
 
 ## 4. Behavior (client only)
 
-The simulation never knows shopkeepers exist. The client:
+The simulation doesn't know the shopkeepers. It knows only where the shops of the game's own maps
+stand (`Layout::shops`), because a champion within 700 u of the middle of its own shop can buy
+(D101), as well as one in the fountain; healing and the fountain's laser stay the fountain's. The places
+are the ones the client finds below, written down; `shop_spots_test.gd` fails if the two part, and
+prints both. On maps from the editor, where only the client knows the place, buying works up to 350 u
+outside the fountain, on whose rim the shop stands. The client:
 
 - **places** each stall where the reference game has its shop: on the rim of the fountain's
   platform, above it and a little to the left on screen (the camera is the same for both teams),

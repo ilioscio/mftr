@@ -116,7 +116,7 @@ impl MftrMaps {
     #[func]
     fn shops(kind: GString) -> PackedVector2Array {
         use mftr_sim::map::MapId;
-        let map = if kind == "classic".into() { MapId::Crossroads } else { MapId::Bridge }.shared();
+        let map = if kind.to_string() == "classic" { MapId::Crossroads } else { MapId::Bridge }.shared();
         map.layout.shops.iter().flatten().map(|p| v(*p)).collect()
     }
 
