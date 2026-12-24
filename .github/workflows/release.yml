@@ -26,9 +26,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: linux-x86_64, lib: libmftr_gdext.so, exe: "" }
-          - { os: windows-latest, target: windows-x86_64, lib: mftr_gdext.dll, exe: ".exe" }
-          - { os: macos-latest, target: macos-universal, lib: libmftr_gdext.dylib, exe: "" }
+          - { os: ubuntu-latest, target: linux-x86_64, lib: libmftr_gdext.so, exe: "", platform: linux }
+          - { os: windows-latest, target: windows-x86_64, lib: mftr_gdext.dll, exe: ".exe", platform: windows }
+          - { os: macos-latest, target: macos-universal, lib: libmftr_gdext.dylib, exe: "", platform: macos }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,13 +50,16 @@ jobs:
       - name: Build (dist profile)
         run: cargo build --locked --profile dist -p mftr-server -p mftr-tools -p mftr-gdext
 
-      - name: Universal macOS extension (Apple Silicon + Intel)
+      - name: Universal macOS extension and server (Apple Silicon + Intel)
         if: matrix.os == 'macos-latest'
         run: |
-          cargo build --locked --profile dist -p mftr-gdext --target x86_64-apple-darwin
+          cargo build --locked --profile dist -p mftr-gdext -p mftr-server --target x86_64-apple-darwin
           lipo -create target/dist/libmftr_gdext.dylib target/x86_64-apple-darwin/dist/libmftr_gdext.dylib \
             -output target/dist/libmftr_gdext.universal.dylib
           mv target/dist/libmftr_gdext.universal.dylib target/dist/libmftr_gdext.dylib
+          lipo -create target/dist/mftr-server target/x86_64-apple-darwin/dist/mftr-server \
+            -output target/dist/mftr-server.universal
+          mv target/dist/mftr-server.universal target/dist/mftr-server
 
       - name: Package server and tools
         shell: bash
@@ -80,6 +83,17 @@ jobs:
         with:
           name: gdext-${{ matrix.target }}
           path: target/dist/${{ matrix.lib }}
+      # The server the client starts for Play vs bots (package-client.sh puts it beside the game).
+      # Not named `server-…`: those artifacts are published as they are.
+      - name: Server for the client package
+        shell: bash
+        run: |
+          mkdir -p "client-server/${{ matrix.platform }}"
+          cp "target/dist/mftr-server${{ matrix.exe }}" "client-server/${{ matrix.platform }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-server-${{ matrix.platform }}
+          path: client-server
 
   client:
     name: export client
@@ -91,6 +105,11 @@ jobs:
         with:
           pattern: gdext-*
           path: client/bin
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: client-server-*
+          path: dist/server
           merge-multiple: true
 
       - name: Cache Godot and its export templates

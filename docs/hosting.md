@@ -7,6 +7,9 @@ stopping one when its players leave ([13](design/13-server-instances.md)). It ke
 authoritative and needs no database, accounts or other services. This guide gets it running on
 a fresh Linux machine (a VPS or a spare PC).
 
+To play against bots by yourself you need none of this: **Play vs bots** in the game's menu runs its
+own server ([13 §9](design/13-server-instances.md#9-play-vs-bots-the-players-own-server)).
+
 > **Status:** M4 in progress (ARAM, ARAM: Mayhem and Hyper on The Bridge; Classic 5v5 on Crossroads; ten champions, bots). Every packet is encrypted and
 > authenticated (D40), and the server has a key that players' clients pin (see [The server key](#the-server-key)).
 

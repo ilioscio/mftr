@@ -30,6 +30,8 @@ func _process(_delta: float) -> void:
 	if main.client == null or main.client.phase() != "playing" or main.own_body == null:
 		return
 	var t: float = main.client.match_seconds()
+	if _delta > 0.1:
+		print("MFTR: slow frame at %.2f: %d ms" % [t, roundi(_delta * 1000.0)])
 	while not steps.is_empty() and t >= steps[0].t:
 		_do(steps.pop_front())
 	if not _film.is_empty() and t >= _film[2]:

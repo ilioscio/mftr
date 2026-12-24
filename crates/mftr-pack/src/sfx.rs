@@ -1,4 +1,4 @@
-//! A pack's sounds (A4c, 11 §3.2, 05 §7): `<id>.sfx.ron` next to the model binds events to Ogg
+//! A pack's sounds (A4c, 11 §3.2, 26): `<id>.sfx.ron` next to the model binds events to Ogg
 //! Vorbis files in `sfx/`. First-party packs generate both with `mftr-tools sfx build` from a
 //! hand-written recipe; a community pack may ship recorded sounds instead.
 //!
@@ -8,10 +8,16 @@
 //! `match.victory` and `match.defeat` (played flat, not in the world). Several sounds on one
 //! event are variants: the client picks one, never the same twice in a row.
 //!
+//! The game's own sounds (minions, structures, the interface, the weather) are a **bank**: the
+//! same files without a model, in `art/audio/<id>/export/`, with event names of their own and
+//! looser caps ([`load_bank`]).
+//!
 //! Ogg is decoded by `lewton` (memory-safe Rust, 11 §4) with every cap checked before the samples
 //! are allocated: file size, channels, rate and the stream's length from its last page.
 
 use std::io::Cursor;
+use std::path::Path;
+use std::sync::Arc;
 
 use nanoserde::DeRon;
 
@@ -25,8 +31,36 @@ pub const MAX_FILE_BYTES: usize = 128 * 1024;
 pub const MAX_SECONDS: f32 = 3.0;
 pub const RATES: (u32, u32) = (8_000, 48_000);
 
-pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "*"];
-pub const PHASES: &[&str] = &["cast", "release", "impact", "detonate", "start", "land", "fire"];
+/// What a set of sounds may take.
+#[derive(Clone, Copy, Debug)]
+pub struct Caps {
+    pub binding: usize,
+    pub sounds: usize,
+    pub file: usize,
+    pub total: usize,
+    pub seconds: f32,
+}
+
+/// A champion's (or any model's), from anyone.
+pub const PACK: Caps = Caps {
+    binding: MAX_SFX_BYTES,
+    sounds: MAX_SOUNDS,
+    file: MAX_FILE_BYTES,
+    total: MAX_TOTAL_BYTES,
+    seconds: MAX_SECONDS,
+};
+/// The game's own banks (26 §5): long loops, many events.
+pub const BANK: Caps = Caps { binding: 64 * 1024, sounds: 400, file: 640 * 1024, total: 4_000_000, seconds: 40.0 };
+
+pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive", "*"];
+/// What can happen in an ability (26 §6). The first seven every shape has; the rest belong to the
+/// mechanics of the redesigned kits (25 §4).
+pub const PHASES: &[&str] = &[
+    "cast", "release", "impact", "detonate", "start", "land", "fire", // every ability
+    "ready", "recast", "empower", "expire", "beat", // charges, recasts, empowered states
+    "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
+    "swap", "hatch", // doubles and puppets
+];
 pub const UNIT_EVENTS: &[&str] = &["foot", "death", "respawn", "recall", "emote"];
 pub const MATCH_EVENTS: &[&str] = &["victory", "defeat"];
 /// Pings (17 §8): `ping.<kind>`.
@@ -51,6 +85,9 @@ pub struct SoundSpec {
     /// Random pitch variation per play, ± this fraction (0–0.25).
     #[nserde(default)]
     pub pitch: f32,
+    /// Ambience: plays around and around, without a seam.
+    #[nserde(default)]
+    pub looped: bool,
 }
 
 /// A decoded sound, ready for the client.
@@ -59,13 +96,22 @@ pub struct Sound {
     pub spec: SoundSpec,
     pub rate: u32,
     pub channels: u8,
-    /// Interleaved 16-bit samples.
-    pub pcm: Vec<i16>,
+    /// Interleaved 16-bit samples, shared: champions borrow each other's sounds.
+    pub pcm: Arc<Vec<i16>>,
 }
 
 pub fn parse(text: &str) -> Result<SfxFile, String> {
-    if text.len() > MAX_SFX_BYTES {
-        return Err(format!("sfx file is {} bytes, over the {MAX_SFX_BYTES} byte cap", text.len()));
+    parse_under(text, &PACK)
+}
+
+/// A binding of the game's own, a champion's or a bank's.
+pub fn parse_binding(text: &str) -> Result<SfxFile, String> {
+    parse_under(text, &BANK)
+}
+
+fn parse_under(text: &str, caps: &Caps) -> Result<SfxFile, String> {
+    if text.len() > caps.binding {
+        return Err(format!("sfx file is {} bytes, over the {} byte cap", text.len(), caps.binding));
     }
     SfxFile::deserialize_ron(text).map_err(|e| format!("sfx: {e}"))
 }
@@ -94,11 +140,25 @@ fn event_ok(event: &str) -> Result<(), String> {
     }
 }
 
+/// A bank's events are the client's own names: two to four dotted words (`minion.melee.swing`).
+fn bank_event_ok(event: &str) -> Result<(), String> {
+    let words: Vec<&str> = event.split('.').collect();
+    let ok = (2..=4).contains(&words.len())
+        && words.iter().all(|w| {
+            *w == "*" || (!w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+        });
+    if ok { Ok(()) } else { Err("bank events are two to four dotted words of a–z, 0–9 and _".into()) }
+}
+
 /// Checks the binding file alone (names, events, knobs, caps).
 pub fn check(f: &SfxFile) -> Vec<String> {
+    check_under(f, &PACK, &event_ok)
+}
+
+fn check_under(f: &SfxFile, caps: &Caps, event_ok: &dyn Fn(&str) -> Result<(), String>) -> Vec<String> {
     let mut out = Vec::new();
-    if f.sounds.len() > MAX_SOUNDS {
-        out.push(format!("{} sounds, at most {MAX_SOUNDS}", f.sounds.len()));
+    if f.sounds.len() > caps.sounds {
+        out.push(format!("{} sounds, at most {}", f.sounds.len(), caps.sounds));
     }
     let mut names: Vec<&str> = Vec::new();
     let mut events: Vec<&str> = Vec::new();
@@ -146,10 +206,19 @@ fn last_granule(bytes: &[u8]) -> Option<u64> {
     Some(u64::from_le_bytes(g.try_into().ok()?))
 }
 
-/// Decodes one Ogg Vorbis file under the caps.
+/// Decodes one Ogg Vorbis file under a pack's caps.
 pub fn decode(bytes: &[u8]) -> Result<(u32, u8, Vec<i16>), String> {
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(format!("{} bytes, over the {MAX_FILE_BYTES} byte cap", bytes.len()));
+    decode_under(bytes, &PACK)
+}
+
+/// Decodes one of our own files, under a bank's caps.
+pub fn decode_trusted(bytes: &[u8]) -> Result<(u32, u8, Vec<i16>), String> {
+    decode_under(bytes, &BANK)
+}
+
+fn decode_under(bytes: &[u8], caps: &Caps) -> Result<(u32, u8, Vec<i16>), String> {
+    if bytes.len() > caps.file {
+        return Err(format!("{} bytes, over the {} byte cap", bytes.len(), caps.file));
     }
     if !bytes.starts_with(b"OggS") {
         return Err("not an Ogg stream".into());
@@ -163,10 +232,10 @@ pub fn decode(bytes: &[u8]) -> Result<(u32, u8, Vec<i16>), String> {
     if !(RATES.0..=RATES.1).contains(&rate) {
         return Err(format!("{rate} Hz ({}–{} Hz)", RATES.0, RATES.1));
     }
-    let cap = (MAX_SECONDS * rate as f32) as u64;
+    let cap = (caps.seconds * rate as f32) as u64;
     let frames = last_granule(bytes).ok_or("no Ogg pages")?;
     if frames > cap {
-        return Err(format!("{:.2} s, over the {MAX_SECONDS} s cap", frames as f32 / rate as f32));
+        return Err(format!("{:.2} s, over the {} s cap", frames as f32 / rate as f32, caps.seconds));
     }
     let limit = (cap as usize + 4096) * channels as usize;
     let mut pcm = Vec::with_capacity(frames as usize * channels as usize);
@@ -191,15 +260,26 @@ pub fn load(
     files: impl Fn(&str) -> Result<Vec<u8>, String>,
     present: &[String],
 ) -> (Vec<Sound>, usize, Vec<String>) {
-    let mut out = check(f);
+    load_under(f, files, present, &PACK, check(f))
+}
+
+fn load_under(
+    f: &SfxFile,
+    files: impl Fn(&str) -> Result<Vec<u8>, String>,
+    present: &[String],
+    caps: &Caps,
+    mut out: Vec<String>,
+) -> (Vec<Sound>, usize, Vec<String>) {
     let mut sounds = Vec::new();
     let mut total = 0;
     for s in &f.sounds {
         match files(&s.name).and_then(|b| {
             total += b.len();
-            decode(&b)
+            decode_under(&b, caps)
         }) {
-            Ok((rate, channels, pcm)) => sounds.push(Sound { spec: s.clone(), rate, channels, pcm }),
+            Ok((rate, channels, pcm)) => {
+                sounds.push(Sound { spec: s.clone(), rate, channels, pcm: Arc::new(pcm) });
+            }
             Err(e) => out.push(format!("sfx/{}.ogg: {e}", s.name)),
         }
     }
@@ -208,10 +288,30 @@ pub fn load(
             out.push(format!("sfx/{p}.ogg is not bound to any event"));
         }
     }
-    if total > MAX_TOTAL_BYTES {
-        out.push(format!("sounds total {total} bytes, over the {MAX_TOTAL_BYTES} byte budget (10 §9)"));
+    if total > caps.total {
+        out.push(format!("sounds total {total} bytes, over the {} byte budget (10 §9, 26 §5)", caps.total));
     }
     (sounds, total, out)
+}
+
+/// A bank of the game's own sounds: `<dir>/<id>.sfx.ron` and `<dir>/sfx/*.ogg`. Returns what
+/// decoded, its size, and every problem found.
+pub fn load_bank(dir: &Path, id: &str) -> (Vec<Sound>, usize, Vec<String>) {
+    let bind = dir.join(format!("{id}.sfx.ron"));
+    let file = match std::fs::read_to_string(&bind).map_err(|e| e.to_string()).and_then(|t| parse_under(&t, &BANK)) {
+        Ok(f) => f,
+        Err(e) => return (Vec::new(), 0, vec![format!("{}: {e}", bind.display())]),
+    };
+    let sfx = dir.join("sfx");
+    let mut present: Vec<String> = std::fs::read_dir(&sfx)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".ogg").map(String::from))
+        .collect();
+    present.sort();
+    let read = |name: &str| std::fs::read(sfx.join(format!("{name}.ogg"))).map_err(|e| e.to_string());
+    load_under(&file, read, &present, &BANK, check_under(&file, &BANK, &bank_event_ok))
 }
 
 /// The recipe hash recorded in a generated file's `source` (FNV-1a 64 over the text without
@@ -253,6 +353,16 @@ mod tests {
         ] {
             let errs = check(&parse(bad).unwrap());
             assert!(errs.iter().any(|e| e.contains(needle)), "{needle}: {errs:?}");
+        }
+    }
+
+    #[test]
+    fn bank_events_are_dotted_words() {
+        for ok in ["ui.click", "minion.melee.swing", "*.cast", "hit.stone"] {
+            assert!(bank_event_ok(ok).is_ok(), "{ok}");
+        }
+        for bad in ["click", "ui..click", "Ui.Click", "a.b.c.d.e", "ui.click!"] {
+            assert!(bank_event_ok(bad).is_err(), "{bad}");
         }
     }
 
