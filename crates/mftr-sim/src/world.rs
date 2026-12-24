@@ -2141,6 +2141,15 @@ impl World {
         self.units.push(crate::bonds::mote(id, team, pos, owner, now));
     }
 
+    /// Heat `id`'s furnace all the way (demonstrations: three casts take a while).
+    pub fn stoke(&mut self, id: UnitId) {
+        let now = SimTime::end_of(self.tick);
+        let Some(u) = self.unit_mut(id) else { return };
+        if let Some(items::Passive::Furnace { stacks, ms }) = u.champion.map(|c| c.def().passive) {
+            (u.state.kit.heat, u.state.kit.heat_until) = (stacks, now.plus(SimDuration::from_millis(ms as u64)));
+        }
+    }
+
     /// The map's jungle camps (server): each spawns `jungle::FIRST_SPAWN` into the match and
     /// comes back its respawn time after its last monster dies.
     fn update_camps(&mut self, now: SimTime) {

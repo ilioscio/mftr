@@ -1885,8 +1885,10 @@ impl MatchClient {
             d.set("slowed", s.slow > 0 && s.slowed_until > t);
             self.own_kit(&mut d, &s, champ, t);
             let mut cds = VarArray::new();
-            for c in s.cooldowns {
-                cds.push(&c.secs_since(t).to_variant());
+            for (slot, c) in s.cooldowns.iter().enumerate() {
+                // A stolen ultimate is there to cast whatever the theft's own cooldown.
+                let ready = slot == 3 && s.kit.loaded(t);
+                cds.push(&if ready { 0.0 } else { c.secs_since(t) }.to_variant());
             }
             d.set("cooldowns", &cds);
         }

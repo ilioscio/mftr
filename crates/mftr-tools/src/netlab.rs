@@ -70,6 +70,8 @@ pub struct LabResult {
     pub summons_max: usize,
     /// Champion-seconds spent as light inside a friend or in their hands.
     pub ridden: f64,
+    /// Ultimates cast by somebody who stole them (25 §3.10).
+    pub borrowed: u32,
     /// The server's recording of the session (M2 slice 5).
     pub replay: mftr_server::Replay,
     /// Wall polygons of each client's map and of the server's (a custom map downloaded and
@@ -127,6 +129,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
     let (mut tick_cost, mut tick_max, mut ticks_timed) = (0.0f64, 0.0f64, 0u64);
     let (mut snapshot_max, mut summons_max) = (0usize, 0usize);
     let mut ridden = 0u64;
+    let (mut borrowed, mut spent) = (0u32, 0usize);
     let mut measuring = cfg.warmup <= 0.0;
     while t < cfg.warmup + cfg.seconds {
         if !measuring && t >= cfg.warmup {
@@ -166,6 +169,9 @@ pub fn run(cfg: &LabConfig) -> LabResult {
             summons_max = summons_max.max(server.world().units().iter().filter(|u| u.summon.is_some()).count());
             let now = mftr_sim::SimTime::end_of(server.world().tick());
             ridden += server.world().units().iter().filter(|u| u.state.kit.riding(now)).count() as u64;
+            let lent = server.world().units().iter().filter(|u| u.summon.is_none() && u.state.kit.spent).count();
+            borrowed += lent.saturating_sub(spent) as u32;
+            spent = lent;
             let mut allowed: [Option<std::collections::BTreeSet<mftr_sim::UnitId>>; 2] = [None, None];
             for (to, bytes) in &packets {
                 let (Some(team), Ok((_, ServerMessage::Snapshot(_)))) = (server.team_of(*to), decode_server(bytes))
@@ -251,6 +257,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
         snapshot_max,
         summons_max,
         ridden: ridden as f64 / mftr_sim::TICK_HZ as f64,
+        borrowed,
         replay: server.game().replay(),
         client_walls: clients.iter().map(|c| c.session.map().walls.len()).collect(),
         server_walls: server.world().map().walls.len(),
@@ -505,6 +512,50 @@ mod tests {
             assert_eq!(s.hard_resets, 0, "{}", s.row());
             assert!(s.visible_mean < 1.0, "{}", s.row());
             assert!(s.corr_per_min_over_15 < 12.0, "{}", s.row());
+            assert_eq!(r.fog_violations, 0);
+        }
+    }
+
+    /// Stolen Fire (25 §3.10) at 80 ms: Ember casts the ultimate of everyone there is, as his own.
+    #[test]
+    fn a_stolen_ultimate_is_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        const E: C = C::Ember;
+        const PAIRS: [[C; 2]; 9] = [
+            [E, C::Bastion],
+            [E, C::Cairn],
+            [E, C::Lumen],
+            [E, C::Marrow],
+            [E, C::Quill],
+            [E, C::Rook],
+            [E, C::Shade],
+            [E, C::Vesper],
+            [E, C::Wren],
+        ];
+        for champions in &PAIRS {
+            let foe = champions[1];
+            let r = run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 2,
+                seconds: 150.0,
+                seed: 5,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Duel,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            });
+            let s = &r.summary;
+            println!("{foe:?}: {} borrowed\n{}", r.borrowed, s.row());
+            // (Nobody to call home in a duel.)
+            assert!(r.borrowed > 0 || foe == C::Lumen, "never cast {foe:?}'s");
+            assert_eq!(s.hard_resets, 0, "{foe:?} {}", s.row());
+            assert!(s.visible_mean < 1.0, "{foe:?} {}", s.row());
+            assert!(s.corr_per_min_over_15 < 12.0, "{foe:?} {}", s.row());
             assert_eq!(r.fog_violations, 0);
         }
     }

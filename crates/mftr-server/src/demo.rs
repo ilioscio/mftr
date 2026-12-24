@@ -18,7 +18,8 @@
 //! Points are game units from where the champion starts, `x` ahead of them (right on the screen)
 //! and `y` toward the camera; a name is where that unit is by then. Who acts comes first, the
 //! champion if nobody's named. What they do: `q w e r d f` (cast at), `go`, `hit` (attack), `stop`,
-//! `hurt` (leave them this share of their health), `mote` (their passive lights one there). `foe 400,0 @0.2` starts at that share.
+//! `hurt` (leave them this share of their health), `mote` (their passive lights one there),
+//! `stoke` (their furnace is as hot as it gets). `foe 400,0 @0.2` starts at that share.
 
 use std::sync::{Arc, Mutex};
 
@@ -52,6 +53,7 @@ pub enum Act {
     Stop,
     Hurt(String, f32),
     Mote(Vec2),
+    Stoke,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +110,7 @@ fn step(line: &str) -> Option<Step> {
         "go" => Act::Go(place(arg)?),
         "hit" => Act::Hit(is_name(arg).then(|| arg.to_string())?),
         "stop" => Act::Stop,
+        "stoke" => Act::Stoke,
         "mote" => Act::Mote(point(arg)?),
         "hurt" => Act::Hurt(who.clone(), arg.parse().ok()?),
         _ if verb.len() == 1 => Act::Cast("qwerdf".find(verb)? as u8, place(arg)?),
@@ -423,6 +426,12 @@ impl Director {
                 }
                 continue;
             }
+            if s.act == Act::Stoke {
+                if let Some(id) = self.cast.iter().find(|c| c.0 == s.who).map(|c| c.1) {
+                    world.stoke(id);
+                }
+                continue;
+            }
             let Some(&(_, _, player)) = self.cast.iter().find(|c| c.0 == s.who) else { continue };
             let kind = match &s.act {
                 Act::Cast(slot, at) => {
@@ -431,7 +440,7 @@ impl Director {
                 Act::Go(at) => self.place(world, at).map(|p| CommandKind::MoveTo(quantized(p))),
                 Act::Hit(who) => self.cast.iter().find(|c| c.0 == *who).map(|c| CommandKind::Attack(c.1)),
                 Act::Stop => Some(CommandKind::Stop),
-                Act::Hurt(..) | Act::Mote(_) => None,
+                Act::Hurt(..) | Act::Mote(_) | Act::Stoke => None,
             };
             let Some(kind) = kind else { continue };
             self.seq += 1;

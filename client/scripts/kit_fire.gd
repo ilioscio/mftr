@@ -97,8 +97,8 @@ func _kindle(id: int, body: Node3D, champion: String) -> void:
 	var coals := []
 	for i in 2:
 		var coal := Node3D.new()
-		coal.add_child(_glow(ORANGE, 0.95))
-		coal.add_child(_glow(WHITE, 0.46))
+		coal.add_child(_glow(ORANGE, 0.72))
+		coal.add_child(_glow(WHITE, 0.38))
 		add_child(coal)
 		coals.append(coal)
 	_hot[id] = coals
@@ -177,11 +177,11 @@ func _fly(f: Array) -> void:
 func _hold(id: int, body: Node3D, loot: String) -> void:
 	if not _tokens.has(id):
 		var token := Node3D.new()
-		var back := _glow(ORANGE, 1.15)
+		var back := _glow(ORANGE, 0.95)
 		token.add_child(back)
 		var face := Sprite3D.new()
 		face.texture = _face(loot)
-		face.pixel_size = 0.0050
+		face.pixel_size = 0.0040
 		face.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		face.no_depth_test = true
 		face.render_priority = 3
