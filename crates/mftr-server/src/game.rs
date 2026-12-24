@@ -126,13 +126,10 @@ impl Match {
         self.record(ReplayEntry::Join { tick: self.world.tick(), player, champion });
         self.players.insert(player);
         let scenario = self.cfg.scenario;
-        let friends = scenario == Scenario::Duel && player.0 == 1 && lab("MFTR_LAB_FRIENDS");
-        let team = if player.0.is_multiple_of(2) || friends || matches!(scenario, Scenario::DodgeRig | Scenario::Horde)
-        {
-            Team::Blue
-        } else {
-            Team::Red
-        };
+        let friends = scenario == Scenario::Duel && lab("MFTR_LAB_FRIENDS");
+        let blue = if friends { player.0 < 2 } else { player.0.is_multiple_of(2) };
+        let team =
+            if blue || matches!(scenario, Scenario::DodgeRig | Scenario::Horde) { Team::Blue } else { Team::Red };
         // Without a preference: in a match, each of the six in turn; elsewhere alternate, so the
         // first duel is mage vs. marksman.
         let champion = champion.unwrap_or(if scenario == Scenario::Horde {
