@@ -66,6 +66,14 @@ pub struct Throw {
     pub cc: Cc,
 }
 
+impl Throw {
+    /// Seconds in the air over `distance`: never less than it takes to see the mark on the
+    /// ground and walk out of it (D10).
+    pub fn airtime(&self, distance: f32) -> f32 {
+        (distance / self.speed.max(1.0)).max(crate::ability::reaction_needed(self.radius))
+    }
+}
+
 /// Take a copy of the ultimate of the enemy champion nearest the cursor, to cast once within
 /// `keep`. The same champion can't be robbed again for `again`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,8 +104,6 @@ impl Left {
 pub const CARRY_SPEED: f32 = 2200.0;
 /// How near the cursor an ally must be to be ridden, or an enemy to be robbed.
 pub const PICK: f32 = 300.0;
-/// A thrown ally is in the air at least this long: time to see the mark on the ground.
-pub const THROW_LEAST: SimDuration = SimDuration::from_millis(750);
 /// A stolen ultimate that was cast is remembered this long, for what it still does (its
 /// recasts, its form, what it hits).
 pub const SPENT_FOR: SimDuration = SimDuration::from_millis(14_000);
@@ -272,14 +278,13 @@ pub(crate) fn carry(units: &mut [Unit], s1: SimTime) {
             continue;
         }
         let host = k.ride;
-        let at = units.iter().find(|u| u.id == host && u.state.alive()).map(|u| (u.state.pos, u.state.facing));
+        let at = units.iter().find(|u| u.id == host && u.state.alive()).map(|u| u.state.pos);
         let st = &mut units[i].state;
         match at {
-            Some((pos, facing)) if st.alive() && st.kit.riding(s1) => {
+            Some(pos) if st.alive() && st.kit.riding(s1) => {
                 let to = pos - st.pos;
                 let step = CARRY_SPEED * TICK_DT;
                 st.pos = if to.length() <= step { pos } else { st.pos + to.normalize_or_zero() * step };
-                st.facing = facing;
             }
             _ => st.kit.end_ride(),
         }
@@ -324,7 +329,7 @@ pub(crate) fn throw(
     let way = point - from;
     let dir = if way == Vec2::ZERO { facing } else { way.normalize_or_zero() };
     let to = crate::world::blink_landing(map, from, dir, way.length().min(spec.range), body);
-    let time = SimDuration((to.distance(from) / spec.speed * SUBTICKS_PER_SECOND as f32) as u64).0.max(THROW_LEAST.0);
+    let time = (spec.airtime(to.distance(from)) * SUBTICKS_PER_SECOND as f32) as u64;
     let end_at = SimTime(at.0 + time);
     st.kit.end_ride();
     st.pos = from;

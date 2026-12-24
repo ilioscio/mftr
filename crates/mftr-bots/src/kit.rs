@@ -262,7 +262,7 @@ pub fn impact_time(a: &Ability, dist: f32) -> f32 {
         Effect::Beam(b) => s(b.windup),
         Effect::Lunge(l) => dist / l.speed.max(1.0),
         Effect::Strings(st) => s(st.delay),
-        Effect::Throw(t) => (dist / t.speed.max(1.0)).max(0.75),
+        Effect::Throw(t) => t.airtime(dist),
         _ => 0.0,
     }
 }

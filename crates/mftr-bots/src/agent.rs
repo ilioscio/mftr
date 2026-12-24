@@ -374,6 +374,9 @@ impl Agent {
                 return None;
             }
         }
+        if st.kit.riding(now) {
+            return crate::hooks::carried(self, c);
+        }
         if let Some(cmd) = self.dodge(c) {
             self.stats.dodges += 1;
             return Some(cmd);
@@ -505,7 +508,7 @@ impl Agent {
         if let Some(cmd) = crate::hooks::slip(c, false).or_else(|| micro::veil(c)) {
             return Some(cmd);
         }
-        micro::support(self, c).or_else(|| crate::hooks::tread(self, c))
+        micro::support(self, c).or_else(|| crate::hooks::light(self, c)).or_else(|| crate::hooks::tread(self, c))
     }
 
     /// How the local fight reads (with the tier's noise).

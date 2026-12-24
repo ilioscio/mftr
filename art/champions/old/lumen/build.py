@@ -350,44 +350,63 @@ def attack_2(armature):
 
 
 def q(armature):
-    # Mending Light (upper body, a pulse): the staff lifted, the left hand raised palm up and
-    # the light offered on `fire` 4, fingers opening, held a moment.
-    offer = merge(staff(at(0.40, 0.30, 2.25, "r")), arm("l", 0.35, 0.75, 0.3, 0.1, 0.8, 0.55), {"fingers_l": (-20, 0, 0), "head": (-12, 0, 0)}, wind(22, 4))
-    keys = [(0, IDLE, None), (3, merge(offer, arm("l", 0.3, 0.6, 0.0, 0.1, 0.8, 0.2), {"fingers_l": (50, 0, 0)}), None, "snap"), (4, offer, None),
-            (12, merge(offer, arm("l", 0.35, 0.7, 0.45, 0.1, 0.8, 0.7)), None, "settle"), (24, IDLE, None)]
-    return _clip(armature, "q", 24, keys, layer="upper", markers={"fire": 4})
-
-
-def w(armature):
-    # Aegis (upper body, a pulse): the staff raised high and the left palm thrown forward on
-    # `fire` 4, a ward pressed into place, held.
-    ward = merge(staff(at(0.30, 0.40, 2.50, "r")), arm("l", 0.1, 1, 0.25, 0.0, 1, 0.3), {"fingers_l": (-25, 0, 0), "head": (-8, 0, 0), "spine_02": (-4, 0, 0)}, wind(26, 0))
-    keys = [(0, IDLE, None), (3, merge(ward, arm("l", 0.2, 0.6, 0.2, -0.4, 0.4, 0.6)), None, "snap"), (4, ward, None),
-            (12, merge(ward, {"spine_02": (-6, 0, 0)}), None, "settle"), (24, IDLE, None)]
-    return _clip(armature, "w", 24, keys, layer="upper", markers={"fire": 4})
-
-
-def e(armature):
-    # Lull: a whole turn on nothing, the lantern flying out at the end of both arms and the dress
-    # out in a bell; it stops where it faces her mark and the light goes on without it.
+    # Tide: a whole turn on nothing, the lantern flying out at the end of both arms and the dress
+    # out in a bell; it stops where it faces her mark and the wave goes on without it.
     gather = merge(drift(-8), body(-62, lean=14, side=-8, hips=0.6, look=-20), held((0.44, -0.12, 1.04), (0.60, -0.75, -0.10), left=-0.24), wind(10, 12))
     whirl = merge(drift(4, 16), body(-30, lean=4, side=-6, hips=0.6, look=30), held((0.38, 0.30, 1.22), (0.95, 0.20, 0.15), left=-0.24), wind(60, 34))
     out = merge(drift(30), body(28, lean=20, side=4, hips=0.6), held((0.0, 0.56, 1.28), (0.0, 1.0, 0.16), left=-0.28), wind(66, 24))
     hold = merge(drift(22), body(40, lean=14, side=5, hips=0.6), held((-0.04, 0.54, 1.34), (-0.12, 0.92, 0.36), left=-0.28), wind(34, -10))
     keys = [(0, READY, UP), (2, gather, afloat(-0.03, -0.05), "snap"), (5, spin(whirl, 190), afloat(0.16, 0.02), "strike"), (8, spin(out, 360), afloat(0.10, 0.18), "settle"),
             (16, spin(hold, 360), afloat(0.08, 0.20)), (30, spin(READY, 360), UP)]
-    return _clip(armature, "e", 30, keys, markers={"fire": 8})
+    return _clip(armature, "q", 30, keys, markers={"fire": 8})
 
 
-def r(armature):
-    # Binding Halo: she rises, arched like a bow under the lantern, and brings the whole height
-    # of it down on one point; the dress lands last.
+def w(armature):
+    # Lanternheart: she curls round the lantern and is gone; the light has left by the third frame.
+    curl = merge(drift(-20, 4), body(-10, lean=26, hips=0.6, curl=22, nod=20), held((0.12, 0.34, 1.10), (-0.20, 0.10, 1.0), left=0.30), wind(-20, 0))
+    keys = [(0, READY, UP), (3, curl, afloat(0.16, 0.10), "snap"), (8, merge(curl, wind(-30, 0)), afloat(0.24, 0.16)), (20, READY, UP)]
+    return _clip(armature, "w", 20, keys, markers={"fire": 2})
+
+
+def w2(armature):
+    # Out of the light: unfolded all at once, the lantern swept out to her side and the other arm
+    # after it, the turn running down through the dress.
+    small = merge(drift(-20, 4), body(-40, lean=20, hips=0.6, curl=20, nod=16), held((0.20, 0.28, 1.06), (-0.10, 0.10, 1.0), left=0.30), wind(-20, 0))
+    wide = merge(drift(20, 16), body(24, lean=-6, side=6, hips=0.6), held((0.58, 0.16, 1.30), (0.85, 0.15, 0.55)), arm("l", 0.95, 0.10, 0.10, 0.90, 0.05, 0.35), wind(58, 26))
+    rest = merge(drift(10), body(-6, lean=4, hips=0.6), held((0.42, 0.22, 1.16), (0.45, 0.25, 0.90)), arm("l", 0.70, 0.15, -0.25, 0.60, 0.35, -0.10), wind(28, -14))
+    keys = [(0, spin(small, -200), afloat(0.18), "strike"), (6, wide, afloat(0.12), "settle"), (13, rest, afloat(0.03)), (24, READY, UP)]
+    return _clip(armature, "w2", 24, keys, markers={"fire": 1})
+
+
+def e(armature):
+    # High Water: she rises for half a second, arched like a bow under the lantern while the water
+    # draws in, and brings the whole height of it down as the ring goes out; the dress lands last.
     high = merge(drift(16, 14), body(-16, lean=-18, hips=0.6, curl=-12, nod=-14), held((0.12, 0.10, 1.78), (0.0, -0.25, 1.0), left=-0.24, pole=(1.0, 0.2, -0.2), left_pole=(1.0, 0.2, -0.2)), wind(-6, 0))
     down = merge({"thigh_l": (-24, 0, 0), "thigh_r": (-8, 0, 0), "calf_l": (38, 0, 0), "calf_r": (34, 0, 0), "foot_l": (24, 0, 0), "foot_r": (36, 0, 0)},
                  body(10, lean=30, hips=0.5, curl=12, nod=4), held((0.10, 0.52, 0.94), (0.0, 0.10, 1.0), left=0.30), wind(62, 0))
-    keys = [(0, READY, UP), (5, merge(high, via("r", 0.0, 0.05, 1.0)), afloat(0.30, -0.04), "strike"), (8, down, afloat(-0.12, 0.06)), (12, merge(down, wind(20, 4)), afloat(-0.14, 0.06), "settle"),
-            (18, merge(down, body(10, lean=26, hips=0.5, curl=8, nod=-8), wind(14, 0)), afloat(-0.11, 0.05)), (30, READY, UP)]
-    return _clip(armature, "r", 30, keys, markers={"fire": 8}, jolts=[(8, 0.6)])
+    keys = [(0, READY, UP), (6, merge(high, via("r", 0.0, 0.05, 1.0)), afloat(0.24, -0.04), "settle"), (12, merge(high, wind(-12, 6)), afloat(0.32, -0.05), "strike"),
+            (15, down, afloat(-0.12, 0.06)), (19, merge(down, wind(20, 4)), afloat(-0.14, 0.06), "settle"), (32, READY, UP)]
+    return _clip(armature, "e", 32, keys, markers={"fire": 15}, jolts=[(15, 0.6)])
+
+
+def r(armature):
+    # Homecoming: the lantern goes up like a lamp in a window, and her open hand draws them in
+    # along the light, a long slow pull that ends at her heart.
+    lamp = merge(drift(8, 6), body(26, lean=-8, side=-4, hips=0.4, nod=-10), held((0.34, 0.10, 1.72), (0.12, -0.05, 1.0)), arm("l", 0.10, 0.95, 0.30, 0.0, 0.9, 0.45), {"fingers_l": (-25, 0, 0)}, wind(30, 10))
+    draw = merge(drift(-4, 6), body(-22, lean=-2, side=4, hips=0.4), held((0.36, 0.08, 1.70), (0.16, -0.05, 1.0)), arm("l", 0.25, 0.42, 0.02, -0.3, 0.35, 0.4), {"fingers_l": (45, 0, 0)}, wind(40, -14))
+    keys = [(0, READY, UP), (4, lamp, afloat(0.10, 0.02), "settle"), (12, merge(lamp, wind(38, -6)), afloat(0.13, 0.02)), (26, draw, afloat(0.10, -0.06), "settle"),
+            (36, merge(draw, wind(26, 6)), afloat(0.08, -0.05)), (48, READY, UP)]
+    return _clip(armature, "r", 48, keys, markers={"fire": 3})
+
+
+def r2(armature):
+    # The throw: down behind her and over in one great arc from the hips, like casting a net to sea;
+    # the staff ends pointing where they went and she drifts after it.
+    back = merge(drift(-14), body(-70, lean=-6, side=-10, hips=0.6, look=30), held((0.46, -0.24, 1.24), (0.45, -0.85, 0.25), left=-0.26), wind(4, 20))
+    out = merge(drift(32), body(36, lean=22, side=6, hips=0.6), held((0.02, 0.56, 1.44), (0.0, 0.85, 0.60), left=-0.28), wind(70, -12))
+    after = merge(drift(22), body(46, lean=10, side=6, hips=0.6, nod=-10), held((0.0, 0.50, 1.56), (-0.06, 0.60, 0.95), left=-0.28), wind(40, -20))
+    keys = [(0, back, afloat(-0.02, -0.08), "strike"), (4, merge(out, via("r", 0.2, 0.2, 1.0)), afloat(0.14, 0.18), "settle"), (14, after, afloat(0.16, 0.20)), (30, READY, UP)]
+    return _clip(armature, "r2", 30, keys, markers={"fire": 3}, jolts=[(4, 0.5)])
 
 
 KNEEL = merge({"thigh_l": (-80, 0, 0), "calf_l": (80, 0, 0), "foot_l": (0, 0, 0), "thigh_r": (6, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},
@@ -463,7 +482,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, w, e, r,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, q, w, w2, e, r, r2,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 
@@ -471,7 +490,7 @@ def _extras(armature):
     rig.add_chain(armature, "skirt", "pelvis", SKIRT)
     rig.add_chain(armature, "panel_l", "pelvis", PANEL_L)
     rig.add_chain(armature, "panel_r", "pelvis", PANEL_R)
-    # Motes and Lull leave from the lantern.
+    # Motes and the Tide leave from the lantern.
     h, t = Vector(BONES["hand_r"][2]), Vector(BONES["hand_r"][3])
     champion.place_socket(armature, "socket_projectile", tuple(h + (t - h).normalized() * STAFF_TOP))
 
