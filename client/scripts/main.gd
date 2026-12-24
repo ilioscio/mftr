@@ -4812,6 +4812,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
 		if shop.strip_rect.has_area() and _bar_rect.get_center().x + half > shop.strip_rect.position.x - 10.0 * k:
 			wide = shop.strip_rect.position.x - _bar_rect.position.x
+		var plate := Rect2(_bar_rect.position.x + wide / 2.0 - half - 8.0 * k, _hud_top - 19.0 * k, half * 2.0 + 16.0 * k, 21.0 * k)
+		overlay.draw_rect(plate, Color(0.02, 0.03, 0.05, 0.62))  # it has to read over snow too
 		Hud.text(overlay, font, Vector2(_bar_rect.position.x, _hud_top - 4.0 * k), hint, roundi(15.0 * k), hint_color, HORIZONTAL_ALIGNMENT_CENTER, wide)
 	if own_status.get("dead", false):
 		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), Color(0.05, 0.06, 0.08, 0.45))
@@ -5818,6 +5820,7 @@ func _update_recap(playing: bool) -> void:
 		_fill_recap(recap_panel.get_meta("box"), r)
 	# As tall as what it says (its texts ask for more while they're narrow), and clear of the clock
 	# and the minimap, which matter most to someone waiting to come back.
+	recap_panel.visible = not shop.visible    # it waits behind the shop, which covers it
 	recap_panel.size = recap_panel.get_combined_minimum_size()
 	var default := Vector2(overlay.size.x - recap_panel.size.x - 20.0, (overlay.size.y - recap_panel.size.y) / 2.0)
 	if minimap != null and minimap.visible:
