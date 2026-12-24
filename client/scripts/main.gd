@@ -2852,6 +2852,7 @@ func _dress_map(geo: Dictionary) -> void:
 	add_child(view)
 	view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR)
 	_road_segments = view.road_segments
+	sounds.ambience.dress(geo)
 	_dress_sky(geo)
 
 

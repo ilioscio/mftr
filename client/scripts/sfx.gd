@@ -48,7 +48,8 @@ var _clock := 0.0
 var _bank := {}                   # event -> [sound], the game's own
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
-var _record: AudioEffectRecord    # `--sound-record FILE.wav`: the whole mix, saved as the game closes
+var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
+                                  # bus by itself (FILE.own.wav…), saved as the game closes
 var started := 0
 var refused := 0
 var stolen := 0
@@ -97,9 +98,10 @@ func _ready() -> void:
 	add_child(_listener)
 	_listener.make_current()
 	if "--sound-record" in OS.get_cmdline_user_args():
-		_record = AudioEffectRecord.new()
-		AudioServer.add_bus_effect(0, _record)
-		_record.set_recording_active(true)
+		for bus in ["Master", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
+			_records[bus] = AudioEffectRecord.new()
+			AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), _records[bus])
+			_records[bus].set_recording_active(true)
 	for i in VOICES:
 		var p := AudioStreamPlayer3D.new()
 		# Loudness and dullness are ours (`_place`), so that both follow the screen, not the
@@ -124,9 +126,12 @@ func load_banks(art: String) -> void:
 func _exit_tree() -> void:
 	if logging:
 		print("MFTR sound: %d started, %d refused, %d cut short" % [started, refused, stolen])
-	if _record != null:
+	if not _records.is_empty():
 		var args := OS.get_cmdline_user_args()
-		_record.get_recording().save_to_wav(args[args.find("--sound-record") + 1])
+		var file := args[args.find("--sound-record") + 1]
+		for bus: String in _records:
+			_records[bus].get_recording().save_to_wav(
+				file if bus == "Master" else "%s.%s.wav" % [file.get_basename(), bus.to_lower()])
 
 
 ## The game's own sounds for `event`.
@@ -165,6 +170,11 @@ func _process(delta: float) -> void:
 func listen(look: Vector3, basis: Basis) -> void:
 	_look = look
 	_listener.global_transform = Transform3D(basis, look + Vector3(0, LISTENER_HEIGHT, 0))
+
+
+## Where the camera looks.
+func look() -> Vector3:
+	return _look
 
 
 ## How a sound that carries `reach` times as far as most is heard from `pos`: [decibels, dB of
@@ -266,9 +276,10 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 		print("MFTR sound: %6.2f %s (%s) flat on %s at %.0f dB" % [_clock, event, pick.name, bus, v.volume_db])
 
 
-## A looping bed on or off, over a few seconds. Ask every frame.
-func bed(event: String, on: bool) -> void:
-	if not on:
+## A looping bed at `want` of its level (0 off, 1 full), getting there over a few seconds. Ask
+## every frame.
+func bed(event: String, want: float) -> void:
+	if want <= 0.001:
 		if _beds.has(event):
 			_beds[event].set_meta("want", 0.0)
 		return
@@ -285,7 +296,7 @@ func bed(event: String, on: bool) -> void:
 		add_child(p)
 		p.play(_rng.randf() * p.stream.get_length())   # not from the start each time
 		_beds[event] = p
-	_beds[event].set_meta("want", 1.0)
+	_beds[event].set_meta("want", want)
 
 
 ## Fades a voice out, if it still plays what it was started for (a channel that was broken off).

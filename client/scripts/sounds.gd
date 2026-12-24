@@ -16,6 +16,7 @@ const MULTI_WINDOW := 10.0        # seconds between kills that count together
 var sfx                           # scripts/sfx.gd
 var client
 var settings
+var ambience                      # scripts/ambience.gd
 var unit_pos: Callable            # id -> world position or null
 
 var _t := 0.0
@@ -40,6 +41,9 @@ func setup(sfx_, client_, settings_, unit_pos_: Callable) -> void:
 	settings = settings_
 	unit_pos = unit_pos_
 	get_tree().node_added.connect(_on_node)
+	ambience = preload("res://scripts/ambience.gd").new()
+	add_child(ambience)
+	ambience.setup(sfx)
 
 
 ## One of the game's own sounds in the world.
@@ -86,11 +90,7 @@ func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dicti
 			_begun = false
 		_phase = phase
 	var playing := phase == "playing"
-	var night: bool = settings.weather in ["night", "storm"]
-	var rain: bool = settings.weather in ["rain", "storm"]
-	sfx.bed("air.day", playing and not night)
-	sfx.bed("air.night", playing and night)
-	sfx.bed("weather.rain", playing and rain)
+	ambience.update(delta, playing, settings.weather, sfx.look())
 	if phase == "lobby":
 		_lobby(delta)
 	if not playing:
