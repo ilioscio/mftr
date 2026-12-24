@@ -333,40 +333,40 @@ def attack_2(armature):
 
 
 def q(armature):
-    # Siphon: the hook is thrown open-handed; it catches (a jerk through her whole frame); she
+    # Raise: up on her toes over the staff like a vulture; down through it; and then the
+    # free hand, palm up, tells them to rise.
+    perch = merge(plant((0.16, 0.18, 0, 1.0), (0.17, -0.08, 20, 1.0)), body(-10, lean=20, hips=0.5, curl=20, nod=10, tilt=10), held((0.16, 0.30, 1.52), (0.0, -0.05, 1.0), left=-0.18, pole=(1.0, -0.1, 0.3), left_pole=(1.0, -0.1, 0.3)), shawl(1))
+    stab = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(8, lean=46, hips=0.45, curl=24, nod=-4), held((0.10, 0.60, 0.70), (0.0, -0.12, 1.0), left=0.16), shawl(18))
+    rise = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(18, lean=34, side=-4, hips=0.45, curl=14, nod=-12, tilt=-18), held((0.14, 0.58, 0.72), (0.02, -0.10, 1.0)), arm("l", 0.35, 0.85, -0.05, 0.05, 0.65, 0.75), CLAW, shawl(6))
+    keys = [(0, READY, DOWN), (4, perch, hips(-0.02, 0.05)), (5, perch, hips(-0.025, 0.05), "strike"), (8, stab, hips(0.42, 0.10), "settle"), (12, merge(stab, shawl(6)), hips(0.42, 0.10), "snap"),
+            (15, rise, hips(0.35, 0.10)), (22, merge(rise, arm("l", 0.35, 0.80, 0.20, 0.05, 0.50, 0.90)), hips(0.33, 0.10)), (32, READY, DOWN)]
+    return _clip(armature, "q", 32, keys, markers={"fire": 8}, jolts=[(8, 0.7)])
+
+
+def w(armature):
+    # Strings (upper body, an instant): her free hand is up among the wires before you see it move;
+    # it closes, and is hauled down past her hip; the head follows a beat late.
+    reach = merge(body(-20, lean=6, hips=0.0, curl=-4, nod=-14, tilt=20), held((0.40, 0.16, 1.00), (0.20, 0.10, 1.0)), arm("l", 0.30, 0.30, 1.0, 0.0, 0.25, 1.0), SPREAD, shawl(2, 4))
+    haul = merge(body(38, lean=24, hips=0.0, curl=20, nod=2, tilt=-14), held((0.34, 0.34, 1.02), (0.0, 0.40, 0.95)), arm("l", 0.70, -0.45, -0.60, -0.35, 0.40, -0.70), CLENCH, shawl(12, -5))
+    slack = merge(haul, body(34, lean=20, hips=0.0, curl=16, nod=-6, tilt=18), shawl(4))
+    keys = [(0, reach, None, "strike"), (2, merge(reach, CLENCH), None, "snap"), (5, haul, None, "settle"), (11, haul, None, "snap"), (13, slack, None), (18, slack, None), (26, IDLE, None)]
+    return _clip(armature, "w", 26, keys, layer="upper", markers={"fire": 2}, jolts=[(5, 0.4)])
+
+
+def e(armature):
+    # Pull the Soul: the hook is thrown open-handed; it catches (a jerk through her whole frame); she
     # reels it in with her back and has it to her mouth.
     cast = merge(plant((0.19, 0.44, 4), (0.18, -0.26, 30, 0.9)), body(-46, lean=26, hips=0.5, curl=-6), held((0.46, -0.10, 1.10), (0.35, -0.25, 1.0)), arm("l", 0.10, 1.0, 0.12, 0.02, 1.0, 0.20), SPREAD, shawl(14, -4))
     reel = merge(plant((0.21, 0.34, 6), (0.22, -0.26, 50)), body(44, lean=-6, side=6, hips=0.5, curl=20, nod=8, tilt=10), held((0.30, 0.36, 1.00), (-0.15, 0.55, 0.85)), arm("l", 0.75, -0.55, -0.25, -0.55, 0.65, 0.50), CLENCH, shawl(-4, 6))
     feed = merge(reel, body(20, lean=22, side=2, hips=0.5, curl=32, nod=12, tilt=-16), hand("l", at(0.03, 0.26, 1.18, "l"), aim=at(-0.5, 0.2, 0.8, "l")), CLENCH, shawl(4))
     load = merge(READY, body(28, lean=18, hips=0.5, curl=22), arm("l", 0.55, -0.45, -0.60, -0.10, 0.50, 0.80), CLENCH, shawl(3))
-    keys = [(0, READY, DOWN), (2, load, hips(0.20, -0.06), "strike"), (6, cast, hips(0.22, 0.16), "snap"), (9, merge(cast, CLENCH), hips(0.23, 0.16), "whip"), (13, reel, hips(0.20, -0.14), "settle"),
-            (18, feed, hips(0.24, -0.06)), (22, feed, hips(0.24, -0.06)), (30, READY, DOWN)]
-    return _clip(armature, "q", 30, keys, markers={"fire": 6}, jolts=[(9, 0.5)])
-
-
-def w(armature):
-    # Grasping Bones: up on her toes over the staff like a vulture; down through it; and then the
-    # free hand, palm up, tells them to rise.
-    perch = merge(plant((0.16, 0.18, 0, 1.0), (0.17, -0.08, 20, 1.0)), body(-10, lean=20, hips=0.5, curl=20, nod=10, tilt=10), held((0.16, 0.30, 1.52), (0.0, -0.05, 1.0), left=-0.18, pole=(1.0, -0.1, 0.3), left_pole=(1.0, -0.1, 0.3)), shawl(1))
-    stab = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(8, lean=46, hips=0.45, curl=24, nod=-4), held((0.10, 0.60, 0.70), (0.0, -0.12, 1.0), left=0.16), shawl(18))
-    rise = merge(plant((0.22, 0.34, 6), (0.22, -0.26, 40, 0.9)), body(18, lean=34, side=-4, hips=0.45, curl=14, nod=-12, tilt=-18), held((0.14, 0.58, 0.72), (0.02, -0.10, 1.0)), arm("l", 0.35, 0.85, -0.05, 0.05, 0.65, 0.75), CLAW, shawl(6))
-    keys = [(0, READY, DOWN), (4, perch, hips(-0.02, 0.05)), (6, perch, hips(-0.025, 0.05), "strike"), (9, stab, hips(0.42, 0.10), "settle"), (13, merge(stab, shawl(6)), hips(0.42, 0.10), "snap"),
-            (16, rise, hips(0.35, 0.10)), (23, merge(rise, arm("l", 0.35, 0.80, 0.20, 0.05, 0.50, 0.90)), hips(0.33, 0.10)), (33, READY, DOWN)]
-    return _clip(armature, "w", 33, keys, markers={"fire": 9}, jolts=[(9, 0.7)])
-
-
-def e(armature):
-    # Grave Pact (upper body, a pulse): the staff thrust high, the skull blazing, her left hand
-    # clawing at her ribs and her head thrown back on `fire` 4; held, a ragged breath.
-    pact = merge({"spine_01": (4, 0, 0), "spine_02": (-12, 0, 0), "head": (-44, 0, 0)}, staff(at(0.30, 0.25, 2.55, "r")),
-                 hand("l", at(0.06, 0.14, 1.40, "l"), aim=at(-0.6, 0.5, 0.2, "l")), {"fingers_l": (70, 0, 0)}, shawl(8))
-    keys = [(0, IDLE, None), (3, merge(pact, {"head": (-20, 0, 0)}, staff(at(0.30, 0.25, 2.20, "r"))), None, "snap"), (4, pact, None),
-            (13, merge(pact, {"head": (-50, 0, 0)}), None, "settle"), (24, IDLE, None)]
-    return _clip(armature, "e", 24, keys, layer="upper", markers={"fire": 4})
+    keys = [(0, READY, DOWN), (4, load, hips(0.20, -0.06)), (6, merge(load, body(34, lean=16, hips=0.5, curl=25)), hips(0.21, -0.07), "strike"), (9, cast, hips(0.22, 0.16), "snap"), (12, merge(cast, CLENCH), hips(0.23, 0.16), "whip"), (16, reel, hips(0.20, -0.14), "settle"),
+            (21, feed, hips(0.24, -0.06)), (25, feed, hips(0.24, -0.06)), (33, READY, DOWN)]
+    return _clip(armature, "e", 33, keys, markers={"fire": 9}, jolts=[(12, 0.5)])
 
 
 def r(armature):
-    # Ossuary: hauled upright by the scalp, arms out, hanging; the strings are cut and she comes
+    # Curtain Call: hauled upright by the scalp, arms out, hanging; the strings are cut and she comes
     # down on the staff with everything; then the laugh works its way up her back.
     hung = merge(plant((0.12, 0.08, 0, 1.0), (0.13, -0.04, 10, 1.0)), body(0, lean=-16, hips=0.5, curl=-14, nod=-26, tilt=16), held((0.62, 0.10, 1.50), (0.25, 0.05, 1.0), pole=(1.0, -0.2, -0.3)), arm("l", 0.95, 0.10, 0.45, 0.35, 0.10, 0.95), CLAW, shawl(6))
     slam = merge(plant((0.26, 0.26, 20), (0.25, -0.24, 44, 0.8)), body(0, lean=44, hips=0.45, curl=26, nod=8), held((0.10, 0.50, 0.74), (0.0, 0.05, 1.0), left=0.18), shawl(22))

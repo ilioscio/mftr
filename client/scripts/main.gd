@@ -78,6 +78,8 @@ const Hud := preload("res://scripts/hud.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
+const KitUnits := preload("res://scripts/kit_units.gd")
+var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
 const Solo := preload("res://scripts/solo.gd")
@@ -154,6 +156,9 @@ func _ready() -> void:
 	kit_fx = preload("res://scripts/kit_fx.gd").new()
 	kit_fx.main = self
 	add_child(kit_fx)
+	kit_units = KitUnits.new()
+	kit_units.main = self
+	add_child(kit_units)
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
@@ -2335,6 +2340,7 @@ func _process(delta: float) -> void:
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
+	kit_units.tick(delta)
 	terrain_fx.tick(delta)
 	_update_life()
 	_update_occluders()
@@ -2506,6 +2512,8 @@ func _update_remotes(delta: float) -> void:
 				b = _make_monster(u.get("monster", ""), u.radius, NEUTRAL_COLOR if u.get("neutral", true) else team_color)
 			elif u.kind == "ward":
 				b = _make_ward(u.get("ward", "stealth"), ALLY_COLOR if u.ally else ENEMY_COLOR)
+			elif u.get("summon", "") in KitUnits.SMALL:
+				b = kit_units.make(u, team_color)
 			else:
 				b = _make_champion(ALLY_COLOR if u.ally else ENEMY_COLOR, u.champion)
 			b.add_child(_make_windup_indicator())
@@ -2546,7 +2554,7 @@ func _update_remotes(delta: float) -> void:
 			p.y = 0.45
 		elif u.turret:
 			p.y = 1.2
-		elif u.kind in ["gatehouse", "base", "relic", "monster", "ward"]:
+		elif u.kind in ["gatehouse", "base", "relic", "monster", "ward"] or u.get("summon", "") in KitUnits.SMALL:
 			p.y = 0.0
 		body.position = p
 		if u.champion != "":
@@ -3797,8 +3805,8 @@ func _update_veils() -> void:
 		var inside := false
 		for v in live.values():
 			inside = inside or (int(v.owner) == own_id and here.distance_to(v.center) <= float(v.radius))
-		_set_faded(own_body, inside)
-		_own_veiled = inside
+		_own_veiled = kit_fx.unseen(inside)
+		_set_faded(own_body, _own_veiled)
 	for id in remote_bodies:
 		_set_faded(remote_bodies[id], bool(remote_info.get(id, {}).get("veiled", false)))
 
@@ -4115,13 +4123,14 @@ func _draw_overlay() -> void:
 		_draw_augment_pips(font, own_body.position + Vector3(0, 1.25 + own_up, 0), own_status.get("augments", []))
 	for id in remote_info:
 		var u: Dictionary = remote_info[id]
-		if u.kind == "relic" or not remote_bodies.has(id):
+		if u.kind == "relic" or not remote_bodies.has(id) or u.get("summon", "") in KitUnits.LYING:
 			continue
 		var champ: bool = u.champion != ""
 		var structure: bool = u.kind in ["turret", "gatehouse", "base"]
 		var color := Color(0.3, 0.7, 0.95) if u.ally else Color(0.9, 0.25, 0.2)
 		var size := Vector2(110, 12) if champ else (Vector2(150, 10) if structure else Vector2(62, 6))
-		var lift: float = 1.25 + float(remote_bodies[id].get_meta("lift", 0.0)) if champ else (2.6 if structure else 0.6)
+		var small: bool = u.get("summon", "") in KitUnits.SMALL
+		var lift: float = 1.25 + float(remote_bodies[id].get_meta("lift", 0.0)) if champ else (2.6 if structure else (1.75 if small else 0.6))
 		if u.kind == "ward":
 			size = Vector2(36, 5)
 			lift = 1.4
@@ -4139,7 +4148,7 @@ func _draw_overlay() -> void:
 			_draw_plates(remote_bodies[id].position + Vector3(0, lift, 0), size, u.plates)
 		if champ:
 			_draw_augment_pips(font, remote_bodies[id].position + Vector3(0, lift, 0), u.get("augments", []))
-			_draw_unit_label(font, remote_bodies[id].position + Vector3(0, lift, 0), size, u.champion, u.ally, u)
+			_draw_unit_label(font, remote_bodies[id].position + Vector3(0, lift, 0), size, KitUnits.title(u), u.ally, u)
 		elif u.get("boss", false):
 			_draw_unit_label(font, remote_bodies[id].position + Vector3(0, lift, 0), size, u.get("monster_name", "Boss"), false, u)
 	var k := _hud_k()
@@ -4256,6 +4265,8 @@ func _draw_screen_edges() -> void:
 	if _stealth_shade > 0.0:
 		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), Color(0.05, 0.03, 0.1, 0.16 * _stealth_shade))
 		_draw_edge(Color(0.06, 0.03, 0.14, 0.6 * _stealth_shade))
+	# Unseen by our own doing: the edge glows violet, and flares once when it's over (25 §3.6).
+	kit_fx.draw_edges(_own_veiled and alive, dt)
 	# Hurt.
 	var hp: float = own_status.get("health", 0.0)
 	var mx: float = maxf(own_status.get("max_health", 1.0), 1.0)
@@ -5061,7 +5072,7 @@ func _pick_unit(p: Vector2) -> int:
 			best_d = d
 	for id in remote_info:
 		var b = remote_bodies.get(id)
-		if b == null or not is_instance_valid(b) or not b.visible:
+		if b == null or not is_instance_valid(b) or not b.visible or remote_info[id].get("summon", "") in KitUnits.LYING:
 			continue
 		var u: Dictionary = remote_info[id]
 		var d: float = u.pos.distance_to(p) - maxf(float(u.get("gameplay_radius", 0.0)), float(u.get("radius", 0.0)))
@@ -6588,7 +6599,7 @@ var spectate_target := -1
 func _spectate_next() -> void:
 	var ids := []
 	for id in remote_info:
-		if remote_info[id].champion != "":
+		if remote_info[id].champion != "" and remote_info[id].kind == "champion":
 			ids.append(id)
 	ids.sort()
 	if ids.is_empty():
@@ -7516,7 +7527,7 @@ func _update_minimap(delta: float, playing: bool) -> void:
 		var icons := []
 		for id in remote_info:
 			var u: Dictionary = remote_info[id]
-			if u.get("health", 1.0) <= 0.0:
+			if u.get("health", 1.0) <= 0.0 or u.get("kind", "") == "summon":
 				continue
 			var team := "ally" if u.get("ally", false) else ("neutral" if u.get("neutral", false) else "enemy")
 			icons.append({"pos": u.pos, "kind": u.get("kind", ""), "team": team, "champion": u.get("champion", ""),

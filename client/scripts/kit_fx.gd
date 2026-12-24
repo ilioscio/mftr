@@ -17,6 +17,11 @@ var _last := {}                         # unit id -> [position, champion, seen t
 var _blinks := {}                       # unit id -> when it last blinked (s)
 var _beat: MeshInstance3D
 var _bell_mesh: ArrayMesh
+var _acted := -9.0                      # when we last showed ourselves in our own cloud (s)
+var _cloak := 0.0                       # 0..1, eased toward unseen or not
+var _shown := 0.0                       # the flash when we're seen again, 1 down to 0
+var _was_unseen := false
+var _cloth: ShaderMaterial              # laid over our body while nobody sees it
 
 
 func _now() -> float:
@@ -37,6 +42,48 @@ func tick(delta: float) -> void:
 		if not _last[id][2] and _now() - _last[id][3] > 1.0:
 			_last.erase(id)
 	_show_beat()
+
+
+## Whether the enemy can't see our champion: a kit's stealth, or our own cloud (`inside`) unless
+## we've just acted from it (`veil::REVEAL`).
+func unseen(inside: bool) -> bool:
+	var s: Dictionary = main.own_status
+	if s.get("dead", false):
+		return false
+	if String(s.get("anim_action", "")) in ["attack", "cast"] and String(s.get("anim_phase", "")) == "windup":
+		_acted = _now()
+	return float(s.get("stealth", 0.0)) > 0.0 or (inside and _now() - _acted > 0.75)
+
+
+## Our own body while it's unseen: a dark, violet-edged outline of itself. The screen's edge glows
+## the same, and the moment we can be seen again it flares and is gone.
+func draw_edges(on: bool, dt: float) -> void:
+	if _was_unseen and not on:
+		_shown = 1.0
+	_was_unseen = on
+	_cloak = move_toward(_cloak, 1.0 if on else 0.0, dt * (6.0 if on else 9.0))
+	_shown = move_toward(_shown, 0.0, dt * 2.6)
+	if _cloak > 0.0:
+		main._draw_edge(Color(0.50, 0.26, 1.0, (0.62 + 0.10 * sin(_now() * 3.0)) * _cloak))
+	if _shown > 0.0:
+		main._draw_edge(Color(1.0, 0.93, 0.80, 0.55 * _shown))
+	var body = main.own_body
+	if body == null or not body.has_meta("rig"):
+		return
+	var mesh = body.get_meta("rig").model.get_node_or_null("Skeleton/Mesh")
+	if mesh == null:
+		return
+	if _cloak > 0.0:
+		if _cloth == null:
+			_cloth = ShaderMaterial.new()
+			_cloth.shader = load("res://shaders/kit_ghost.gdshader")
+			_cloth.set_shader_parameter("tint", Color(0.42, 0.22, 1.0))
+			_cloth.set_shader_parameter("flow", 0.5)
+		_cloth.set_shader_parameter("body", 0.75 * _cloak)
+		_cloth.set_shader_parameter("rim", 1.5 * _cloak)
+		mesh.material_overlay = _cloth
+	elif mesh.material_overlay == _cloth:
+		mesh.material_overlay = null
 
 
 ## Our own champion's kit, as remote units have theirs.

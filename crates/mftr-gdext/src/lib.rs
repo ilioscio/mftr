@@ -2633,6 +2633,10 @@ impl MatchClient {
         d.set("stored", k.stored);
         let stolen = k.stolen.filter(|_| k.stolen_until > t).and_then(|c| c.ability(3));
         d.set("stolen", stolen.map_or("", |a| a.name));
+        let strings = (0..4u8)
+            .find(|i| champ.ability(*i).is_some_and(|a| matches!(a.effect, mftr_sim::ability::Effect::Strings(_))));
+        d.set("needs_puppets", strings.map_or(-1, |i| i as i64));
+        d.set("light", s.progress.light as i64);
         d.set("rings", if k.rings_until > t { k.rings as i64 } else { 0 });
     }
 }

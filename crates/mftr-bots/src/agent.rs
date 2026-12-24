@@ -505,7 +505,7 @@ impl Agent {
         if let Some(cmd) = crate::hooks::slip(c, false).or_else(|| micro::veil(c)) {
             return Some(cmd);
         }
-        micro::support(self, c)
+        micro::support(self, c).or_else(|| crate::hooks::tread(self, c))
     }
 
     /// How the local fight reads (with the tier's noise).

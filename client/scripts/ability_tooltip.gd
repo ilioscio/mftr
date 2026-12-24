@@ -4,8 +4,13 @@ extends PanelContainer
 ## MOBA players read them (physical orange, magic blue, AP green, hard CC gold, slows light
 ## blue). Everything comes from the sim's own data (`MftrClient.ability_info`), so a tooltip
 ## can't drift from the game.
+##
+## It opens short: one plain sentence and the numbers. While `FULL_KEY` is held it tells the whole
+## mechanism instead (25 §7).
 
 const WIDTH := 400.0
+const FULL_KEY := KEY_SHIFT
+const SHIELDS := ["support", "tunnel", "ride"]   # kinds whose shield grows with rank
 
 # Text colors, as hex for BBCode.
 const C_PHYSICAL := "ff9a3c"
@@ -54,6 +59,7 @@ static var _textures := {}
 
 var _text: RichTextLabel
 var _shown_key := ""
+var full_shown := false                 # as if the key were held (scripted looks)
 
 
 func _init() -> void:
@@ -95,10 +101,11 @@ func show_for(info: Dictionary, key: String, level_key: String, anchor: Rect2, b
 	if info.is_empty():
 		hide()
 		return
-	var shown := "%s|%s|%s" % [info, key, level_key]
+	var full := full_shown or Input.is_key_pressed(FULL_KEY)
+	var shown := "%s|%s|%s|%s" % [info, key, level_key, full]
 	if shown != _shown_key or not visible:
 		_shown_key = shown
-		_build(info, key, level_key)
+		_build(info, key, level_key, full)
 		reset_size()
 	visible = true
 	var sz := get_combined_minimum_size()
@@ -124,7 +131,7 @@ func show_custom(key: String, fill: Callable, anchor: Rect2, bounds: Vector2) ->
 	position = pos
 
 
-func _build(info: Dictionary, key: String, level_key: String) -> void:
+func _build(info: Dictionary, key: String, level_key: String, full: bool) -> void:
 	var t := _text
 	t.clear()
 	var rank: int = info.rank
@@ -139,6 +146,10 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 		t.append_text("\n[color=#%s]Rank %d / %d[/color]" % [C_DIM, rank, max_rank] if rank > 0 else "\n[color=#%s]Not learned yet[/color]" % C_DIM)
 	t.append_text("\n")
 
+	if not full:
+		_brief(info, now, level_key)
+		return
+
 	# Facts: cooldown, range, size, speed, cast time.
 	var cds: PackedFloat32Array = info.cooldowns
 	t.add_image(icon("cooldown"), 17, 17)
@@ -150,7 +161,7 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 		facts.append("Range %d" % roundi(info.range))
 	if info.kind == "strike" and info.get("cone", false):
 		pass  # a fan: its indicator shows how wide
-	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy"]:
+	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy", "strings", "throw"]:
 		facts.append("Radius %d" % roundi(info.radius))
 	elif info.has("radius") and info.kind != "wall":
 		facts.append("Width %d" % roundi(info.radius * 2.0))
@@ -165,8 +176,6 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 
 	# What it does.
 	t.append_text("\n\n")
-	if info.get("text", "") != "":
-		t.append_text("%s\n\n" % info.text)
 	_describe(info, now)
 	_riders(info, false)
 	_stages(info, now)
@@ -179,7 +188,7 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 			rows.append(["Damage", _per_rank(info.damage.base, now, "", 0, _damage_color(info.damage.kind))])
 		if info.has("heal"):
 			rows.append(["Heal", _per_rank(info.heal.base, now, "", 0, C_HEAL)])
-		if info.has("shield") and info.kind in ["support", "tunnel"]:
+		if info.has("shield") and info.kind in SHIELDS:
 			rows.append(["Shield", _per_rank(info.shield.base, now, "", 0, C_SHIELD)])
 		rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
 		t.append_text("\n")
@@ -187,22 +196,139 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 			t.append_text("\n[color=#%s]%s:[/color] %s" % [C_DIM, r[0], r[1]])
 		if rank < max_rank:
 			var changes := []
-			var nxt := rank  # the next rank's index (rank is 1-based; unlearned learns rank 1)
-			var cur := rank - 1
 			if rank == 0:
 				changes.append("learn it")
 			else:
-				for pair in [["damage", "Damage"], ["heal", "Heal"], ["shield", "Shield"]]:
-					if info.has(pair[0]) and (pair[0] != "shield" or info.kind in ["support", "tunnel"]):
-						var base: PackedFloat32Array = info[pair[0]].base
-						if not is_equal_approx(base[cur], base[nxt]):
-							changes.append("%s %s → [color=#%s]%s[/color]" % [pair[1], _num(base[cur], 0), C_UP, _num(base[nxt], 0)])
-				if not is_equal_approx(cds[cur], cds[nxt]):
-					changes.append("Cooldown %s → [color=#%s]%s s[/color]" % [_num(cds[cur], 1), C_UP, _num(cds[nxt], 1)])
+				changes = _changes(info, rank)
 			if not changes.is_empty():
 				t.append_text("\n\n[color=#%s]Next rank[/color] [color=#%s](%s)[/color][color=#%s]:[/color] %s" % [C_UP, C_DIM, level_key, C_UP, ",  ".join(changes)])
 		else:
 			t.append_text("\n\n[color=#%s]Max rank[/color]" % C_DIM)
+
+
+## The short form: what it's for in a sentence, its numbers one to a line, what the next rank adds.
+func _brief(info: Dictionary, now: int, level_key: String) -> void:
+	var t := _text
+	t.append_text("\n")
+	if info.get("text", "") != "":
+		t.append_text("%s\n" % info.text)
+	else:
+		_describe(info, now)
+		t.append_text("\n")
+	_numbers(info, now, "")
+	var steps: Array = info.get("steps", [])
+	var again := 0
+	var said := {}
+	for s in steps:
+		# (The same blow again needs no line of its own.)
+		if s.get("damage", {}) != info.get("damage", {}) or s.get("cc", {}) != info.get("cc", {}):
+			var k := str([s.get("damage", {}), s.get("cc", {})])
+			if not said.has(k):
+				_numbers(s, now, "Again" if again == 0 else "Then")
+			said[k] = true
+		again += 1
+	if info.has("recast") and info.recast.has("beat_amp"):
+		_row("On the beat", "[color=#%s]%d%%[/color] damage" % [C_NUM, roundi(info.recast.beat_amp * 100.0)])
+	if info.has("hot"):
+		_numbers(info.hot, now, "White-hot")
+	for r in info.get("riders", []):
+		_rider_row(r, now)
+	var cds: PackedFloat32Array = info.cooldowns
+	var cd := "[color=#%s]%s s[/color]" % [C_NUM, _num(cds[now], 1)]
+	if info.get("range", 0.0) > 0.0:
+		cd += "[color=#%s]   ·   Range[/color] [color=#%s]%d[/color]" % [C_DIM, C_NUM, roundi(info.range)]
+	_row("Cooldown", cd)
+	var rank: int = info.rank
+	if info.ranked and rank > 0 and rank < int(info.max_rank):
+		var changes := _changes(info, rank)
+		if not changes.is_empty():
+			t.append_text("\n\n[color=#%s]Next rank[/color] [color=#%s](%s)[/color]  %s" % [C_UP, C_DIM, level_key, ",  ".join(changes)])
+	t.append_text("\n\n[color=#%s][font_size=12]Hold Shift for every detail[/font_size][/color]" % C_DIM)
+
+
+func _row(label: String, value: String) -> void:
+	_text.append_text("\n[color=#%s]%s[/color]  %s" % [C_DIM, label, value])
+
+
+## One effect's numbers, a line each: damage, healing, shield, what it does to whoever it hits.
+func _numbers(info: Dictionary, now: int, when: String) -> void:
+	var t := _text
+	var lead := func(label: String) -> void:
+		var l := label if when == "" else "%s: %s" % [when, label.to_lower()]
+		t.append_text("\n[color=#%s]%s[/color]  " % [C_DIM, l])
+	if info.has("damage"):
+		lead.call("Damage")
+		_damage(info.damage, now)
+	for pair in [["heal", "Heals", C_HEAL], ["shield", "Shield", C_SHIELD]]:
+		if info.has(pair[0]):
+			var h: Dictionary = info[pair[0]]
+			lead.call(pair[1])
+			t.append_text("[color=#%s]%s[/color]" % [pair[2], _num(h.base[now], 0)])
+			if h.get("ap", 0.0) > 0.0:
+				t.append_text(" [color=#%s](+%d%% AP)[/color] [color=#%s](%s now)[/color]" % [C_AP, roundi(h.ap * 100.0), C_DIM, _num(h.total, 0)])
+			if h.get("missing_pct", 0.0) > 0.0:
+				t.append_text(" [color=#%s]+%d%% of missing health[/color]" % [C_HEAL, roundi(h.missing_pct)])
+			if h.has("seconds"):
+				t.append_text(" for %s s" % _num(h.seconds, 1))
+	if info.has("cc"):
+		lead.call("Control")
+		_cc_short(info.cc)
+		if info.get("need", 1) > 1:
+			t.append_text(" [color=#%s](%d together)[/color]" % [C_DIM, info.need])
+	if info.has("pulses"):
+		lead.call("Burns on")
+		t.append_text("[color=#%s]%s s[/color], %d%% every %s s" % [C_NUM, _num(info.pulses.every * info.pulses.count, 1), roundi(info.pulses.share * 100.0), _num(info.pulses.every, 2)])
+	if info.kind in ["effigy", "wall", "tunnel", "mirror", "mist", "guard", "brace", "ride", "steal", "form"] and info.has("duration"):
+		lead.call("Lasts")
+		t.append_text("[color=#%s]%s s[/color]" % [C_NUM, _num(info.duration, 1)])
+
+
+func _cc_short(cc: Dictionary) -> void:
+	var t := _text
+	t.add_image(icon(cc.kind), 17, 17)
+	var secs := _num(cc.seconds, 2)
+	match cc.kind:
+		"slow":
+			t.append_text(" [color=#%s]slowed %d%%[/color] for %s s" % [C_SLOW, cc.pct, secs])
+		"pull":
+			t.append_text(" [color=#%s]pulled[/color] to you" % C_CC)
+		"push":
+			t.append_text(" [color=#%s]knocked back[/color] %d" % [C_CC, cc.distance])
+			if cc.seconds > 0.0:
+				t.append_text(", stunned %s s against a wall" % secs)
+		_:
+			t.append_text(" [color=#%s]%s[/color] for %s s" % [C_CC, {"stun": "stunned", "root": "rooted", "knockup": "knocked up"}.get(cc.kind, cc.kind), secs])
+
+
+## What comes along with a cast, short; what the sentence at the top already says is left to it.
+func _rider_row(r: Dictionary, now: int) -> void:
+	match String(r.kind):
+		"stealth":
+			_row("Unseen", "[color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 2)])
+		"haste":
+			_row("Speed", "[color=#%s]+%d%%[/color] for %s s" % [C_NUM, r.haste_pct, _num(r.seconds, 2)])
+		"wake":
+			_row("Puppets", "fight for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1)])
+		"doom":
+			_row("Marked", "[color=#%s]%s s[/color], risen for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1)])
+		"soul":
+			_row("Soul", "[color=#%s]%s s[/color], its owner takes [color=#%s]%d%%[/color] of its damage" % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct])
+		"mend":
+			_row("Heals allies", "[color=#%s]%s[/color] [color=#%s](+%d%% AP)[/color] [color=#%s](%s now)[/color]" % [C_HEAL, _num(r.base[now], 0), C_AP, roundi(r.ap * 100.0), C_DIM, _num(r.total, 0)])
+
+
+## What rank `rank` + 1 changes.
+func _changes(info: Dictionary, rank: int) -> Array:
+	var out := []
+	for pair in [["damage", "Damage"], ["heal", "Heal"], ["shield", "Shield"]]:
+		if info.has(pair[0]) and (pair[0] != "shield" or info.kind in SHIELDS):
+			var base: PackedFloat32Array = info[pair[0]].base
+			if not is_equal_approx(base[rank - 1], base[rank]):
+				out.append("%s %s → [color=#%s]%s[/color]" % [pair[1], _num(base[rank - 1], 0), C_UP, _num(base[rank], 0)])
+	var cds: PackedFloat32Array = info.cooldowns
+	if not is_equal_approx(cds[rank - 1], cds[rank]):
+		out.append("Cooldown %s → [color=#%s]%s s[/color]" % [_num(cds[rank - 1], 1), C_UP, _num(cds[rank], 1)])
+	return out
 
 
 ## The sentence(s) saying what the ability does, numbers at the current rank.
@@ -262,6 +388,34 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text(" Where it ends, a cloud [color=#%s]%d[/color] across hangs for [color=#%s]%s s[/color]: inside it enemies can't see you, except for a moment when you attack or cast." % [C_NUM, roundi(info.veil_radius * 2.0), C_NUM, _num(info.veil_seconds, 1)])
 		"blink":
 			t.append_text("Teleports toward the cursor, landing short of walls.")
+			if info.has("left_radius"):
+				t.append_text(" Where you stood bursts after [color=#%s]%s s[/color] in a radius of [color=#%s]%d[/color], dealing " % [C_NUM, _num(info.left_delay, 2), C_NUM, roundi(info.left_radius)])
+				_damage(info.damage, now)
+				_cc(info, "them", true)
+				t.append_text(".")
+		"strings":
+			t.append_text("Every puppet within [color=#%s]%d[/color] of the point leaps to it. They land together after [color=#%s]%s s[/color], dealing " % [C_NUM, roundi(info.reach), C_NUM, _num(info.delay, 2)])
+			_damage(info.damage, now)
+			t.append_text(", and [color=#%s]%d%%[/color] more for each puppet after the first. With [color=#%s]%d[/color] or more, whoever they land on is " % [C_NUM, roundi(info.each_pct), C_NUM, info.need])
+			if info.has("cc"):
+				_cc_short(info.cc)
+			t.append_text(". Without a puppet there's nothing to pull.")
+		"ride":
+			t.append_text("You become light inside the allied champion nearest the cursor for up to [color=#%s]%s s[/color]. Nothing can touch you there, and you can go on casting everything but movement." % [C_NUM, _num(info.duration, 1)])
+			if info.has("shield"):
+				t.append_text(" They carry ")
+				t.add_image(icon("shield"), 17, 17)
+				t.append_text(" [color=#%s]%s[/color] shield meanwhile." % [C_SHIELD, _num(info.shield.base[now], 0)])
+			t.append_text(" You step out up to [color=#%s]%d[/color] toward the cursor." % [C_NUM, roundi(info.step)])
+		"call":
+			t.append_text("The allied champion nearest the cursor turns into light, untouchable, and flies to you. You hold them for up to [color=#%s]%s s[/color]; they can get off by pressing stop." % [C_NUM, _num(info.duration, 1)])
+		"throw":
+			t.append_text("Throws whoever you hold. Where they land, enemies take ")
+			_damage(info.damage, now)
+			_cc(info, "them", true)
+			t.append_text(".")
+		"steal":
+			t.append_text("Copies the ultimate of the enemy champion nearest the cursor. You keep it for [color=#%s]%s s[/color] and can cast it once, at your own rank; what it did with attack damage it does with ability power. The same champion can't be robbed again for [color=#%s]%s s[/color]." % [C_NUM, _num(info.duration, 0), C_NUM, _num(info.again, 0)])
 		"strike":
 			t.append_text("Strikes %s in front of you, dealing " % ("the first enemy champion" if info.first else "everyone"))
 			_damage(info.damage, now)
@@ -417,6 +571,7 @@ func _stages(info: Dictionary, now: int) -> void:
 ## What comes along with a cast; `last`: what the press that ends it does.
 func _riders(info: Dictionary, last: bool) -> void:
 	var t := _text
+	var now := clampi(int(info.rank), 1, int(info.max_rank)) - 1
 	for r in info.get("riders", []):
 		if (r.kind == "bank") != last:
 			continue
@@ -429,6 +584,16 @@ func _riders(info: Dictionary, last: bool) -> void:
 				t.append_text("You move [color=#%s]%d%%[/color] faster for [color=#%s]%s s[/color]." % [C_NUM, r.haste_pct, C_NUM, _num(r.seconds, 2)])
 			"mirror":
 				t.append_text("Your doubles cast it too, for [color=#%s]%d%%[/color] of its damage." % [C_NUM, r.share_pct])
+			"wake":
+				t.append_text("Your bones in it, or just beside it, get up as puppets that fight for [color=#%s]%s s[/color]." % [C_NUM, _num(r.seconds, 1)])
+			"doom":
+				t.append_text("It marks champions for [color=#%s]%s s[/color]. One who dies marked rises on your side for [color=#%s]%s s[/color] with [color=#%s]%d%%[/color] of their health." % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1), C_NUM, r.share_pct])
+			"soul":
+				t.append_text("A champion's soul is set down beside you for [color=#%s]%s s[/color]. Its owner takes [color=#%s]%d%%[/color] of the damage it takes. Once they're [color=#%s]%d[/color] away from it, it tears loose and slows them by [color=#%s]%d%%[/color] for %s s." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.tear, C_SLOW, r.slow_pct, _num(r.slow, 1)])
+			"mend":
+				t.append_text("Allied champions it passes are healed for ")
+				t.add_image(icon("heal"), 17, 17)
+				t.append_text(" [color=#%s]%s[/color] [color=#%s](+%d%% AP)[/color]." % [C_HEAL, _num(r.base[now], 0), C_AP, roundi(r.ap * 100.0)])
 			"bank":
 				t.append_text("It adds all the damage you have stored, and ends the form.")
 			"form":
