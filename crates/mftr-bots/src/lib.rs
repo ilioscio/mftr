@@ -16,6 +16,7 @@ pub mod coach;
 pub mod dodge;
 pub mod fight;
 pub mod guide;
+pub mod hooks;
 pub mod jungle;
 pub mod kit;
 pub mod knowledge;

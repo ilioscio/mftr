@@ -94,7 +94,12 @@ pub fn power(u: &Unit, now: SimTime, known: bool, ready: impl Fn(u8) -> bool) ->
         if rank == 0 {
             continue;
         }
-        let (kind, raw) = kit::raw_damage(&a, u, rank);
+        let (kind, mut raw) = kit::raw_damage(&a, u, rank);
+        // What follows it on the same button, less for every chance to walk away.
+        for (i, e) in a.recast.steps.iter().flatten().enumerate() {
+            let next = mftr_sim::ability::Ability { effect: *e, ..a };
+            raw += kit::raw_damage(&next, u, rank).1 * 0.7f32.powi(i as i32 + 1);
+        }
         let hit = typical_hit(&a);
         let cd = (a.cooldown_at(rank).0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32 * haste).max(1.0);
         p.dps.add(kind, raw * hit / cd);

@@ -1894,6 +1894,10 @@ pub struct ItemLog {
     pub damage: Vec<(u8, f32)>,
     /// Q W E R cast (a cast started), for how bots use each move (CR7's leagues).
     pub casts: [u32; 4],
+    /// Of those, the first and second recasts, and recasts on the beat (25 §3).
+    pub recasts: [[u32; 3]; 4],
+    /// Damage to enemy champions by Q W E R, by attacks and by the rest (doubles' included).
+    pub dealt: [f32; 6],
     /// Basic attacks that hit an enemy champion, and how many crit.
     pub attacks: u32,
     pub crits: u32,
@@ -2048,12 +2052,36 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
                 let i = log_of(&mut logs, *unit);
                 bump(&mut logs[i].1.uses, *item, 1u32);
             }
-            if let SimEvent::CastStarted { unit, slot, .. } = e
+            if let SimEvent::CastStarted { unit, slot, variant, .. } = e
                 && *slot < 4
                 && core.game.world.unit(*unit).is_some_and(|u| u.kind == UnitKind::Champion)
             {
                 let i = log_of(&mut logs, *unit);
                 logs[i].1.casts[*slot as usize] += 1;
+                let stage = mftr_sim::ability::variant::effect(*variant);
+                let r = &mut logs[i].1.recasts[*slot as usize];
+                if (1..=2).contains(&stage) {
+                    r[stage as usize - 1] += 1;
+                }
+                r[2] += (*variant & mftr_sim::ability::variant::ON_BEAT != 0) as u32;
+            }
+            if let SimEvent::Damage { source, target, amount, absorbed, origin, .. } = e
+                && let units = core.game.world.units()
+                && let source = mftr_sim::kit::credit(units, *source)
+                && let (Some(s), Some(t)) = (core.game.world.unit(source), core.game.world.unit(*target))
+                && s.kind == UnitKind::Champion
+                && t.kind == UnitKind::Champion
+                && s.team != t.team
+            {
+                let i = log_of(&mut logs, source);
+                let part = match origin {
+                    mftr_sim::world::DamageOrigin::Ability(slot) => (*slot as usize).min(5),
+                    mftr_sim::world::DamageOrigin::Attack => 4,
+                    _ => 5,
+                };
+                logs[i].1.dealt
+                    [if part == 4 && !matches!(origin, mftr_sim::world::DamageOrigin::Attack) { 5 } else { part }] +=
+                    amount + absorbed;
             }
             if let SimEvent::Damage { source, target, amount, absorbed, origin, crit, .. } = e
                 && let (Some(s), Some(t)) = (core.game.world.unit(*source), core.game.world.unit(*target))
