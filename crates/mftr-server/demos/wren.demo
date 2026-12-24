@@ -1,0 +1,40 @@
+# Wren's demonstrations (28 §3, `demo.rs`).
+[p] Ricochet
+say His blows bounce to whoever stands next to them.
+foe 400,0
+foe2 600,160
+for 5.5
+0.5 hit foe
+
+[q] Bank Shot
+say Off the wall, back half its range, and harder.
+wall 620
+foe 260,-420
+for 5
+0.8 q 620,-240
+
+[w] Shiny
+say A bolt that touches it flies at the nearest champion.
+foe 720,-330
+for 6
+0.6 w 450,150
+1.6 q 450,150
+
+[e] Skip
+say Land beside anyone, friend or foe, and hop again.
+minion 330,60
+minion2 570,-90
+foe 870,60
+for 6
+0.8 e 290,0
+1.5 e 540,-30
+2.2 e 800,20
+2.8 hit foe
+
+[r] Magpie's Due
+say One bolt, six jumps, and it comes back to the same ones.
+foe 560,0
+foe2 760,260
+minion 820,-150
+for 6
+0.8 r foe

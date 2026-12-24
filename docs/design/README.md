@@ -34,6 +34,7 @@ This is a living document. Each file covers one area. Record decisions in [DECIS
 | 25 | [Champion Kits](25-champion-kits.md) | The hook each kit is built around (D94), the rules for designing one, the shared engine parts: terrain, flight, strikes, recasts, forms, doubles |
 | 26 | [Audio](26-audio.md) | How sounds are synthesized from physical models, measured, mixed and heard: generators, levels, banks, champion identities, events, buses and ducking |
 | 27 | [Front End](27-front-end.md) | The menus: home with one Play, the pages and how Esc and the keys move between them, the living backdrop and what it costs |
+| 28 | [Champion Catalog](28-champion-catalog.md) | The Champions page: everyone on a lit stage, their abilities at every rank, live demonstrations and how to script one |
 | 29 | [Visual Quality](29-visual-quality.md) | An art-direction audit at the game camera, the ranked options, and the first wins: painted materials, baked shade, champions lit off the ground, a color script per season |
 | — | [Decisions & Open Questions](DECISIONS.md) | Decision log and unresolved questions |
 

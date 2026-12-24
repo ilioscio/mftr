@@ -8,6 +8,7 @@ extends Control
 ## Keyboard: every page starts with its main button focused, the arrows and Tab move, Enter
 ## presses, Esc goes back a page.
 
+const Catalog := preload("res://scripts/catalog.gd")
 const Solo := preload("res://scripts/solo.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 ## The smallest canvas the pages are laid out for; a smaller one (a small window at a big HUD
@@ -20,7 +21,7 @@ const PAGES := {
 	"play": ["play", 0.0, 1.0],
 	"join": ["side", 1.0, 0.35],
 	"host": ["side", 1.0, 0.35],
-	"champions": ["home", 0.95, 0.5],
+	"champions": ["champions", 0.95, 0.75],
 	"workshop": ["wide", 1.0, 0.6],
 	"result": ["result", 0.5, 1.0],
 }
@@ -30,6 +31,7 @@ var host                                 # main.gd
 var solo
 var stage                                # stage.gd, or null (headless, tests)
 var error := ""                          # said once, on the first page shown
+var first := "home"                     # the page it opens on; Esc from there: home
 
 var _canvas: Control
 var _left: TextureRect
@@ -71,7 +73,9 @@ func _ready() -> void:
 	host.portraits.rendered.connect(_on_portrait)
 	host.portraits.prepare(Array(host.roster))
 	if page == "":
-		go("home")
+		_open(first, 1.0)
+	if first != "home":
+		_trail = ["home"]
 
 
 func _shade(from: Vector2, to: Vector2, stops: Array) -> TextureRect:
@@ -139,6 +143,8 @@ func go(to: String) -> void:
 
 
 func back() -> void:
+	if page == "champions" and is_instance_valid(_catalog) and _catalog.back():
+		return
 	solo.save_choices()
 	if _trail.is_empty():
 		if page != "home":
@@ -524,8 +530,10 @@ func _page_join() -> void:
 		b.custom_minimum_size = Vector2(110, 38)
 		b.tooltip_text = ["Take a seat in a match", "Watch a match without playing"][i]
 		how.add_child(b)
-	if error != "":
-		var err := _label(error)
+	var said: String = error if error != "" else host._menu_notice   # why we're back here
+	host._menu_notice = ""
+	if said != "":
+		var err := _label(said)
 		err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		err.add_theme_color_override("font_color", Color(1.0, 0.6, 0.48))
 		col.add_child(err)
@@ -650,42 +658,23 @@ func _page_host() -> void:
 
 ## ---- Champions ----------------------------------------------------------------------------------------------------
 
-var _shown := ""
+var _shown := ""                         # a champion's name or file
+var _catalog: Control                    # catalog.gd, while that page is up
 
 
 func _page_champions() -> void:
-	var col := _column(620, "Champions", "Everyone you can play. Pick one to see them up close.")
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	if _shown == "" or not Array(host.roster).has(_shown):
-		_shown = solo.champion if Array(host.roster).has(solo.champion) else (_random if _random != "" else host.roster[0])
-	for n in host.roster:
-		var b := _choice("shown", "", n == _shown, func():
-			_shown = n
-			_show_on_stage(n))
-		b.custom_minimum_size = Vector2(116, 144)
-		_portrait_in(b, n, n)
-		grid.add_child(b)
-		if n == _shown:
-			_first = b
-	col.add_child(grid)
-	_gap(col, 6)
-	var play := _button("", func():
-		solo.champion = _shown
-		_start(), "PrimaryButton")
-	play.custom_minimum_size = Vector2(300, 52)
-	play.add_theme_font_size_override("font_size", 19)
-	play.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(play)
-	var plan := _label("", "HintLabel")
-	col.add_child(plan)
-	_name_plate(false)
-	_show_on_stage(_shown)
-	_refresh = func():
-		play.text = "Play %s now" % _shown
-		plan.text = "%s  ·  %s  ·  %s bots" % [Solo.mode_info(solo.mode).name, solo.map_name(), Solo.TIERS[solo.tier]]
+	var files: Array = host._saved_champions()
+	if not Array(host.roster).has(_shown) and not files.has(_shown):
+		var stands: String = solo.champion if solo.champion != "" else _random
+		_shown = stands if Array(host.roster).has(stands) or files.has(stands) else host.roster[0]
+	_catalog = Catalog.new()
+	_catalog.setup(self, _name_of(_shown) if Solo.is_file(_shown) else _shown, _shown if Solo.is_file(_shown) else "")
+	_now.add_child(_catalog)
+
+
+## Whether the page hides the stage: it can rest.
+func covers_stage() -> bool:
+	return page == "champions" and is_instance_valid(_catalog) and _catalog.covers()
 
 
 ## ---- The workshop --------------------------------------------------------------------------------------------------
@@ -821,6 +810,9 @@ func _page_result() -> void:
 	board.alignment = BoxContainer.ALIGNMENT_CENTER
 	board.add_theme_constant_override("separation", 10)
 	v.add_child(board)
+	var most := 1
+	for x in r.rows:
+		most = maxi(most, x.damage)
 	for ally in [true, false]:
 		var rows: Array = r.rows.filter(func(x): return x.ally == ally)
 		if rows.is_empty():
@@ -834,9 +826,13 @@ func _page_result() -> void:
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if ally else HORIZONTAL_ALIGNMENT_RIGHT
 		side.add_child(h)
 		for x in rows:
-			side.add_child(host._score_row(x, not ally))
+			side.add_child(host._score_row(x, not ally, most))
 		board.add_child(side)
-	_gap(v, 10)
+	var key := _label("Gold: minions killed   ·   Orange: damage dealt to champions", "HintLabel")
+	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline(key)
+	v.add_child(key)
+	_gap(v, 6)
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 14)
