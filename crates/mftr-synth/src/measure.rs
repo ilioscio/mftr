@@ -50,10 +50,10 @@ pub fn spectra(v: &[f32]) -> Vec<Vec<f32>> {
     let mut at = 0;
     while at == 0 || at + N / 4 < v.len() {
         let (mut re, mut im) = (vec![0.0f32; N], vec![0.0f32; N]);
-        for i in 0..N {
+        for (i, r) in re.iter_mut().enumerate() {
             // Frames are centered on `at`.
             if let Some(x) = (at + i).checked_sub(N / 2).and_then(|j| v.get(j)) {
-                re[i] = x * (0.5 - 0.5 * (TAU * i as f32 / N as f32).cos());
+                *r = x * (0.5 - 0.5 * (TAU * i as f32 / N as f32).cos());
             }
         }
         fft(&mut re, &mut im);
