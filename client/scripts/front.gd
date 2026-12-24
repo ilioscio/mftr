@@ -509,8 +509,14 @@ func _page_join() -> void:
 	var how := HBoxContainer.new()
 	how.add_theme_constant_override("separation", 8)
 	col.add_child(how)
+	var blind := CheckBox.new()              # in the fold below; it's a way to play, not to watch
+	var plays: Button
 	for i in 2:
-		var b := _choice("how", ["Play", "Spectate"][i], (host._menu_mode == 1) == (i == 1), func(): host._menu_mode = i)
+		var b := _choice("how", ["Play", "Spectate"][i], (host._menu_mode == 1) == (i == 1), func():
+			host._menu_mode = i
+			blind.set_pressed_no_signal(false))
+		if i == 0:
+			plays = b
 		b.custom_minimum_size = Vector2(110, 38)
 		b.tooltip_text = ["Take a seat in a match", "Watch a match without playing"][i]
 		how.add_child(b)
@@ -562,10 +568,11 @@ func _page_join() -> void:
 	pick.item_selected.connect(func(i): host._menu_champion = "" if i == 0 else host.roster[i - 1])
 	pick.tooltip_text = "For duel and sandbox servers. In the other modes you choose in champion select."
 	ask.add_child(pick)
-	var blind := CheckBox.new()
 	blind.text = "Blind playtest"
 	blind.button_pressed = host._menu_mode == 2
-	blind.toggled.connect(func(on): host._menu_mode = 2 if on else 0)
+	blind.toggled.connect(func(on):
+		host._menu_mode = 2 if on else 0
+		plays.button_pressed = true)
 	fold.add_child(blind)
 	fold.add_child(_text("Rounds under hidden network conditions, rated after each: a test for the developers."))
 

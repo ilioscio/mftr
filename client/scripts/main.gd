@@ -7149,7 +7149,8 @@ func _update_queues(phase: String) -> void:
 			grid.add_child(b)
 	v.add_child(grid)
 	var hint := Label.new()
-	hint.text = "You join a match of it in champion select, or a new one when they're all full."
+	hint.text = "You watch the match of it with the most players." if _menu_mode == 1 \
+			else "You join a match of it in champion select, or a new one when they're all full."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.theme_type_variation = "HintLabel"
 	v.add_child(hint)
