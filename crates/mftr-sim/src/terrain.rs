@@ -251,6 +251,8 @@ pub fn skim(map: &Map, mut pos: Vec2, mut dir: Vec2, dist: f32, radius: f32) -> 
         left_to_go -= step;
         if let Some(c) = nearest_wall(map, pos, hold)
             && c.distance(pos) > 1e-3
+            // Not when leaving it.
+            && (pos - c).normalize_or_zero().dot(dir) < 0.35
         {
             // Along the wall, the way we were going.
             let out = (pos - c).normalize_or_zero();

@@ -19,6 +19,7 @@ use crate::world::{Team, Unit, UnitKind, World};
 
 pub const VISION_CHAMPION: f32 = 1200.0;
 pub const VISION_MINION: f32 = 900.0;
+pub const VISION_SUMMON: f32 = 500.0;
 pub const VISION_TURRET: f32 = 1300.0;
 
 pub const VISION_STRUCTURE: f32 = 800.0;
@@ -31,6 +32,7 @@ pub fn vision_radius(kind: UnitKind) -> f32 {
         UnitKind::Gatehouse | UnitKind::Base => VISION_STRUCTURE,
         UnitKind::Relic | UnitKind::Monster => 0.0,
         UnitKind::Ward => crate::wards::WARD_VISION,
+        UnitKind::Summon => VISION_SUMMON,
     }
 }
 
@@ -60,7 +62,7 @@ impl Vision {
             .collect();
         let reveal = crate::wards::revealers(world.units(), team, now);
         let mut veiled = Vec::new();
-        if !world.veils().is_empty() {
+        if !world.veils().is_empty() || world.units().iter().any(|u| u.state.kit.stealthed(now)) {
             // Our turrets see into a veil they can shoot into.
             let turrets: Vec<(Vec2, f32)> = world
                 .units()

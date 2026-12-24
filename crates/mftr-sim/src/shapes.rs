@@ -352,13 +352,12 @@ pub(crate) fn push(f: &mut Fields) -> Result<crate::ability::Cc, DataError> {
 pub(crate) fn dash_extras(f: &mut Fields, d: &mut crate::ability::Dash) -> Result<(), DataError> {
     d.through = flag(f, "through")?;
     d.skim = f.f32_or("skim", 0.0)?;
-    d.hops = count(f, "hops", 0, 5)?;
+    d.hop = flag(f, "hop")?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::data::{parse, read_ability};
 
     #[test]
@@ -384,7 +383,7 @@ mod tests {
             "Mirror(range: 750, radius: 90, delay_ms: 250, duration_ms: 5000, reach: 800, amp: 1.25, uses: 3)",
             "Mist(range: 700, reach: 300, clouds: 5, gap: 200, radius: 170, duration_ms: 5000)",
             "Brace(duration_ms: 2000, reduction: 35, stored: 0.6, cap: 300, radius: 300, damage: (kind: Magic, base: 50))",
-            "Dash(range: 300, speed: 900, through: true, skim: 900, hops: 2)",
+            "Dash(range: 300, speed: 900, through: true, skim: 900, hop: true)",
         ] {
             let file = |e: &str| format!("(name: \"T\", cooldown_ms: 5000, effect: {e}, reaction: None)");
             let a = read_ability(parse(&file(text)).unwrap(), "t").unwrap_or_else(|e| panic!("{e}: {text}"));

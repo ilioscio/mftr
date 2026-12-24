@@ -465,7 +465,7 @@ impl Agent {
             if !me.can_cast(c.now, slot) {
                 continue;
             }
-            let range = match me.ability(slot).map(|a| a.effect) {
+            let range = match me.ability_now(slot, c.now).map(|a| a.effect) {
                 Some(mftr_sim::ability::Effect::Dash(d)) => d.range,
                 Some(mftr_sim::ability::Effect::Blink(b)) => b.range,
                 _ => continue,

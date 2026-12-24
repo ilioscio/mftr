@@ -11,6 +11,7 @@ use crate::packet::PacketHeader;
 use mftr_sim::ability::{Beam, Cc, Damage, DamageKind, LineSkillshot, Pulses, SLOTS};
 use mftr_sim::gear::{Fx, Gear};
 use mftr_sim::items::INVENTORY;
+use mftr_sim::kit::{Kit, SummonKind};
 use mftr_sim::map::MapId;
 use mftr_sim::ping::{Ping, PingKind};
 use mftr_sim::world::{BufferedCast, DamageOrigin, EchoCast, MAX_PATH, Path, Progress, Recovery, Rules, Trade, UNDO};
@@ -245,10 +246,50 @@ pub struct RemoteUnit {
     pub burning: bool,
     /// Hidden in its veil from the enemy (sent to its own team, which still sees it).
     pub veiled: bool,
+    /// What its kit shows to everyone (25).
+    pub kit: KitView,
+    /// A kit's unit: its kind and its owner (an enemy's effigy is sent as the champion it plays,
+    /// so for enemies this is `None` and `kind` is `Champion`).
+    pub summon: Option<(SummonKind, UnitId)>,
     /// Basic attacks started, modulo 4: picks the attack animation (10 §5.2).
     pub attack_variant: u8,
     /// Facing angle, 10 bits (see [`facing_to_wire`]).
     pub facing: u16,
+}
+
+/// What anyone who sees a unit sees of its kit (25).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KitView {
+    /// A guard is up: abilities thrown at it are answered.
+    pub guarding: bool,
+    /// In its ultimate's form.
+    pub formed: bool,
+    /// Over walls and units.
+    pub flying: bool,
+    /// Inside an ally.
+    pub riding: bool,
+    /// Its next Q, W or E is white-hot.
+    pub hot: bool,
+    /// It rises for the enemy if it dies now.
+    pub doomed: bool,
+    /// Rings on it (`Passive::Resonance`, up to 7).
+    pub rings: u8,
+}
+
+impl KitView {
+    pub fn of(u: &mftr_sim::Unit, now: SimTime) -> KitView {
+        let k = &u.state.kit;
+        let passive = u.champion.map_or(mftr_sim::items::Passive::None, |c| c.def().passive);
+        KitView {
+            guarding: k.guarding(now),
+            formed: k.formed(now),
+            flying: k.flying(now),
+            riding: k.riding(now),
+            hot: k.white_hot(passive, now),
+            doomed: k.doom_until > now,
+            rings: if k.rings_until > now { k.rings.min(7) } else { 0 },
+        }
+    }
 }
 
 /// Facing for display, quantized to 1024 steps (0.35°) for other units (10 §3). Server only:
@@ -868,6 +909,7 @@ fn write_channel(w: &mut BitWriter, c: &Channel) {
     w.write_u32(c.cast_seq);
     w.write(c.slot as u64, 3);
     w.write_u8(c.strikes);
+    w.write(c.variant as u64, 3);
 }
 
 fn read_channel(r: &mut BitReader) -> Result<Channel, DecodeError> {
@@ -893,6 +935,7 @@ fn read_channel(r: &mut BitReader) -> Result<Channel, DecodeError> {
         cast_seq: r.read_u32()?,
         slot: r.read(3)? as u8,
         strikes: r.read_u8()?,
+        variant: r.read(3)? as u8,
     })
 }
 
@@ -909,6 +952,7 @@ fn write_missile(w: &mut BitWriter, m: &Missile) {
     w.write(m.shot as u64, 4);
     w.write(m.slot as u64, 3);
     w.write_u8(m.item);
+    w.write(m.variant as u64, 3);
 }
 
 fn read_missile(r: &mut BitReader) -> Result<Missile, DecodeError> {
@@ -925,6 +969,7 @@ fn read_missile(r: &mut BitReader) -> Result<Missile, DecodeError> {
         shot: r.read(4)? as u8,
         slot: r.read(3)? as u8,
         item: r.read_u8()?,
+        variant: r.read(3)? as u8,
     })
 }
 
@@ -967,6 +1012,7 @@ fn write_origin(w: &mut BitWriter, o: DamageOrigin) {
             w.write_u8(id);
         }
         DamageOrigin::Fountain => w.write(4, 3),
+        DamageOrigin::Passive => w.write(5, 3),
     }
 }
 
@@ -977,14 +1023,18 @@ fn read_origin(r: &mut BitReader) -> Result<DamageOrigin, DecodeError> {
         2 => DamageOrigin::Item(r.read_u8()?),
         3 => DamageOrigin::Augment(r.read_u8()?),
         4 => DamageOrigin::Fountain,
+        5 => DamageOrigin::Passive,
         _ => return Err(DecodeError::Invalid("damage origin")),
     })
 }
 
+/// An event's kind on the wire.
+const EVENT_BITS: u32 = 6;
+
 fn write_event(w: &mut BitWriter, e: &SimEvent) {
     match e {
-        SimEvent::CastStarted { unit, slot, at, dir, point, fire_at, seq } => {
-            w.write(0, 5);
+        SimEvent::CastStarted { unit, slot, at, dir, point, fire_at, seq, variant } => {
+            w.write(0, EVENT_BITS);
             w.write_u32(unit.0);
             w.write(*slot as u64, 3);
             write_time(w, *at);
@@ -992,24 +1042,30 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_vec2(w, *point);
             write_time(w, *fire_at);
             w.write_u32(*seq);
+            w.write(*variant as u64, 3);
+        }
+        SimEvent::Blocked { unit, at } => {
+            w.write(24, EVENT_BITS);
+            w.write_u32(unit.0);
+            write_time(w, *at);
         }
         SimEvent::MissileSpawned(m) => {
-            w.write(1, 5);
+            w.write(1, EVENT_BITS);
             write_missile(w, m);
         }
         SimEvent::MissileHit { id, target, at } => {
-            w.write(2, 5);
+            w.write(2, EVENT_BITS);
             w.write_u32(*id);
             w.write_u32(target.0);
             write_time(w, *at);
         }
         SimEvent::MissileExpired { id, at } => {
-            w.write(3, 5);
+            w.write(3, EVENT_BITS);
             w.write_u32(*id);
             write_time(w, *at);
         }
         SimEvent::AreaSpawned(a) => {
-            w.write(4, 5);
+            w.write(4, EVENT_BITS);
             w.write_u32(a.id);
             w.write_u32(a.owner.0);
             write_team(w, a.team);
@@ -1025,14 +1081,15 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             w.write(a.slot as u64, 3);
             write_pulses(w, &a.pulses);
             w.write_bool(a.lingering);
+            w.write(a.variant as u64, 3);
         }
         SimEvent::AreaDetonated { id, at } => {
-            w.write(5, 5);
+            w.write(5, EVENT_BITS);
             w.write_u32(*id);
             write_time(w, *at);
         }
         SimEvent::AttackLaunched(b) => {
-            w.write(6, 5);
+            w.write(6, EVENT_BITS);
             w.write_u32(b.id);
             w.write_u32(b.owner.0);
             write_team(w, b.team);
@@ -1045,14 +1102,14 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_damage_kind(w, b.kind);
         }
         SimEvent::AttackLanded { id, target, at, hit } => {
-            w.write(7, 5);
+            w.write(7, EVENT_BITS);
             w.write_u32(*id);
             w.write_u32(target.0);
             write_time(w, *at);
             w.write_bool(*hit);
         }
         SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
-            w.write(8, 5);
+            w.write(8, EVENT_BITS);
             w.write_u32(source.0);
             w.write_u32(target.0);
             write_origin(w, *origin);
@@ -1063,27 +1120,27 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_time(w, *at);
         }
         SimEvent::Died { unit, killer, at, respawn_at } => {
-            w.write(9, 5);
+            w.write(9, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_u32(killer.0);
             write_time(w, *at);
             write_time(w, *respawn_at);
         }
         SimEvent::Respawned { unit, pos, at } => {
-            w.write(10, 5);
+            w.write(10, EVENT_BITS);
             w.write_u32(unit.0);
             write_vec2(w, *pos);
             write_time(w, *at);
         }
         SimEvent::Blinked { unit, from, to, at } => {
-            w.write(11, 5);
+            w.write(11, EVENT_BITS);
             w.write_u32(unit.0);
             write_vec2(w, *from);
             write_vec2(w, *to);
             write_time(w, *at);
         }
         SimEvent::Dashed { unit, from, to, at, end_at } => {
-            w.write(12, 5);
+            w.write(12, EVENT_BITS);
             w.write_u32(unit.0);
             write_vec2(w, *from);
             write_vec2(w, *to);
@@ -1091,45 +1148,45 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_time(w, *end_at);
         }
         SimEvent::Shielded { unit, amount, at, until } => {
-            w.write(13, 5);
+            w.write(13, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_f32(*amount);
             write_time(w, *at);
             write_time(w, *until);
         }
         SimEvent::Healed { unit, amount, at } => {
-            w.write(14, 5);
+            w.write(14, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_f32(*amount);
             write_time(w, *at);
         }
         SimEvent::MatchEnded { winner, at } => {
-            w.write(15, 5);
+            w.write(15, EVENT_BITS);
             write_team(w, *winner);
             write_time(w, *at);
         }
         SimEvent::HordeWon { at } => {
-            w.write(18, 5);
+            w.write(18, EVENT_BITS);
             write_time(w, *at);
         }
         SimEvent::BeamStarted(c) => {
-            w.write(19, 5);
+            w.write(19, EVENT_BITS);
             write_channel(w, c);
         }
         SimEvent::BeamInterrupted { id, at } => {
-            w.write(20, 5);
+            w.write(20, EVENT_BITS);
             w.write_u32(*id);
             write_time(w, *at);
         }
         SimEvent::Reward { unit, gold, xp, at } => {
-            w.write(16, 5);
+            w.write(16, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_f32(*gold);
             w.write_u32(*xp);
             write_time(w, *at);
         }
         SimEvent::Ping(p) => {
-            w.write(21, 5);
+            w.write(21, EVENT_BITS);
             w.write(p.kind.wire() as u64, 3);
             write_vec2(w, p.at);
             for id in [p.target, p.from] {
@@ -1140,7 +1197,7 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             }
         }
         SimEvent::ItemUsed { unit, item, at, point, seq } => {
-            w.write(22, 5);
+            w.write(22, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_u8(*item);
             write_time(w, *at);
@@ -1148,13 +1205,13 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             w.write_u32(*seq);
         }
         SimEvent::PlatesBroken { unit, count, at } => {
-            w.write(17, 5);
+            w.write(17, EVENT_BITS);
             w.write_u32(unit.0);
             w.write(*count as u64, 3);
             write_time(w, *at);
         }
         SimEvent::Veiled { unit, team, center, radius, from, until } => {
-            w.write(23, 5);
+            w.write(23, EVENT_BITS);
             w.write_u32(unit.0);
             write_team(w, *team);
             write_vec2(w, *center);
@@ -1176,7 +1233,9 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
             point: read_vec2(r)?,
             fire_at: read_time(r)?,
             seq: r.read_u32()?,
+            variant: r.read(3)? as u8,
         },
+        24 => SimEvent::Blocked { unit: unit(r)?, at: read_time(r)? },
         1 => SimEvent::MissileSpawned(read_missile(r)?),
         2 => SimEvent::MissileHit { id: r.read_u32()?, target: unit(r)?, at: read_time(r)? },
         3 => SimEvent::MissileExpired { id: r.read_u32()?, at: read_time(r)? },
@@ -1196,6 +1255,7 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
             slot: r.read(3)? as u8,
             pulses: read_pulses(r)?,
             lingering: r.read_bool()?,
+            variant: r.read(3)? as u8,
         }),
         5 => SimEvent::AreaDetonated { id: r.read_u32()?, at: read_time(r)? },
         6 => SimEvent::AttackLaunched(Bolt {
@@ -1315,6 +1375,7 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
         write_time(w, c.fire_at);
         w.write_u32(c.seq);
         w.write_bool(c.mobile);
+        w.write(c.variant as u64, 3);
     }
     w.write_bool(s.attack.is_some());
     if let Some(a) = s.attack {
@@ -1334,6 +1395,7 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
             w.write(slot as u64, 4);
         }
         w.write_u32(d.recover.0 as u32);
+        w.write(d.variant as u64, 3);
     }
     write_time(w, s.stunned_until);
     write_time(w, s.rooted_until);
@@ -1355,6 +1417,7 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
             write_vec2(w, e.point);
             write_time(w, e.at);
             w.write_u32(e.seq);
+            w.write(e.variant as u64, 3);
         }
     }
     let p = &s.progress;
@@ -1436,6 +1499,130 @@ fn write_unit_state(w: &mut BitWriter, s: &UnitState) {
     if s.resource != 0.0 {
         w.write_f32(s.resource);
     }
+    write_kit(w, &s.kit);
+}
+
+/// Values that are usually 0: one bit then.
+fn write_f32_0(w: &mut BitWriter, v: f32) {
+    w.write_bool(v != 0.0);
+    if v != 0.0 {
+        w.write_f32(v);
+    }
+}
+
+fn read_f32_0(r: &mut BitReader) -> Result<f32, DecodeError> {
+    if r.read_bool()? { read_finite(r) } else { Ok(0.0) }
+}
+
+fn write_id0(w: &mut BitWriter, id: UnitId) {
+    w.write_bool(id.0 != 0);
+    if id.0 != 0 {
+        w.write_u32(id.0);
+    }
+}
+
+fn read_id0(r: &mut BitReader) -> Result<UnitId, DecodeError> {
+    Ok(UnitId(if r.read_bool()? { r.read_u32()? } else { 0 }))
+}
+
+/// What the kit is in the middle of (25): one bit when it's nothing. `worn` stays with the
+/// server.
+fn write_kit(w: &mut BitWriter, k: &Kit) {
+    w.write_bool(!k.is_default());
+    if k.is_default() {
+        return;
+    }
+    for i in 0..4 {
+        w.write_bool(k.stages[i] != 0);
+        if k.stages[i] != 0 {
+            w.write(k.stages[i] as u64, 2);
+            write_time(w, k.stage_from[i]);
+            write_time(w, k.stage_until[i]);
+        }
+    }
+    w.write(k.heat as u64, 4);
+    write_time0(w, k.heat_until);
+    write_time0(w, k.stealth_until);
+    w.write_u8(k.stealth_haste);
+    write_time0(w, k.dark_until);
+    write_time0(w, k.guard_until);
+    w.write(k.guard_slot as u64, 3);
+    w.write(k.guard_variant as u64, 3);
+    w.write_bool(k.form_until.0 != 0);
+    if k.form_until.0 != 0 {
+        write_time(w, k.form_until);
+        write_duration(w, k.form.duration);
+        w.write_f32(k.form.reach);
+        let f = &k.form;
+        for b in [f.attack_damage_pct, f.attack_speed_pct, f.resist_pct, f.speed_pct, f.wide_pct, f.bank_pct] {
+            w.write_u8(b);
+        }
+        w.write_bool(f.flying);
+    }
+    write_f32_0(w, k.bank);
+    write_f32_0(w, k.stored);
+    write_time0(w, k.flying_until);
+    write_id0(w, k.ride);
+    write_time0(w, k.ride_until);
+    write_champion(w, k.stolen);
+    write_time0(w, k.stolen_until);
+    w.write(k.rings as u64, 3);
+    write_id0(w, k.rings_by);
+    write_time0(w, k.rings_until);
+    write_id0(w, k.doom_by);
+    write_time0(w, k.doom_until);
+}
+
+fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
+    let mut k = Kit::NONE;
+    if !r.read_bool()? {
+        return Ok(k);
+    }
+    for i in 0..4 {
+        if r.read_bool()? {
+            k.stages[i] = r.read(2)? as u8;
+            k.stage_from[i] = read_time(r)?;
+            k.stage_until[i] = read_time(r)?;
+        }
+    }
+    k.heat = r.read(4)? as u8;
+    k.heat_until = read_time0(r)?;
+    k.stealth_until = read_time0(r)?;
+    k.stealth_haste = r.read_u8()?;
+    k.dark_until = read_time0(r)?;
+    k.guard_until = read_time0(r)?;
+    k.guard_slot = r.read(3)? as u8;
+    k.guard_variant = r.read(3)? as u8;
+    if r.read_bool()? {
+        k.form_until = read_time(r)?;
+        k.form.duration = read_duration(r)?;
+        k.form.reach = read_finite(r)?;
+        let f = &mut k.form;
+        for b in [
+            &mut f.attack_damage_pct,
+            &mut f.attack_speed_pct,
+            &mut f.resist_pct,
+            &mut f.speed_pct,
+            &mut f.wide_pct,
+            &mut f.bank_pct,
+        ] {
+            *b = r.read_u8()?;
+        }
+        f.flying = r.read_bool()?;
+    }
+    k.bank = read_f32_0(r)?;
+    k.stored = read_f32_0(r)?;
+    k.flying_until = read_time0(r)?;
+    k.ride = read_id0(r)?;
+    k.ride_until = read_time0(r)?;
+    k.stolen = read_champion(r)?;
+    k.stolen_until = read_time0(r)?;
+    k.rings = r.read(3)? as u8;
+    k.rings_by = read_id0(r)?;
+    k.rings_until = read_time0(r)?;
+    k.doom_by = read_id0(r)?;
+    k.doom_until = read_time0(r)?;
+    Ok(k)
 }
 
 /// A time that is usually unset (0): one bit then.
@@ -1592,6 +1779,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
             fire_at: read_time(r)?,
             seq: r.read_u32()?,
             mobile: r.read_bool()?,
+            variant: r.read(3)? as u8,
         })
     } else {
         None
@@ -1606,7 +1794,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
         let (dir, to, speed, end_at) = (read_vec2(r)?, read_vec2(r)?, read_finite(r)?, read_time(r)?);
         let strike = if r.read_bool()? { Some((UnitId(r.read_u32()?), r.read(4)? as u8)) } else { None };
         let recover = SimDuration(r.read_u32()? as u64);
-        Some(DashMove { dir, to, speed, end_at, strike, recover })
+        Some(DashMove { dir, to, speed, end_at, strike, recover, variant: r.read(3)? as u8 })
     } else {
         None
     };
@@ -1629,6 +1817,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
             point: read_vec2(r)?,
             at: read_time(r)?,
             seq: r.read_u32()?,
+            variant: r.read(3)? as u8,
         })
     } else {
         None
@@ -1779,6 +1968,7 @@ fn read_unit_state(r: &mut BitReader) -> Result<UnitState, DecodeError> {
         recall_until,
         fx,
         resource,
+        kit: read_kit(r)?,
     })
 }
 
@@ -1826,7 +2016,7 @@ fn read_lobby_champion(r: &mut BitReader) -> Result<Option<ChampionId>, DecodeEr
 fn write_update(w: &mut BitWriter, u: &UnitUpdate) {
     let o = &u.unit;
     w.write_u32(o.id.0);
-    w.write(u.mask as u64, 5);
+    w.write(u.mask as u64, 6);
     if u.mask & delta::STATIC != 0 {
         w.write(o.kind.wire() as u64, 4);
         write_team(w, o.team);
@@ -1841,6 +2031,11 @@ fn write_update(w: &mut BitWriter, u: &UnitUpdate) {
         }
         if o.kind == UnitKind::Ward {
             w.write(o.ward.map_or(0, |k| k as u64), 1);
+        }
+        if o.kind == UnitKind::Summon {
+            let (kind, owner) = o.summon.unwrap_or((SummonKind::Bones, UnitId(0)));
+            w.write(kind as u64, 3);
+            w.write_u32(owner.0);
         }
         if o.champion.is_some() {
             let held = o.augments != [0; mftr_sim::augments::SLOTS];
@@ -1890,13 +2085,20 @@ fn write_update(w: &mut BitWriter, u: &UnitUpdate) {
         }
         w.write((o.attack_variant & 3) as u64, 2);
     }
+    if u.mask & delta::KIT != 0 {
+        let k = &o.kit;
+        for f in [k.guarding, k.formed, k.flying, k.riding, k.hot, k.doomed] {
+            w.write_bool(f);
+        }
+        w.write(k.rings.min(7) as u64, 3);
+    }
 }
 
 /// An update; groups not in the mask are left at defaults (the client takes them from its
 /// baseline, `delta::apply`).
 fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
     let id = UnitId(r.read_u32()?);
-    let mask = r.read(5)? as u8;
+    let mask = r.read(6)? as u8;
     let mut o = RemoteUnit {
         id,
         kind: UnitKind::Minion,
@@ -1929,6 +2131,8 @@ fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
         wounded: false,
         burning: false,
         veiled: false,
+        kit: KitView::default(),
+        summon: None,
         attack_variant: 0,
         facing: 0,
     };
@@ -1943,6 +2147,10 @@ fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
         }
         if o.kind == UnitKind::Ward {
             o.ward = mftr_sim::wards::WardKind::from_wire(r.read(1)? as u8);
+        }
+        if o.kind == UnitKind::Summon {
+            let kind = SummonKind::from_wire(r.read(3)? as u8).ok_or(DecodeError::Invalid("summon"))?;
+            o.summon = Some((kind, UnitId(r.read_u32()?)));
         }
         if o.kind == UnitKind::Monster {
             o.monster = Some(
@@ -1989,6 +2197,13 @@ fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
             o.veiled,
         ] = f;
         o.attack_variant = r.read(2)? as u8;
+    }
+    if mask & delta::KIT != 0 {
+        let k = &mut o.kit;
+        for f in [&mut k.guarding, &mut k.formed, &mut k.flying, &mut k.riding, &mut k.hot, &mut k.doomed] {
+            *f = r.read_bool()?;
+        }
+        k.rings = r.read(3)? as u8;
     }
     Ok(UnitUpdate { mask, unit: o })
 }
@@ -2469,7 +2684,7 @@ pub fn encode_server(header: &PacketHeader, msg: &ServerMessage) -> Vec<u8> {
                 w.write_u32(*seq);
                 match e {
                     SimEvent::MissileSpawned(first) if len > 1 => {
-                        w.write(VOLLEY, 5);
+                        w.write(VOLLEY, EVENT_BITS);
                         write_missile(&mut w, first);
                         w.write((len - 1) as u64, 3);
                         for (_, extra) in &events[i + 1..i + len] {
@@ -2680,7 +2895,7 @@ pub fn decode_server(bytes: &[u8]) -> Result<(PacketHeader, ServerMessage), Deco
             let mut events = Vec::with_capacity(n);
             for _ in 0..n {
                 let seq = r.read_u32()?;
-                let kind = r.read(5)?;
+                let kind = r.read(EVENT_BITS)?;
                 if kind != VOLLEY {
                     events.push((seq, read_event_of(kind, &mut r)?));
                     continue;
@@ -2974,6 +3189,7 @@ mod tests {
                 fire_at: SimTime(123_457),
                 seq: 41,
                 mobile: true,
+                variant: 5,
             }),
             attack: Some(AttackWindup { target: UnitId(17), fire_at: SimTime(123_460) }),
             attack_ready_at: SimTime(124_000),
@@ -2984,6 +3200,7 @@ mod tests {
                 end_at: SimTime(124_100),
                 strike: Some((UnitId(23), 11)),
                 recover: SimDuration(154),
+                variant: 2,
             }),
             stunned_until: SimTime(99_999),
             rooted_until: SimTime(99_998),
@@ -3000,6 +3217,7 @@ mod tests {
                 point: Vec2::new(5.5, 6.25),
                 at: SimTime(77_777),
                 seq: 4242,
+                variant: 3,
             }),
             progress: Progress {
                 level: 17,
@@ -3067,7 +3285,60 @@ mod tests {
                 combat_at: SimTime(88_000),
                 ..Fx::NONE
             },
+            kit: Kit::NONE,
         }
+    }
+
+    /// Everything a kit can be in the middle of, at once: it survives the wire.
+    #[test]
+    fn full_kit_state_round_trips() {
+        let state = UnitState {
+            kit: Kit {
+                stages: [2, 0, 1, 0],
+                stage_from: [5, 0, 6, 0].map(SimTime),
+                stage_until: [50, 0, 60, 0].map(SimTime),
+                heat: 3,
+                heat_until: SimTime(70),
+                stealth_until: SimTime(71),
+                stealth_haste: 20,
+                dark_until: SimTime(72),
+                guard_until: SimTime(73),
+                guard_slot: 1,
+                guard_variant: 0,
+                form: mftr_sim::ability::FormSpec {
+                    duration: SimDuration::from_millis(9000),
+                    reach: 75.5,
+                    attack_damage_pct: 1,
+                    attack_speed_pct: 2,
+                    resist_pct: 3,
+                    speed_pct: 4,
+                    wide_pct: 5,
+                    bank_pct: 6,
+                    flying: true,
+                },
+                form_until: SimTime(74),
+                bank: 123.5,
+                stored: 8.25,
+                flying_until: SimTime(75),
+                ride: UnitId(9),
+                ride_until: SimTime(76),
+                stolen: Some(ChampionId::ALL[4]),
+                stolen_until: SimTime(77),
+                rings: 3,
+                rings_by: UnitId(10),
+                rings_until: SimTime(78),
+                doom_by: UnitId(11),
+                doom_until: SimTime(79),
+                worn: UnitId(0),
+            },
+            ..sample_state()
+        };
+        let mut w = BitWriter::new();
+        write_unit_state(&mut w, &state);
+        let bytes = w.finish();
+        let back = read_unit_state(&mut BitReader::new(&bytes)).unwrap();
+        assert!(back.bits_eq(&state));
+        assert_eq!(back.kit, state.kit);
     }
 
     /// Every item effect at once (stasis, burns, marks...): the own state survives the wire.
@@ -3135,6 +3406,7 @@ mod tests {
     fn beam_events_and_area_pulses_round_trip() {
         use mftr_sim::ability::Effect;
         let beam = Channel {
+            variant: 0,
             id: 13,
             owner: UnitId(3),
             team: Team::Red,
@@ -3161,6 +3433,7 @@ mod tests {
             SimEvent::BeamStarted(beam),
             SimEvent::BeamInterrupted { id: 13, at: SimTime(9_000) },
             SimEvent::AreaSpawned(Area {
+                variant: 0,
                 id: 14,
                 owner: UnitId(5),
                 team: Team::Blue,
@@ -3204,7 +3477,7 @@ mod tests {
         let bytes = w.finish();
         let mut r = BitReader::new(&bytes);
         for e in &events {
-            let kind = r.read(5).unwrap();
+            let kind = r.read(EVENT_BITS).unwrap();
             assert_eq!(read_event_of(kind, &mut r).unwrap(), *e);
         }
     }
@@ -3251,6 +3524,7 @@ mod tests {
             _ => unreachable!(),
         };
         let missile = Missile {
+            variant: 0,
             id: 9,
             owner: UnitId(3),
             team: Team::Red,
@@ -3265,6 +3539,7 @@ mod tests {
             item: 67,
         };
         let area = Area {
+            variant: 0,
             id: 11,
             owner: UnitId(3),
             team: Team::Blue,
@@ -3299,6 +3574,8 @@ mod tests {
             kind: DamageKind::True,
         };
         let remote = |id, kind, team, champion| RemoteUnit {
+            kit: Default::default(),
+            summon: None,
             id: UnitId(id),
             kind,
             team,
@@ -3335,6 +3612,7 @@ mod tests {
         };
         let events = vec![
             SimEvent::CastStarted {
+                variant: 0,
                 unit: UnitId(3),
                 slot: 1,
                 at: SimTime(4_520),
@@ -3449,6 +3727,7 @@ mod tests {
             _ => unreachable!(),
         };
         let m = |id: u32, dir: Vec2, shot: u8| Missile {
+            variant: 0,
             id,
             owner: UnitId(3),
             team: Team::Red,

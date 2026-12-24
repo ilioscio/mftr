@@ -125,7 +125,8 @@ pub fn stake(a: &Agent, c: &Ctx, t: &Unit, blinked: bool) -> Stake {
     if !micro::escapes_down(a, c, t) {
         window -= 0.7;
     }
-    let cc = (0..4u8).filter(|s| me.can_cast(now, *s)).filter_map(|s| me.ability(s)).map(|x| kit::cc_seconds(&x));
+    let cc =
+        (0..4u8).filter(|s| me.can_cast(now, *s)).filter_map(|s| me.ability_now(s, now)).map(|x| kit::cc_seconds(&x));
     let held = cc.sum::<f32>().min(1.5) * 0.35;
     window += held;
     // Someone losing walks away (measured: with everyone standing to fight assumed, all-ins

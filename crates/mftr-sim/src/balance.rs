@@ -12,7 +12,7 @@
 //! are a first fit; the random league (`mftr-tools league`) measures how well prices predict
 //! bot-match win rates, and refits them.
 
-use crate::ability::{Ability, Cc, Effect};
+use crate::ability::{Ability, Cc, Effect, FormSpec, Rider, variant};
 use crate::champion::{ChampionDef, ChampionId, max_rank};
 use crate::flight::WallRule;
 
@@ -120,6 +120,9 @@ pub fn hit_chance(a: &Ability) -> f32 {
         // Point and click.
         Effect::Lunge(_) | Effect::Support(_) | Effect::Shield(_) | Effect::Claim(_) => 1.0,
         Effect::Dash(_) | Effect::Blink(_) => 1.0,
+        // The answer to a blocked ability finds whoever stands close: about half the time.
+        Effect::Guard(_) | Effect::Effigy(_) => 0.5,
+        Effect::Form(_) | Effect::Trade(_) | Effect::Release => 1.0,
     }
 }
 
@@ -142,6 +145,17 @@ fn secs(d: crate::time::SimDuration) -> f32 {
     d.0 as f32 / crate::time::SUBTICKS_PER_SECOND as f32
 }
 
+/// What a form is worth, once every `cd` seconds.
+fn form(def: &ChampionDef, f: &mut Features, g: &FormSpec, st: &crate::champion::Stats, ad: f32, cd: f32) {
+    let up = (secs(g.duration) / cd).min(1.0);
+    let pct = |x: u8| x as f32 / 100.0;
+    f.dps += ad * def.attack.attack_speed * (pct(g.attack_damage_pct) + pct(g.attack_speed_pct) + g.reach / 600.0) * up;
+    f.ehp += st.max_health * (st.armor + st.magic_resist) / 200.0 * (pct(g.resist_pct) - pct(g.frail_pct)) * up;
+    f.speed += st.move_speed * pct(g.speed_pct) * up;
+    f.damage += pct(g.bank_pct) * 500.0 * up / secs(g.duration).max(1.0);
+    f.mobility += if g.flying { 600.0 / cd } else { 0.0 };
+}
+
 /// The raw features of `def` at the reference.
 pub fn features(def: &ChampionDef) -> Features {
     let st = def.stats_at(LEVEL);
@@ -155,92 +169,134 @@ pub fn features(def: &ChampionDef) -> Features {
         speed: (st.move_speed - 300.0).max(0.0),
         ..Features::default()
     };
+    let secs = |d: crate::time::SimDuration| d.0 as f32 / crate::time::SUBTICKS_PER_SECOND as f32;
     for (slot, a) in def.abilities.iter().enumerate() {
         let rank = max_rank(slot as u8, LEVEL).max(1);
         let cd = a.cooldown_at(rank).0 as f32 / crate::time::SUBTICKS_PER_SECOND as f32;
         let cd = cd.max(0.5);
-        let p = hit_chance(a);
-        let bonus = a.bonus_damage_at(rank);
-        let dmg = |d: crate::ability::Damage| d.base + bonus + d.ad_ratio * ad + d.ap_ratio * ap;
-        match a.effect {
-            Effect::Line(s) => {
-                let fl = s.flight;
-                // What one good shot does in all: the halves, the jumps and the way back find a
-                // target of their own some of the time.
-                let jumps: f32 = (1..=fl.chain.count as i32).map(|i| fl.chain.share.powi(i) * 0.3).sum();
-                let share = if fl.burst.radius > 0.0 && !fl.pierce { fl.burst.share } else { 1.0 }
-                    + if fl.burst.radius > 0.0 && fl.pierce { fl.burst.share * 0.6 } else { 0.0 }
-                    + if fl.split.range > 0.0 { fl.split.share * 0.35 } else { 0.0 }
-                    + if fl.returns { 0.5 } else { 0.0 }
-                    + jumps;
-                let cc = cc_value(s.cc) + cc_value(fl.burst.cc).max(cc_value(fl.burst.wall_cc) * 0.4);
-                f.damage += dmg(s.damage) * share * p / cd;
-                f.control += cc * p / cd;
-                if fl.grapple {
-                    f.mobility += s.range * 0.3 / cd;
+        for (v, effect) in a.effects() {
+            // A recast stage comes with most casts; a white-hot cast takes the place of one in
+            // `stacks` + 1.
+            let hot = match def.passive {
+                crate::items::Passive::Furnace { stacks, .. } => 1.0 / (stacks as f32 + 1.0),
+                _ => 0.0,
+            };
+            let often = match v {
+                variant::EMPOWERED => hot,
+                variant::BASE if a.empowered.is_some() => 1.0 - hot,
+                variant::BASE => 1.0,
+                _ if a.recast.has_beat() => 0.8 * (1.0 + (a.recast.beat_amp - 1.0) * 0.5),
+                _ => 0.8,
+            };
+            let cd = cd / often.max(0.01);
+            let p = hit_chance(&a.at(v));
+            let bonus = a.bonus_damage_at(rank);
+            let dmg = |d: crate::ability::Damage| d.base + bonus + d.ad_ratio * ad + d.ap_ratio * ap;
+            match effect {
+                Effect::Line(s) => {
+                    let fl = s.flight;
+                    // What one good shot does in all: the halves, the jumps and the way back find a
+                    // target of their own some of the time.
+                    let jumps: f32 = (1..=fl.chain.count as i32).map(|i| fl.chain.share.powi(i) * 0.3).sum();
+                    let share = if fl.burst.radius > 0.0 && !fl.pierce { fl.burst.share } else { 1.0 }
+                        + if fl.burst.radius > 0.0 && fl.pierce { fl.burst.share * 0.6 } else { 0.0 }
+                        + if fl.split.range > 0.0 { fl.split.share * 0.35 } else { 0.0 }
+                        + if fl.returns { 0.5 } else { 0.0 }
+                        + jumps;
+                    let cc = cc_value(s.cc) + cc_value(fl.burst.cc).max(cc_value(fl.burst.wall_cc) * 0.4);
+                    f.damage += dmg(s.damage) * share * p / cd;
+                    f.control += cc * p / cd;
+                    if fl.grapple {
+                        f.mobility += s.range * 0.3 / cd;
+                    }
                 }
-            }
-            Effect::Strike(s) => {
-                let sweet = s.sweet.map_or(0.0, |w| (w.amp - 1.0) * 0.4);
-                f.damage += dmg(s.damage) * (1.0 + sweet) * p / cd;
-                f.control += cc_value(s.cc).max(s.sweet.map_or(0.0, |w| cc_value(w.cc)) * 0.6) * p / cd;
-                f.mobility += (s.step + s.kick + if s.follow { 300.0 } else { 0.0 }) / cd;
-            }
-            Effect::Raise(r) => {
-                if r.damage != crate::ability::Damage::NONE {
-                    f.damage += dmg(r.damage) * p / cd;
+                Effect::Strike(s) => {
+                    let sweet = s.sweet.map_or(0.0, |w| (w.amp - 1.0) * 0.4);
+                    f.damage += dmg(s.damage) * (1.0 + sweet) * p / cd;
+                    f.control += cc_value(s.cc).max(s.sweet.map_or(0.0, |w| cc_value(w.cc)) * 0.6) * p / cd;
+                    f.mobility += (s.step + s.kick + if s.follow { 300.0 } else { 0.0 }) / cd;
                 }
-                // A wall holds people up for part of the time it stands.
-                let hold = (r.length / 1000.0) * secs(r.duration) * 0.25;
-                f.control += (cc_value(r.cc) * p + hold) / cd;
-                f.protection += if r.stops_shots { secs(r.duration) * 20.0 } else { 0.0 } / cd;
-                if r.ride {
-                    f.mobility += r.length * 0.7 / cd;
+                Effect::Raise(r) => {
+                    if r.damage != crate::ability::Damage::NONE {
+                        f.damage += dmg(r.damage) * p / cd;
+                    }
+                    // A wall holds people up for part of the time it stands.
+                    let hold = (r.length / 1000.0) * secs(r.duration) * 0.25;
+                    f.control += (cc_value(r.cc) * p + hold) / cd;
+                    f.protection += if r.stops_shots { secs(r.duration) * 20.0 } else { 0.0 } / cd;
+                    if r.ride {
+                        f.mobility += r.length * 0.7 / cd;
+                    }
                 }
+                Effect::Passage(q) => {
+                    f.mobility += q.range * 1.2 / cd;
+                    f.protection += q.shield * 1.4 / cd;
+                }
+                // Worth what its owner's shots gain: about two more hits' worth in its time.
+                Effect::Mirror(m) => f.damage += 70.0 * m.amp * (m.uses as f32).min(2.0) / cd,
+                Effect::Mist(m) => {
+                    f.mobility += 120.0 * secs(m.duration) / cd;
+                }
+                Effect::Brace(b) => {
+                    f.protection += (b.reduction as f32 * 2.2 * secs(b.duration)) / cd;
+                    f.damage += (dmg(b.damage) + b.cap * 0.35) * p / cd;
+                    f.control += cc_value(b.cc) * p / cd;
+                }
+                Effect::Area(s) => {
+                    let pulses = 1.0 + s.pulses.share * s.pulses.count as f32;
+                    f.damage += dmg(s.damage) * pulses * p / cd;
+                    f.control += (cc_value(s.cc) + cc_value(s.pulses.cc) * s.pulses.count as f32 * 0.5) * p / cd;
+                }
+                Effect::Beam(s) => {
+                    f.damage += dmg(s.damage) * p / cd;
+                    f.control += cc_value(s.cc) * p / cd;
+                    f.mobility += s.recoil * secs(s.duration) * 0.6 / cd;
+                }
+                Effect::Lunge(l) => {
+                    f.damage += dmg(l.damage) / cd;
+                    f.control += cc_value(l.cc) / cd;
+                    f.mobility += l.range / cd;
+                }
+                Effect::Dash(d) => {
+                    let veil = if d.veil.some() { 1.6 } else { 1.0 };
+                    let way = if d.through { 1.25 } else { 1.0 };
+                    f.mobility += (d.range + (d.skim - d.range).max(0.0) * 0.35) * way * veil / cd;
+                }
+                Effect::Blink(b) => f.mobility += b.range * 1.3 / cd,
+                Effect::Shield(s) => f.protection += s.amount / cd,
+                Effect::Support(s) => {
+                    let ally = if s.range > 0.0 { 1.4 } else { 1.0 };
+                    let amount =
+                        s.heal + bonus * 0.5 + s.heal_ap * ap + s.heal_missing * 300.0 + s.shield + s.shield_ap * ap;
+                    f.protection += amount * ally / cd;
+                }
+                Effect::Claim(_) | Effect::Release => {}
+                Effect::Guard(g) => {
+                    // It blocks an ability every other time, worth a good shield.
+                    f.protection += 110.0 / cd;
+                    f.damage += dmg(g.damage) * p * 0.5 / cd;
+                    f.control += cc_value(g.cc) * p * 0.5 / cd;
+                }
+                Effect::Form(g) => form(def, &mut f, &g, &st, ad, cd),
+                Effect::Effigy(e) => {
+                    f.damage += dmg(e.damage) * p * e.count as f32 * 0.6 / cd;
+                    f.control += cc_value(e.cc) * p / cd;
+                    // Abilities wasted on the wrong one.
+                    f.protection += 60.0 * e.count as f32 / cd;
+                }
+                Effect::Trade(t) => f.mobility += t.range * 0.5 / cd,
             }
-            Effect::Passage(q) => {
-                f.mobility += q.range * 1.2 / cd;
-                f.protection += q.shield * 1.4 / cd;
+        }
+        for r in a.riders {
+            match r {
+                Rider::Stealth { duration, haste_pct } => {
+                    f.mobility += (secs(duration) * (150.0 + 3.5 * haste_pct as f32)) / cd;
+                }
+                Rider::Haste { pct, duration } => f.mobility += secs(duration) * 3.5 * pct as f32 / cd,
+                Rider::Refund { duration, .. } => f.damage += secs(duration) * 4.0 / cd,
+                Rider::Form(g) => form(def, &mut f, &g, &st, ad, cd),
+                Rider::None | Rider::Mirror { .. } | Rider::Bank => {}
             }
-            // Worth what its owner's shots gain: about two more hits' worth in its time.
-            Effect::Mirror(m) => f.damage += 70.0 * m.amp * (m.uses as f32).min(2.0) / cd,
-            Effect::Mist(m) => {
-                f.mobility += 120.0 * secs(m.duration) / cd;
-            }
-            Effect::Brace(b) => {
-                f.protection += (b.reduction as f32 * 2.2 * secs(b.duration)) / cd;
-                f.damage += (dmg(b.damage) + b.cap * 0.35) * p / cd;
-                f.control += cc_value(b.cc) * p / cd;
-            }
-            Effect::Area(s) => {
-                let pulses = 1.0 + s.pulses.share * s.pulses.count as f32;
-                f.damage += dmg(s.damage) * pulses * p / cd;
-                f.control += (cc_value(s.cc) + cc_value(s.pulses.cc) * s.pulses.count as f32 * 0.5) * p / cd;
-            }
-            Effect::Beam(s) => {
-                f.damage += dmg(s.damage) * p / cd;
-                f.control += cc_value(s.cc) * p / cd;
-                f.mobility += s.recoil * secs(s.duration) * 0.6 / cd;
-            }
-            Effect::Lunge(l) => {
-                f.damage += dmg(l.damage) / cd;
-                f.control += cc_value(l.cc) / cd;
-                f.mobility += l.range / cd;
-            }
-            Effect::Dash(d) => {
-                let veil = if d.veil.some() { 1.6 } else { 1.0 };
-                let way = if d.through { 1.25 } else { 1.0 } * (1.0 + d.hops as f32 * 0.4);
-                f.mobility += (d.range + (d.skim - d.range).max(0.0) * 0.35) * way * veil / cd;
-            }
-            Effect::Blink(b) => f.mobility += b.range * 1.3 / cd,
-            Effect::Shield(s) => f.protection += s.amount / cd,
-            Effect::Support(s) => {
-                let ally = if s.range > 0.0 { 1.4 } else { 1.0 };
-                let amount =
-                    s.heal + bonus * 0.5 + s.heal_ap * ap + s.heal_missing * 300.0 + s.shield + s.shield_ap * ap;
-                f.protection += amount * ally / cd;
-            }
-            Effect::Claim(_) => {}
         }
     }
     resource(def, &mut f);
@@ -320,6 +376,34 @@ fn passive(def: &ChampionDef, f: &mut Features, ad: f32, ap: f32) {
             f.protection += shield * 3.0 / (cooldown_ms as f32 / 1000.0).max(1.0)
         }
         Passive::Warmth { max_hp, .. } => f.protection += max_hp * st.max_health * 0.3,
+        // About one such blow for every other cast.
+        // Near a wall about half the time.
+        Passive::Bedrock { cut, .. } => f.ehp *= 1.0 + cut * 0.55,
+        Passive::Shatter { base, per_level, shield } => {
+            let hit = base + per_level * (LEVEL as f32 - 1.0);
+            f.damage += hit / 14.0;
+            f.protection += hit * shield / 14.0;
+        }
+        Passive::Trajectory { amp, .. } => f.damage *= 1.0 + amp * 0.5,
+        // Somebody else stands close enough half the time, a champion now and then.
+        Passive::Ricochet { share, more_at, .. } => {
+            f.dps *= 1.0 + share * if more_at > 0 { 0.4 } else { 0.3 };
+        }
+        Passive::Vantage { bonus, .. } => f.dps *= 1.0 + bonus / 600.0 * 0.5,
+        Passive::FromTheDark { base, bonus_ad, .. } => {
+            f.damage += (base + bonus_ad * (ad - st.attack_damage)) * casts.min(rate) * 0.3
+        }
+        Passive::Resonance { base, bonus_ad, .. } => {
+            f.dps += (base + bonus_ad * (ad - st.attack_damage)) * casts.min(rate) * 0.7
+        }
+        Passive::Remains { .. } => f.damage += 6.0,
+        Passive::Motes { every_ms, heal, ability_power, most } => {
+            let s = (every_ms as f32 / 1000.0).max(1.0);
+            f.protection += heal / s;
+            f.protection += ability_power * most as f32 * 0.1;
+        }
+        // Its worth is in the white-hot effects.
+        Passive::Furnace { .. } => {}
         _ => {}
     }
 }
@@ -404,27 +488,10 @@ pub fn rescale(def: &ChampionDef, k: f32) -> ChampionDef {
 
 fn scaled(def: &ChampionDef, k: f32) -> ChampionDef {
     let mut out = *def;
-    let dmg = |d: &mut crate::ability::Damage| {
-        d.base *= k;
-        d.ad_ratio *= k;
-        d.ap_ratio *= k;
-    };
     for a in &mut out.abilities {
         a.per_rank.damage *= k;
-        match &mut a.effect {
-            Effect::Line(s) => dmg(&mut s.damage),
-            Effect::Area(s) => dmg(&mut s.damage),
-            Effect::Beam(s) => dmg(&mut s.damage),
-            Effect::Lunge(l) => dmg(&mut l.damage),
-            Effect::Shield(s) => s.amount *= k,
-            Effect::Support(s) => {
-                s.heal *= k;
-                s.heal_ap *= k;
-                s.heal_missing *= k;
-                s.shield *= k;
-                s.shield_ap *= k;
-            }
-            _ => {}
+        for e in a.effects_mut() {
+            e.scale(k);
         }
     }
     // Cooldowns lengthen and the body eases a little as power comes down.

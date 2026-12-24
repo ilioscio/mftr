@@ -132,6 +132,7 @@ pub const VAULT: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Stormcall (replaces F): a telegraphed nova that knocks up everyone around you.
@@ -150,6 +151,7 @@ pub const STORMCALL: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Mend (replaces F): heal an ally near the cursor, or yourself.
@@ -168,6 +170,7 @@ pub const MEND: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// What a champion's augments have built up, for the stat stack: the Unstable roll,

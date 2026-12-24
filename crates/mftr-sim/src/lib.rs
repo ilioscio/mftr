@@ -18,6 +18,7 @@ pub mod hash;
 pub mod horde;
 pub mod items;
 pub mod jungle;
+pub mod kit;
 pub mod lane;
 pub mod limits;
 pub mod map;

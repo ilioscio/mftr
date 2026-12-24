@@ -133,7 +133,10 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Shield(_) => &["guard", "howl"],
         Effect::Support(_) => &["empower", "howl"],
         Effect::Blink(_) => &["blink", "howl"],
-        Effect::Claim(_) => &["howl"],
+        Effect::Guard(_) => &["guard", "howl"],
+        Effect::Form(_) => &["empower", "howl"],
+        Effect::Effigy(_) | Effect::Trade(_) => &["blink", "howl"],
+        Effect::Claim(_) | Effect::Release => &["howl"],
     }
 }
 

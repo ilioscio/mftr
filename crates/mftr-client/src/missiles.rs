@@ -423,6 +423,7 @@ mod tests {
             cc: Cc::None,
         };
         let missile = |id: u32, shot: u8, tick: u64| Missile {
+            variant: 0,
             id,
             owner: UnitId(9),
             team: Team::Red,

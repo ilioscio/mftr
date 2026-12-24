@@ -550,7 +550,7 @@ fn evade(world: &World, me: &Unit) -> Option<Vec2> {
     let channels = world.channels().iter().filter(|c| c.team != me.team).map(|c| (c.origin, c.dir, c.spec));
     let windups = world.units().iter().filter(|u| u.team != me.team && u.state.alive()).filter_map(|u| {
         let c = u.state.cast?;
-        match u.ability(c.slot)?.effect {
+        match u.ability_at(c.slot, c.variant)?.effect {
             Effect::Beam(b) => Some((u.state.pos, c.dir, b)),
             _ => None,
         }

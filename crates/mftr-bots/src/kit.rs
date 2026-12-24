@@ -201,6 +201,8 @@ pub fn use_of(a: &Ability) -> Use {
         Effect::Shield(_) => Use { sustain: true, ..Use::default() },
         Effect::Support(s) => Use { sustain: true, ally: s.range > 0.0, ..Use::default() },
         Effect::Claim(_) => Use { damage: true, ..Use::default() },
+        // The new shapes (25) have their own plays (`hooks`); as plain uses they do nothing.
+        Effect::Guard(_) | Effect::Form(_) | Effect::Effigy(_) | Effect::Trade(_) | Effect::Release => Use::default(),
     }
 }
 
@@ -218,6 +220,9 @@ pub fn reach(a: &Ability) -> f32 {
         Effect::Support(s) => s.range,
         Effect::Shield(_) => 0.0,
         Effect::Claim(c) => c.range,
+        Effect::Effigy(e) => e.range,
+        Effect::Trade(t) => t.range,
+        Effect::Guard(_) | Effect::Form(_) | Effect::Release => 0.0,
     }
 }
 

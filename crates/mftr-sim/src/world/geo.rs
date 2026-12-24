@@ -109,10 +109,14 @@ impl World {
         }
         let map: &Map = &self.map;
         for u in self.units.iter_mut().filter(|u| u.state.alive() && u.collision_radius > 0.0) {
-            if u.kind.is_structure() || !changed.iter().any(|f| f.nearest(u.state.pos).distance(u.state.pos) <= REPLAN) {
+            if u.kind.is_structure() || !changed.iter().any(|f| f.nearest(u.state.pos).distance(u.state.pos) <= REPLAN)
+            {
                 continue;
             }
             let st = &mut u.state;
+            if st.flying() {
+                continue;
+            }
             if !st.dash.is_some_and(|d| d.mode.passes_walls()) {
                 st.pos = nearest_open(map, st.pos, u.collision_radius);
             }
@@ -174,7 +178,7 @@ pub(super) fn enter_tunnels(unit: &mut Unit, fixtures: &[Fixture], t: SimTime, m
 impl DashMove {
     /// A plain dash toward `to`.
     pub fn to(dir: Vec2, to: Vec2, speed: f32, end_at: SimTime) -> DashMove {
-        DashMove { dir, to, speed, end_at, strike: None, recover: SimDuration(0), mode: DashMode::Slide }
+        DashMove { dir, to, speed, end_at, strike: None, recover: SimDuration(0), variant: 0, mode: DashMode::Slide }
     }
 }
 
@@ -198,6 +202,7 @@ impl UnitState {
     /// A dash through walls came to its end, or was cut short: onto open ground.
     pub(super) fn settle_on(&mut self, map: &Map, radius: f32) {
         self.pos = nearest_open(map, self.pos, radius);
+        self.stuck = 0;
     }
 
     /// A move order on a rising wall hops off it, toward `goal`'s side.
@@ -297,6 +302,7 @@ pub(super) fn deliver_geo(
     c: &EchoCast,
     bonus: f32,
     scale: f32,
+    grown: f32,
     t: SimTime,
     map: &Map,
     fired: &mut Vec<Fired>,
@@ -334,8 +340,8 @@ pub(super) fn deliver_geo(
     };
     match *effect {
         Effect::Strike(s) => fired.push(Fired::Sweep(Sweep {
-            shape: s.shape,
-            sweet: s.sweet,
+            shape: s.shape.grown(grown),
+            sweet: s.sweet.map(|w| Sweet { shape: w.shape.grown(grown), ..w }),
             power: raw(&s.damage),
             kind: s.damage.kind,
             cc: s.cc,
@@ -416,6 +422,8 @@ pub(super) enum Snag {
     Shielded,
     /// Its owner's mirror, by index in the fixtures.
     Mirror(usize),
+    /// Nothing: its owner asked it to split here.
+    Asked,
 }
 
 /// The first thing but a unit that `m` meets in `[a, b]`.
@@ -580,6 +588,7 @@ pub(super) fn aftermath(
             }
             return (born, None);
         }
+        End::Snag(Snag::Asked) => return (halves(m, p, at).into(), None),
         End::Snag(Snag::Shielded) => return (born, None),
         End::Spent => {
             if f.returns
@@ -613,6 +622,7 @@ pub(super) fn aftermath(
             slot: m.slot,
             pulses: Pulses::NONE,
             lingering: false,
+            variant: m.variant,
         }
     });
     (born, burst)
@@ -639,6 +649,50 @@ pub(super) fn halves(m: &Missile, p: Vec2, at: SimTime) -> [Missile; 2] {
         n
     };
     [half(flight::left(ahead), 0), half(-flight::left(ahead), 1)]
+}
+
+/// A hop came down: beside any unit but the hopper, its recast opens.
+pub(super) fn hop_on(unit: &mut Unit, slot: u8, v: u8, t: SimTime, roster: &[Target]) {
+    let Some(a) = unit.ability(slot) else { return };
+    let (here, stage) = (unit.state.pos, variant::effect(v) + 1);
+    let reach = unit.gameplay_radius + crate::ability::HOP_REACH;
+    let beside = roster.iter().any(|r| r.id != unit.id && r.pos.distance(here) <= reach + r.radius);
+    if beside && stage <= a.recast.count() {
+        unit.state.kit.open_recast(slot, stage, t.plus(a.recast.gap), t.plus(a.recast.window));
+    }
+}
+
+/// A brace ends: what it stored bursts out around the caster.
+pub(super) fn unbrace(unit: &mut Unit, t: SimTime, fired: &mut Vec<Fired>) {
+    let (slot, stored) = (unit.state.kit.brace_slot, unit.state.kit.stored);
+    let was = unit.state.kit.brace_until;
+    unit.state.kit.end_brace();
+    unit.state.kit.close_recast(slot);
+    let Some(a) = unit.ability(slot) else { return };
+    let Effect::Brace(b) = a.effect else { return };
+    if was.0 == 0 {
+        return;
+    }
+    let rank = unit.state.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+    let raw = b.damage.raw(unit.stats.attack_damage, unit.stats.ability_power) + a.bonus_damage_at(rank);
+    fired.push(Fired::Area(Area {
+        id: 0,
+        owner: unit.id,
+        team: unit.team,
+        center: unit.state.pos,
+        radius: b.radius,
+        spawn_at: t,
+        detonate_at: t,
+        kind: b.damage.kind,
+        power: raw + stored,
+        cast_seq: 0,
+        cc: b.cc,
+        shot: 0,
+        slot,
+        pulses: Pulses::NONE,
+        lingering: false,
+        variant: variant::STAGE_1,
+    }));
 }
 
 /// A grapple that met a wall pulls its owner there.
@@ -733,6 +787,9 @@ pub(super) fn resolve_sweeps(
             let amp = damage_amp(units, s.owner, id, true, rng);
             let by = Hitter::find(units, s.owner, s.at);
             let Some(u) = units.iter_mut().find(|u| u.id == id) else { continue };
+            if guarded(u, s.at, events) {
+                continue;
+            }
             if apply_cc(u, cc, s.owner, s.at, s.origin, s1, map, events) {
                 held.push((s.owner, s.at));
             }
@@ -791,7 +848,7 @@ pub(super) fn resolve_impacts(
         let raw = base + per_level * (o.state.progress.level.max(1) - 1) as f32;
         let by = Hitter::of(o, i.at);
         let Some(u) = units.iter_mut().find(|u| u.id == i.target && u.kind == UnitKind::Champion) else { continue };
-        deal_damage(u, &by, DamageOrigin::Ability(DamageOrigin::INNATE), raw, DamageKind::Magic, i.at, events);
+        deal_damage(u, &by, DamageOrigin::Passive, raw, DamageKind::Magic, i.at, events);
         if let Some(o) = units.iter_mut().find(|u| u.id == i.owner) {
             gear::shield(o, raw * shield, i.at.plus(SimDuration::from_millis(4000)), i.at, events);
         }

@@ -101,15 +101,16 @@ fn wounds_cut_healing() {
 fn tenacity_and_slow_resistance() {
     let (mut w, me, _) = duel(ChampionId::Ember, &[STALWART_SABATONS, SWIFT_BOOTS], ChampionId::Vesper);
     // Two pairs of boots don't add stats (the first counts), but tenacity is the Sabatons'.
+    let map = w.map().clone();
     let u = w.unit_mut(me).unwrap();
     assert!((u.stats.tenacity - 0.3).abs() < 1e-6);
     let t = SimTime(1000);
-    apply_cc(u, Cc::Stun(SimDuration::from_millis(1000)), t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(u, Cc::Stun(SimDuration::from_millis(1000)), UnitId(0), t, Vec2::ZERO, t, &map, &mut Vec::new());
     assert_eq!(u.state.stunned_until, t.plus(SimDuration::from_millis(700)));
-    apply_cc(u, Cc::Knockup(SimDuration::from_millis(1000)), t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(u, Cc::Knockup(SimDuration::from_millis(1000)), UnitId(0), t, Vec2::ZERO, t, &map, &mut Vec::new());
     assert_eq!(u.state.stunned_until, t.plus(SimDuration::from_millis(1000)));
     u.stats.slow_resist = 0.25;
-    apply_cc(u, Cc::Slow { pct: 40, duration: SimDuration::from_millis(1000) }, t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(u, Cc::Slow { pct: 40, duration: SimDuration::from_millis(1000) }, UnitId(0), t, Vec2::ZERO, t, &map, &mut Vec::new());
     assert_eq!(u.state.slow, 30);
 }
 

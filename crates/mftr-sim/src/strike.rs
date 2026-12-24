@@ -100,6 +100,15 @@ impl Shape {
     }
 
     /// The farthest point from the striker.
+    /// `k` times as large.
+    pub fn grown(self, k: f32) -> Shape {
+        match self {
+            Shape::Rect { from, to, half_width } => Shape::Rect { from, to: to * k, half_width: half_width * k },
+            Shape::Cone { radius, angle } => Shape::Cone { radius: radius * k, angle },
+            Shape::Circle { ahead, radius } => Shape::Circle { ahead: ahead * k, radius: radius * k },
+        }
+    }
+
     pub fn reach(&self) -> f32 {
         match *self {
             Shape::Rect { to, .. } => to,
