@@ -248,7 +248,7 @@ void fragment() {
 	// Its rim is only the soaked dark; the water's sheen is in its middle.
 	if (puddle > 0.0) {
 		// The mirrored sky isn't one flat grey: broad clouds in it, and the wind's shiver.
-		float sky = 0.1 + 1.0 * fine.r + (w_paint(p * 1.6 + TIME * 0.12, W_WATER, footprint).b - 0.5) * 0.5;
+		float sky = 0.4 + 0.5 * fine.r + (w_paint(p * 1.6 + TIME * 0.12, W_WATER, footprint).b - 0.5) * 0.18;
 		EMISSION += sky_mirror * smoothstep(0.35, 1.0, puddle) * (1.0 - ring * 0.6) * 0.6 * sky;
 	}
 }

@@ -72,7 +72,7 @@ days, L a week or more.
 `mftr_client::materials` paints six tiling layers when the client starts, on worker threads while
 the menu comes up: grass, dirt, paving, rock, water and snow, 1024² texels over 8 m. There are no
 texture files, so nothing is added to the download. It works as a painter would: grass is some
-35,000 blades laid far to near, each dark at the root and lit at the tip; dirt is dabs of a dry
+27,000 blades laid far to near, each dark at the root and lit at the tip; dirt is dabs of a dry
 brush, then cracks where it dried, then stones in drifts with a shadow each; flagstones each have a
 tone, a tilt and a worn middle.
 
@@ -126,7 +126,7 @@ snow.
 GPU milliseconds a frame, before and after, on Crossroads' mid lane with ten bots at 1920×1080
 (`--perf-report 12`, summer, builds taking turns, two rounds; rounds agreed within 2 %):
 
-| Preset | Radeon 840M, integrated | | RTX 5070 Laptop | |
+| Preset | AMD Radeon, integrated | | RTX 5070 | |
 |---|---|---|---|---|
 | | before | after | before | after |
 | Low | 20.8 (45 fps) | **15.5 (60 fps)** | 0.39 | 0.37 |
@@ -135,10 +135,11 @@ GPU milliseconds a frame, before and after, on Crossroads' mid lane with ten bot
 | Ultra | 69.3 (13 fps) | **50.5 (18 fps)** | 1.33 | 1.03 |
 
 Every preset got faster, by 26 to 29 % on integrated graphics, because fetches from paintings
-replaced noise worked out per pixel. (Slower in absolute terms than [05 §9.1](05-art-and-assets.md#91-measuring-d81)'s
-runs on the same machine: a different map and view, and other work running beside it.)
+replaced noise worked out per pixel. Compare the
+columns with each other, not with [05 §9.1](05-art-and-assets.md#91-measuring-d81)'s table: that's another map and
+view, and other work ran beside these.
 
-Memory: the paintings take 34 MB of video memory with their mipmaps, and the noise texture they
+Memory: the paintings take about 35 MB of video memory with their mipmaps, and the noise texture they
 replace gave back 5 MB. Download: nothing.
 
 ## 6. Rules from here
