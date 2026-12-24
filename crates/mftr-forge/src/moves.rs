@@ -57,6 +57,65 @@ pub fn ability_of(id: &str) -> Option<mftr_sim::ability::Ability> {
     Some(c.def().abilities[j])
 }
 
+/// A library move that shows `effect`, if there's one: what a file saved with an official move
+/// plays once that champion's ability became something else (25).
+fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'static str> {
+    use mftr_sim::ability::{DamageKind::Physical, Effect};
+    Some(match (effect, ultimate) {
+        (Effect::Line(_), true) => "lib.earthsplitter",
+        (Effect::Area(_), true) => "lib.meteor_call",
+        (Effect::Beam(_), true) => "lib.lance_of_light",
+        (_, true) => return None,
+        (Effect::Area(a), _) if a.range > 0.0 => "lib.storm_call",
+        (Effect::Area(a), _) => {
+            if a.damage.kind == Physical {
+                "lib.whirlwind"
+            } else {
+                "lib.frost_nova"
+            }
+        }
+        (Effect::Line(l), _) => {
+            if l.damage.kind == Physical {
+                "lib.knife_fan"
+            } else {
+                "lib.arcane_bolt"
+            }
+        }
+        (Effect::Support(s), _) => {
+            if s.range > 0.0 {
+                "lib.benediction"
+            } else {
+                "lib.battle_cry"
+            }
+        }
+        (Effect::Shield(_), _) => "lib.riposte",
+        (Effect::Lunge(_), _) => "lib.shoulder_charge",
+        (Effect::Dash(_), _) => "lib.leap_strike",
+        (Effect::Blink(_), _) => "lib.shadow_step",
+        _ => return None,
+    })
+}
+
+impl Moves {
+    /// The moves of a file as they should be played today: where an official champion's ability has
+    /// become another shape since (its clip a guard now, the file's ability still a heal), a library
+    /// move of the file's shape stands in. Its numbers are the file's own either way.
+    pub fn kept_up(&mut self, kit: &mftr_sim::champion::ChampionDef) {
+        for (i, slot) in ["q", "w", "e", "r"].into_iter().enumerate() {
+            let id = self.get(slot).to_string();
+            if crate::libmoves::get(&id).is_some() {
+                continue;
+            }
+            let (effect, Some(now)) = (&kit.abilities[i].effect, ability_of(&id)) else { continue };
+            if std::mem::discriminant(effect) != std::mem::discriminant(&now.effect)
+                && let Some(lib) = stand_in(effect, slot == "r")
+            {
+                self.set(slot, lib);
+            }
+        }
+    }
+}
+
 /// Whether a move may go in `slot`: the attack's moves are attacks; abilities go in any of
 /// Q W E R, but ultimates only in R and R only takes ultimates (their numbers are an ultimate's).
 /// Library moves (`lib.*`, `libmoves`) are abilities, ultimates or not.
@@ -385,5 +444,27 @@ mod tests {
         let red = rehue((0.2, 0.9, 0.8), 0);
         assert!(red.0 > red.1 && red.0 > red.2, "{red:?}");
         assert_eq!(rehue((1.0, 1.0, 1.0), 120), (1.0, 1.0, 1.0));
+    }
+
+    /// Champions made before the redesign (25) keep their abilities and play clips that fit them.
+    #[test]
+    fn old_champions_play_moves_of_their_own_shape() {
+        let read = |name: &str| {
+            let path = format!("{}/../../art/champions/examples/{name}.champion.ron", env!("CARGO_MANIFEST_DIR"));
+            crate::recipe::Recipe::from_text(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let grumble = read("grumble");
+        for (i, slot) in ["q", "w", "e"].into_iter().enumerate() {
+            let shown = ability_of(grumble.moves().get(slot)).unwrap().effect;
+            assert_eq!(
+                std::mem::discriminant(&shown),
+                std::mem::discriminant(&grumble.kit.abilities[i].effect),
+                "{slot}: {}",
+                grumble.moves().get(slot)
+            );
+        }
+        for name in ["gearback", "hollow_warden", "stormwarden", "thornmaw", "venomcoil"] {
+            println!("{name}: {:?}", read(name).moves().ids);
+        }
     }
 }
