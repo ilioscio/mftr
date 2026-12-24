@@ -455,7 +455,7 @@ func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> 
 		var f: Dictionary = node.get_meta("f")
 		if f.kind == "wall" and dashing and f.owner == id and f.until_up < 0.1:
 			if _off_line(p, f.a, f.b) <= f.radius + 20.0:
-				up = WALL_HEIGHT * 0.92
+				up = WALL_HEIGHT * 0.82
 				fast = delta * 16.0
 		elif f.kind == "tunnel":
 			_trip(id, p, f, dashing)

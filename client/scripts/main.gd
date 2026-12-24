@@ -1767,6 +1767,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
+	info["dashing"] = dashing
 	if rig.get("life") != null and not info.get("dead", false):
 		rig.life.tick(rig.skeleton, delta)
 
