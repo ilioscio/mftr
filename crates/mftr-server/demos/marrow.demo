@@ -1,0 +1,44 @@
+# Marrow's demonstrations (28 §3, `demo.rs`).
+[p] Remains
+say What dies near her leaves bones.
+minion 420,-60 @0.05
+minion2 420,60 @0.05
+for 5
+0.5 hit minion
+2.4 hit minion2
+
+[q] Raise
+say The spikes hurt, and the bones inside get up and fight for her.
+minion 440,-70 @0.05
+minion2 460,70 @0.05
+foe 640,0
+for 9
+0.8 q 450,0
+3.0 hit foe
+
+[w] Strings
+say She pulls, and every puppet leaps to the point.
+minion 420,-90 @0.05
+minion2 420,90 @0.05
+minion3 460,0 @0.05
+foe 760,0
+for 9
+0.8 q 440,0
+2.6 q 440,0
+4.6 w foe
+
+[e] Pull the Soul
+say What the soul suffers, its owner feels.
+foe 520,0
+for 7
+0.8 e foe
+2.4 q 120,0
+
+[r] Curtain Call
+say Who dies marked rises as her puppet.
+foe 520,-40 Rook @0.15
+foe2 600,130
+for 10
+0.8 r foe
+2.4 q foe
+3.6 hit foe

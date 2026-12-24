@@ -20,6 +20,7 @@ use mftr_sim::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub mod customs;
+pub mod demo;
 pub mod game;
 pub mod hub;
 pub mod inspect;
@@ -1792,6 +1793,11 @@ impl ServerCore {
     /// Direct world access for tests and scripted scenarios.
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.game.world
+    }
+
+    /// Commands for the next tick from no connection (`demo`).
+    pub fn hand_in(&mut self, commands: Vec<Command>) {
+        self.queue.extend(commands);
     }
 
     /// Unit ids a client on `team` may currently know about (tests, debugging).

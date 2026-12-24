@@ -2180,15 +2180,31 @@ impl World {
         }
     }
 
-    /// Reset for a new match after one ended: structures, relics and minions are replaced,
-    /// champions return to their spawn at full health (tick and unit ids keep counting).
-    pub fn restart_match(&mut self) {
-        self.units.retain(|u| u.kind == UnitKind::Champion);
+    /// Take everything off the map: units, and all that's in the air or on the ground.
+    pub fn clear_field(&mut self) {
+        self.units.clear();
         self.missiles.clear();
         self.struck.clear();
         self.areas.clear();
         self.channels.clear();
         self.bolts.clear();
+        self.veils.clear();
+        self.sweeps.clear();
+        self.swept.clear();
+        self.impacts.clear();
+        // Walls end now, so that the map without them is put back in the next step.
+        let now = SimTime::end_of(self.tick);
+        for f in &mut self.fixtures {
+            f.until = f.until.min(now);
+        }
+    }
+
+    /// Reset for a new match after one ended: structures, relics and minions are replaced,
+    /// champions return to their spawn at full health (tick and unit ids keep counting).
+    pub fn restart_match(&mut self) {
+        let champions: Vec<Unit> = self.units.iter().filter(|u| u.kind == UnitKind::Champion).cloned().collect();
+        self.clear_field();
+        self.units = champions;
         for u in self.units.iter_mut() {
             let mut progress = self.rules.progress();
             progress.augment_seed = self.rng.next_u32();

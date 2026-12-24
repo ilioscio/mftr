@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use mftr_net::secure::{Identity, Received, SecureServer};
 
+use crate::demo::Director;
 use crate::hub::{self, Hub, HubConfig, QueueSpec};
 use crate::{ClientKey, ServerConfig};
 
@@ -24,6 +25,11 @@ pub struct LocalServer {
 impl LocalServer {
     /// Start serving `cfg` (its scenario is the one queue) on a free local port.
     pub fn start(cfg: ServerConfig) -> std::io::Result<LocalServer> {
+        LocalServer::start_directed(cfg, None)
+    }
+
+    /// The same, with a `director` who acts before each tick (28 §3).
+    pub fn start_directed(cfg: ServerConfig, director: Option<Director>) -> std::io::Result<LocalServer> {
         let socket = UdpSocket::bind("127.0.0.1:0")?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
@@ -37,7 +43,7 @@ impl LocalServer {
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
             .name("mftr-practice".into())
-            .spawn(move || serve(socket, identity, hub, &flag))?;
+            .spawn(move || serve(socket, identity, hub, director, &flag))?;
         Ok(LocalServer { address, stop, thread: Some(thread) })
     }
 
@@ -57,7 +63,7 @@ impl Drop for LocalServer {
 }
 
 /// The server loop (`mftr-server`'s main loop without its logs and replays).
-fn serve(socket: UdpSocket, identity: Identity, mut hub: Hub, stop: &AtomicBool) {
+fn serve(socket: UdpSocket, identity: Identity, mut hub: Hub, mut director: Option<Director>, stop: &AtomicBool) {
     let mut secure = SecureServer::new(identity);
     let mut keys: HashMap<SocketAddr, ClientKey> = HashMap::new();
     let mut addrs: HashMap<ClientKey, SocketAddr> = HashMap::new();
@@ -109,6 +115,9 @@ fn serve(socket: UdpSocket, identity: Identity, mut hub: Hub, stop: &AtomicBool)
         }
         let t = now();
         if hub.next_tick_due().is_some_and(|due| t >= due) {
+            if let (Some(d), Some(core)) = (&mut director, hub.first_core()) {
+                d.drive(core);
+            }
             let out = hub.step(t);
             send(&mut secure, &addrs, out);
         }
