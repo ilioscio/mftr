@@ -146,7 +146,7 @@ func _behaviour() -> void:
 	shop._open = false
 	check("Nothing bought yet" in shop.strip_note()[0] and "[B]" in shop.strip_note()[0], "never bought: the strip sends the player home")
 	shop.at_home = true
-	check("Open the shop" in shop.strip_note()[0] and not "home" in shop.strip_note()[0], "in the base it offers the shop instead")
+	check("Shop: [" in shop.strip_note()[0] and not "home" in shop.strip_note()[0], "in the base it offers the shop instead")
 	shop.at_home = false
 	shop._status = {"items": [LONG_KNIFE, 0, 0, 0, 0, 0]}
 	shop._next = {"id": shop.goal(), "price": 0}
