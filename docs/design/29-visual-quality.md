@@ -193,6 +193,12 @@ rings then cover in their ramp's own colors, and Lumen's motes are drawn in deep
 Trails behind things that fly are ribbons (`light_trail.gd`), which cover in every season.
 Whoever Lumen throws is light all through, with a halo and such a trail; so is the small sun she rides as.
 
+### 4.11 Rook's rings, spent
+
+The blow that spends his rings strikes a bell (`bell_toll.gd`): bronze light around the one who was hit,
+swinging from the blow, that holds for half a second and fades over 0.4 s. Each ring that was spent
+rolls out as a wave, so three rings are three waves. The waves show no area: only the one inside is hurt.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)
