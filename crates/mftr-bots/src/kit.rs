@@ -179,10 +179,11 @@ pub fn use_of(a: &Ability) -> Use {
     match a.effect {
         Effect::Line(l) => Use {
             damage: true,
-            hard_cc: hard(l.cc),
-            slow: slow(l.cc),
+            hard_cc: hard(l.cc) || hard(l.flight.burst.cc),
+            slow: slow(l.cc) || slow(l.flight.burst.cc),
             skillshot: true,
-            blocked_by_units: true,
+            // A pierce goes through; one that bursts or forks wants the front line.
+            blocked_by_units: !l.flight.pierce,
             ..Use::default()
         },
         Effect::Area(ar) => Use {
@@ -201,6 +202,16 @@ pub fn use_of(a: &Ability) -> Use {
         Effect::Shield(_) => Use { sustain: true, ..Use::default() },
         Effect::Support(s) => Use { sustain: true, ally: s.range > 0.0, ..Use::default() },
         Effect::Claim(_) => Use { damage: true, ..Use::default() },
+        Effect::Strike(s) => Use {
+            damage: true,
+            hard_cc: hard(s.cc) || s.sweet.is_some_and(|w| hard(w.cc)),
+            slow: slow(s.cc),
+            skillshot: true,
+            ..Use::default()
+        },
+        Effect::Brace(_) => Use { sustain: true, ..Use::default() },
+        // Terrain has its own plays (`ground`).
+        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => Use::default(),
         // The new shapes (25) have their own plays (`hooks`); as plain uses they do nothing.
         Effect::Guard(_) | Effect::Form(_) | Effect::Effigy(_) | Effect::Trade(_) | Effect::Release => Use::default(),
     }
@@ -210,7 +221,15 @@ pub fn use_of(a: &Ability) -> Use {
 /// areas and beams).
 pub fn reach(a: &Ability) -> f32 {
     match a.effect {
+        Effect::Line(l) if l.flight.accel > 0.0 => l.range.min(1100.0), // a long roll is easy to leave
         Effect::Line(l) => l.range,
+        Effect::Strike(s) => s.reach(),
+        Effect::Raise(r) if r.along => r.length,
+        Effect::Raise(r) => r.range,
+        Effect::Passage(p) => p.range,
+        Effect::Mirror(m) => m.range,
+        Effect::Mist(m) => m.range,
+        Effect::Brace(b) => b.radius,
         Effect::Area(ar) if ar.range == 0.0 => ar.radius,
         Effect::Area(ar) => ar.range + ar.radius * 0.5,
         Effect::Beam(b) => b.range,
@@ -230,7 +249,9 @@ pub fn reach(a: &Ability) -> f32 {
 pub fn impact_time(a: &Ability, dist: f32) -> f32 {
     let s = |d: mftr_sim::SimDuration| d.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
     match a.effect {
-        Effect::Line(l) => s(l.windup) + dist / l.speed.max(1.0),
+        Effect::Line(l) => s(l.windup) + mftr_sim::flight::time_to(l.speed.max(1.0), l.flight.accel, dist),
+        Effect::Strike(st) => s(st.windup),
+        Effect::Raise(r) => s(r.windup) + s(r.delay),
         Effect::Area(ar) => s(ar.windup) + s(ar.delay),
         Effect::Beam(b) => s(b.windup),
         Effect::Lunge(l) => dist / l.speed.max(1.0),
@@ -242,6 +263,8 @@ pub fn impact_time(a: &Ability, dist: f32) -> f32 {
 pub fn width(a: &Ability) -> f32 {
     match a.effect {
         Effect::Line(l) => l.radius,
+        Effect::Strike(s) => s.shape.half_width(),
+        Effect::Raise(r) => r.radius,
         Effect::Area(ar) => ar.radius,
         Effect::Beam(b) => b.radius,
         _ => 0.0,
@@ -251,7 +274,10 @@ pub fn width(a: &Ability) -> f32 {
 /// The ability's hard crowd control, in seconds (pulls count as half a second).
 pub fn cc_seconds(a: &Ability) -> f32 {
     let cc = match a.effect {
+        Effect::Line(l) if l.flight.burst.cc.is_hard() => l.flight.burst.cc,
         Effect::Line(l) => l.cc,
+        Effect::Strike(s) => s.sweet.map(|w| w.cc).filter(|c| c.is_hard()).unwrap_or(s.cc),
+        Effect::Raise(r) => r.cc,
         Effect::Area(ar) => ar.cc,
         Effect::Beam(b) => b.cc,
         Effect::Lunge(l) => l.cc,
@@ -261,6 +287,7 @@ pub fn cc_seconds(a: &Ability) -> f32 {
     match cc {
         Cc::Stun(d) | Cc::Root(d) | Cc::Knockup(d) => s(d),
         Cc::Pull(_) => 0.5,
+        Cc::Push { distance, .. } => distance as f32 / 1500.0,
         _ => 0.0,
     }
 }
@@ -290,7 +317,21 @@ pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
     let (ad, ap) = (caster.stats.attack_damage, caster.stats.ability_power);
     let bonus = a.bonus_damage_at(rank);
     match a.effect {
-        Effect::Line(l) => (l.damage.kind, l.damage.raw(ad, ap) + bonus),
+        Effect::Line(l) => {
+            let f = l.flight;
+            let share = if f.burst.radius <= 0.0 {
+                1.0
+            } else if f.pierce {
+                1.0 + 0.5 * f.burst.share
+            } else {
+                f.burst.share
+            };
+            (l.damage.kind, (l.damage.raw(ad, ap) + bonus) * share)
+        }
+        Effect::Strike(s) => (s.damage.kind, s.damage.raw(ad, ap) + bonus),
+        Effect::Raise(r) if r.damage != mftr_sim::ability::Damage::NONE => {
+            (r.damage.kind, r.damage.raw(ad, ap) + bonus)
+        }
         Effect::Area(ar) => {
             let strike = ar.damage.raw(ad, ap) + bonus;
             (ar.damage.kind, strike * (1.0 + 0.5 * ar.pulses.count as f32 * ar.pulses.share))

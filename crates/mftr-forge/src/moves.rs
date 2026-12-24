@@ -125,7 +125,7 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
     use mftr_sim::ability::Effect;
     match effect {
         Effect::Area(a) if a.range == 0.0 => &["nova", "slam"],
-        Effect::Area(_) => &["slam"],
+        Effect::Area(_) | Effect::Strike(_) | Effect::Raise(_) => &["slam"],
         Effect::Lunge(_) => &["pounce"],
         Effect::Dash(_) => &["dash"],
         Effect::Line(_) => &["bolt", "howl"],
@@ -133,6 +133,8 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Shield(_) => &["guard", "howl"],
         Effect::Support(_) => &["empower", "howl"],
         Effect::Blink(_) => &["blink", "howl"],
+        Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => &["empower", "howl"],
+        Effect::Brace(_) => &["guard", "howl"],
         Effect::Guard(_) => &["guard", "howl"],
         Effect::Form(_) => &["empower", "howl"],
         Effect::Effigy(_) | Effect::Trade(_) => &["blink", "howl"],

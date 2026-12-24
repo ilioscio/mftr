@@ -251,6 +251,12 @@ fn power_of(a: &mftr_sim::ability::Ability) -> f32 {
         Effect::Effigy(e) => d(&e.damage).max(50.0),
         Effect::Form(f) => f.duration.0 as f32,
         Effect::Trade(t) => t.range,
+        Effect::Strike(s) => d(&s.damage),
+        Effect::Raise(r) => d(&r.damage).max(r.length * 0.2),
+        Effect::Passage(p) => p.range * 0.1 + p.shield,
+        Effect::Mirror(m) => m.reach * 0.1,
+        Effect::Mist(m) => m.duration.0 as f32 / 100.0,
+        Effect::Brace(b) => d(&b.damage).max(b.cap * 0.4),
         Effect::Claim(_) | Effect::Release => 0.0,
     }
 }
