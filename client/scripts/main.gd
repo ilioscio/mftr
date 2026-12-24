@@ -3990,6 +3990,7 @@ func _update_combat_text(delta: float) -> void:
 		if not c.heal:
 			_flash(c.target)
 			terrain_fx.hit(c)
+			kit_fx.hit(c)
 		if c.source != me and c.target != me:
 			continue
 		var p = _unit_world_pos(c.target)

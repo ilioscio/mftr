@@ -53,7 +53,13 @@ impl Recipe {
     pub fn from_text(text: &str) -> Result<Recipe, String> {
         let (kit, raw) = data::read_champion_and_looks(text).map_err(|e| e.to_string())?;
         let looks = match raw {
-            Some((v, at)) => looks::read(v, &at).map_err(|e| e.to_string())?,
+            Some((v, at)) => {
+                let mut looks = looks::read(v, &at).map_err(|e| e.to_string())?;
+                if let Some(m) = &mut looks.moves {
+                    m.kept_up(&kit);
+                }
+                looks
+            }
             None => Looks::default(),
         };
         Ok(Recipe { name: kit.name.to_string(), kit, looks })

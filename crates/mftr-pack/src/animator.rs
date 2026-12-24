@@ -177,6 +177,9 @@ pub struct Animator {
     pub events: Vec<AnimEvent>,
     /// Events raised between updates (a pulse), released by the next one.
     pending: Vec<AnimEvent>,
+    /// The action last seen fired, while its follow-through lasts: a pulse in the middle of it is
+    /// neither cut off by the rest of it nor followed by a second `Fire`.
+    followed: Option<ActionKind>,
     /// The pose shown last, and a buffer for the layers going into it.
     shown: Pose,
     layer: Pose,
@@ -237,6 +240,7 @@ impl Animator {
             next_fidget: 0,
             events: Vec::new(),
             pending: Vec::new(),
+            followed: None,
             shown: Pose::new(),
             layer: Pose::new(),
             ease: Vec::new(),
@@ -521,13 +525,17 @@ impl Animator {
                 _ => None,
             };
         }
+        if want.is_none_or(|a| a.phase == Phase::Windup || Some(a.kind) != self.followed) {
+            self.followed = None;
+        }
+        let over = self.followed;
         // A pulse plays to its end unless a new action, a stun or death takes over.
         if let Some(p) = &mut self.action
             && p.pulse
             && !p.leaving
             && !d.dead
             && !d.stunned
-            && want.is_none_or(|a| Some(a.kind) == p.kind)
+            && want.is_none_or(|a| Some(a.kind) == p.kind || Some(a.kind) == over)
         {
             let end = lib.clips[p.clip].end();
             p.time = (p.time + dt).min(end);
@@ -580,9 +588,16 @@ impl Animator {
                 };
                 if !p.fired && before < c.fire() && p.time >= c.fire() {
                     p.fired = true;
+                    if self.followed == Some(a.kind) {
+                        self.action = Some(p);
+                        return;
+                    }
                     self.events.push(AnimEvent::Fire(a.kind));
                 }
                 p.weight = 1.0;
+                if p.fired && a.phase == Phase::FollowThrough {
+                    self.followed = Some(a.kind);
+                }
                 self.action = Some(p);
             }
             None => {

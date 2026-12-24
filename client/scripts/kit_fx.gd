@@ -85,11 +85,25 @@ func notice(n: Dictionary) -> bool:
 			_blinks[int(n.unit)] = _now()
 			if champ == "" or main.client.action_info(champ, "r").get("shape", "") != "effigy":
 				return false
+			# Into a double's place: a trade, which has its own effect ("traded").
+			for id in _last:
+				if String(main.remote_info.get(id, {}).get("summon", "")) == "effigy" and _last[id][0].distance_to(main._to_world(n.to)) < 1.2:
+					return true
 			# One of a ring of doubles, or the one who isn't: from here nobody can tell.
 			main._vfx_play(champ, "r", "rise", main._to_world(n.to))
 			main._vfx_play(champ, "r", "start", main._to_world(n.from), Vector3.ZERO, 0.0, "ring%d_%d" % [roundi(n.from.x), roundi(n.from.y)])
 			return true
 	return false
+
+
+## A passive's blow landed: from the dark, or with every ring spent at once.
+func hit(c: Dictionary) -> void:
+	if not c.get("passive", false):
+		return
+	var champ := _champion_of(int(c.source))
+	var p = main._unit_world_pos(int(c.target))
+	if champ != "" and p != null:
+		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])
 
 
 func _champion_of(id: int) -> String:

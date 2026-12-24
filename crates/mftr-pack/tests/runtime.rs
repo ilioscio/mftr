@@ -431,3 +431,33 @@ fn four_attacks_chain_only_where_a_pack_has_them() {
     assert_eq!([1, 2, 3, 0].map(|v| name(&rook(), v)), ["attack_1", "attack_2", "attack_3", "attack_4"]);
     assert_eq!([1, 2, 3, 0].map(|v| name(&vesper(), v)), ["attack_1", "attack_2", "attack_1", "attack_2"]);
 }
+
+/// An instant cast in the middle of an attack's follow-through (Counter-Toll after a swing) plays
+/// out, and the swing doesn't land a second time.
+#[test]
+fn a_pulse_during_a_follow_through_plays_out_and_fires_nothing_twice() {
+    let lib = library();
+    let mut anim = Animator::new(&lib);
+    let attack = ActionKind::Attack { variant: 1 };
+    let cast = ActionKind::Cast { slot: 4, variant: 0 };
+    let drive = |phase, progress| Drive {
+        dt: 1.0 / 60.0,
+        action: Some(Action { kind: attack, phase, progress: Some(progress) }),
+        ..Default::default()
+    };
+    for i in 0..=20 {
+        anim.update(&lib, &drive(Phase::Windup, i as f32 / 20.0));
+    }
+    anim.update(&lib, &drive(Phase::FollowThrough, 0.1));
+    anim.pulse(&lib, cast);
+    let mut fired = Vec::new();
+    for i in 0..60 {
+        anim.update(&lib, &drive(Phase::FollowThrough, 0.1 + i as f32 / 70.0));
+        if i == 3 {
+            let clip = anim.action_time().unwrap().0;
+            assert_ne!(Some(clip), lib.clip("attack_1"), "the cast isn't cut off");
+        }
+        fired.extend(anim.events.iter().copied().filter(|e| matches!(e, AnimEvent::Fire(_))));
+    }
+    assert_eq!(fired, vec![AnimEvent::Fire(cast)]);
+}
