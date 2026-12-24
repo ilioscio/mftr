@@ -750,15 +750,11 @@ pub(crate) fn think(units: &mut [Unit], hidden: &[Vec<UnitId>; 3], map: &Map) {
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
                 .map(|(_, id)| id)
         };
-        match s.kind {
-            SummonKind::Effigy => {
-                if u.state.order == Order::Idle
-                    && let Some(id) = nearest(true, EFFIGY_NOTICE)
-                {
-                    u.state.set_order(Order::Attack(id), map);
-                }
-            }
-            _ => {}
+        if s.kind == SummonKind::Effigy
+            && u.state.order == Order::Idle
+            && let Some(id) = nearest(true, EFFIGY_NOTICE)
+        {
+            u.state.set_order(Order::Attack(id), map);
         }
     }
 }

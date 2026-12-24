@@ -187,9 +187,7 @@ fn a_double_falls_and_bursts() {
     let (mut a, me, foe) = Arena::new(ChampionId::Shade, ChampionId::Rook, 200.0);
     a.cast(1, a.pos(foe));
     let [double] = a.summons(SummonKind::Effigy)[..] else { panic!("one double") };
-    for u in [double] {
-        a.w.unit_mut(u).unwrap().state.health = 5.0;
-    }
+    a.w.unit_mut(double).unwrap().state.health = 5.0;
     a.step(&[(FOE, CommandKind::Attack(double))]);
     a.wait(1.0);
     assert!(a.summons(SummonKind::Effigy).is_empty());
