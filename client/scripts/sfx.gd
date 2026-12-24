@@ -302,6 +302,16 @@ func hush(v: AudioStreamPlayer3D, key: String) -> void:
 			v.stop())
 
 
+## Fades the voice playing `key` that is nearest to `pos` (two of a champion can be in a match).
+func hush_near(key: String, pos: Vector3) -> void:
+	var best: AudioStreamPlayer3D = null
+	for v in _voices:
+		if v.playing and v.get_meta("key", "") == key:
+			if best == null or v.global_position.distance_to(pos) < best.global_position.distance_to(pos):
+				best = v
+	hush(best, key)
+
+
 ## A silent voice; else the least worthwhile one, if this sound is worth more. An event that
 ## already holds its share gives up its own oldest.
 func _free_voice(key: String, rank: int, db: float) -> AudioStreamPlayer3D:

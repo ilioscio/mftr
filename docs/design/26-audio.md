@@ -182,6 +182,8 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 - **Checked** by `client/tests/sounds_test.gd`: gold, levels, kills, deaths, trades and a turret's warning.
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
+- **Held sounds** of things that can end early (Cairn's boulder rolls up to 2 s) are broken off by the event that
+  ends them: `ENDS` in `sounds.gd`.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
   event, or `""` for none. A control of ours does it with the signals `picked` and `refused`.
 
@@ -208,10 +210,8 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 
 ## 8. Not done yet
 
-- Eight champions still have their first sounds. `sfx build` skips recipes in the old format, and their
+- Seven champions still have their first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
-- Cairn's boulder, when he gets his sounds: `q.detonate` is it bursting (on an enemy or a wall), `q.wall` the
-  extra stone hit on top.
 - Ambience by map and season, a 5v5's mix tuned as a whole, music.
 
 ## 9. Working on sounds
