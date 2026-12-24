@@ -12,7 +12,7 @@
 //! What's finer than the vertices, folds and brush marks, is the champion shader's.
 
 use mftr_pack::glb::{Model, Primitive};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// How far a surface shades another (m).
 const REACH: f32 = 0.3;
@@ -293,7 +293,8 @@ fn spots(mesh: &[Primitive]) -> (Vec<Spot>, Vec<Vec<u32>>) {
                 .collect()
         })
         .collect();
-    let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
+    // In order, so that the sums over them come out the same to the last bit every time.
+    let mut edges: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     for (p, of) in mesh.iter().zip(&of) {
         for t in p.indices.as_chunks::<3>().0 {
             let [Some(&a), Some(&b), Some(&c)] = t.map(|i| of.get(i as usize)) else { continue };

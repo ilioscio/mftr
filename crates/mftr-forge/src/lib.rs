@@ -2386,7 +2386,16 @@ mod tests {
         let f = c.forge("Painted", &l).unwrap();
         let tunic = f.model.nodes.iter().find(|n| n.name == "part.torso.tunic").unwrap().mesh.unwrap();
         let red = paint::linear(paint::PALETTE[18]);
-        assert!(f.model.meshes[tunic].iter().flat_map(|p| &p.colors).any(|c| (c[0] - red[0]).abs() < 1e-4));
+        let reds = |m: &Model, near: f32| {
+            let hue = |c: &[f32]| [1, 2].map(|k| c[k] / c[0].max(1e-6));
+            let close = |c: &&[f32; 4]| hue(&c[..]).iter().zip(hue(&red[..])).all(|(a, b)| (a - b).abs() < near);
+            m.meshes[tunic].iter().flat_map(|p| &p.colors).filter(close).count()
+        };
+        let (plain, _) = c.dressed(&l).unwrap();
+        assert!(plain.meshes[tunic].iter().flat_map(|p| &p.colors).any(|c| (c[0] - red[0]).abs() < 1e-4));
+        // The finish shades the paint, and it stays that color.
+        let (before, after) = (reds(&plain, 0.01), reds(&f.model, 0.2));
+        assert!(before > 0 && after * 10 >= before * 9, "{after} of {before}");
         // A region that isn't there.
         l.paint = vec![("torso.tunic".into(), 15, 1)];
         assert!(c.forge("X", &l).err().unwrap().contains("no paint region"));
@@ -2424,6 +2433,9 @@ mod tests {
         let b = c.forge("A", &l).unwrap();
         let flat = |m: &Model| m.meshes.iter().flatten().flat_map(|p| p.positions.clone()).collect::<Vec<_>>();
         assert_eq!(flat(&a.model), flat(&b.model));
+        // The finish too: its shade and wear are sums, taken in the same order every time.
+        let colors = |m: &Model| m.meshes.iter().flatten().flat_map(|p| p.colors.clone()).collect::<Vec<_>>();
+        assert_eq!(colors(&a.model), colors(&b.model));
     }
 
     #[test]
