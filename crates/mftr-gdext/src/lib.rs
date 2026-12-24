@@ -1336,7 +1336,8 @@ impl MatchClient {
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,
-        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius` and `reach` in meters from the kit.
+        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
+        // and `reach` in meters from the kit; `pierce`, `split`: a line's own ways.
         use mftr_sim::ability::Effect;
         let mut d = VarDictionary::new();
         let Some(c) = ChampionId::by_name(&champion.to_string()) else { return d };
@@ -1350,13 +1351,13 @@ impl MatchClient {
                 Some(Effect::Area(r)) if r.range == 0.0 => ("nova", r.radius, 0.0),
                 Some(Effect::Area(r)) => ("area", r.radius, r.range),
                 Some(Effect::Dash(_) | Effect::Lunge(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::Effigy(e)) => ("effigy", e.radius, e.range),
+                Some(Effect::Guard(g)) => ("nova", g.radius, 0.0),
                 Some(Effect::Strike(s)) => ("strike", s.shape.half_width(), s.reach()),
                 Some(Effect::Raise(r)) => ("wall", r.radius, if r.along { r.length } else { r.range }),
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
-                Some(Effect::Effigy(e)) => ("effigy", e.radius, e.range),
-                Some(Effect::Guard(g)) => ("nova", g.radius, 0.0),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },

@@ -75,6 +75,7 @@ var _bold: FontVariation
 const Hud := preload("res://scripts/hud.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
+var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
 const Windows := preload("res://scripts/windows.gd")
@@ -149,6 +150,9 @@ func _ready() -> void:
 	kit_fx = preload("res://scripts/kit_fx.gd").new()
 	kit_fx.main = self
 	add_child(kit_fx)
+	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
+	terrain_fx.main = self
+	add_child(terrain_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -299,6 +303,10 @@ func _ready() -> void:
 			i += 1
 		elif args[i] == "--shot-tab":
 			_shot_tab = true
+		elif args[i] == "--kit-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
+			_start_kit_lab.call_deferred()
+			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
 			_practice_start = args[i + 1]
@@ -919,6 +927,7 @@ var _creator_life := ""                  # `--creator-life BLINK,YAW,PITCH`: …
 var _creator_body := ""                  # `--creator-body MODE:X,Y:X,Y[:hold]`: …or a part of the body
 var _editor_map := ""                    # `--editor-map bridge|crossroads|FILE`: …on that map
 var _dev_overlay := ""                   # `--dev-overlay FILE`: the editor's reference image
+var _kit_lab := ""                        # `--kit-lab STEPS`: scripted play (kit_lab.gd)
 var _shot_ward := false                  # `--shot-ward`: place a stealth ward ahead at 2.5 s
 var _shot_goto = null                     # `--shot-goto X,Y`: walk there (game units) from 2 s on
 var _shot_goto_fight := false             # `--shot-goto-fight`: and from 1:32 (the camps are up) fight there
@@ -931,7 +940,15 @@ var _shot_season := ""                    # `--shot-season NAME`: switch to it 1
 var shopkeepers: Node3D                   # the shops beside the fountains (shopkeepers.gd)
 
 
+func _start_kit_lab() -> void:
+	var lab := preload("res://scripts/kit_lab.gd").new()
+	lab.setup(self, _kit_lab, _shot_path)
+	add_child(lab)
+
+
 func _update_shot(delta: float) -> void:
+	if _kit_lab != "":
+		return
 	if _shot_path != "" and _shot_menu:
 		_shot_timer += delta
 		if _shot_timer > maxf(1.2, _shot_at):  # later with --shot-at (the forge screen, say)
@@ -2220,6 +2237,7 @@ func _process(delta: float) -> void:
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
+	terrain_fx.tick(delta)
 	_update_life()
 	_update_occluders()
 	_update_hover()
@@ -3332,6 +3350,7 @@ func _update_missiles() -> void:
 		var key: int = m.key
 		seen[key] = true
 		var world := Vector3(m.pos.x * UNITS_TO_METERS, 0.0, m.pos.y * UNITS_TO_METERS)
+		var flying_on: bool = terrain_fx.missile(m)
 		if not missile_nodes.has(key):
 			var shooter = remote_bodies.get(m.owner)
 			var monster: String = shooter.get_meta("monster", "") if shooter != null else ""
@@ -3341,7 +3360,9 @@ func _update_missiles() -> void:
 			# Spawn streak (03a §7): enemy missiles are on T_input, their caster on T_interp; a
 			# brief smear from the caster's hand (its projectile socket, 10 §4.4) to the missile
 			# ties the two together. Our own leave from our socket the same way.
-			if m.side == "enemy" and remote_bodies.has(m.owner):
+			if flying_on:
+				pass
+			elif m.side == "enemy" and remote_bodies.has(m.owner):
 				_spawn_streak(_socket_world(remote_bodies[m.owner], "socket_projectile"), world + Vector3(0, 0.3, 0), ENEMY_COLOR)
 			elif m.side == "own" and _models_shown(own_body):
 				_spawn_streak(_socket_world(own_body, "socket_projectile"), world + Vector3(0, 0.3, 0), OWN_COLOR)
@@ -3351,7 +3372,8 @@ func _update_missiles() -> void:
 				var owner = _body_of(m.owner)
 				var src: Vector3 = _socket_world(owner, "socket_projectile") if owner != null else world
 				var dir3 := Vector3(m.dir.x, 0, m.dir.y)
-				_vfx_play(champ, action, "release", src, dir3, 0.0, "rel%d_%s" % [m.owner, action])
+				if not flying_on:
+					_vfx_play(champ, action, "release", src, dir3, 0.0, "rel%d_%s" % [m.owner, action])
 				for e in _effects(champ, action, "projectile"):
 					vfx.decorate(node, e, float(m.radius) * UNITS_TO_METERS)
 					if e.kit == "grab" and owner != null:
@@ -3386,6 +3408,7 @@ func _update_missiles() -> void:
 		# Predicted to hit someone else first (03a §7): keep it visible, dimmed, until confirmed.
 		var mat: ShaderMaterial = node.get_node("Body").material_override
 		mat.set_shader_parameter("dim", 0.35 if m.unconfirmed else 1.0)
+	terrain_fx.missiles_done(seen)
 	for key in missile_nodes.keys():
 		if not seen.has(key):
 			var gone: Node3D = missile_nodes[key]
@@ -3625,14 +3648,14 @@ func _update_areas() -> void:
 
 ## Veils (Shade's Veil Step, 01 §9): a cloud of smoke where the dash lands, seen by everyone.
 ## Its caster, hidden in it from the enemy, shows faded to its own team.
-var veil_nodes := {}                    # owner unit id -> MeshInstance3D
+var veil_nodes := {}                    # "owner x y" -> MeshInstance3D (a mist has several clouds)
 const VEIL_SMOKE := Color(0.22, 0.2, 0.3)
 
 
 func _update_veils() -> void:
 	var live := {}
 	for v in client.veils():
-		var owner: int = int(v.owner)
+		var owner := "%d %d %d" % [v.owner, roundi(v.center.x), roundi(v.center.y)]
 		live[owner] = v
 		var center := Vector3(v.center.x * UNITS_TO_METERS, 0.0, v.center.y * UNITS_TO_METERS)
 		var r: float = float(v.radius) * UNITS_TO_METERS
@@ -3675,8 +3698,10 @@ func _update_veils() -> void:
 	# while it stands in its own cloud.
 	var own_id: int = client.own_unit_id()
 	if own_body != null:
-		var mine = live.get(own_id)
-		var inside: bool = mine != null and mine.ours and Vector2(own_body.position.x, own_body.position.z).distance_to(Vector2(mine.center.x, mine.center.y) * UNITS_TO_METERS) <= float(mine.radius) * UNITS_TO_METERS
+		var here := Vector2(own_body.position.x, own_body.position.z) / UNITS_TO_METERS
+		var inside := false
+		for v in live.values():
+			inside = inside or (int(v.owner) == own_id and here.distance_to(v.center) <= float(v.radius))
 		_set_faded(own_body, inside)
 		_own_veiled = inside
 	for id in remote_bodies:
@@ -3717,7 +3742,8 @@ func _update_bolts() -> void:
 			if champ != "":
 				var owner = _body_of(b.owner)
 				var src: Vector3 = _socket_world(owner, "socket_projectile") if owner != null else node.position
-				_vfx_play(champ, "attack", "release", src, Vector3(b.dir.x, 0, b.dir.y), 0.0, "atk%d" % b.owner)
+				if not terrain_fx.bolt(b):
+					_vfx_play(champ, "attack", "release", src, Vector3(b.dir.x, 0, b.dir.y), 0.0, "atk%d" % b.owner)
 				for e in _effects(champ, "attack", "projectile"):
 					vfx.decorate(node, e, 0.09, 0.0)
 					# The bolt itself in the champion's color (14 §4.4).
@@ -3872,6 +3898,7 @@ func _update_combat_text(delta: float) -> void:
 	for c in client.take_combat_text():
 		if not c.heal:
 			_flash(c.target)
+			terrain_fx.hit(c)
 		if c.source != me and c.target != me:
 			continue
 		var p = _unit_world_pos(c.target)
@@ -3897,7 +3924,7 @@ func _update_combat_text(delta: float) -> void:
 		var size := clampf(19.0 + total / 28.0, 19.0, 34.0) * (1.3 if crit else 1.0)
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
 	for n in client.take_notices():
-		if kit_fx.notice(n):
+		if kit_fx.notice(n) or terrain_fx.notice(n):
 			continue
 		var text := ""
 		if n.kind == "died":
