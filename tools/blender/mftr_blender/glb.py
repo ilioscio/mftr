@@ -5,8 +5,8 @@ The glTF exporter samples every animation channel on every frame. Linear channel
 lie within tolerance of the interpolation between their neighbours are dropped (rotations by
 angle, translations and scales by distance), and channels that never leave the bone's rest
 value are removed: **a missing channel means "at rest"** for the runtime. The binary chunk is
-then rebuilt with one tightly packed, 4-byte aligned buffer view per distinct accessor (identical
-accessors are shared), so the output depends only on the content: the same .blend gives the
+then rebuilt tightly packed and 4-byte aligned, with one buffer view per distinct accessor and a
+single one for all animation data (identical accessors are shared), so the output depends only on the content: the same .blend gives the
 same bytes.
 """
 
@@ -225,15 +225,20 @@ def _rewrite(path, doc, arrays):
     for skin in doc.get("skins", []):
         if "inverseBindMatrices" in skin:
             used.add(skin["inverseBindMatrices"])
+    # Animation data goes last, in one view: a view for each of a champion's thousand samplers
+    # would be 35 KB of JSON.
+    moving = set()
     for anim in doc.get("animations", []):
         for s in anim["samplers"]:
-            used.update((s["input"], s["output"]))
+            moving.update((s["input"], s["output"]))
+    moving -= used
+    shared = None
     remap = {}
     seen = {}
 
     blob = bytearray()
     views, accessors = [], []
-    for old in sorted(used):
+    for old in sorted(used) + sorted(moving):
         acc = dict(doc["accessors"][old])
         dtype = np.dtype(_COMPONENT[acc["componentType"]]).newbyteorder("<")
         data = np.ascontiguousarray(arrays[old], dtype=dtype).tobytes()
@@ -244,6 +249,17 @@ def _rewrite(path, doc, arrays):
         seen[key] = remap[old] = len(accessors)
         while len(blob) % 4:
             blob.append(0)
+        if old in moving:
+            if shared is None:
+                shared = len(views)
+                views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": 0})
+            view = views[shared]
+            acc["byteOffset"] = len(blob) - view["byteOffset"]
+            acc["bufferView"] = shared
+            blob += data
+            view["byteLength"] = len(blob) - view["byteOffset"]
+            accessors.append(acc)
+            continue
         view = {"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)}
         old_view = doc["bufferViews"][acc["bufferView"]] if "bufferView" in acc else {}
         if "target" in old_view:
