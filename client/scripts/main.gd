@@ -2530,6 +2530,7 @@ func _update_remotes(delta: float) -> void:
 				var ruin: Node3D = _fallen[id]
 				_fallen.erase(id)
 				if is_instance_valid(ruin):
+					_structure_stands(ruin, true)
 					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
 					if pile != null and is_instance_valid(pile):
 						pile.queue_free()
@@ -2822,6 +2823,9 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 		body.set_meta("outline", outline)
 		body.set_meta("placeholder_mesh", body.mesh)
 		_attach_model(body, color, "", pack, MINION_LIFT)
+		# The team's color is their whole robe: its folds are painted (29 §4.7).
+		for mat: ShaderMaterial in body.get_meta("flash_mats"):
+			mat.set_shader_parameter("painted_accent", 1.0)
 		_apply_model_mode(body)
 	return body
 
@@ -3198,6 +3202,7 @@ func _stone_impact(at: Vector3, size: float) -> void:
 
 
 func _leave_rubble(gone: Node3D) -> void:
+	_structure_stands(gone, false)
 	var kind: String = gone.get_meta("prop")
 	var pile := _prop_node("rubble", Color.WHITE)
 	if pile != null:
@@ -3208,6 +3213,13 @@ func _leave_rubble(gone: Node3D) -> void:
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
 	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+## The map's baked shade follows what stands (29 W2).
+func _structure_stands(body: Node3D, stands: bool) -> void:
+	var view := get_node_or_null("MapView")
+	if view != null:
+		view.structure_stands(Vector2(body.position.x, body.position.z), stands)
 
 
 func _make_turret(color: Color, collision_radius_u: float) -> Node3D:

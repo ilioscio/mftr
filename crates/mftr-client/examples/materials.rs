@@ -25,7 +25,7 @@ fn main() -> std::io::Result<()> {
     let t = std::time::Instant::now();
     let m = macro_noise();
     println!("macro noise in {:?}", t.elapsed());
-    for (name, layer) in ["grass", "dirt", "paving", "rock", "water", "snow"].iter().zip(&all) {
+    for (name, layer) in ["grass", "dirt", "paving", "rock", "water", "snow", "leaves"].iter().zip(&all) {
         sheet(&dir.join(format!("{name}.pgm")), layer, SIZE)?;
     }
     sheet(&dir.join("macro.pgm"), &m, MACRO_SIZE)
