@@ -17,6 +17,8 @@ pub struct BotmatchConfig {
     pub trace_falls: bool,
     /// Print what the items did (18's balance measurements), over every game.
     pub items: bool,
+    /// Print how each champion used its kit.
+    pub abilities: bool,
     /// Each bot's legendaries drawn at random from its class's (the build-shuffle experiment).
     pub shuffle_builds: bool,
 }
@@ -47,6 +49,62 @@ struct ItemReport {
     crits: u64,
     quest: Vec<(Option<u32>, Option<u32>)>,
     grown: Vec<Option<u32>>,
+}
+
+/// How each champion used its kit over a set of games (25 §7): casts and second presses a
+/// minute alive, and what each part dealt to champions.
+#[derive(Default)]
+struct AbilityReport {
+    /// Minutes alive, casts, recasts, damage by Q W E R, by attacks and by the passive.
+    by: std::collections::BTreeMap<String, AbilityTally>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct AbilityTally {
+    minutes: f64,
+    casts: [f64; 4],
+    recasts: [f64; 4],
+    damage: [f64; 4],
+    attacks: f64,
+    passive: f64,
+}
+
+impl AbilityReport {
+    fn add(&mut self, m: &BotMatch) {
+        for c in &m.champions {
+            let log = &c.item_log;
+            let t = self.by.entry(format!("{:?}", c.champion)).or_default();
+            t.minutes += (m.ticks as f64 / 30.0 - c.dead_secs as f64) / 60.0;
+            for s in 0..4 {
+                t.casts[s] += log.casts[s] as f64;
+                t.recasts[s] += log.recasts[s] as f64;
+                t.damage[s] += log.ability_damage[s] as f64;
+            }
+            t.attacks += log.attack_damage as f64;
+            t.passive += log.passive_damage as f64;
+        }
+    }
+
+    fn print(&self) {
+        println!("Abilities (a minute alive: casts with second presses, damage to champions):");
+        for (name, t) in &self.by {
+            let min = t.minutes.max(0.1);
+            let each: Vec<String> = (0..4)
+                .map(|s| {
+                    let again = if t.recasts[s] > 0.0 { format!("+{:.1}", t.recasts[s] / min) } else { String::new() };
+                    let first = (t.casts[s] - t.recasts[s]) / min;
+                    format!("{} {:>4.1}{:<5} {:>4.0}", ["Q", "W", "E", "R"][s], first, again, t.damage[s] / min)
+                })
+                .collect();
+            println!(
+                "  {:<8} {}   attacks {:>4.0}  passive {:>4.0}",
+                name,
+                each.join("   "),
+                t.attacks / min,
+                t.passive / min
+            );
+        }
+    }
 }
 
 impl ItemReport {
@@ -353,6 +411,7 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
     let mut kills = 0u32;
     let games = cfg.seeds * if paired { 2 } else { 1 };
     let mut report = ItemReport::default();
+    let mut use_of = AbilityReport::default();
     for game in 0..games {
         let seed = cfg.seed + if paired { game / 2 } else { game };
         let flip = paired && game % 2 == 1;
@@ -394,6 +453,7 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
         }
         lengths.push(m.ticks);
         report.add(&m);
+        use_of.add(&m);
         kills += m.champion_kills;
         spacings.extend(m.spacing.clone());
         if games == 1
@@ -535,6 +595,9 @@ pub fn run(cfg: &BotmatchConfig) -> bool {
     }
     if cfg.items {
         report.print(games);
+    }
+    if cfg.abilities {
+        use_of.print();
     }
     ok
 }

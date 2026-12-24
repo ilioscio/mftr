@@ -1894,6 +1894,12 @@ pub struct ItemLog {
     pub damage: Vec<(u8, f32)>,
     /// Q W E R cast (a cast started), for how bots use each move (CR7's leagues).
     pub casts: [u32; 4],
+    /// Of those, second presses (`ability::variant` 1 and 2).
+    pub recasts: [u32; 4],
+    /// Damage to enemy champions by Q W E R, by basic attacks and by the passive.
+    pub ability_damage: [f32; 4],
+    pub attack_damage: f32,
+    pub passive_damage: f32,
     /// Basic attacks that hit an enemy champion, and how many crit.
     pub attacks: u32,
     pub crits: u32,
@@ -2048,12 +2054,13 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
                 let i = log_of(&mut logs, *unit);
                 bump(&mut logs[i].1.uses, *item, 1u32);
             }
-            if let SimEvent::CastStarted { unit, slot, .. } = e
+            if let SimEvent::CastStarted { unit, slot, variant, .. } = e
                 && *slot < 4
                 && core.game.world.unit(*unit).is_some_and(|u| u.kind == UnitKind::Champion)
             {
                 let i = log_of(&mut logs, *unit);
                 logs[i].1.casts[*slot as usize] += 1;
+                logs[i].1.recasts[*slot as usize] += matches!(variant, 1 | 2) as u32;
             }
             if let SimEvent::Damage { source, target, amount, absorbed, origin, crit, .. } = e
                 && let (Some(s), Some(t)) = (core.game.world.unit(*source), core.game.world.unit(*target))
@@ -2068,7 +2075,12 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
                     mftr_sim::world::DamageOrigin::Item(item) if *item != mftr_sim::items::INNATE => {
                         bump(&mut log.damage, *item, amount + absorbed)
                     }
+                    mftr_sim::world::DamageOrigin::Ability(slot @ 0..4) => {
+                        log.ability_damage[*slot as usize] += amount + absorbed
+                    }
+                    mftr_sim::world::DamageOrigin::Passive => log.passive_damage += amount + absorbed,
                     mftr_sim::world::DamageOrigin::Attack => {
+                        log.attack_damage += amount + absorbed;
                         log.attacks += 1;
                         log.crits += *crit as u32;
                     }
