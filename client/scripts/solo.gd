@@ -1,0 +1,211 @@
+extends Node
+## Play vs bots (13 §9): what to play, and the hidden server this game starts for it. The
+## server (`mftr-server --local`, shipped beside the game) is a process of our own on a loopback
+## port it picks itself; it ends when we leave the match, when we quit, and when we crash.
+
+signal ready_to_join(address: String)
+signal lost(why: String)
+
+const PATH := "user://play.cfg"
+const LOG := "user://match-server.log"
+## The modes, by the server's name for each. `kind` is the kind of map it's played on.
+const MODES := [
+	{"id": "aram", "name": "ARAM", "map": "The Bridge", "kind": "aram", "text": "One lane, five against five. Fighting from the first minute."},
+	{"id": "mayhem", "name": "Mayhem", "map": "The Bridge", "kind": "aram", "text": "ARAM with augments: pick powers that bend the rules as you level."},
+	{"id": "hyper", "name": "Hyper", "map": "The Bridge", "kind": "aram", "text": "Mayhem with your abilities ready almost all the time."},
+	{"id": "classic", "name": "Classic", "map": "Crossroads", "kind": "classic", "text": "Three lanes, a jungle, and a Base to bring down. The long game."},
+	{"id": "horde", "name": "Horde", "map": "The Bridge", "kind": "aram", "text": "Your team alone against 20 waves, then as many as you survive."},
+]
+const TIERS := ["Recruit", "Veteran", "Elite", "Nightmare"]
+const TIER_HINTS := [
+	"Slow to react, often misses; learns the ropes with you.",
+	"Plays the lanes, groups up, takes objectives.",
+	"Tracks cooldowns, kites, ganks and wards.",
+	"Reacts as fast as a sharp player; full teamwork.",
+]
+## A server that says nothing for this long isn't going to.
+const START_S := 20.0
+## Champion select that doesn't take our choice for this long is shown to the player instead.
+const CHOOSE_S := 8.0
+
+# Static: leaving a match reloads the scene, and the server must outlive nothing by accident.
+static var server: MftrLocal = null
+
+var mode := "aram"
+var map := ""                          # a map file, or "" for the mode's own
+var tier := 0
+var champion := ""                     # "" = random; a name, or a champion file's path
+
+var _waited := 0.0
+var _joined := false
+var _choosing := 0.0                   # seconds of champion select so far
+var _asked := 0.0
+
+
+func _ready() -> void:
+	load_choices()
+
+
+func load_choices() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK:
+		return
+	mode = cfg.get_value("solo", "mode", mode)
+	map = cfg.get_value("solo", "map", map)
+	tier = clampi(cfg.get_value("solo", "tier", tier), 0, TIERS.size() - 1)
+	champion = cfg.get_value("solo", "champion", champion)
+	if mode_info(mode).is_empty():
+		mode = "aram"
+	if map != "" and not maps(mode).any(func(m): return m.path == map and m.problem == ""):
+		map = ""
+	if is_file(champion) and not FileAccess.file_exists(champion):
+		champion = ""
+
+
+func save_choices() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("solo", "mode", mode)
+	cfg.set_value("solo", "map", map)
+	cfg.set_value("solo", "tier", tier)
+	cfg.set_value("solo", "champion", champion)
+	cfg.save(PATH)
+
+
+static func mode_info(id: String) -> Dictionary:
+	for m in MODES:
+		if m.id == id:
+			return m
+	return {}
+
+
+static func is_file(what: String) -> bool:
+	return what.ends_with(".champion.ron")
+
+
+## The maps `for_mode` can be played on: its own, then the player's (the map editor's) of its
+## kind, each `{ path, name, problem }`; one with a problem can't be played yet.
+static func maps(for_mode: String) -> Array:
+	var info := mode_info(for_mode)
+	var out := [{"path": "", "name": info.map, "problem": ""}]
+	var dir := "user://maps"
+	for f in DirAccess.get_files_at(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray():
+		if not f.ends_with(".mftrmap"):
+			continue
+		var path := ProjectSettings.globalize_path(dir.path_join(f))
+		var text := FileAccess.get_file_as_string(path)
+		var spec: Dictionary = MftrMaps.parse(text)
+		if not spec.ok or spec.kind != info.kind:
+			continue
+		var wrong: PackedStringArray = MftrMaps.problems(text)
+		out.append({"path": path, "name": spec.name, "problem": "" if wrong.is_empty() else wrong[0]})
+	return out
+
+
+func map_name() -> String:
+	if map == "":
+		return mode_info(mode).map
+	for m in maps(mode):
+		if m.path == map:
+			return m.name
+	return mode_info(mode).map
+
+
+static func champion_label(what: String) -> String:
+	if what == "":
+		return "Random champion"
+	return what.get_file().trim_suffix(".champion.ron").replace("_", " ").capitalize() if is_file(what) else what
+
+
+## What Play starts, in a line.
+func summary() -> String:
+	return "%s  ·  %s  ·  %s bots  ·  %s" % [mode_info(mode).name, map_name(), TIERS[tier], champion_label(champion)]
+
+
+## ---- The server ----------------------------------------------------------------------------
+
+static func active() -> bool:
+	return server != null and server.status() != ""
+
+
+## Starts the server for the choices; `ready_to_join` or `lost` follows. What's wrong, or "".
+func start() -> String:
+	var exe: String = MftrLocal.find(OS.get_executable_path().get_base_dir(),
+		ProjectSettings.globalize_path("res://..") if OS.has_feature("editor") else "")
+	if exe == "":
+		return "The match server that belongs beside the game is missing. Install MFTR again to play vs bots."
+	var args := PackedStringArray(["--modes", mode + "-coop", "--bot-tier", TIERS[tier].to_lower(), "--pick",
+		"--max-matches", "1", "--workers", "1", "--player-champions", "on", "--champion-budget", "off"])
+	if map != "":
+		args.append_array(["--map", map])
+	if server == null:
+		server = MftrLocal.create()
+	_waited = 0.0
+	_joined = false
+	_choosing = 0.0
+	_asked = 0.0
+	if not server.start(exe, args, ProjectSettings.globalize_path(LOG)):
+		return "The match server didn't start: %s" % server.error()
+	print("MFTR: match server %d started: %s" % [server.pid(), " ".join(args)])
+	return ""
+
+
+func stop() -> void:
+	if active():
+		print("MFTR: match server %d stopped" % server.pid())
+		server.stop()
+
+
+func _process(delta: float) -> void:
+	if server == null:
+		return
+	match String(server.status()):
+		"starting":
+			_waited += delta
+			if _waited > START_S:
+				server.stop()
+				lost.emit("it didn't answer")
+		"ready":
+			if not _joined:
+				_joined = true
+				ready_to_join.emit(server.address())
+		"lost":
+			var why: String = server.error()
+			server.stop()
+			lost.emit(why)
+
+
+## ---- Champion select -------------------------------------------------------------------------
+## The player has chosen already: take the champion and say ready, without showing it. Returns
+## whether that's under way; if the server won't take the choice, champion select is shown.
+
+func choosing(client: MatchClient, delta: float) -> bool:
+	if not active() or _choosing >= CHOOSE_S:
+		return false
+	_choosing += delta
+	_asked -= delta
+	var l: Dictionary = client.lobby_state()
+	if l.is_empty():
+		return true
+	var me := {}
+	for slot in l.slots:
+		if slot.you:
+			me = slot
+	if me.is_empty() or me.ready or _asked > 0.0:
+		return true
+	_asked = 0.15
+	if is_file(champion):
+		var brought: Dictionary = l.get("bring", {})
+		if brought.is_empty():
+			if client.lobby_bring(champion) != "":
+				_choosing = CHOOSE_S
+			return true
+		if String(brought.refusal) != "":
+			_choosing = CHOOSE_S  # champion select says why
+			return true
+		if not brought.taken or me.champion == "":
+			return true
+	elif champion != "" and me.champion != champion:
+		client.lobby_take(champion)
+		return true
+	client.lobby_ready(true)
+	return true
