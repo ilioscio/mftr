@@ -6,7 +6,8 @@
 // The kit is a copy of crates/mftr-sim/champions/lumen.ron (a test checks they match); the
 // game shows this model (0.21.0); the hand-made original is kept in art/champions/old/lumen.
 // Lumen: Enchanter.
-// Enchanter: heals and shields allies, a slowing poke, and a delayed rooting halo.
+// Enchanter: people become light (25 §3.9). She rides inside a friend, calls one home and throws
+// them on.
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
 // numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
 // milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
@@ -36,7 +37,7 @@ Champion(
         difficulty: 3,
         playing: [
             "Ride whoever is going in. High Water bursts from them while you're inside.",
-            "Your mind is safe in there, your friend isn't: step out before they fall.",
+            "Nothing touches you inside a friend, but everything still touches them. Step out before they fall.",
             "Call a friend who is caught, or one who wants to be thrown. Ask which.",
             "Leave motes where your lane partner walks. Each one they take makes you stronger.",
         ],

@@ -80,6 +80,7 @@ var kit_hud := KitHud.new()               # recasts, beats and forms on the abil
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
+var kit_light                             # people as light: riding, called, thrown (kit_light.gd)
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
 const Solo := preload("res://scripts/solo.gd")
@@ -155,6 +156,9 @@ func _ready() -> void:
 	ItemIcons.renderer = portraits
 	kit_fx = preload("res://scripts/kit_fx.gd").new()
 	kit_fx.main = self
+	kit_light = preload("res://scripts/kit_light.gd").new()
+	kit_light.main = self
+	add_child(kit_light)
 	add_child(kit_fx)
 	kit_units = KitUnits.new()
 	kit_units.main = self
@@ -2362,13 +2366,13 @@ func _process(delta: float) -> void:
 	if own_body != null:
 		var dead: bool = own_status.get("dead", false)
 		own_body.visible = playing and (not dead or _models_shown(own_body))
-		var own := _to_world(client.own_position())
+		var own: Vector3 = kit_light.ridden(_to_world(client.own_position()))
 		own_body.position = own
 		# Titan and Pebble: the model grows and shrinks with the hitbox (honest hitboxes).
 		own_body.scale = Vector3.ONE * (float(own_status.get("hitbox", CHAMPION_RADIUS_U)) / CHAMPION_RADIUS_U)
 		_update_camera(delta, dead)
 		_show_statuses(own_body, own_status.get("stunned", false) and not own_status.get("encased", false), own_status.get("rooted", false), own_status.get("shield", 0.0), own_status.get("slowed", false))
-		_show_item_effects(own_body, own_status.get("encased", false))
+		_show_item_effects(own_body, own_status.get("encased", false) and float(own_status.get("riding", 0.0)) <= 0.0)
 		_show_recall(own_body, own_status.get("recall", 0.0) > 0.0, ALLY_COLOR, own_status.get("champion", ""))
 		_animate(own_body, own_status, delta)
 	# Item actives (18 §4): each one's effect where it happened, for everyone.
@@ -2387,6 +2391,7 @@ func _process(delta: float) -> void:
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
+	kit_light.tick(delta)
 	_update_life()
 	_update_occluders()
 	_update_hover()
@@ -2622,7 +2627,7 @@ func _update_remotes(delta: float) -> void:
 			elif info.get("shape", "") == "strike":
 				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
 		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
-		var encased: bool = u.get("encased", false)
+		var encased: bool = u.get("encased", false) and not u.get("riding", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))
 		_show_item_effects(body, encased)
 		if u.champion != "":
@@ -4182,7 +4187,7 @@ func _draw_overlay() -> void:
 		_draw_augment_pips(font, own_body.position + Vector3(0, 1.25 + own_up, 0), own_status.get("augments", []))
 	for id in remote_info:
 		var u: Dictionary = remote_info[id]
-		if u.kind == "relic" or not remote_bodies.has(id) or u.get("summon", "") in KitUnits.LYING:
+		if u.kind == "relic" or not remote_bodies.has(id) or u.get("riding", false) or u.get("summon", "") in KitUnits.LYING:
 			continue
 		var champ: bool = u.champion != ""
 		var structure: bool = u.kind in ["turret", "gatehouse", "base"]

@@ -87,7 +87,7 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 	var rows := []
 	for p in [["stealth", "Unseen", Color(0.62, 0.45, 0.95)], ["dark", String(status.get("passive_name", "Empowered")), Color(0.8, 0.5, 1.0)],
 			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["brace", "Braced", Color(0.55, 0.85, 1.0)], ["flying", "Flying", Color(0.4, 0.95, 0.85)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
-			["doomed", "Doomed", Color(0.7, 0.9, 0.6)], ["heat_left", "", Color(1.0, 0.55, 0.2)]]:
+			["riding", "Carried: Stop to step out" if status.get("held", false) else "Riding", Color(1.0, 0.86, 0.45)], ["doomed", "Doomed", Color(0.7, 0.9, 0.6)], ["heat_left", "", Color(1.0, 0.55, 0.2)]]:
 		var left := float(status.get(p[0], 0.0))
 		if left <= 0.0:
 			_full.erase(p[0])

@@ -410,7 +410,7 @@ func _describe(info: Dictionary, now: int) -> void:
 		"call":
 			t.append_text("The allied champion nearest the cursor turns into light, untouchable, and flies to you. You hold them for up to [color=#%s]%s s[/color]; they can get off by pressing stop." % [C_NUM, _num(info.duration, 1)])
 		"throw":
-			t.append_text("Throws whoever you hold. Where they land, enemies take ")
+			t.append_text("Throws whoever you hold. They land on the mark, dealing ")
 			_damage(info.damage, now)
 			_cc(info, "them", true)
 			t.append_text(".")

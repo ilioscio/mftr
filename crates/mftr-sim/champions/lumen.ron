@@ -19,7 +19,7 @@ Champion(
         difficulty: 3,
         playing: [
             "Ride whoever is going in. High Water bursts from them while you're inside.",
-            "Your mind is safe in there, your friend isn't: step out before they fall.",
+            "Nothing touches you inside a friend, but everything still touches them. Step out before they fall.",
             "Call a friend who is caught, or one who wants to be thrown. Ask which.",
             "Leave motes where your lane partner walks. Each one they take makes you stronger.",
         ],
