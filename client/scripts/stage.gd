@@ -4,9 +4,9 @@ extends Node
 ## 2D backdrop; this loads behind them in steps, a frame each, and fades in when it's drawn.
 ##
 ## A world of its own in a SubViewport, so nothing of it reaches the match, drawn no more often
-## than `FPS`. Where drawing the whole map that often is too much (World detail under High, or a
-## graphics chip that's integrated or turns out slow), it comes apart into layers: the map a still, drawn again
-## only when the view changes, and the champion alone living in front of it.
+## than `FPS`. Where drawing the whole map that often is too much (World detail under High, or
+## graphics that are integrated or turn out slow), it comes apart into layers: the map a still,
+## drawn again only when the view changes, and the champion alone living in front of it.
 
 signal shown_champion(champion: String)
 
