@@ -1,53 +1,124 @@
-// Lumen's sounds (A9): light. Bell-like chimes and soft tones: a small chime for each mote, a
-// rising major arpeggio for Mending Light, a shimmering pad for Aegis, Lull's gentle descending
-// tones, and Binding Halo's ringing bell (the shared hard-CC clang plays with its root).
-// Footsteps, death and respawn come from the library. A recipe for `mftr-tools sfx build`.
+// Lumen's sounds (docs 25 §3.9, 26 §5): water, breath, a rubbed glass rim; warm, never a chime.
+// Register: middle-high, soft edges, no crack. Motif: a wave drawing in and letting go. Where a
+// note is heard it is low, breathy and passing, two or three together (D, A, E), under the water.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "lumen",
     sounds: [
-        (name: "mote", events: ["attack.release"], volume: 0.35, pitch: 0.08, layers: [
-            (wave: "sine", freq: (1320.0, 1320.0), env: (0.0, 0.02, 0.15), gain: 0.5),
-            (wave: "triangle", freq: (1980.0, 1980.0), env: (0.0, 0.01, 0.1), gain: 0.25),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.02, 0.1), gain: 0.2, highpass: 3000.0),
+        (name: "gathers", events: ["attack.cast"], level: -39, pitch: 0.07, takes: 2, layers: [
+            (reverse: true, env: (0.01, 0.02, 0.13), noise: (band: [(0, 2200), (0.15, 900)], q: 0.8, color: "pink")),
         ]),
-        (name: "mote_hit", events: ["attack.impact"], volume: 0.4, pitch: 0.06, layers: [
-            (wave: "sine", freq: (990.0, 880.0), env: (0.0, 0.02, 0.2), gain: 0.5),
-            (wave: "noise", freq: (8000.0, 3000.0), env: (0.0, 0.0, 0.06), gain: 0.4, highpass: 2000.0),
+        (name: "mote", events: ["attack.release"], level: -29, pitch: 0.07, takes: 3, layers: [
+            (grains: (of: "water", count: 4, size: (0.9, 1.6), over: 0.05)),
+            (gain: 1, env: (0.004, 0.03, 0.14), noise: (band: [(0, 1700), (0.15, 700)], q: 0.7, color: "pink")),
+            (gain: -5, env: (0.003, 0.02, 0.14), tone: (of: "choir", vowel: "oo", notes: [293, 440])),
         ]),
-        (name: "mending", events: ["passive.impact"], volume: 0.5, echo: (delay: 0.1, feedback: 0.35), layers: [
-            (wave: "sine", freq: (523.0, 523.0), env: (0.01, 0.06, 0.25), gain: 0.4),
-            (wave: "sine", freq: (659.0, 659.0), env: (0.01, 0.06, 0.25), gain: 0.4, delay: 0.08),
-            (wave: "sine", freq: (784.0, 784.0), env: (0.01, 0.06, 0.3), gain: 0.4, delay: 0.16),
-            (wave: "triangle", freq: (1047.0, 1047.0), env: (0.01, 0.08, 0.4), gain: 0.3, delay: 0.24),
+        (name: "mote_hit", events: ["attack.impact"], level: -28, pitch: 0.07, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.8, hard: 0.5)),
+            (gain: 1, grains: (of: "water", count: 9, size: (0.6, 1.6), over: 0.08)),
+            (gain: 0, env: (0.002, 0.01, 0.12), noise: (band: [(0, 2300), (0.1, 700)], q: 0.6, color: "pink")),
         ]),
-        (name: "aegis", events: ["w.start", "w2.land"], volume: 0.5, layers: [
-            (wave: "triangle", freq: (440.0, 660.0), env: (0.05, 0.2, 0.3), gain: 0.35, vibrato: (0.4, 9.0)),
-            (wave: "sine", freq: (880.0, 1320.0), env: (0.05, 0.2, 0.3), gain: 0.25, vibrato: (0.4, 7.0)),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.05, 0.1, 0.25), gain: 0.15, highpass: 4000.0),
+
+        // Passive, Motes: a drop, and a breath of warmth when a friend takes one.
+        (name: "mote_kindles", events: ["passive.start"], level: -38, pitch: 0.06, takes: 2, layers: [
+            (env: (0.12, 0.05, 0.3), tone: (of: "choir", vowel: "oo", notes: [220, 330])),
+            (at: 0.1, gain: 1, grains: (of: "water", count: 3, size: (1.1, 1.8), over: 0.08)),
         ]),
-        (name: "lull", events: ["q.release"], volume: 0.45, echo: (delay: 0.12, feedback: 0.3), layers: [
-            (wave: "sine", freq: (784.0, 784.0), env: (0.02, 0.08, 0.2), gain: 0.4),
-            (wave: "sine", freq: (659.0, 659.0), env: (0.02, 0.08, 0.2), gain: 0.4, delay: 0.12),
-            (wave: "sine", freq: (523.0, 523.0), env: (0.02, 0.1, 0.3), gain: 0.4, delay: 0.24),
+        (name: "mote_taken", events: ["passive.impact"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (grains: (of: "water", count: 6, size: (0.8, 1.8), over: 0.12, shape: "rise")),
+            (at: 0.05, gain: 1, env: (0.05, 0.08, 0.3), tone: (of: "choir", vowel: "ah", notes: [220, 330, 440], glide: [(0, -2), (0.15, 0)])),
+            (at: 0.03, gain: 0, env: (0.04, 0.05, 0.22), noise: (band: [(0, 800), (0.2, 1700)], q: 0.8, color: "pink")),
         ]),
-        (name: "lull_hit", events: ["q.impact"], volume: 0.4, layers: [
-            (wave: "sine", freq: (440.0, 330.0), env: (0.0, 0.05, 0.3), gain: 0.5, vibrato: (0.5, 6.0)),
-            (wave: "noise", freq: (2000.0, 800.0), env: (0.0, 0.02, 0.15), gain: 0.25, lowpass: (3000.0, 1000.0)),
+
+        // Q, Tide: water drawn back off the sand; a wide slow wave goes over it; those it passes
+        // through are only lapped at.
+        (name: "tide_draws", events: ["q.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (reverse: true, env: (0.01, 0.03, 0.22), noise: (band: [(0, 2600), (0.24, 600)], q: 0.7, color: "pink", gust: (0.4, 20))),
+            (gain: -4, grains: (of: "water", count: 8, size: (0.6, 1.4), over: 0.22, shape: "rise")),
         ]),
-        (name: "halo_draw", events: ["r.fire"], volume: 0.4, layers: [
-            (wave: "sine", freq: (392.0, 784.0), env: (0.15, 0.05, 0.1), gain: 0.4),
-            (wave: "triangle", freq: (784.0, 1568.0), env: (0.15, 0.05, 0.1), gain: 0.2),
+        (name: "tide", events: ["q.release"], level: -21, pitch: 0.04, takes: 2, stereo: true, layers: [
+            (gain: 1, swell: [(0, -3), (0.25, 0), (0.95, -8)], env: (0.03, 0.55, 0.5), noise: (band: [(0, 480), (0.28, 1500), (0.7, 1000), (1.05, 420)], q: 0.5, color: "pink", gust: (0.3, 9), wide: true)),
+            (gain: 1, env: (0.02, 0.2, 0.5), noise: (band: [(0, 130), (0.3, 210), (0.8, 90)], q: 0.7, color: "brown", wide: true)),
+            (at: 0.05, gain: -6, grains: (of: "water", count: 60, size: (0.6, 2.2), over: 0.75, shape: "swell", wide: 1.0)),
+            (gain: -8, env: (0.2, 0.25, 0.45), tone: (of: "choir", vowel: "oh", notes: [147, 220, 293])),
         ]),
-        (name: "halo_bell", events: ["e.detonate", "r2.detonate"], volume: 0.65, echo: (delay: 0.14, feedback: 0.4), layers: [
-            (wave: "sine", freq: (330.0, 330.0), env: (0.0, 0.05, 0.9), gain: 0.6),
-            (wave: "sine", freq: (660.0, 660.0), env: (0.0, 0.04, 0.7), gain: 0.35),
-            (wave: "triangle", freq: (990.0, 990.0), env: (0.0, 0.03, 0.5), gain: 0.25),
-            (wave: "noise", freq: (6000.0, 2000.0), env: (0.0, 0.0, 0.05), gain: 0.4, highpass: 2000.0),
+        (name: "tide_laps", events: ["q.impact"], level: -30, pitch: 0.09, takes: 3, layers: [
+            (env: (0.01, 0.03, 0.16), noise: (band: [(0, 1500), (0.18, 480)], q: 0.6, color: "pink")),
+            (gain: 1, grains: (of: "water", count: 9, size: (0.8, 2.0), over: 0.12)),
         ]),
-        (name: "hum", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "sine", freq: (523.0, 523.0), env: (0.1, 0.25, 0.1), gain: 0.4, vibrato: (0.2, 5.0)),
-            (wave: "sine", freq: (587.0, 587.0), env: (0.05, 0.2, 0.1), gain: 0.4, delay: 0.45, vibrato: (0.2, 5.0)),
-            (wave: "sine", freq: (659.0, 659.0), env: (0.05, 0.4, 0.3), gain: 0.4, delay: 0.8, vibrato: (0.2, 5.0)),
+
+        // W, Lanternheart: water closes overhead; and opens again.
+        (name: "goes_under", events: ["w.start"], level: -24, takes: 2, stereo: true, room: (of: "ether", wet: -13), cut: 1.1, layers: [
+            (gain: 1, low: [(0, 6000), (0.45, 420)], env: (0.03, 0.15, 0.4), noise: (band: [(0, 2000), (0.4, 380)], q: 0.6, color: "pink", gust: (0.4, 14), wide: true)),
+            (at: 0.05, gain: 1, grains: (of: "water", count: 26, size: (1.0, 3.0), over: 0.4, wide: 0.9)),
+            (at: 0.18, gain: 0, thump: (from: 120, to: 55, fall: 0.08, t60: 0.3)),
+            (at: 0.1, gain: -4, env: (0.12, 0.1, 0.4), tone: (of: "choir", vowel: "oo", notes: [147, 220, 330], glide: [(0, 0), (0.4, -2)])),
+        ]),
+        (name: "comes_up", events: ["w2.land"], level: -24, takes: 2, stereo: true, room: (of: "ether", wet: -14), cut: 0.9, layers: [
+            (gain: 1, env: (0.12, 0.04, 0.3), noise: (band: [(0, 380), (0.15, 2200), (0.45, 900)], q: 0.6, color: "pink", gust: (0.4, 16), wide: true)),
+            (at: 0.1, gain: 2, grains: (of: "water", count: 36, size: (0.5, 1.8), over: 0.35, wide: 0.9)),
+            (at: 0.13, gain: 0, strike: (of: "earth", size: 0.9, hard: 0.3)),
+        ]),
+
+        // E, High Water: a drop falls; half a second of water drawn in from all round, faster and
+        // nearer; then the ring goes outward. The turn between them is the cue.
+        (name: "draws_in", events: ["e.cast"], level: -24, pitch: 0.02, takes: 2, stereo: true, layers: [
+            (gain: 2, grains: (of: "water", count: 2, size: (2.0, 2.6), over: 0.02)),
+            (gain: 1, swell: [(0, -16), (0.3, -6), (0.49, 0)], env: (0.02, 0.45, 0.025), noise: (band: [(0, 380), (0.3, 800), (0.49, 2600)], q: 0.8, color: "pink", gust: (0.25, 18), wide: true)),
+            (gain: -2, swell: [(0, -12), (0.49, 0)], grains: (of: "water", count: 46, size: (0.5, 1.7), over: 0.48, shape: "rise", wide: 1.0)),
+            (gain: -5, swell: [(0, -12), (0.49, 0)], env: (0.05, 0.42, 0.025), tone: (of: "choir", vowel: "oh", notes: [147, 220], glide: [(0, 0), (0.49, 3)])),
+        ]),
+        (name: "ring_bursts", events: ["e.detonate"], level: -18, pitch: 0.04, takes: 2, stereo: true, room: (of: "field", wet: -15), glue: 0.6, cut: 1.0, layers: [
+            (gain: 3, thump: (from: 190, to: 48, fall: 0.05, t60: 0.35)),
+            (gain: 1, strike: (of: "leather", size: 2.0, hard: 0.6)),
+            (gain: 2, env: (0.006, 0.08, 0.55), noise: (band: [(0, 2600), (0.15, 1300), (0.6, 380)], q: 0.45, color: "pink", gust: (0.35, 12), wide: true)),
+            (at: 0.03, gain: 0, grains: (of: "water", count: 70, size: (0.5, 2.0), over: 0.6, wide: 1.0)),
+            (gain: -7, env: (0.01, 0.1, 0.5), tone: (of: "choir", vowel: "ah", notes: [147, 220, 293])),
+        ]),
+
+        // R, Homecoming: a call that swells toward her; the friend goes out like a lamp under
+        // water; the throw; a wave breaking where they land.
+        (name: "calls_home", events: ["r.fire"], level: -20, takes: 1, stereo: true, room: (of: "canyon", wet: -11), cut: 2.0, layers: [
+            (gain: 1, env: (0.35, 0.45, 0.6), tone: (of: "choir", vowel: "ah", notes: [147, 220, 293, 330], glide: [(0, -2), (0.5, 0)])),
+            (gain: 0, reverse: true, env: (0.02, 0.2, 0.9), noise: (band: [(0, 2100), (1.1, 330)], q: 0.6, color: "pink", gust: (0.4, 7), wide: true)),
+            (at: 0.95, gain: 1, env: (0.04, 0.05, 0.4), noise: (band: [(0, 1500), (0.4, 500)], q: 0.5, color: "pink", wide: true)),
+            (gain: -3, grains: (of: "water", count: 40, size: (0.8, 2.4), over: 1.1, shape: "rise", wide: 1.0)),
+        ]),
+        (name: "turns_to_light", events: ["r.start"], level: -21, takes: 1, stereo: true, room: (of: "ether", wet: -11), cut: 1.3, layers: [
+            (gain: 1, reverse: true, env: (0.01, 0.05, 0.3), noise: (band: [(0, 3000), (0.33, 500)], q: 0.7, color: "pink", wide: true)),
+            (at: 0.33, gain: 1, grains: (of: "water", count: 34, size: (0.6, 2.4), over: 0.45, wide: 0.9)),
+            (at: 0.33, gain: 1, env: (0.01, 0.06, 0.5), noise: (band: [(0, 1600), (0.5, 400)], q: 0.5, color: "pink", gust: (0.4, 14), wide: true)),
+            (at: 0.33, gain: 1, thump: (from: 150, to: 60, fall: 0.06, t60: 0.25)),
+        ]),
+        (name: "throws_them", events: ["r2.fire"], level: -20, takes: 1, stereo: true, layers: [
+            (gain: 1, whoosh: (of: "body", over: 0.6, peak: 0.25, size: 1.5, speed: 1.4)),
+            (gain: 1, env: (0.05, 0.12, 0.65), noise: (band: [(0, 480), (0.18, 1900), (0.8, 700)], q: 0.6, color: "pink", gust: (0.35, 14), wide: true)),
+            (gain: 0, strike: (of: "leather", size: 1.6, hard: 0.6)),
+            (at: 0.05, gain: -3, grains: (of: "water", count: 40, size: (0.6, 2.0), over: 0.6, wide: 1.0)),
+        ]),
+        (name: "wave_breaks", events: ["r2.detonate"], level: -15, takes: 1, stereo: true, room: (of: "canyon", wet: -13), glue: 0.8, warm: 3, cut: 1.9, layers: [
+            (gain: 3, boom: (size: 2.6, crack: 0.15, bright: 0.35, rumble: 0.7)),
+            (gain: 2, thump: (from: 150, to: 38, fall: 0.06, t60: 0.5)),
+            (gain: 3, env: (0.01, 0.25, 1.1), noise: (band: [(0, 1900), (0.3, 1100), (1.3, 320)], q: 0.4, color: "pink", gust: (0.4, 9), wide: true)),
+            (at: 0.05, gain: 1, grains: (of: "water", count: 130, size: (0.5, 2.6), over: 1.1, wide: 1.0)),
+            (gain: -8, env: (0.03, 0.25, 0.8), tone: (of: "choir", vowel: "ah", notes: [147, 220, 293])),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -43, pitch: 0.09, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.7, hard: 0.25)),
+            (gain: -4, whoosh: (of: "cloth", over: 0.09, peak: 0.4, size: 0.6)),
+        ]),
+        // She hums two notes to herself and breathes out.
+        (name: "hums", events: ["unit.emote"], level: -28, layers: [
+            (env: (0.06, 0.14, 0.12), throat: (pitch: [(0, 220), (0.3, 222)], mouth: [(0, "mm"), (0.3, "oo")], size: 0.9, breath: 0.8, rough: 0.1)),
+            (at: 0.3, env: (0.06, 0.2, 0.3), throat: (pitch: [(0, 294), (0.55, 290)], mouth: [(0, "oo"), (0.5, "mm")], size: 0.9, breath: 0.85, rough: 0.1)),
+            (at: 0.35, gain: -8, grains: (of: "water", count: 6, size: (0.9, 1.8), over: 0.5, shape: "even")),
+        ]),
+        (name: "goes_out", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -10), cut: 1.7, layers: [
+            (env: (0.03, 0.15, 0.5), throat: (pitch: [(0, 250), (0.6, 165)], mouth: [(0, "ah"), (0.6, "oo")], size: 0.9, breath: 0.8, rough: 0.2)),
+            (at: 0.3, gain: 0, low: [(0, 5000), (0.8, 300)], env: (0.05, 0.1, 0.8), noise: (band: [(0, 1600), (0.8, 260)], q: 0.6, color: "pink", gust: (0.4, 9), wide: true)),
+            (at: 0.5, gain: 0, strike: (of: "flesh", size: 1.5, hard: 0.4)),
+            (at: 0.4, gain: 0, grains: (of: "water", count: 24, size: (0.9, 2.6), over: 0.8, wide: 0.9)),
         ]),
     ],
 )
