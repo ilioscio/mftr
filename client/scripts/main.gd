@@ -2530,7 +2530,7 @@ func _update_remotes(delta: float) -> void:
 				var ruin: Node3D = _fallen[id]
 				_fallen.erase(id)
 				if is_instance_valid(ruin):
-					var pile = ruin.get_meta("rubble", null)
+					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
 					if pile != null and is_instance_valid(pile):
 						pile.queue_free()
 					ruin.queue_free()
