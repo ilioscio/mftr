@@ -11,7 +11,7 @@ extends PanelContainer
 ## - A *goal*, pinned by you or the recommended build's next step, says what you hold of it, what's
 ##   missing and the best part your gold buys now, here and in the HUD's strip (`draw_strip`).
 ##
-## Buying and selling work while dead or in the own fountain (the sim decides). Right-click or
+## Buying and selling work while dead or in the own fountain, or at the own shop (the sim decides). Right-click or
 ## double-click buys; in the inventory it sells. Undo takes back a whole purchase.
 
 const Hud := preload("res://scripts/hud.gd")
@@ -264,7 +264,7 @@ func _sell_item(slot: int) -> void:
 	if id == 0:
 		return
 	if not _open:
-		_say("Sell at your fountain, or while dead.")
+		_say("Sell at your shop or fountain, or while dead.")
 		return
 	client.sell(slot)
 	_undo_sizes.append(1)
@@ -289,7 +289,7 @@ func _why_not(id: int) -> String:
 	if row[1] != "":
 		return row[1]
 	if not _open:
-		return "Buy at your fountain, or while dead"
+		return "Buy at your shop or fountain, or while dead"
 	if row[0] > _gold:
 		return "%s more gold needed" % _n(row[0] - _gold)
 	return ""
@@ -1221,7 +1221,7 @@ func _show() -> void:
 		return
 	_gold_label.text = _n(_gold)
 	if _notice_for <= 0.0:
-		_notice.text = "Open" if _open else "Just browsing: buy at your fountain, or while dead"
+		_notice.text = "Open" if _open else "Just browsing: buy at your shop or fountain, or while dead"
 		_notice.add_theme_color_override("font_color", ItemCell.GREEN if _open else UiTheme.DIM)
 	_show_detail()
 	_show_catalog()
@@ -1271,7 +1271,7 @@ func strip_note() -> Array:
 	if _next.is_empty() or _open:
 		return ["%s to go" % _n(_price(goal())), false]
 	if at_home:
-		return ["Open the shop: [%s]. Buy on the fountain" % settings.primary_binding("toggle_shop"), true]
+		return ["Shop: [%s]. Buy at its stand or the fountain" % settings.primary_binding("toggle_shop"), true]
 	var home: String = settings.primary_binding("recall")
 	if none:
 		return ["Nothing bought yet! Go home to shop: [%s]" % home, true]
