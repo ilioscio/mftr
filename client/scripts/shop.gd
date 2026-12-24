@@ -57,6 +57,7 @@ var _status := {}                         # own_status, latest
 var _prices := {}                         # item id -> [price, blocked]
 var _gold := 0
 var _open := false                        # buying works right now
+var at_home := false                      # in our base, a few steps from where it does
 var _refresh := 0.0
 var _order := []                          # item ids in catalog order
 
@@ -213,6 +214,7 @@ func refresh_now() -> void:
 			_order.append(it.id)
 	_prices = client.shop_prices()
 	_open = client.can_shop() or not pretend.is_empty()
+	at_home = client.at_home()
 	_gold = _status.get("gold", 0)
 	if not _status.get("can_undo", false):
 		_undo_sizes.clear()
@@ -1268,6 +1270,8 @@ func strip_note() -> Array:
 		return ["Your first item. Shop: [%s]" % settings.primary_binding("toggle_shop"), true]
 	if _next.is_empty() or _open:
 		return ["%s to go" % _n(_price(goal())), false]
+	if at_home:
+		return ["Open the shop: [%s]. Buy on the fountain" % settings.primary_binding("toggle_shop"), true]
 	var home: String = settings.primary_binding("recall")
 	if none:
 		return ["Nothing bought yet! Go home to shop: [%s]" % home, true]

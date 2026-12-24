@@ -20,6 +20,7 @@ use mftr_sim::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub mod customs;
+pub mod demo;
 pub mod game;
 pub mod hub;
 pub mod inspect;
@@ -443,6 +444,8 @@ pub struct ServerCore {
     missiles: BTreeMap<u32, Missile>,
     areas: BTreeMap<u32, Area>,
     channels: BTreeMap<u32, Channel>,
+    /// What each champion has dealt to enemy champions in the match that began then.
+    dealt: (SimTime, BTreeMap<UnitId, f32>),
     /// Packet sequences for clients that haven't joined yet (fetching champion files, CR1d):
     /// the client drops a repeated sequence as a duplicate.
     front: BTreeMap<ClientKey, SendTracker>,
@@ -494,6 +497,7 @@ impl ServerCore {
             start,
             conns: BTreeMap::new(),
             queue: Vec::new(),
+            dealt: Default::default(),
             missiles: BTreeMap::new(),
             areas: BTreeMap::new(),
             channels: BTreeMap::new(),
@@ -676,6 +680,7 @@ impl ServerCore {
                     deaths: p.deaths,
                     assists: p.assists,
                     cs: p.cs,
+                    damage: self.dealt.1.get(&u.id).copied().unwrap_or(0.0) as u32,
                     items: p.items,
                     augments: p.augments,
                     respawn_ds: (respawn * 10.0).ceil().min(u16::MAX as f32) as u16,
@@ -1457,8 +1462,20 @@ impl ServerCore {
             })
         };
         let mut ended: BTreeMap<u32, SimTime> = BTreeMap::new();
+        let began = self.game.world.game().started_at;
+        if self.dealt.0 != began {
+            self.dealt = (began, BTreeMap::new());
+        }
         for e in &events {
             match *e {
+                SimEvent::Damage { source, target, amount, absorbed, .. } => {
+                    let champion = |id| self.game.world.unit(id).filter(|u| u.champion.is_some()).map(|u| u.team);
+                    if let (Some(a), Some(b)) = (champion(source), champion(target))
+                        && a != b
+                    {
+                        *self.dealt.1.entry(source).or_default() += amount + absorbed;
+                    }
+                }
                 SimEvent::MissileSpawned(m) => {
                     self.missiles.insert(m.id, m);
                 }
@@ -1792,6 +1809,11 @@ impl ServerCore {
     /// Direct world access for tests and scripted scenarios.
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.game.world
+    }
+
+    /// Commands for the next tick from no connection (`demo`).
+    pub fn hand_in(&mut self, commands: Vec<Command>) {
+        self.queue.extend(commands);
     }
 
     /// Unit ids a client on `team` may currently know about (tests, debugging).

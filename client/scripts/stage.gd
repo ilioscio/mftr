@@ -14,6 +14,7 @@ const MapView := preload("res://scripts/map_view.gd")
 const Seasons := preload("res://scripts/seasons.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Springs := preload("res://scripts/springs.gd")
+const Pace := preload("res://scripts/pace.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const SLOTS := ["skin", "cloth", "metal", "emissive", "accent", "accent_glow"]
 const ALLY := Color(0.35, 0.62, 1.0)
@@ -33,6 +34,7 @@ const VIEWS := {
 	"side": {"at": Vector3(1.6, 1.5, 5.4), "aim": 1.25, "side": 0.62, "fov": 36.0},
 	"wide": {"at": Vector3(2.6, 2.6, 8.5), "aim": 1.6, "side": 0.55, "fov": 40.0},
 	"result": {"at": Vector3(1.4, 1.4, 5.6), "aim": 1.1, "side": 0.8, "fov": 36.0},
+	"champions": {"at": Vector3(0.9, 1.2, 4.6), "aim": 1.0, "side": 0.35, "fov": 30.0},
 	"lobby": {"at": Vector3(1.8, 1.15, 5.3), "aim": 0.78, "side": 0.0, "fov": 34.0},
 }
 
@@ -40,7 +42,7 @@ var view: Control                        # what to put on screen
 var alpha := 0.0                         # how far it has faded in
 var champion := ""                       # who stands there, or is on the way
 var layered := false                     # the map a still, the champion live over it
-var load_ms := []                        # what each step of loading took (measurements)
+var load_ms := []                        # the frames loading took, and its longest piece (ms)
 
 var _model_for: Callable                 # champion -> MftrModel
 var _model_ready: Callable               # champion -> bool, without waiting for a forge
@@ -70,6 +72,8 @@ var _t := 0.0
 var _due := 0.0
 var _dirty := REDRAW                     # frames a still has to be drawn again
 var _loaded := false
+var _building := false
+var _leaving := false
 var _quality := ""
 var _rich := true
 var _scale := 1.0
@@ -157,15 +161,35 @@ func set_size(px: Vector2) -> void:
 		_dirty = REDRAW
 
 
-## Build the map `text` (map text, 12) dressed for `season`, a step a frame.
+## Build the map `text` (map text, 12) dressed for `season`, a few milliseconds a frame: the menu
+## is in use meanwhile.
 func load_map(text: String, season: String) -> void:
-	var t0 := Time.get_ticks_usec()
+	_building = true
+	await _build(text, season)
+	_building = false
+	if _leaving:
+		queue_free()
+
+
+## Off the screen for good. What's half built is finished first: nothing stops it on its way.
+func leave() -> void:
+	view.queue_free()
+	_leaving = true
+	set_process(false)
+	_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_near.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if not _building:
+		queue_free()
+
+
+func _build(text: String, season: String) -> void:
+	var pace := Pace.new()
+	while not MapView.painted():
+		await Engine.get_main_loop().process_frame
 	var built: Dictionary = MftrMaps.build(text)
 	if not built.get("ok", false):
 		return
-	t0 = _lap(t0)
-	await get_tree().process_frame
-	t0 = Time.get_ticks_usec()
+	await pace.rest()
 	var s := float(built.size)
 	var f: PackedVector2Array = built.fountains
 	var r := float(built.get("fountain_radius", 750.0))
@@ -181,11 +205,10 @@ func load_map(text: String, season: String) -> void:
 	root.add_child(ground)
 	var world: Node3D = MapView.new()
 	root.add_child(world)
-	world.build(geo, ground, ALLY, ENEMY)
-	t0 = _lap(t0)
-	await get_tree().process_frame
-	t0 = Time.get_ticks_usec()
+	await pace.rest()
+	await world.build(geo, ground, ALLY, ENEMY, pace)
 	for st in built.structures:
+		await pace.rest()
 		var blue: bool = st.team == "blue"
 		var node: Node3D = MapView.prop_node(st.kind, ALLY if blue else ENEMY)
 		if node == null:
@@ -197,23 +220,19 @@ func load_map(text: String, season: String) -> void:
 		node.rotation.y = atan2(dir.x, dir.y)
 		root.add_child(node)
 		world.add_glows(node, st.kind, ALLY if blue else ENEMY)
+	await pace.rest()
 	_air = Atmosphere.new()
 	_port.add_child(_air)
 	var look := Seasons.get_season(season)
 	_air.setup(Vector2(s, s) / 2.0 * MapView.U, look.get("motes", "pollen"), look.get("clouds", 0.4))
 	_spot = _pick_spot(built, f)
-	_lap(t0)
 	# Outside a match nothing is fogged.
 	RenderingServer.global_shader_parameter_set("fog_on", 0.0)
 	_aim_sun()
 	_loaded = true
 	_dirty = REDRAW
 	_place_body()
-
-
-func _lap(t0: int) -> int:
-	load_ms.append(snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1))
-	return Time.get_ticks_usec()
+	load_ms = [pace.frames, snappedf(pace.worst_ms, 0.1)]
 
 
 ## The season's own light, the sun lower and warmer, and a sky: from the ground, unlike from the
@@ -259,6 +278,7 @@ func _light(season: String) -> void:
 	node.environment = _env
 	_port.add_child(node)
 	_port.add_child(_sun)
+	_studio()
 	_camera = Camera3D.new()
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.far = 260.0
@@ -284,6 +304,8 @@ func _light(season: String) -> void:
 func _aim_sun() -> void:
 	var yaw := _spot.basis.get_euler().y
 	_sun.rotation = Vector3(deg_to_rad(-24.0), yaw + deg_to_rad(-58.0), 0.0)
+	_key.rotation = Vector3(deg_to_rad(-32.0), yaw + deg_to_rad(38.0), 0.0)
+	_rim.rotation = Vector3(deg_to_rad(-28.0), yaw + deg_to_rad(200.0), 0.0)
 
 
 ## On the lane before blue's outer turret, facing the enemy: the turret, and the base past it,
@@ -389,13 +411,19 @@ func _stand(who: String) -> void:
 	var skeleton: Skeleton3D = model.get_node("Skeleton")
 	var life := FaceLife.new()
 	_rig = {"skeleton": skeleton, "animator": source.new_animator(), "springs": Springs.attach(model, source),
-		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y}
+		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y, "face": _face_of(skeleton), "wide": mesh.mesh.get_aabb().size.x}
 	_place_body()
 	for i in 12:
 		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
 	for v in _fits.keys():
-		fit(v, _fits[v][0], _fits[v][1])
+		fit(v, _fits[v][0], _fits[v][1], _fits[v][3])
 	shown_champion.emit(who)
+
+
+## How high its face is (m), whatever it wears on its head.
+static func _face_of(skeleton: Skeleton3D) -> float:
+	var head := skeleton.find_bone("head")
+	return skeleton.get_bone_global_rest(head).origin.y + 0.12 if head >= 0 else 1.6
 
 
 func _place_body() -> void:
@@ -403,6 +431,9 @@ func _place_body() -> void:
 		return
 	if _body.get_parent() == null:
 		_port.add_child(_body)
+	_turn_to = 0.0
+	_turned = 0.0
+	_near_to = 0.0
 	_body.transform = _spot
 	_dirty = REDRAW
 
@@ -410,15 +441,16 @@ func _place_body() -> void:
 ## ---- The camera ----------------------------------------------------------------------------------
 
 ## Frame `view` so that the champion stands between `top` and `bottom` of the picture (0-1).
-func fit(view: String, top: float, bottom: float) -> void:
+## …at `side` of it, if given.
+func fit(view: String, top: float, bottom: float, side := INF) -> void:
 	var tall: float = maxf(2.0, _rig.get("tall", 2.0))
 	var base: Dictionary = VIEWS[view]
 	var lens := 2.0 * tan(deg_to_rad(base.fov) / 2.0)
 	var far := tall / (maxf(bottom - top, 0.2) * lens)
 	var aim := tall / 2.0 + ((top + bottom) / 2.0 - 0.5) * lens * far
 	var flat := Vector2(base.at.x, base.at.z).normalized() * far
-	var made := {"at": Vector3(flat.x, aim + 0.3, flat.y), "aim": aim, "side": base.side, "fov": base.fov}
-	_fits[view] = [top, bottom, made]
+	var made := {"at": Vector3(flat.x, aim + 0.3, flat.y), "aim": aim, "side": base.side if side == INF else side, "fov": base.fov}
+	_fits[view] = [top, bottom, made, side]
 	if _name == view and made != _to:
 		_head_for(made)
 
@@ -441,6 +473,76 @@ func _head_for(to: Dictionary) -> void:
 		_dirty = REDRAW
 
 
+## ---- A closer look (the champion catalog, 28) ----------------------------------------------------
+
+## Turn the champion by `angle` (radians), and come closer by `step` (0 the whole champion, 1 the
+## face). Both ease in, and are undone when the page or the champion changes.
+func turn(angle: float) -> void:
+	_turn_to += angle
+
+
+func closer(step: float) -> void:
+	_near_to = clampf(_near_to + step, 0.0, 1.0)
+
+
+## One of its moves, a different one each time.
+func move() -> void:
+	if _rig.is_empty():
+		return
+	_move = (_move + 1) % 5
+	_rig.animator.pulse(_move - 1, 0)
+
+
+var _turn_to := 0.0
+var _turned := 0.0
+var _near_to := 0.0
+var _nearness := 0.0
+var _move := -1
+
+
+func _ease_look(delta: float) -> void:
+	if _name != "champions":
+		_turn_to = 0.0 if absf(_turned) < PI else _turn_to
+		_near_to = 0.0
+	var k := 1.0 - exp(-delta * 12.0)
+	if absf(_turn_to - _turned) > 0.002:
+		_turned = lerpf(_turned, _turn_to, k)
+		if _body != null:
+			_body.transform = _spot * Transform3D(Basis(Vector3.UP, _turned), Vector3.ZERO)
+		if absf(_turn_to - _turned) <= 0.002:
+			_dirty = REDRAW              # its shadow on the still
+	if absf(_near_to - _nearness) > 0.002:
+		_nearness = lerpf(_nearness, _near_to, k)
+		if layered:
+			_dirty = maxi(_dirty, 1)
+	# Lit for the page: a warm key from the camera's side and a cool rim from behind, on the
+	# champion alone. The other pages have less of both.
+	var lit := 1.0 if _name == "champions" else 0.4
+	if _key != null and not is_equal_approx(_key.light_energy, KEY_ENERGY * lit):
+		_key.light_energy = move_toward(_key.light_energy, KEY_ENERGY * lit, delta * 2.0)
+		_rim.light_energy = _key.light_energy / KEY_ENERGY * RIM_ENERGY
+
+
+const KEY_ENERGY := 0.8
+const RIM_ENERGY := 1.3
+var _key: DirectionalLight3D
+var _rim: DirectionalLight3D
+
+
+func _studio() -> void:
+	_key = DirectionalLight3D.new()
+	_key.light_color = Color(1.0, 0.93, 0.84)
+	_rim = DirectionalLight3D.new()
+	_rim.light_color = Color(0.62, 0.78, 1.0)
+	for l: DirectionalLight3D in [_key, _rim]:
+		l.layers = 0xFFFFF
+		l.light_cull_mask = BODY_LAYER
+		l.light_energy = 0.0
+		l.shadow_enabled = false
+		l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		_port.add_child(l)
+
+
 func _place_camera() -> void:
 	var k := _glide * _glide * (3.0 - 2.0 * _glide)
 	if _glide < 1.0:
@@ -451,8 +553,14 @@ func _place_camera() -> void:
 	# The champion's front is +Z; seen from there its left is +X, the screen's left is -X.
 	var sway := Vector3(sin(_t * 0.21) * 0.1, sin(_t * 0.16 + 1.0) * 0.04, 0.0) if not layered else Vector3.ZERO
 	var at: Vector3 = _view.at
+	var aim_y: float = _view.aim
+	if _nearness > 0.0:
+		var face: float = _rig.get("face", 1.6)
+		var close := Vector3(at.x, 0.0, at.z).normalized() * maxf(1.5, float(_rig.get("wide", 1.0)) * 0.95)
+		at = at.lerp(Vector3(close.x, face + 0.08, close.z), _nearness)
+		aim_y = lerpf(aim_y, face - 0.12, _nearness)
 	var eye := _spot * (at + sway)
-	var aim := _spot * Vector3(0.0, _view.aim, 0.0)
+	var aim := _spot * Vector3(0.0, aim_y, 0.0)
 	_camera.fov = _view.fov
 	_camera.look_at_from_position(eye, aim, Vector3.UP)
 	# Turn until the champion stands at `side` of the screen.
@@ -484,6 +592,7 @@ func _process(delta: float) -> void:
 		_glide = minf(1.0, _glide + delta / GLIDE_S)
 	if _dirty <= 0 or not layered:
 		alpha = minf(1.0, alpha + delta / 0.8)
+	_ease_look(delta)
 	_due -= delta
 	_elapsed += delta
 	if _dirty <= 0 and _due > 0.0:
