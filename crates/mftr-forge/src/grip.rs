@@ -1199,7 +1199,15 @@ fn clear_arms(
 /// Re-pose `model`'s clips for what its hands hold (`held`: the worn items gripped in a fist),
 /// relax its free hands and keep its arms out of its trunk (the body's and the `worn` mesh
 /// nodes'). `kind` says how a clip plays. A model without finger joints is left as it is.
-pub fn apply(model: &mut Model, held: &[&Grasp], worn: &[usize], kind: &dyn Fn(&str) -> Kind) {
+/// Nearly all of a forge's time goes here, so it ends before the next clip once `stop` is set
+/// (the rest of the clips are left as they were: the caller drops the model).
+pub fn apply(
+    model: &mut Model,
+    held: &[&Grasp],
+    worn: &[usize],
+    kind: &dyn Fn(&str) -> Kind,
+    stop: &std::sync::atomic::AtomicBool,
+) {
     let hands: Vec<Hand> = ["l", "r"].iter().filter_map(|s| Hand::read(model, s)).collect();
     if hands.len() != 2 {
         return;
@@ -1235,6 +1243,9 @@ pub fn apply(model: &mut Model, held: &[&Grasp], worn: &[usize], kind: &dyn Fn(&
     let held: Vec<Vec<V>> = hands.iter().map(|h| held_points(model, worn, h.prop)).collect();
     let mut animations = std::mem::take(&mut model.animations);
     for a in &mut animations {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
         let Kind::Pose { looping } = kind(&a.name) else { continue };
         let arm: Vec<usize> = hands.iter().flat_map(|h| [h.upper, h.fore, h.hand]).collect();
         let ts = times(a, &arm);
