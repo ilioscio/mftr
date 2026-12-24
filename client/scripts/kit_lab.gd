@@ -48,7 +48,7 @@ func _process(_delta: float) -> void:
 func _point(arg: String) -> Vector2:
 	var from: Vector2 = main.client.own_position() if arg.begins_with("~") else Vector2.ZERO
 	var p := arg.trim_prefix("~").split(",")
-	return from + Vector2(float(p[0]), float(p[1]))
+	return from + (Vector2(float(p[0]), float(p[1])) if p.size() > 1 else Vector2.ZERO)
 
 
 func _do(s: Dictionary) -> void:
