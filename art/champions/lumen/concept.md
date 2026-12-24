@@ -5,10 +5,12 @@ Status: **rebuilt for [14](../../../docs/design/14-champion-art-direction.md)** 
 ## Identity
 
 - **Role / kit** (`mftr-sim`): enchanter. A ranged mote of light (550 range, 0.65 attacks/s, 20% windup).
-  - **Q Mending Light:** heals an ally, instant.
-  - **W Aegis:** shields an ally, instant.
-  - **E Lull:** a slowing line.
-  - **R Binding Halo:** a delayed area that roots (ultimate, hard CC).
+  - **Hook ([25 §3.9](../../../docs/design/25-champion-kits.md)):** people become light.
+  - **Motes:** lights appear near her; a friend who takes one is healed, and she grows stronger.
+  - **Q Tide:** a slow wave that heals friends and hurts and slows enemies.
+  - **W Lanternheart:** she becomes light inside a friend, and steps out again.
+  - **E High Water:** a delayed ring around her, or around the friend she's in.
+  - **R Homecoming:** a friend turns to light and flies to her; again throws them on.
 - **Personality in three words:** serene, warm, unshakable.
 - **Shape (14 §2):** *a wind-blown dress* (the first version, a bell robe to the ground, read as "a floating traffic cone with a stick"). Serene proportions on the `biped` bones (`SHAPE` in `build.py`: ×0.96, hands ×1.3), about 1.8 m. A fitted bodice laced in a gold V, a sky collar and sun stone, an underskirt cut to mid-shin so her legs and gold sandals show, and three long tails of the dress (down her back, at each hip) on cloth chains (`extra_skirt`, `extra_panel_l`, `extra_panel_r`) that always lift in a wind only she feels. Bare arms with gold armlets and open bell sleeves; a small halo; golden hair in a ponytail.
 - **Weapon:** the lantern-staff, skinned to her right hand (`staff()` in `build.py`, `left` puts her left hand on it too): both hands on it at rest and for her strikes; the free hand sweeps wide for the support spells. Her projectiles leave from the lantern (`socket_projectile` placed there).
@@ -28,7 +30,7 @@ Signature: **pale sun gold** (50°). The whites are darker than they look: the a
 
 ## Weight (14 §3)
 
-Her weight is in the staff and her arms: both hands on it at rest, upright at her right side; Lull is a two-handed thrust of the lantern with her whole floating body behind it, held while the light pours out; Binding Halo plants its foot on the ground and holds it there. Gestures are slow in, quick out, and held a beat; the dress tails follow through every move (14 §3.5) and drift in an authored wind at rest, so even her idle breathes.
+Her weight is in the staff and her arms: both hands on it at rest, upright at her right side; the Tide is a whole turn that ends with the lantern flung out in both hands; High Water lifts her under it like a bow and brings its whole height down. Gestures are slow in, quick out, and held a beat; the dress tails follow through every move (14 §3.5) and drift in an authored wind at rest, so even her idle breathes.
 
 ## Clip checklist (10 §5)
 
@@ -38,19 +40,14 @@ Her weight is in the staff and her arms: both hands on it at rest, upright at he
 | run, run_fast | Light, upright |
 | walk, cast_utility, attack_melee_alt, cc_* | Shared |
 | attack_1, attack_2 | `fire` 9 (sim 9.2): the lantern thrust in both hands; a mote pushed from her left palm |
-| q, w | Mending Light, Aegis: instant, upper-body pulses from `fire` 4: palms open toward the ally; arms crossed, then spread |
-| e | Lull: drawn back over her right shoulder, then a two-handed thrust of the lantern on `fire` 8, held long |
-| r | Binding Halo: the staff lifted high in both hands, then planted; `fire` 8 |
+| q | Tide: one whole turn, the lantern flung out at its end on `fire` 8 |
+| w, w2 | Lanternheart: curled round the lantern and gone; out of the light, everything unfolding at once |
+| e | High Water: she rises for half a second under the lantern, and brings it down on `fire` 15 |
+| r, r2 | Homecoming: the lantern up like a lamp in a window, the open hand drawing them in; a throw from the hips, down behind her and over |
 | recall, death, respawn, select | Kneels in prayer; sinks to her knees and folds aside; rises; opens her arms to the light |
 | emote_taunt, emote_joke, emote_laugh, emote_dance | Wags a finger; props up her "heavy" halo; laughs behind her hand; a slow twirl |
 
 ## Effects and sounds
 
-- **VFX** (`export/lumen.vfx.ron`), all sun gold (white → gold → deep gold): soft golden orbs from the lantern and a gentle star for her motes; Mending Light rises in a `pillar`; Aegis presses out a `shock` of gold; Lull, her strike, bursts from the lantern (`flash`, `flare`, a short `slash`) and pours out as a `beam` that hits in a `flash`, a `burst` and a `shock`; Binding Halo's indicator burns with a `sigil`, the staff is planted in a `flash`, and the area closes in `pillar`s, a `shock` and a ring.
-- **SFX** (`sounds.ron`), 9 sounds, bell-like and soft:
-  - chimes for her motes;
-  - a rising arpeggio for Mending Light;
-  - a shimmering pad for Aegis;
-  - Lull's falling tones;
-  - Binding Halo's ringing bell;
-  - a hummed emote.
+- **VFX** (`export/lumen.vfx.ron`), sun gold (white → gold → deep gold), with sky blue only where light turns to water: golden orbs from the lantern; the Tide rolls as a `wave`; High Water draws in under `stars` and goes out in a `shock` and `ring`; Homecoming lights a `pillar`, and its landing is a `sigil`. The client draws people as light itself (`client/scripts/kit_light.gd`): a small sun with a tail that circles its host, the host shining at the edges, and the arc of whoever is thrown.
+- **SFX** (`sounds.ron`), bell-like and soft. Events: `attack.release`, `attack.impact`, `passive.start`, `passive.impact`, `q.release`, `q.impact`, `w.start`, `w2.land`, `e.detonate`, `r.fire`, `r.start`, `r2.fire`, `r2.detonate`, `unit.emote`.

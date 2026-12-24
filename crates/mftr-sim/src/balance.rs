@@ -124,7 +124,7 @@ pub fn hit_chance(a: &Ability) -> f32 {
         Effect::Guard(_) | Effect::Effigy(_) => 0.5,
         Effect::Form(_) | Effect::Trade(_) | Effect::Release => 1.0,
         Effect::Strings(s) => skillshot(secs(s.delay), s.radius),
-        Effect::Throw(s) => skillshot(0.75, s.radius),
+        Effect::Throw(s) => skillshot(s.airtime(0.0), s.radius),
         Effect::Ride(_) | Effect::Call(_) | Effect::Steal(_) => 1.0,
     }
 }
@@ -707,7 +707,8 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
         // Cover from shots, and a way out with a shield at its end.
         Effect::Raise(r) => r.stops_shots,
         Effect::Passage(p) => p.shield > 0.0,
-        _ => false,
+        Effect::Ride(r) => r.shield > 0.0,
+        _ => a.has(|r| matches!(r, Rider::Mend { .. })),
     });
     if for_allies && p.protection / skills > 0.2 {
         return if ranged { Class::Enchanter } else { Class::Warden };

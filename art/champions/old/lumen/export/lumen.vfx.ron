@@ -1,43 +1,53 @@
-// Lumen's VFX (A4b, 14 §4): pale sun gold. Her motes leave the lantern and fly as soft golden
-// orbs, landing in a gentle star; Mending Light rises in a column of light; Aegis rings its ally
-// in gold; Lull, her strike, bursts from the lantern in a white flash and pours out as a beam of
-// sunlight that hits in a blaze; Binding Halo's sigil burns on the ground until the staff is
-// planted, then closes in a column, a shock and a ring. Instances of the client's VFX kit (05 §5.1); hand-authored next to the export;
-// validated by `mftr-tools pack validate`.
+// Lumen's VFX (25 §3.9, 14 §4): pale sun gold, with sky blue only where light turns to water. A
+// body that becomes light, and the light itself, are drawn by the client (kit_light.gd). Instances
+// of the client's VFX kit (05 §5.1); hand-authored next to the export; validated by
+// `mftr-tools pack validate`.
 (
     effects: [
         // Basic attack.
-        (event: "attack.release", kit: "flare", ramp: [(1.0, 1.0, 0.92), (1.0, 0.92, 0.60), (0.92, 0.70, 0.26)], count: 8, speed: 2.0),
-        (event: "attack.projectile", kit: "orb", ramp: [(1.0, 1.0, 0.90), (1.0, 0.88, 0.50), (0.90, 0.66, 0.24)]),
+        (event: "attack.release", kit: "flare", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 8, speed: 2.0),
+        (event: "attack.projectile", kit: "orb", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)]),
         (event: "attack.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 5, size: 0.8),
-        (event: "attack.impact", kit: "burst", ramp: [(1.0, 1.0, 0.92), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 10, speed: 2.4),
+        (event: "attack.impact", kit: "burst", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 10, speed: 2.4),
 
-        // Q Mending Light: light rising from her offered palm, a column over her ally.
-        (event: "q.fire", kit: "flare", ramp: [(1.0, 1.0, 0.92), (1.0, 0.92, 0.60), (0.92, 0.70, 0.26)], count: 14, speed: 1.6, lifetime: 0.5),
-        (event: "q.fire", kit: "pillar", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.62), (0.94, 0.72, 0.28), (0.70, 0.50, 0.16)], count: 22, speed: 2.0, lifetime: 0.45),
+        // Motes: one kindles near her; somebody takes it.
+        (event: "passive.start", kit: "motes", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 8, speed: 0.5, lifetime: 1.0),
+        (event: "passive.start", kit: "flare", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 5, speed: 1.0, lifetime: 0.4),
+        (event: "passive.impact", kit: "vortex", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 14, speed: 2.0, lifetime: 0.4),
+        (event: "passive.impact", kit: "flare", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 8, speed: 1.8, lifetime: 0.4),
 
-        // W Aegis: a ring of gold pressed out from her palm.
-        (event: "w.fire", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], size: 0.8, lifetime: 0.3),
-        (event: "w.fire", kit: "flare", ramp: [(1.0, 1.0, 0.92), (1.0, 0.92, 0.60), (0.92, 0.70, 0.26)], count: 12, speed: 1.8, lifetime: 0.45),
+        // Q Tide: a wall of sunlight that rolls, foam at its edges the color of sky.
+        (event: "q.release", kit: "slash", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 30, size: 1.3, arc: 120, lifetime: 0.25),
+        (event: "q.release", kit: "flare", ramp: [(1.0, 1.0, 1.0), (0.70, 0.88, 1.0), (0.30, 0.56, 0.86)], count: 16, speed: 3.4, lifetime: 0.4),
+        (event: "q.projectile", kit: "wave", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 4, speed: 0.8, lifetime: 0.5),
+        (event: "q.impact", kit: "burst", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 14, speed: 3.2),
+        (event: "q.impact", kit: "flare", ramp: [(1.0, 1.0, 1.0), (0.70, 0.88, 1.0), (0.30, 0.56, 0.86)], count: 8, speed: 2.4, lifetime: 0.4),
 
-        // E Lull: the lantern blazes (a white star, a flare, a smear along the thrust), a beam of
-        // sunlight, and a hit that flashes, bursts and rings.
-        (event: "e.release", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.96, 0.76), (0.96, 0.78, 0.34)], count: 12, size: 1.8),
-        (event: "e.release", kit: "flare", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.60), (0.92, 0.70, 0.26)], count: 28, speed: 5.0),
-        (event: "e.release", kit: "slash", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.90, 0.66, 0.24)], count: 24, size: 1.0, arc: 50, lifetime: 0.2),
-        (event: "e.projectile", kit: "beam", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.66, 0.22)], count: 4, speed: 1.0, lifetime: 0.4),
-        (event: "e.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 12, size: 1.6),
-        (event: "e.impact", kit: "burst", ramp: [(1.0, 1.0, 0.92), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 24, speed: 4.4),
-        (event: "e.impact", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], size: 0.7, lifetime: 0.3),
+        // W Lanternheart: her body goes out like a flame and the light is left (kit_light.gd draws it); out again in a ring.
+        (event: "w.start", kit: "vortex", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 22, speed: 2.8, lifetime: 0.35),
+        (event: "w.start", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 8, size: 1.1),
+        (event: "w2.land", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 8, size: 1.3),
+        (event: "w2.land", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], size: 0.7, lifetime: 0.3),
+        (event: "w2.land", kit: "motes", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 14, speed: 0.8, lifetime: 0.9),
 
-        // R Binding Halo: a burning sigil on the ground; a flare as the staff is planted; then
-        // light closes on the area.
-        (event: "r.telegraph", kit: "sigil", ramp: [(1.0, 0.96, 0.70), (0.80, 0.58, 0.18)]),
-        (event: "r.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 10, size: 1.4),
-        (event: "r.fire", kit: "flare", ramp: [(1.0, 1.0, 0.92), (1.0, 0.92, 0.60), (0.92, 0.70, 0.26)], count: 18, speed: 2.4),
-        (event: "r.detonate", kit: "pillar", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.62), (0.94, 0.72, 0.28), (0.70, 0.50, 0.16)], count: 36),
-        (event: "r.detonate", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)]),
-        (event: "r.detonate", kit: "ring", ramp: [(1.0, 1.0, 0.92), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], speed: 1.0),
-        (event: "r.detonate", kit: "burst", ramp: [(1.0, 1.0, 0.92), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 18, speed: 3.0),
+        // E High Water: a ring drawn on the ground, water of light drawn in, then out over all of it.
+        (event: "e.telegraph", kit: "stars", ramp: [(1.0, 0.94, 0.66), (0.72, 0.56, 0.22)]),
+        (event: "e.detonate", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)]),
+        (event: "e.detonate", kit: "ring", ramp: [(1.0, 1.0, 1.0), (0.70, 0.88, 1.0), (0.30, 0.56, 0.86)], speed: 1.0),
+        (event: "e.detonate", kit: "pillar", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.62), (0.94, 0.72, 0.28), (0.70, 0.50, 0.16)], count: 26, speed: 2.4, lifetime: 0.5),
+        (event: "e.detonate", kit: "burst", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 18, speed: 3.6),
+
+        // R Homecoming: a lamp in a window; whoever was called goes to light where they stood, and lands as a small sun.
+        (event: "r.fire", kit: "pillar", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.62), (0.94, 0.72, 0.28), (0.70, 0.50, 0.16)], count: 30, speed: 3.4, lifetime: 0.8),
+        (event: "r.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 10, size: 1.6),
+        (event: "r.fire", kit: "ring", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], speed: 1.2),
+        (event: "r.start", kit: "vortex", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 24, speed: 3.0, lifetime: 0.4),
+        (event: "r2.fire", kit: "slash", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 30, size: 1.4, arc: 160, lifetime: 0.25),
+        (event: "r2.fire", kit: "flare", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 16, speed: 3.6, lifetime: 0.4),
+        (event: "r2.telegraph", kit: "sigil", ramp: [(1.0, 0.96, 0.70), (0.80, 0.58, 0.18)]),
+        (event: "r2.detonate", kit: "shock", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)]),
+        (event: "r2.detonate", kit: "pillar", ramp: [(1.0, 1.0, 0.94), (1.0, 0.92, 0.62), (0.94, 0.72, 0.28), (0.70, 0.50, 0.16)], count: 40, speed: 3.0, lifetime: 0.7),
+        (event: "r2.detonate", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.94, 0.70), (0.94, 0.74, 0.30)], count: 14, size: 1.8),
+        (event: "r2.detonate", kit: "burst", ramp: [(1.0, 1.0, 0.94), (1.0, 0.90, 0.56), (0.92, 0.70, 0.26)], count: 24, speed: 5.0),
     ],
 )

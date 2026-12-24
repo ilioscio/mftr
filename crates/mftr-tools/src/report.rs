@@ -95,14 +95,17 @@ impl KitBot {
             session.level_up(slot, now);
         }
         let team = session.team();
-        let foe = session
-            .remote_render_units(now)
+        let units = session.remote_render_units(now);
+        let friend = units.iter().find(|r| r.team == team && r.kind == mftr_sim::UnitKind::Champion).map(|r| r.pos);
+        let foe = units
             .into_iter()
             .filter(|r| r.team != team && r.kind == mftr_sim::UnitKind::Champion)
             .map(|r| (r.id, r.pos))
             .min_by(|a, b| a.1.distance(own).total_cmp(&b.1.distance(own)));
         let around = Vec2::new(self.rng.range_f32(-350.0, 350.0), self.rng.range_f32(-350.0, 350.0));
         let at = foe.map_or(Vec2::new(2000.0, 1500.0), |f| f.1) + around;
+        // What's for friends is aimed at one now and then.
+        let at = friend.filter(|_| self.rng.next_u32().is_multiple_of(3)).unwrap_or(at);
         match (self.rng.next_u32() % 8, foe) {
             (slot @ 0..=3, _) => session.cast(slot as u8, at, now).is_some(),
             (4, Some((id, _))) => session.attack(id, now).is_some(),

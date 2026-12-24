@@ -192,8 +192,22 @@ func tick(delta: float) -> void:
 	main.own_status.merge(mine, true)
 	for id in _known.keys():
 		if not seen.has(id):
-			_play(GOES, _known[id], _known[id].pos)
+			# (A mote that burns out goes quietly: its chime is for whoever took it.)
+			if _known[id].kind != "mote" or _taken(_known[id].pos):
+				_play(GOES, _known[id], _known[id].pos)
 			_known.erase(id)
+
+
+## Whether a champion stands where a mote was.
+func _taken(at: Vector3) -> bool:
+	var bodies: Array = [main.own_body]
+	for id in main.remote_info:
+		if main.remote_info[id].champion != "" and main.remote_info[id].get("summon", "") == "":
+			bodies.append(main.remote_bodies.get(id))
+	for b in bodies:
+		if b != null and Vector2(b.position.x - at.x, b.position.z - at.z).length() < 2.0:
+			return true
+	return false
 
 
 func _maker(id: int) -> String:
