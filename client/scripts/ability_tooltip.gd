@@ -56,6 +56,9 @@ var _text: RichTextLabel
 var _shown_key := ""
 
 
+var _page := false                       # part of a page (`page`)
+
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
@@ -108,6 +111,20 @@ func show_for(info: Dictionary, key: String, level_key: String, anchor: Rect2, b
 	position = pos
 
 
+## The same as part of a page (the catalog, 28): no frame, as wide as its place, the numbers of
+## every rank and nobody's rank in particular.
+func page(info: Dictionary, key: String) -> void:
+	_page = true
+	visible = true
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	custom_minimum_size = Vector2.ZERO
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text.custom_minimum_size = Vector2.ZERO
+	for s in ["normal_font_size", "bold_font_size"]:
+		_text.add_theme_font_size_override(s, 16)
+	_build(info, key, "")
+
+
 ## Shows a tooltip written by `fill` (called with the RichTextLabel when `key` changes) above
 ## `anchor`: items, augments.
 func show_custom(key: String, fill: Callable, anchor: Rect2, bounds: Vector2) -> void:
@@ -135,7 +152,7 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 	# Title line: name, binding, rank.
 	t.append_text("[font_size=19][b][color=#f2e2b0]%s[/color][/b][/font_size]" % info.name)
 	t.append_text("  [color=#%s][%s][/color]" % [C_DIM, key])
-	if ranked:
+	if ranked and not _page:
 		t.append_text("\n[color=#%s]Rank %d / %d[/color]" % [C_DIM, rank, max_rank] if rank > 0 else "\n[color=#%s]Not learned yet[/color]" % C_DIM)
 	t.append_text("\n")
 
@@ -185,6 +202,8 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 		t.append_text("\n")
 		for r in rows:
 			t.append_text("\n[color=#%s]%s:[/color] %s" % [C_DIM, r[0], r[1]])
+		if _page:
+			return
 		if rank < max_rank:
 			var changes := []
 			var nxt := rank  # the next rank's index (rank is 1-based; unlearned learns rank 1)

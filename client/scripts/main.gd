@@ -1538,7 +1538,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	stage.set_quality(settings.world_detail == "high", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
 	stage.set_size(Vector2(get_window().size))
 	# An editor over everything, or a match loading: the last picture stays, and costs nothing.
-	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0
+	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0 or (menu_panel != null and menu_panel.covers_stage())
 	if menu_panel == null:
 		stage.look("lobby" if lobby_panel != null else "side")
 	if lobby_panel != null:

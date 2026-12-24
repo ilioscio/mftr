@@ -33,6 +33,7 @@ const VIEWS := {
 	"side": {"at": Vector3(1.6, 1.5, 5.4), "aim": 1.25, "side": 0.62, "fov": 36.0},
 	"wide": {"at": Vector3(2.6, 2.6, 8.5), "aim": 1.6, "side": 0.55, "fov": 40.0},
 	"result": {"at": Vector3(1.4, 1.4, 5.6), "aim": 1.1, "side": 0.8, "fov": 36.0},
+	"champions": {"at": Vector3(0.9, 1.2, 4.6), "aim": 1.0, "side": 0.35, "fov": 30.0},
 	"lobby": {"at": Vector3(1.8, 1.15, 5.3), "aim": 0.78, "side": 0.0, "fov": 34.0},
 }
 
@@ -259,6 +260,7 @@ func _light(season: String) -> void:
 	node.environment = _env
 	_port.add_child(node)
 	_port.add_child(_sun)
+	_studio()
 	_camera = Camera3D.new()
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.far = 260.0
@@ -284,6 +286,8 @@ func _light(season: String) -> void:
 func _aim_sun() -> void:
 	var yaw := _spot.basis.get_euler().y
 	_sun.rotation = Vector3(deg_to_rad(-24.0), yaw + deg_to_rad(-58.0), 0.0)
+	_key.rotation = Vector3(deg_to_rad(-32.0), yaw + deg_to_rad(38.0), 0.0)
+	_rim.rotation = Vector3(deg_to_rad(-28.0), yaw + deg_to_rad(200.0), 0.0)
 
 
 ## On the lane before blue's outer turret, facing the enemy: the turret, and the base past it,
@@ -394,7 +398,7 @@ func _stand(who: String) -> void:
 	for i in 12:
 		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
 	for v in _fits.keys():
-		fit(v, _fits[v][0], _fits[v][1])
+		fit(v, _fits[v][0], _fits[v][1], _fits[v][3])
 	shown_champion.emit(who)
 
 
@@ -403,6 +407,9 @@ func _place_body() -> void:
 		return
 	if _body.get_parent() == null:
 		_port.add_child(_body)
+	_turn_to = 0.0
+	_turned = 0.0
+	_near_to = 0.0
 	_body.transform = _spot
 	_dirty = REDRAW
 
@@ -410,15 +417,16 @@ func _place_body() -> void:
 ## ---- The camera ----------------------------------------------------------------------------------
 
 ## Frame `view` so that the champion stands between `top` and `bottom` of the picture (0-1).
-func fit(view: String, top: float, bottom: float) -> void:
+## …at `side` of it, if given.
+func fit(view: String, top: float, bottom: float, side := INF) -> void:
 	var tall: float = maxf(2.0, _rig.get("tall", 2.0))
 	var base: Dictionary = VIEWS[view]
 	var lens := 2.0 * tan(deg_to_rad(base.fov) / 2.0)
 	var far := tall / (maxf(bottom - top, 0.2) * lens)
 	var aim := tall / 2.0 + ((top + bottom) / 2.0 - 0.5) * lens * far
 	var flat := Vector2(base.at.x, base.at.z).normalized() * far
-	var made := {"at": Vector3(flat.x, aim + 0.3, flat.y), "aim": aim, "side": base.side, "fov": base.fov}
-	_fits[view] = [top, bottom, made]
+	var made := {"at": Vector3(flat.x, aim + 0.3, flat.y), "aim": aim, "side": base.side if side == INF else side, "fov": base.fov}
+	_fits[view] = [top, bottom, made, side]
 	if _name == view and made != _to:
 		_head_for(made)
 
@@ -441,6 +449,76 @@ func _head_for(to: Dictionary) -> void:
 		_dirty = REDRAW
 
 
+## ---- A closer look (the champion catalog, 28) ----------------------------------------------------
+
+## Turn the champion by `angle` (radians), and come closer by `step` (0 the whole champion, 1 the
+## face). Both ease in, and are undone when the page or the champion changes.
+func turn(angle: float) -> void:
+	_turn_to += angle
+
+
+func closer(step: float) -> void:
+	_near_to = clampf(_near_to + step, 0.0, 1.0)
+
+
+## One of its moves, a different one each time.
+func move() -> void:
+	if _rig.is_empty():
+		return
+	_move = (_move + 1) % 5
+	_rig.animator.pulse(_move - 1, 0)
+
+
+var _turn_to := 0.0
+var _turned := 0.0
+var _near_to := 0.0
+var _nearness := 0.0
+var _move := -1
+
+
+func _ease_look(delta: float) -> void:
+	if _name != "champions":
+		_turn_to = 0.0 if absf(_turned) < PI else _turn_to
+		_near_to = 0.0
+	var k := 1.0 - exp(-delta * 12.0)
+	if absf(_turn_to - _turned) > 0.002:
+		_turned = lerpf(_turned, _turn_to, k)
+		if _body != null:
+			_body.transform = _spot * Transform3D(Basis(Vector3.UP, _turned), Vector3.ZERO)
+		if absf(_turn_to - _turned) <= 0.002:
+			_dirty = REDRAW              # its shadow on the still
+	if absf(_near_to - _nearness) > 0.002:
+		_nearness = lerpf(_nearness, _near_to, k)
+		if layered:
+			_dirty = maxi(_dirty, 1)
+	# Lit for the page: a warm key from the camera's side and a cool rim from behind, on the
+	# champion alone. The other pages have less of both.
+	var lit := 1.0 if _name == "champions" else 0.4
+	if _key != null and not is_equal_approx(_key.light_energy, KEY_ENERGY * lit):
+		_key.light_energy = move_toward(_key.light_energy, KEY_ENERGY * lit, delta * 2.0)
+		_rim.light_energy = _key.light_energy / KEY_ENERGY * RIM_ENERGY
+
+
+const KEY_ENERGY := 1.0
+const RIM_ENERGY := 1.3
+var _key: DirectionalLight3D
+var _rim: DirectionalLight3D
+
+
+func _studio() -> void:
+	_key = DirectionalLight3D.new()
+	_key.light_color = Color(1.0, 0.93, 0.84)
+	_rim = DirectionalLight3D.new()
+	_rim.light_color = Color(0.62, 0.78, 1.0)
+	for l: DirectionalLight3D in [_key, _rim]:
+		l.layers = 0xFFFFF
+		l.light_cull_mask = BODY_LAYER
+		l.light_energy = 0.0
+		l.shadow_enabled = false
+		l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		_port.add_child(l)
+
+
 func _place_camera() -> void:
 	var k := _glide * _glide * (3.0 - 2.0 * _glide)
 	if _glide < 1.0:
@@ -451,8 +529,14 @@ func _place_camera() -> void:
 	# The champion's front is +Z; seen from there its left is +X, the screen's left is -X.
 	var sway := Vector3(sin(_t * 0.21) * 0.1, sin(_t * 0.16 + 1.0) * 0.04, 0.0) if not layered else Vector3.ZERO
 	var at: Vector3 = _view.at
+	var aim_y: float = _view.aim
+	if _nearness > 0.0:
+		var tall: float = _rig.get("tall", 2.0)
+		var close := Vector3(at.x, 0.0, at.z).normalized() * 1.5
+		at = at.lerp(Vector3(close.x, tall * 0.9, close.z), _nearness)
+		aim_y = lerpf(aim_y, tall * 0.86, _nearness)
 	var eye := _spot * (at + sway)
-	var aim := _spot * Vector3(0.0, _view.aim, 0.0)
+	var aim := _spot * Vector3(0.0, aim_y, 0.0)
 	_camera.fov = _view.fov
 	_camera.look_at_from_position(eye, aim, Vector3.UP)
 	# Turn until the champion stands at `side` of the screen.
@@ -484,6 +568,7 @@ func _process(delta: float) -> void:
 		_glide = minf(1.0, _glide + delta / GLIDE_S)
 	if _dirty <= 0 or not layered:
 		alpha = minf(1.0, alpha + delta / 0.8)
+	_ease_look(delta)
 	_due -= delta
 	_elapsed += delta
 	if _dirty <= 0 and _due > 0.0:
