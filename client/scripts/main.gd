@@ -11,7 +11,8 @@ extends Node3D
 ## captures the start menu, `--hover-slot N` shows an ability's tooltip, `--keep-points` leaves
 ## the starting points unspent, `--shot-charge` fights in mid, `--shot-numbers` shows sample
 ## damage numbers), and the blind playtest
-## options `--blind [seed]`, `--blind-rounds N`, `--blind-seconds S`, `--blind-auto`. `--menu-join`
+## options `--blind [seed]`, `--blind-rounds N`, `--blind-seconds S`, `--blind-auto`. `--solo [MODE[:TIER[:CHAMPION]]]`
+## plays vs bots at once, `--play-screen` opens its choices. `--menu-join`
 ## (scripted checks) opens the menu and joins the first remembered server through it.
 ## `--sound-log` prints every sound as it starts and `--sound-record FILE.wav` keeps the mix (26 §9).
 
@@ -75,6 +76,7 @@ var _hud_dt := 0.0
 var _bold: FontVariation
 const Hud := preload("res://scripts/hud.gd")
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
+const Solo := preload("res://scripts/solo.gd")
 const Windows := preload("res://scripts/windows.gd")
 const GameCursor := preload("res://scripts/cursor.gd")
 const AugmentIcons := preload("res://scripts/augment_icons.gd")
@@ -156,6 +158,10 @@ func _ready() -> void:
 	sounds.setup(sfx, client, settings, _unit_world_pos)
 	add_child(client)
 	_build_shop()
+	solo = Solo.new()
+	add_child(solo)
+	solo.ready_to_join.connect(_join_solo)
+	solo.lost.connect(_on_solo_lost)
 	# The champions forged from their recipes take seconds each: start them all now, on
 	# worker threads, kept in the player's data folder between launches (D78). When any has to
 	# be built (after an update), a screen covers the menu until they're done.
@@ -311,6 +317,20 @@ func _ready() -> void:
 			# …and leave it after this many seconds, as Esc → Leave would (the creator reopens).
 			_practice_leave = float(args[i + 1])
 			i += 1
+		elif args[i] == "--solo":
+			# Play vs bots at once, as last chosen, or `--solo MODE[:TIER[:CHAMPION]]` (not saved).
+			_solo_start = not _solo_started
+			if i + 1 < args.size() and not args[i + 1].begins_with("--"):
+				var parts := args[i + 1].split(":", true, 2)
+				solo.mode = parts[0]
+				solo.map = ""
+				if parts.size() > 1:
+					solo.tier = maxi(0, Solo.TIERS.map(func(t): return t.to_lower()).find(parts[1]))
+				if parts.size() > 2:
+					solo.champion = parts[2]
+				i += 1
+		elif args[i] == "--play-screen":
+			_open_play_screen_at_start = true
 		elif args[i] == "--creator":
 			_start_creator = true
 		elif args[i] == "--creator-load" and i + 1 < args.size():
@@ -529,9 +549,14 @@ func _ready() -> void:
 		# Once: leaving the match reloads the scene, and the creator takes over from there.
 		_practice_started = true
 		_start_practice.call_deferred(_practice_start, MftrModel.load_champion_file(_practice_start))
+	elif _solo_start:
+		_solo_started = true
+		_start_solo.call_deferred()
 	elif address == "" or _back_to_menu:
 		_back_to_menu = false
 		_show_menu("")
+		if _open_play_screen_at_start:
+			_open_play_screen.call_deferred()
 	else:
 		_connect(address)
 
@@ -1409,7 +1434,7 @@ func _build_backdrop() -> void:
 func _update_backdrop(phase: String) -> void:
 	backdrop.visible = phase != "playing" or loading_panel != null
 	var logo: Control = backdrop.get_node("Logo")
-	logo.visible = menu_panel != null or phase in ["", "connecting"]
+	logo.visible = (menu_panel != null or phase in ["", "connecting"]) and not is_instance_valid(play_screen)
 	logo.position = Vector2((overlay.size.x - logo.size.x) / 2.0, overlay.size.y * 0.06)
 	var m: ShaderMaterial = (backdrop.get_child(0) as ColorRect).material
 	m.set_shader_parameter("aspect", overlay.size.x / maxf(overlay.size.y, 1.0))
@@ -1997,6 +2022,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			shop.escape()
 		elif inspect_panel != null:
 			_close_inspect()
+		elif solo_panel != null:
+			_leave()
 		elif menu_panel == null:
 			_toggle_pause_menu()
 		return
@@ -2024,13 +2051,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE:
 		cam.drag(event.is_pressed(), (event as InputEventMouseButton).position)
 		return
-	if event is InputEventMouseButton and event.is_pressed() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
-		# The quick-buy strip: buys the goal's next part, or opens the shop where that can't be done.
+	if event is InputEventMouseButton and event.is_pressed() and client.can_shop() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
+		# The quick-buy strip: buys the goal's next part. Only where we can shop: anywhere else
+		# it's a note, and a click there is the fight's, like any other.
 		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			if client.can_shop():
-				shop.quick_buy()
-			else:
-				_toggle_shop()
+			shop.quick_buy()
 		return
 	if blind_panel != null and blind_panel.visible:
 		return  # rating between rounds: the game ignores input
@@ -2185,6 +2210,9 @@ func _process(delta: float) -> void:
 	if perf_report != null and perf_report.update(delta, get_viewport(), playing, settings):
 		get_tree().quit()
 	horde_status = client.horde_status() if playing else {}
+	if phase == "lobby" and _last_phase_seen in ["joining", "playing"] and Solo.active():
+		_leave_with(_solo_result)  # our own match is over, and its server with it
+		return
 	if phase == "lobby" and _last_phase_seen in ["joining", "playing"]:
 		_reset_match_view()  # the match ended; champion select again
 	_last_phase_seen = phase
@@ -3949,6 +3977,9 @@ func _update_combat_text(delta: float) -> void:
 					match_banner_subtitle = "Victory secured · %d waves cleared. A new match starts shortly." % horde_status.get("cleared", 0)
 				else:
 					match_banner_subtitle = "Base destroyed on wave %d. A new match starts shortly." % horde_status.get("wave", 0)
+			if Solo.active():
+				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "Back to the menu shortly")
+				_solo_result = "Your last match: %s." % ("a victory" if n.won or horde_status.get("won", false) else "a defeat")
 			match_banner_age = 0.0
 			continue
 		elif n.kind == "blinked":
@@ -5891,7 +5922,7 @@ func _load_session() -> Dictionary:
 ## While playing, remember the token (and when) so a restarted client can take its champion back.
 func _save_session(delta: float, playing: bool) -> void:
 	_session_save -= delta
-	if not playing or client.is_spectator() or _session_save > 0.0:
+	if not playing or client.is_spectator() or _session_save > 0.0 or Solo.active():
 		return
 	_session_save = 2.0
 	var token: String = client.session_token()
@@ -5915,13 +5946,8 @@ var _bring_error := ""                    # why the file to bring couldn't be re
 var _portraits_seen := 0                  # portraits rendered so far (rebuilds the lobby)
 
 
-const BOT_TIERS := ["Recruit", "Veteran", "Elite", "Nightmare"]
-const BOT_TIER_HINTS := [
-	"Slow to react, often misses; learns the ropes with you.",
-	"Plays the lanes, groups up, takes objectives.",
-	"Tracks cooldowns, kites, ganks and wards.",
-	"Reacts as fast as a sharp player; full teamwork.",
-]
+const BOT_TIERS := Solo.TIERS
+const BOT_TIER_HINTS := Solo.TIER_HINTS
 
 
 ## The bots' tier in co-op champion select: a button per tier with its votes, the winning one
@@ -5955,9 +5981,14 @@ func _update_lobby(delta: float, phase: String) -> void:
 	if phase == "lobby" and _bring_path != "" and not _bring_sent:
 		_lobby_bring(_bring_path)
 		_bring_sent = true
+	if phase == "lobby" and lobby_panel == null and solo.choosing(client, delta):
+		_last_lobby = client.lobby_state()
+		portraits.prepare(_last_lobby.get("slots", []).map(func(x): return x.champion))
+		return
 	if phase != "lobby":
-		if lobby_panel != null:
-			lobby_panel.queue_free()
+		if lobby_panel != null or (Solo.active() and not _last_lobby.is_empty()):
+			if lobby_panel != null:
+				lobby_panel.queue_free()
 			lobby_panel = null
 			_lobby_sig = ""
 			# Into the match: the loading screen reveals both teams.
@@ -6269,6 +6300,8 @@ func _lobby_bring_row(l: Dictionary) -> Control:
 func _saved_champions() -> Array:
 	var dir := "user://champions"
 	var out := []
+	if not DirAccess.dir_exists_absolute(dir):
+		return out
 	for f in DirAccess.get_files_at(dir):
 		if f.ends_with(".champion.ron"):
 			out.append(ProjectSettings.globalize_path(dir.path_join(f)))
@@ -6294,8 +6327,11 @@ func _lobby_bring_dialog() -> void:
 
 
 ## A portrait arrived: champion select (and the loading screen) show it on their next refresh.
-func _on_portrait(_champion: String) -> void:
+func _on_portrait(champion: String) -> void:
 	_portraits_seen += 1
+	for face in get_tree().get_nodes_in_group("loading_faces"):
+		if face.get_meta("champion") == champion:
+			face.texture = portraits.portrait(champion, "full")
 
 
 ## One champion-select slot: the champion's portrait, its name, who plays it, and whether
@@ -6398,7 +6434,7 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_theme_constant_override("separation", 18)
 	loading_panel.add_child(v)
 	var title := Label.new()
-	title.text = "THE BRIDGE  ·  %s" % client.game_type().to_upper()
+	title.text = "%s  ·  %s" % [String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()]
 	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
@@ -6435,6 +6471,9 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	face.texture = portraits.portrait(slot.champion, "full")
+	if face.texture == null:
+		face.set_meta("champion", slot.champion)  # still being drawn: `_on_portrait` fills it in
+		face.add_to_group("loading_faces")
 	v.add_child(face)
 	var champ := Label.new()
 	champ.text = slot.champion
@@ -6453,6 +6492,8 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 
 
 func _update_loading(delta: float) -> void:
+	# The HUD waits behind the loading screen, and comes up as it fades.
+	overlay.modulate.a = 1.0 if loading_panel == null else 1.0 - loading_panel.modulate.a
 	if loading_panel == null:
 		return
 	_loading_age += delta
@@ -6549,7 +6590,7 @@ func _save_servers(list: Array, choices := false) -> void:
 
 ## Once a server answers (champion select or a welcome), put it first in the list.
 func _remember_server() -> void:
-	if _remembered:
+	if _remembered or Solo.active() or (practice != null and practice.running()):
 		return
 	var game: String = client.game_type()
 	if game == "":
@@ -6601,6 +6642,7 @@ func _show_menu(error: String) -> void:
 		_creator_load = _practice_file
 		_open_creator.call_deferred()
 		return
+	solo.stop()
 	print("MFTR: start menu")
 	if menu_panel != null:
 		menu_panel.queue_free()
@@ -6615,6 +6657,49 @@ func _show_menu(error: String) -> void:
 	v.add_child(menu_update)
 	_fill_update_notice()
 
+	if _menu_notice != "":
+		var said := Label.new()
+		said.text = _menu_notice
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if _menu_notice_log:
+			said.add_theme_color_override("font_color", Color(1.0, 0.62, 0.45))
+		v.add_child(said)
+		if _menu_notice_log:
+			var log := Button.new()
+			log.text = "Show the server's log"
+			log.tooltip_text = "Attach it if you report this"
+			log.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			log.pressed.connect(func(): OS.shell_show_in_file_manager(ProjectSettings.globalize_path(Solo.LOG)))
+			v.add_child(log)
+		_menu_notice = ""
+		_menu_notice_log = false
+	# The first thing to do here: a match on this computer, as last chosen.
+	var bots_row := HBoxContainer.new()
+	bots_row.add_theme_constant_override("separation", 8)
+	var bots := Button.new()
+	bots.text = "Play vs bots"
+	bots.theme_type_variation = "PrimaryButton"
+	bots.add_theme_font_size_override("font_size", 22)
+	bots.custom_minimum_size = Vector2(0, 58)
+	bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bots.pressed.connect(_start_solo)
+	bots_row.add_child(bots)
+	var change := Button.new()
+	change.text = "Change…"
+	change.tooltip_text = "Pick the mode, the map, how well the bots play and your champion"
+	change.custom_minimum_size = Vector2(110, 58)
+	change.pressed.connect(_open_play_screen)
+	bots_row.add_child(change)
+	v.add_child(bots_row)
+	var plan := Label.new()
+	plan.text = solo.summary()
+	plan.theme_type_variation = "HintLabel"
+	v.add_child(plan)
+	var online := Label.new()
+	online.text = "JOIN A SERVER"
+	online.theme_type_variation = "HeaderLabel"
+	v.add_child(online)
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	menu_address = LineEdit.new()
@@ -6624,7 +6709,6 @@ func _show_menu(error: String) -> void:
 	row.add_child(menu_address)
 	var join := Button.new()
 	join.text = "Join"
-	join.theme_type_variation = "PrimaryButton"
 	join.custom_minimum_size = Vector2(96, 0)
 	join.pressed.connect(func(): _menu_join(menu_address.text))
 	row.add_child(join)
@@ -6637,7 +6721,7 @@ func _show_menu(error: String) -> void:
 		head.text = "RECENT SERVERS"
 		head.theme_type_variation = "HeaderLabel"
 		v.add_child(head)
-		for e in servers.slice(0, 6):
+		for e in servers.slice(0, 2 if overlay.size.y < 800.0 else 3):
 			var address: String = e.get("address", "")
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 6)
@@ -6720,7 +6804,7 @@ func _show_menu(error: String) -> void:
 		_center(menu_panel)
 		# Below the logo when there's room for both.
 		menu_panel.position.y = clampf(overlay.size.y * 0.27, 8.0, maxf(8.0, overlay.size.y - menu_panel.size.y - 8.0))
-		menu_address.grab_focus()
+		bots.grab_focus()
 		if _menu_auto_join and servers.size() > 0:
 			_menu_auto_join = false
 			_auto_queue_key = servers[0].get("queue", "")
@@ -6901,6 +6985,75 @@ func _start_practice(path: String, champion: String) -> void:
 		get_tree().create_timer(_practice_leave).timeout.connect(_leave)
 
 
+## ---- Play vs bots (13 §9) -----------------------------------------------------------------------
+
+var solo                                # solo.gd: the choices and the match server
+var play_screen: Control                # play_screen.gd, while it's open
+var solo_panel: PanelContainer          # "Setting up your match…", until the loading screen
+var _solo_result := "Your last match ended."
+var _solo_start := false                # `--solo [MODE[:TIER[:CHAMPION]]]`
+static var _solo_started := false       # …done already (it survives the leave's reload)
+var _open_play_screen_at_start := false # `--play-screen`
+static var _menu_notice := ""           # what the menu says when we're back in it
+static var _menu_notice_log := false    # …about a match server that died: offer its log
+
+
+func _open_play_screen() -> void:
+	if menu_panel != null:
+		menu_panel.queue_free()
+		menu_panel = null
+	var screen: Control = preload("res://scripts/play_screen.gd").new()
+	screen.setup(solo, portraits, client.champion_names(), _saved_champions())
+	screen.play.connect(_start_solo)
+	screen.closed.connect(func(): _show_menu(""))
+	overlay.get_parent().add_child(screen)
+	play_screen = screen
+
+
+func _start_solo() -> void:
+	if menu_panel != null:
+		menu_panel.queue_free()
+		menu_panel = null
+	var err: String = solo.start()
+	if err != "":
+		_show_menu(err)
+		return
+	var made := _panel(420)
+	solo_panel = made[0]
+	var v: VBoxContainer = made[1]
+	var title := Label.new()
+	title.text = "Setting up your match…"
+	title.theme_type_variation = "TitleLabel"
+	v.add_child(title)
+	var what := Label.new()
+	what.text = solo.summary()
+	what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	what.theme_type_variation = "HintLabel"
+	v.add_child(what)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.pressed.connect(_leave)
+	v.add_child(cancel)
+	await get_tree().process_frame
+	if solo_panel != null:
+		_center(solo_panel)
+
+
+## Our match server listens: join it, as ourselves.
+func _join_solo(address: String) -> void:
+	client.set_spectate(false)
+	client.set_champion("")
+	blind_enabled = false
+	_connect(address)
+
+
+## Our match server ended without being told to.
+func _on_solo_lost(why: String) -> void:
+	push_warning("MFTR: the match server ended: %s" % why)
+	_leave_with("The match is over: the part of the game that runs it stopped working (%s). You can start another right away." % why)
+	_menu_notice_log = true
+
+
 ## The map editor (12), over everything; closing it brings the menu back.
 func _open_map_editor() -> void:
 	if menu_panel != null:
@@ -6932,6 +7085,11 @@ func _menu_join(address: String) -> void:
 
 ## While the server hasn't answered: where we're connecting, why it fails, and a way back.
 func _update_connecting(phase: String) -> void:
+	if solo_panel != null and (phase in ["joining", "playing"] or lobby_panel != null):
+		solo_panel.queue_free()
+		solo_panel = null
+	if Solo.active():
+		return  # `solo_panel` says what's going on
 	if phase != "connecting":
 		if connecting_panel != null:
 			connecting_panel.queue_free()
@@ -7023,6 +7181,10 @@ func _last_queue_here() -> String:
 
 
 func _update_queues(phase: String) -> void:
+	if Solo.active():
+		if phase == "queues" and not client.queues().is_empty():
+			client.choose_queue(0)  # what we asked it for is all it offers
+		return
 	if phase != "queues":
 		if queues_panel != null:
 			queues_panel.queue_free()
@@ -7122,7 +7284,8 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = "%s   ·   %s" % [_server_address, client.game_type()]
+	where.text = solo.summary() if Solo.active() else "%s   ·   %s" % [_server_address, client.game_type()]
+	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
 	var resume := Button.new()
@@ -7135,7 +7298,7 @@ func _toggle_pause_menu() -> void:
 	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings())
 	v.add_child(open_settings)
 	var leave := Button.new()
-	leave.text = "Leave server"
+	leave.text = "Leave match" if Solo.active() else "Leave server"
 	leave.pressed.connect(_leave)
 	v.add_child(leave)
 	var quit := Button.new()
@@ -7300,7 +7463,14 @@ func _update_minimap(delta: float, playing: bool) -> void:
 
 ## Disconnect and start over in the menu (a fresh scene: nothing of the match is left).
 func _leave() -> void:
+	_leave_with("")
+
+
+## Back to the menu, which then says `notice`.
+func _leave_with(notice: String) -> void:
+	_menu_notice = notice
 	client.disconnect_from_server()
+	solo.stop()
 	_back_to_menu = true
 	get_tree().reload_current_scene()
 
@@ -7363,6 +7533,7 @@ func _update_draft(playing: bool) -> void:
 	if key != _draft_shown:
 		_draft_shown = key
 		for c in draft_box.get_children():
+			draft_box.remove_child(c)
 			c.queue_free()
 		var title := Label.new()
 		title.text = "Choose a %s augment" % offer[0].tier
@@ -7394,8 +7565,12 @@ func _update_draft(playing: bool) -> void:
 		hint.text = "Drag this window anywhere: your abilities' tooltips stay in reach."
 		hint.theme_type_variation = "HintLabel"
 		draft_box.add_child(hint)
+	# Its texts ask for more height while they're still narrow, and a container never shrinks by
+	# itself. The shop covers the middle of the screen: the draft waits behind it.
+	draft_panel.size = draft_panel.get_combined_minimum_size()
+	draft_panel.visible = not shop.visible and loading_panel == null
 	# Low on the screen, above the ability bar, so the fight stays visible (or where it was put).
-	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 150.0)
+	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 196.0)
 	Windows.place(draft_panel, "augments", settings, default, overlay.size)
 
 
@@ -7422,6 +7597,7 @@ func _update_anvil(playing: bool) -> void:
 		_anvil_shown = key
 		var box: VBoxContainer = anvil_panel.get_meta("box")
 		for c in box.get_children():
+			box.remove_child(c)
 			c.queue_free()
 		var title := Label.new()
 		title.text = "%s Stat Anvil: keep one" % offer[0].tier
@@ -7441,7 +7617,9 @@ func _update_anvil(playing: bool) -> void:
 			var choice := i
 			card.pressed.connect(func(): client.pick_anvil(choice))
 			row.add_child(card)
-	var default := Vector2((overlay.size.x - anvil_panel.size.x) / 2.0, overlay.size.y - anvil_panel.size.y - 150.0)
+	anvil_panel.size = anvil_panel.get_combined_minimum_size()
+	anvil_panel.visible = not shop.visible
+	var default := Vector2((overlay.size.x - anvil_panel.size.x) / 2.0, overlay.size.y - anvil_panel.size.y - 196.0)
 	Windows.place(anvil_panel, "anvil", settings, default, overlay.size)
 
 

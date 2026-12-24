@@ -4,8 +4,9 @@
 #   scripts/package-client.sh linux|windows|macos [GODOT]
 #
 # Needs: the Godot 4.5 editor (GODOT, default `godot` on PATH) with its 4.5 export templates
-# installed, and the platform's Godot extension built with `cargo build --profile dist -p
-# mftr-gdext` (for another OS, put its library into client/bin/ yourself; CI does that).
+# installed, and the platform's Godot extension and server built with `cargo build --profile dist
+# -p mftr-gdext -p mftr-server` (for another OS, put its library into client/bin/ and its server
+# into dist/server/<platform>/ yourself; CI does that).
 set -euo pipefail
 
 platform="${1:?usage: $0 linux|windows|macos [GODOT]}"
@@ -19,6 +20,19 @@ case "$platform" in
   macos)   preset="macOS";   lib="libmftr_gdext.dylib"; out="dist/client/macos/mftr.zip" ;;
   *) echo "unknown platform $platform" >&2; exit 2 ;;
 esac
+
+# The server the game starts for Play vs bots (13 §9) ships beside the game's executable. Linux's
+# and macOS's have the same name, so target/dist's is only taken for the OS this runs on.
+server="mftr-server"
+[ "$platform" = windows ] && server="mftr-server.exe"
+case "$(uname -s)" in
+  Linux) host=linux ;;
+  Darwin) host=macos ;;
+  *) host=windows ;;
+esac
+server_from="dist/server/$platform/$server"
+[ -f "$server_from" ] || { [ "$host" = "$platform" ] && server_from="target/dist/$server"; }
+[ -f "$server_from" ] || { echo "missing dist/server/$platform/$server (build mftr-server with --profile dist)" >&2; exit 1; }
 
 mkdir -p client/bin "$(dirname "$out")"
 if [ -f "target/dist/$lib" ]; then
@@ -61,19 +75,29 @@ copy_packs() {
     [ -d "$dest/${d#art/}" ] || { echo "$d is not packaged: add it to copy_packs" >&2; exit 1; }
   done
 }
+# Copied artifacts lose their executable bit; the server needs it.
+copy_server() {
+  cp "$server_from" "$1/$server"
+  chmod 755 "$1/$server"
+}
 case "$platform" in
   macos)
-    # Into the app bundle: unpack the export, add Contents/Resources/art, pack it again.
+    # Into the app bundle: unpack the export, add Contents/Resources/art and the server beside
+    # the game in Contents/MacOS, pack it again.
     tmp="$(mktemp -d)"
     (cd "$tmp" && unzip -q "$root/$out")
     app="$(cd "$tmp" && ls -d ./*.app | head -1)"
     [ -n "$app" ] || { echo "no .app in $out" >&2; exit 1; }
     copy_packs "$tmp/$app/Contents/Resources/art"
+    copy_server "$tmp/$app/Contents/MacOS"
     rm -f "$out"
     (cd "$tmp" && zip -qry "$root/$out" .)
     rm -rf "$tmp"
     ;;
-  *) copy_packs "$(dirname "$out")/art" ;;
+  *)
+    copy_packs "$(dirname "$out")/art"
+    copy_server "$(dirname "$out")"
+    ;;
 esac
 
 version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"

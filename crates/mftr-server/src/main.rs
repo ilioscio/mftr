@@ -7,6 +7,7 @@
 //!                    [--bot-tier recruit|veteran|elite|nightmare]
 //!                    [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--player-champions on|off] [--champion-budget on|off]
 //!        mftr-server --scenario NAME [--bots N] [--lobby] [--max-players N] [--map FILE.mftrmap] [...]
+//!        mftr-server --local --modes MODE [--map FILE.mftrmap] [--bot-tier TIER] [--pick] [...]
 //!        mftr-server [--key FILE] --fingerprint
 //!
 //! `--seed N` seeds everything random, each match drawing its own seed from it, so a run can be
@@ -39,6 +40,13 @@
 //! `--player-champions on` lets players bring their own champion files to champion select
 //! (D83: checked the same way, then sent to everyone in the match). `--champion-budget off`
 //! lifts the price budget for them, for sandbox play; the limits always apply.
+//!
+//! `--local` is the game's own server for playing against bots (13 §9): the client starts it and
+//! owns it. It listens on 127.0.0.1 alone, on a free port the system picks, with a key made for
+//! this run; it says where on one line (`local 127.0.0.1:PORT#FINGERPRINT`), and it ends as soon
+//! as its standard input closes, which happens however the client ends, crashes included. With
+//! `--map` it offers its modes on those maps only. `--pick`: players pick their champion in the
+//! all-random modes too.
 
 use mftr_net::secure::{Fingerprint, Identity, Received, SecureServer};
 use mftr_server::hub::{self, HOSTED_MODES, ModeOffer};
@@ -61,7 +69,7 @@ fn on_off(v: Option<String>, flag: &str) -> bool {
     }
 }
 
-const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
+const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
 /// Instances running at once, by default.
 const MAX_MATCHES: usize = 32;
 
@@ -130,8 +138,22 @@ fn replay_file(dir: &str, inst: &hub::Instance, queue: &QueueSpec) -> PathBuf {
     PathBuf::from(dir).join(format!("{}-{}-{}.replay", inst.created_unix, queue.slug(), inst.id))
 }
 
+/// `--local`: end with the client that started us. Its end of our standard input closes when it
+/// says so, when it quits and when it's killed; nothing else needs to work for that, so a busy
+/// or stuck server ends too.
+fn end_with_the_client() {
+    std::thread::spawn(|| {
+        use std::io::Read;
+        let mut buf = [0u8; 64];
+        let mut input = std::io::stdin().lock();
+        while matches!(input.read(&mut buf), Ok(n) if n > 0) {}
+        std::process::exit(0);
+    });
+}
+
 fn main() -> std::io::Result<()> {
-    let mut bind = "0.0.0.0:7777".to_string();
+    let mut bind: Option<String> = None;
+    let mut local = false;
     let mut replay_dir: Option<String> = None;
     let mut key_path = PathBuf::from("server.key");
     let mut fingerprint_only = false;
@@ -147,13 +169,15 @@ fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--bind" => bind = args.next().expect("--bind needs an address"),
+            "--bind" => bind = Some(args.next().expect("--bind needs an address")),
             "--seed" => seed = Some(args.next().and_then(|v| v.parse().ok()).expect("--seed needs a number")),
             "--max-players" => {
                 max_players = Some(args.next().and_then(|v| v.parse().ok()).expect("--max-players needs a number"))
             }
             "--bots" => bots = Some(args.next().and_then(|v| v.parse().ok()).expect("--bots needs a number")),
             "--lobby" => lobby = true,
+            "--local" => local = true,
+            "--pick" => base.pick = true,
             "--bot-tier" => {
                 let name = args.next().expect("--bot-tier needs a tier");
                 base.bot_tier = mftr_server::Tier::by_name(&name)
@@ -223,7 +247,17 @@ fn main() -> std::io::Result<()> {
         }
     }
 
-    let queues = match scenario {
+    if local {
+        if bind.is_some() || scenario.is_some() || fingerprint_only {
+            panic!("--local picks its own address and key, and plays --modes\n{USAGE}");
+        }
+        end_with_the_client();
+        // One player, who chose everything already: nobody to wait for.
+        base.ready_seconds = 0.0;
+    }
+    let bind = bind.unwrap_or_else(|| if local { "127.0.0.1:0" } else { "0.0.0.0:7777" }.to_string());
+
+    let mut queues = match scenario {
         // One scenario, for development: as configured.
         Some(scenario) => {
             if modes.is_some() || maps.len() > 1 {
@@ -259,6 +293,12 @@ fn main() -> std::io::Result<()> {
             hub::hosted_queues(&modes, &maps)
         }
     };
+    if local && !maps.is_empty() {
+        queues.retain(|q| q.map.is_some());
+        if queues.is_empty() {
+            panic!("the map can't be played in this mode");
+        }
+    }
     if let Some(dir) = &replay_dir {
         std::fs::create_dir_all(dir)?;
     }
@@ -268,7 +308,8 @@ fn main() -> std::io::Result<()> {
         base.champions = mftr_server::customs::ChampionPolicy::Both;
     }
 
-    let (identity, created) = Identity::load_or_create(&key_path, "server key")?;
+    let (identity, created) =
+        if local { (Identity::generate(), false) } else { Identity::load_or_create(&key_path, "server key")? };
     if fingerprint_only {
         println!("{}", identity.fingerprint());
         return Ok(());
@@ -280,12 +321,15 @@ fn main() -> std::io::Result<()> {
     base.seed = seed.unwrap_or_else(fresh_seed);
     let socket = UdpSocket::bind(&bind)?;
     socket.set_nonblocking(true)?;
-    let local = socket.local_addr()?;
-    println!("mftr-server {} listening on {local} (protocol {})", mftr_net::RELEASE, mftr_net::PROTOCOL_VERSION);
+    let address = socket.local_addr()?;
+    if local {
+        println!("local {address}#{}", identity.fingerprint());
+    }
+    println!("mftr-server {} listening on {address} (protocol {})", mftr_net::RELEASE, mftr_net::PROTOCOL_VERSION);
     println!(
         "key fingerprint {}: players can pin it with HOST:{}#{}",
         identity.fingerprint(),
-        local.port(),
+        address.port(),
         identity.fingerprint()
     );
     println!("seed {} (play these matches again with --seed {0})", base.seed);

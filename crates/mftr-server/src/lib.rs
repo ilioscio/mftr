@@ -183,6 +183,11 @@ pub struct ServerConfig {
     /// it for sandbox play, D83; the limits always apply). Ranked queues, when there are any
     /// (M5), keep it whatever this says.
     pub champion_budget: bool,
+    /// Players pick their champion in every mode, the all-random ones too (`--pick`): the
+    /// player's own server (13 §9).
+    pub pick: bool,
+    /// How long after every human is ready the match starts, in seconds.
+    pub ready_seconds: f64,
 }
 
 impl Default for ServerConfig {
@@ -203,6 +208,8 @@ impl Default for ServerConfig {
             champions: customs::ChampionPolicy::Official,
             player_champions: false,
             champion_budget: true,
+            pick: false,
+            ready_seconds: lobby::READY_SECONDS,
         }
     }
 }
@@ -1023,23 +1030,22 @@ impl ServerCore {
         }
     }
 
-    /// Champion select picks (Classic) instead of dealing (ARAM modes).
+    /// Champion select picks (Classic, Horde, `ServerConfig::pick`) instead of dealing (ARAM modes).
     fn pick(&self) -> bool {
-        matches!(self.cfg.scenario, Scenario::Classic | Scenario::Horde)
+        Self::picks(&self.cfg)
+    }
+
+    fn picks(cfg: &ServerConfig) -> bool {
+        cfg.pick || matches!(cfg.scenario, Scenario::Classic | Scenario::Horde)
     }
 
     fn make_lobby(cfg: &ServerConfig, seed: u64) -> Lobby {
         let lobby = if cfg.scenario == Scenario::Horde {
             Lobby::blue_only_from(seed, cfg.max_players, cfg.bots, true, cfg.customs.pool(cfg.champions))
         } else {
-            Lobby::from_pool(
-                seed,
-                cfg.max_players,
-                cfg.bots,
-                cfg.scenario == Scenario::Classic,
-                cfg.customs.pool(cfg.champions),
-            )
-        };
+            Lobby::from_pool(seed, cfg.max_players, cfg.bots, Self::picks(cfg), cfg.customs.pool(cfg.champions))
+        }
+        .with_ready_seconds(cfg.ready_seconds);
         // Co-op humans choose how well the bots play (17 §9).
         if cfg.coop { lobby.with_bot_vote(cfg.bot_tier) } else { lobby }
     }
@@ -2712,6 +2718,41 @@ mod tests {
         run_until(&mut core, &[1, 2], &mut t, 5.0 + MIDJOIN_SECONDS + 1.0);
         assert!(core.world().units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(free)));
         assert_eq!(core.connected_humans(), 2);
+    }
+
+    /// 13 §9: on the player's own server, any champion can be picked in the all-random modes, even
+    /// a bot teammate's, and the match starts as soon as they're ready.
+    #[test]
+    fn a_solo_player_picks_in_every_mode_and_starts_at_once() {
+        for scenario in [Scenario::Aram, Scenario::Mayhem, Scenario::Hyper, Scenario::Horde, Scenario::Classic] {
+            for want in [ChampionId::ALL[0], ChampionId::ALL[9]] {
+                let seats = if scenario == Scenario::Horde { mftr_sim::horde::PLAYERS } else { 10 };
+                let mut core = ServerCore::new(
+                    ServerConfig {
+                        max_players: seats,
+                        bots: seats,
+                        lobby: true,
+                        coop: true,
+                        pick: true,
+                        ready_seconds: 0.0,
+                        scenario,
+                        ..Default::default()
+                    },
+                    0.0,
+                );
+                let l = lobby_of(&send(&mut core, 1, hello_msg(0, false), 0.0)).unwrap();
+                assert!(l.pick);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Take(want)), 0.0);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Ready(true)), 0.0);
+                let mut t = 0.0;
+                run_until(&mut core, &[1], &mut t, 0.5);
+                let world = core.world();
+                assert!(
+                    world.units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(want)),
+                    "{scenario:?}"
+                );
+            }
+        }
     }
 
     /// Spectators see every unit (no fog), have no unit and don't take a player slot.
