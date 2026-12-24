@@ -56,7 +56,8 @@ pub struct Sound {
     pub stereo: bool,
     #[nserde(default)]
     pub room: Option<Room>,
-    /// Low end and presence, dB: (below 200 Hz, above 3 kHz).
+    /// Low end and presence, dB: (below 200 Hz, above 3 kHz). Left out, a little presence: blows
+    /// carry most of their energy low, and small speakers and busy fights eat what's left.
     #[nserde(default)]
     pub tilt: Option<(f32, f32)>,
     /// Three-band compression, 0 to 1.
@@ -307,10 +308,9 @@ fn master(s: &Sound, mut b: Buf) -> Result<Buf, String> {
     }
     b.each(|v| {
         Biquad::high_pass(s.floor.max(20.0), 0.707).over(v);
-        if let Some((low, high)) = s.tilt {
-            Biquad::shelf(200.0, low, true).over(v);
-            Biquad::shelf(3000.0, high, false).over(v);
-        }
+        let (low, high) = s.tilt.unwrap_or((-1.0, 4.5));
+        Biquad::shelf(200.0, low, true).over(v);
+        Biquad::shelf(2400.0, high, false).over(v);
     });
     dsp::glue(&mut b, s.glue);
     if s.warm > 0.0 {

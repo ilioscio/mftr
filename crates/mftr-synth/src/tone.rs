@@ -193,7 +193,7 @@ pub fn tone(s: &Tone, len: f32, rng: &mut Rng) -> Result<Buf, String> {
                             let a = tube[0].run(w).band;
                             y += tube[1].run(a).band * [1.0, 0.4, 0.2][k];
                         }
-                        (y * 6.0 + soft.run(w).band * 0.12) * sway
+                        (y * 6.0 + soft.run(w).band * 0.05) * sway
                     }
                     "choir" => {
                         let src = saw(p, dt) + r.bi() * 0.12;
@@ -285,6 +285,7 @@ pub fn throat(s: &Throat, len: f32, rng: &mut Rng) -> Result<Vec<f32>, String> {
     let mut growl = Drift::new(38.0 / s.size, rng.fork());
     let mut last = 0.0;
     let mut chest = Svf::at(150.0 / s.size, 0.8);
+    let mut lips = Svf::at(5200.0 / s.size.sqrt(), 0.6);
     for i in 0..n {
         let t = i as f32 / SR;
         if i % 32 == 0 {
@@ -317,7 +318,7 @@ pub fn throat(s: &Throat, len: f32, rng: &mut Rng) -> Result<Vec<f32>, String> {
         let src = (g * (1.0 - s.breath) + air * 0.4) - last * 0.96;
         last = g * (1.0 - s.breath) + air * 0.4;
         let mouth: f32 = f.iter_mut().zip(gains).map(|(f, g)| f.run(src).band * g).sum();
-        out.push(mouth * 5.0 + chest.run(src).band * 0.8);
+        out.push(lips.run(mouth * 5.0).low + chest.run(src).band * 0.8);
     }
     Ok(out)
 }
