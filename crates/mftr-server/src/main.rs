@@ -8,6 +8,7 @@
 //!                    [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--player-champions on|off] [--champion-budget on|off]
 //!        mftr-server --scenario NAME [--bots N] [--lobby] [--max-players N] [--map FILE.mftrmap] [...]
 //!        mftr-server --local --modes MODE [--map FILE.mftrmap] [--bot-tier TIER] [--pick] [...]
+//!        mftr-server --home --modes MODE [--bind ADDR] [--key FILE] [...]
 //!        mftr-server [--key FILE] --fingerprint
 //!
 //! `--seed N` seeds everything random, each match drawing its own seed from it, so a run can be
@@ -47,7 +48,16 @@
 //! as its standard input closes, which happens however the client ends, crashes included. With
 //! `--map` it offers its modes on those maps only. `--pick`: players pick their champion in the
 //! all-random modes too.
+//!
+//! `--home` is the same, for a match with friends on the home network (13 §10). It listens on
+//! every address of this computer (port 7777 unless `--bind` says otherwise) but hears only the
+//! home network: what comes from any other address is dropped unread. It keeps its key
+//! (`--key`), as friends' games remember it; champion select waits for the player on this
+//! computer, whose game started it; and it tells everyone when it ends.
 
+use mftr_net::lan;
+use mftr_net::msg::{self, RejectReason, ServerMessage};
+use mftr_net::packet::PacketHeader;
 use mftr_net::secure::{Fingerprint, Identity, Received, SecureServer};
 use mftr_server::hub::{self, HOSTED_MODES, ModeOffer};
 use mftr_server::{ClientKey, Hub, HubConfig, QueueSpec, Scenario, ServerConfig};
@@ -55,6 +65,7 @@ use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// `on` or `off` for `flag`.
@@ -69,7 +80,11 @@ fn on_off(v: Option<String>, flag: &str) -> bool {
     }
 }
 
-const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
+const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --home [--bind ADDR] [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
+/// Told to end while hosting for friends: they're told, then it does.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// How long that may take, in milliseconds.
+const GOODBYE_MS: u64 = 400;
 /// Instances running at once, by default.
 const MAX_MATCHES: usize = 32;
 
@@ -141,19 +156,66 @@ fn replay_file(dir: &str, inst: &hub::Instance, queue: &QueueSpec) -> PathBuf {
 /// `--local`: end with the client that started us. Its end of our standard input closes when it
 /// says so, when it quits and when it's killed; nothing else needs to work for that, so a busy
 /// or stuck server ends too.
-fn end_with_the_client() {
-    std::thread::spawn(|| {
+fn end_with_the_client(say_goodbye: bool) {
+    std::thread::spawn(move || {
         use std::io::Read;
         let mut buf = [0u8; 64];
         let mut input = std::io::stdin().lock();
         while matches!(input.read(&mut buf), Ok(n) if n > 0) {}
+        if say_goodbye {
+            CLOSING.store(true, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(GOODBYE_MS));
+        }
         std::process::exit(0);
     });
+}
+
+/// What a datagram is to a server that hosts for friends.
+#[derive(Debug, PartialEq, Eq)]
+enum Heard {
+    /// From outside the home network: dropped unread.
+    Outsider,
+    /// A Join page asks what's hosted here, with this token.
+    Asked(u32),
+    /// For the match.
+    Packet,
+}
+
+fn hear(home: bool, from: SocketAddr, datagram: &[u8]) -> Heard {
+    if !home {
+        return Heard::Packet;
+    }
+    if !lan::at_home(from.ip()) {
+        return Heard::Outsider;
+    }
+    lan::asked(datagram).map_or(Heard::Packet, Heard::Asked)
+}
+
+/// Everyone hears that the host has stopped: twice, as a packet can be lost.
+fn say_goodbye(socket: &UdpSocket, secure: &mut SecureServer, peers: &Peers) {
+    let bye = msg::encode_server(&PacketHeader::default(), &ServerMessage::Reject { reason: RejectReason::Closing });
+    for _ in 0..2 {
+        send_all(socket, secure, peers, peers.addrs.keys().map(|k| (*k, bye.clone())).collect());
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+/// Why the address a player wants to host on can't be had, in words for them.
+fn cant_listen(bind: &str, e: &std::io::Error) -> String {
+    let port = bind.rsplit(':').next().unwrap_or(bind);
+    match e.kind() {
+        // On Windows a port held for something else is "permission denied".
+        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied => {
+            format!("port {port} is taken by another program")
+        }
+        _ => format!("port {port} can't be used: {e}"),
+    }
 }
 
 fn main() -> std::io::Result<()> {
     let mut bind: Option<String> = None;
     let mut local = false;
+    let mut home = false;
     let mut replay_dir: Option<String> = None;
     let mut key_path = PathBuf::from("server.key");
     let mut fingerprint_only = false;
@@ -177,6 +239,7 @@ fn main() -> std::io::Result<()> {
             "--bots" => bots = Some(args.next().and_then(|v| v.parse().ok()).expect("--bots needs a number")),
             "--lobby" => lobby = true,
             "--local" => local = true,
+            "--home" => home = true,
             "--pick" => base.pick = true,
             "--bot-tier" => {
                 let name = args.next().expect("--bot-tier needs a tier");
@@ -251,9 +314,16 @@ fn main() -> std::io::Result<()> {
         if bind.is_some() || scenario.is_some() || fingerprint_only {
             panic!("--local picks its own address and key, and plays --modes\n{USAGE}");
         }
-        end_with_the_client();
+        end_with_the_client(false);
         // One player, who chose everything already: nobody to wait for.
         base.ready_seconds = 0.0;
+    }
+    if home {
+        if local || scenario.is_some() || fingerprint_only {
+            panic!("--home hosts --modes for friends: no --local, --scenario or --fingerprint\n{USAGE}");
+        }
+        end_with_the_client(true);
+        base.waits_for_host = true;
     }
     let bind = bind.unwrap_or_else(|| if local { "127.0.0.1:0" } else { "0.0.0.0:7777" }.to_string());
 
@@ -293,7 +363,7 @@ fn main() -> std::io::Result<()> {
             hub::hosted_queues(&modes, &maps)
         }
     };
-    if local && !maps.is_empty() {
+    if (local || home) && !maps.is_empty() {
         queues.retain(|q| q.map.is_some());
         if queues.is_empty() {
             panic!("the map can't be played in this mode");
@@ -319,11 +389,20 @@ fn main() -> std::io::Result<()> {
     }
 
     base.seed = seed.unwrap_or_else(fresh_seed);
-    let socket = UdpSocket::bind(&bind)?;
+    let socket = match UdpSocket::bind(&bind) {
+        Err(e) if home => {
+            eprintln!("{}", cant_listen(&bind, &e));
+            std::process::exit(1);
+        }
+        other => other?,
+    };
     socket.set_nonblocking(true)?;
     let address = socket.local_addr()?;
     if local {
         println!("local {address}#{}", identity.fingerprint());
+    } else if home {
+        // Where the host's own game joins.
+        println!("local 127.0.0.1:{}#{}", address.port(), identity.fingerprint());
     }
     println!("mftr-server {} listening on {address} (protocol {})", mftr_net::RELEASE, mftr_net::PROTOCOL_VERSION);
     println!(
@@ -374,32 +453,56 @@ fn main() -> std::io::Result<()> {
     let mut saves: HashMap<u32, (f64, bool)> = HashMap::new();
     let mut seen: HashMap<u32, f64> = HashMap::new();
 
+    let mut outsiders = false;
     loop {
+        if CLOSING.load(Ordering::Relaxed) {
+            say_goodbye(&socket, &mut secure, &peers);
+            println!("the host stopped hosting");
+            return Ok(());
+        }
         loop {
             match socket.recv_from(&mut buf) {
-                Ok((n, from)) => match secure.receive(from, &buf[..n], now()) {
-                    Received::Reply(reply) => {
-                        let _ = socket.send_to(&reply, from);
+                // Hosting for friends, nothing but the home network is heard: not even through a
+                // port the router forwards.
+                Ok((n, from)) => match hear(home, from, &buf[..n]) {
+                    Heard::Outsider => {
+                        if !std::mem::replace(&mut outsiders, true) {
+                            println!("dropping what comes from outside the home network ({from})");
+                        }
                     }
-                    Received::Replies(replies) => {
-                        for reply in replies {
+                    Heard::Asked(token) => {
+                        let _ = socket.send_to(&hub.game().answer(token), from);
+                    }
+                    Heard::Packet => match secure.receive(from, &buf[..n], now()) {
+                        Received::Reply(reply) => {
                             let _ = socket.send_to(&reply, from);
                         }
-                    }
-                    Received::Connected { client } => {
-                        println!("player {} connected from {from}", Fingerprint::of(&client));
-                        peers.connect(from);
-                    }
-                    Received::Data(packet) => {
-                        if let Some(&key) = peers.keys.get(&from) {
-                            let out = hub.handle_packet(key, &packet, now());
-                            send_all(&socket, &mut secure, &peers, out);
+                        Received::Replies(replies) => {
+                            for reply in replies {
+                                let _ = socket.send_to(&reply, from);
+                            }
                         }
-                    }
-                    Received::Nothing => {}
+                        Received::Connected { client } => {
+                            println!("player {} connected from {from}", Fingerprint::of(&client));
+                            peers.connect(from);
+                            if home && from.ip().is_loopback() {
+                                hub.set_host(peers.next);
+                            }
+                        }
+                        Received::Data(packet) => {
+                            if let Some(&key) = peers.keys.get(&from) {
+                                let out = hub.handle_packet(key, &packet, now());
+                                send_all(&socket, &mut secure, &peers, out);
+                            }
+                        }
+                        Received::Nothing => {}
+                    },
                 },
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => continue, // Windows ICMP noise
+                // Windows: a datagram longer than ours ever are (10040), or one of ours that a
+                // router gave up on (10052). Neither is a reason to end everybody's match.
+                Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(10040 | 10052)) => continue,
                 Err(e) => return Err(e),
             }
         }
@@ -478,5 +581,35 @@ fn main() -> std::io::Result<()> {
 
         let wait = hub.next_tick_due().map_or(0.001, |due| (due - now()).clamp(0.0, 0.001));
         std::thread::sleep(Duration::from_secs_f64(wait));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server for friends hears the home network and nothing else, whatever is sent: a hello,
+    /// a question or noise. A dedicated server hears everyone.
+    #[test]
+    fn hosting_for_friends_outsiders_arent_heard() {
+        let packets: [&[u8]; 4] = [&lan::ask(7), &[1; 200], &[5; 40], &[]];
+        for p in packets {
+            for ip in ["203.0.113.7:7777", "100.64.0.1:1", "[2001:db8::1]:5", "[::ffff:203.0.113.7]:5"] {
+                assert_eq!(hear(true, ip.parse().unwrap(), p), Heard::Outsider, "{ip}");
+                assert_eq!(hear(false, ip.parse().unwrap(), p), Heard::Packet, "{ip}");
+            }
+            for ip in ["192.168.1.7:7777", "10.0.0.2:1", "127.0.0.1:5", "[fe80::1]:5"] {
+                assert_ne!(hear(true, ip.parse().unwrap(), p), Heard::Outsider, "{ip}");
+            }
+        }
+        assert_eq!(hear(true, "192.168.1.7:7777".parse().unwrap(), &lan::ask(7)), Heard::Asked(7));
+    }
+
+    #[test]
+    fn a_taken_port_is_said_plainly() {
+        let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let at = held.local_addr().unwrap().to_string();
+        let why = cant_listen(&at, &UdpSocket::bind(&at).unwrap_err());
+        assert_eq!(why, format!("port {} is taken by another program", held.local_addr().unwrap().port()));
     }
 }

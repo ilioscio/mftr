@@ -120,6 +120,10 @@ pub struct Layout {
     pub champion_spawn: [Vec2; 2],
     /// Fountain circles (center, radius) per team.
     pub fountains: [Option<(Vec2, f32)>; 2],
+    /// Where each team's shop stands (19 §4), on the game's own maps. The client finds the place
+    /// and draws it; `client/tests/shop_spots_test.gd` checks that these are the same. `None` on
+    /// other maps: the simulation doesn't know where the client puts the shop there.
+    pub shops: [Option<Vec2>; 2],
     /// Whether a fountain heals its team. Not on The Bridge: ARAM has no fountain healing after
     /// you leave base (06 §2), and a champion only gets hurt after leaving and respawns whole.
     pub fountain_heals: bool,

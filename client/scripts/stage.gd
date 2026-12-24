@@ -171,7 +171,8 @@ func load_map(text: String, season: String) -> void:
 		queue_free()
 
 
-## Off the screen for good. What's half built is finished first: nothing stops it on its way.
+## Off the screen for good. A build on its way stops at its next pause and then goes too: the
+## picture it was for is gone.
 func leave() -> void:
 	view.queue_free()
 	_leaving = true
@@ -186,10 +187,14 @@ func _build(text: String, season: String) -> void:
 	var pace := Pace.new()
 	while not MapView.painted():
 		await Engine.get_main_loop().process_frame
+	if _leaving:
+		return
 	var built: Dictionary = MftrMaps.build(text)
 	if not built.get("ok", false):
 		return
 	await pace.rest()
+	if _leaving:
+		return
 	var s := float(built.size)
 	var f: PackedVector2Array = built.fountains
 	var r := float(built.get("fountain_radius", 750.0))
@@ -206,9 +211,13 @@ func _build(text: String, season: String) -> void:
 	var world: Node3D = MapView.new()
 	root.add_child(world)
 	await pace.rest()
+	if _leaving:
+		return
 	await world.build(geo, ground, ALLY, ENEMY, pace)
 	for st in built.structures:
 		await pace.rest()
+		if _leaving:
+			return
 		var blue: bool = st.team == "blue"
 		var node: Node3D = MapView.prop_node(st.kind, ALLY if blue else ENEMY)
 		if node == null:
@@ -221,6 +230,8 @@ func _build(text: String, season: String) -> void:
 		root.add_child(node)
 		world.add_glows(node, st.kind, ALLY if blue else ENEMY)
 	await pace.rest()
+	if _leaving:
+		return                            # the match's fog and sun are its own now
 	_air = Atmosphere.new()
 	_port.add_child(_air)
 	var look := Seasons.get_season(season)

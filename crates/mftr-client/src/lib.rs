@@ -34,6 +34,7 @@ pub mod blind;
 pub mod cliffs;
 pub mod effects;
 pub mod ground;
+pub mod lan;
 pub mod localserver;
 pub mod materials;
 pub mod missiles;
@@ -1183,6 +1184,11 @@ impl ClientSession {
                 return;
             }
         };
+        // The host has stopped (13 §10): said outside the match's own packet sequence.
+        if matches!(message, ServerMessage::Reject { reason: msg::RejectReason::Closing }) {
+            self.rejected = Some(msg::RejectReason::Closing);
+            return;
+        }
         if !self.recv.record(header.seq) {
             return; // duplicate
         }

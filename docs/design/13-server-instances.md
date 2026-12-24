@@ -204,3 +204,50 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
 
 The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
 champion, opened and closed often.
+
+## 10. Host for friends
+
+**Host for friends** ([27](27-front-end.md)) is §9's server with a door to the home network (D100). The
+player picks the mode, the map, the bots' tier and whether friends play together (co-op) or against
+each other (versus), and presses Host. Their own game joins at once and stays in champion select with
+the address to give, while friends arrive.
+
+```
+mftr-server --home --bind 0.0.0.0:7777 --key <user data>/host.key --modes aram-coop [--map FILE]
+            --bot-tier recruit --pick --max-matches 1 --workers 1 --player-champions on
+```
+
+- **Nothing listens until Host is pressed**, and it ends as in §9, with the game's hold on its standard
+  input: Stop hosting, leaving, quitting, a crash, a kill. Everyone in it is told first (`Closing`), so
+  friends read that the host stopped instead of waiting out a lost connection. While it runs, champion
+  select and the match's menu show it with **Stop hosting**, and the match has a line at the top left.
+- **Only the home network is heard.** The server looks at where a datagram comes from before anything
+  else, and drops it unread unless that's loopback, a private IPv4 address (10/8, 172.16/12,
+  192.168/16), link-local (169.254/16, fe80::/10) or a unique local IPv6 one (fc00::/7). A port the
+  router forwards, or a public address of the computer's own, opens nothing. What this can't tell
+  apart: a router or tunnel that replaces the sender's address with its own private one, and
+  strangers on a shared network such as a café's. There is no join password, as servers have none.
+- **The key and the encryption are those of any server** (D40). The key is kept (`host.key`), because
+  friends' games remember it.
+- **The match waits for the host.** There's no countdown until the host is ready; then the others have
+  the usual minute. The host is the player who connects from the computer itself. Friends may also
+  join later, in a bot's place (§3). After a match everyone is back in champion select.
+- **The address** is the one the system uses towards the rest of the network, asked of the system
+  without sending anything. Virtual adapters (WSL, virtual machines) have private addresses too, so
+  with several there's a list, that one first.
+- **Friends' games find it.** While the Join page is open it asks the network by broadcast every 1.5 s,
+  on ports 7777 to 7780, and lists what answers: the mode, the map, how many are there, and whether the
+  version fits. Only a server that hosts for friends answers, only to the home network, and never
+  with more bytes than the question had, so it can't be used to flood anybody. The answer names
+  neither the computer nor the player. It isn't trusted: joining checks the key as ever.
+- **When it doesn't work, it says why.** A taken port: said, and Host uses the next one. Another version:
+  as on any server, with the button to update. No answer at a home address: the three usual reasons
+  (not hosting now, not the same network, the host's firewall).
+- **Windows' firewall** asks the host the first time. The page says so and what to answer. MFTR never
+  changes a firewall rule or asks for administrator rights. Refusing or closing the question
+  leaves a rule that blocks the server, and Windows doesn't ask again; [hosting.md](../hosting.md)
+  says how to undo it.
+
+Tests: the address ranges, the gate, the question and its answer, waiting for the host, a taken port,
+the goodbye and the kept key (`mftr-net`, `mftr-server`), and all of it through the real client with a
+friend (`client/tests/hosting_test.gd`), kept to loopback.

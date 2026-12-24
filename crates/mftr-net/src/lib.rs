@@ -9,6 +9,7 @@ pub mod clock;
 pub mod conditioner;
 pub mod content;
 pub mod delta;
+pub mod lan;
 pub mod msg;
 pub mod packet;
 pub mod secure;
