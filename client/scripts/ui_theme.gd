@@ -28,6 +28,17 @@ static func _box(fill: Color, border := Color(0, 0, 0, 0), width := 0, radius :=
 	return sb
 
 
+## A checkbox: a slate box with a light rim, filled with gold when checked.
+static func _check(on: bool, off: bool) -> ImageTexture:
+	const N := 20
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	img.fill(Color(DIM, 0.4 if off else 1.0))
+	img.fill_rect(Rect2i(1, 1, N - 2, N - 2), SLATE)
+	if on:
+		img.fill_rect(Rect2i(5, 5, N - 10, N - 10), Color(GOLD, 0.5 if off else 1.0))
+	return ImageTexture.create_from_image(img)
+
+
 static func build() -> Theme:
 	var t := Theme.new()
 	t.default_font = ThemeDB.fallback_font
@@ -74,6 +85,11 @@ static func build() -> Theme:
 		t.set_color("font_hover_pressed_color", type, CREAM)
 		t.set_color("font_focus_color", type, TEXT)
 		t.set_color("font_disabled_color", type, Color(0.4, 0.42, 0.46))
+	# Checkboxes: the default's empty box is a shade off our ink.
+	for state in ["unchecked", "checked", "unchecked_disabled", "checked_disabled"]:
+		t.set_icon(state, "CheckBox", _check(state.begins_with("checked"), state.ends_with("disabled")))
+	for c in ["checkbox_checked_color", "checkbox_unchecked_color"]:
+		t.set_color(c, "CheckBox", Color.WHITE)
 	# A gold "primary" button for the main action on a screen.
 	t.set_type_variation("PrimaryButton", "Button")
 	t.set_stylebox("normal", "PrimaryButton", _box(Color(0.36, 0.27, 0.09), GOLD, 1, 4, Vector4(16, 8, 16, 8)))

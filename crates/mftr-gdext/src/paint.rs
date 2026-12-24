@@ -28,6 +28,13 @@ fn mipmapped(size: usize, bytes: Vec<u8>) -> Gd<Image> {
 type Painting = JoinHandle<(Vec<Vec<u8>>, Vec<u8>)>;
 static PAINTING: Mutex<Option<Painting>> = Mutex::new(None);
 
+/// Wait for a painting nobody took: the library is about to be unloaded (`model::stop_forges`).
+pub(crate) fn stop_painting() {
+    if let Some(painting) = PAINTING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = painting.join();
+    }
+}
+
 #[godot_api]
 impl MftrPaint {
     /// Start painting the materials on threads of their own; `take()` gives them.

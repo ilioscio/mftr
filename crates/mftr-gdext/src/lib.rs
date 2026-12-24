@@ -41,6 +41,8 @@ unsafe impl ExtensionLibrary for MftrExtension {
     /// The library is unloaded after the last stage: no thread of ours may outlive the first.
     fn on_stage_deinit(_stage: godot::init::InitStage) {
         model::stop_forges();
+        model::stop_banks();
+        paint::stop_painting();
     }
 }
 

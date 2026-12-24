@@ -1,0 +1,80 @@
+# 27 — Front End: the Menus
+
+What a player sees before a match and after it. Decision: D88.
+
+## 1. What it's for
+
+Someone who has just installed the game wants to play it. So:
+
+- **Home has one thing to do: Play.** It starts a match against bots at once ([13 §9](13-server-instances.md#9-play-vs-bots-the-players-own-server)).
+  The line under it says exactly what will start, and changes it.
+- **Everything else is a page of its own,** one step from home, with a sentence on what it's for.
+- **Tools for making things are in the Workshop,** not on the home screen. Options for developers
+  and testers are folded away under *Advanced*.
+- **The game is on screen from the first page:** the real map in its season with a champion
+  standing in it, not a form on a dark background.
+
+## 2. The pages
+
+| Page | What it does |
+|---|---|
+| **Home** | Play; what Play will start, with Change; Join a server, Champions, Workshop, Settings, Quit. News (a newer release, why the last match ended early) at the top right |
+| **Play vs bots** | Mode, map, bots and champion around the chosen champion, and Play |
+| **Join a server** | An address, play or spectate, recent servers one click away. Advanced: the blind playtest and a champion for duel servers |
+| **Host for friends** | The three steps to run a server, the hosting guide, and where the server program is |
+| **Champions** | The roster up close, and "Play … now". The catalog grows here |
+| **Workshop** | The champion creator and the map editor: what each is for, what can be done with the result, and **Play it now** |
+| **Result** | After a match against bots: won or lost, everyone's numbers, Play again |
+
+Queues, connecting, champion select, loading and the match menu use the same stage, colors and
+type. The match menu is titled **Menu** and says that the match goes on: nothing pauses.
+
+**Keys.** Each page starts with its main button focused. Arrows and Tab move, Enter presses, and Esc
+goes back the way you came: from Hosting to Join to home. At home Esc does nothing. Closing an
+editor returns to the Workshop; leaving a server returns to Join.
+
+**Sizes.** Pages are laid out for at least 1280×720; a smaller canvas (a small window at a large
+HUD scale) shows that layout shrunk to fit.
+
+`client/scripts/front.gd` holds the pages. `main.gd` keeps the connection, the server list and
+the editors.
+
+## 3. The living backdrop
+
+`client/scripts/stage.gd` builds the map with the match's own code in a SubViewport with a world of
+its own, and puts a champion on the lane before blue's outer turret. Each page has a view of it,
+and the camera glides from one to the next.
+
+- **The menu never waits for it.** Pages draw at once over a flat backdrop. The map is built half a
+  second later in three steps, a frame each, and fades in. The three frames take about 40, 350 and
+  150 ms in a debug build, so there is a short hitch then.
+- **At most 30 pictures a second,** except while the camera glides, and at most 1440 lines.
+- **In layers where it would cost too much.** With World detail under High, on integrated graphics,
+  or where a whole picture takes over 9 ms of GPU time, the map is a still and only the champion is
+  drawn live over it. The camera then cuts instead of gliding.
+- **It's gone during a match:** freed when the match starts, built again after it. The match's own
+  3D view is off while the menus are up.
+
+Measured at 1920×1080 with uncapped frames in a debug build, one run each:
+
+| | Front end, High | Front end, Low | The menu before, High | The menu before, Low |
+|---|---|---|---|---|
+| AMD integrated graphics | 322 fps | 333 fps | 86 fps | 134 fps |
+
+The first version drew the whole map live on integrated graphics and ran at 21 fps there; that's
+why the layers exist.
+
+## 4. Tests
+
+`client/tests/front_test.gd` opens every page at four window sizes and checks that each button is on
+the screen and something is focused, that Esc goes back the way in, and that home shows no tools:
+
+```
+godot --headless --path client --script res://tests/front_test.gd -- --no-update-check
+```
+
+## 5. Open
+
+- **A "Host for friends" button.** The game can already start a server; letting friends in means
+  listening beyond this computer, a firewall prompt and usually a forwarded port. Not built: it's
+  the owner's decision.

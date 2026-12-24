@@ -7,7 +7,7 @@ stopping one when its players leave ([13](design/13-server-instances.md)). It ke
 authoritative and needs no database, accounts or other services. This guide gets it running on
 a fresh Linux machine (a VPS or a spare PC).
 
-To play against bots by yourself you need none of this: **Play vs bots** in the game's menu runs its
+To play against bots by yourself you need none of this: **Play** in the game's menu runs its
 own server ([13 §9](design/13-server-instances.md#9-play-vs-bots-the-players-own-server)).
 
 > **Status:** M4 in progress (ARAM, ARAM: Mayhem and Hyper on The Bridge; Classic 5v5 on Crossroads; ten champions, bots). Every packet is encrypted and
@@ -24,7 +24,7 @@ The `release` branch is the newest release (see [Updating](#updating)); `git pul
 `docker compose ... up -d --build` move to the next one.
 
 This builds the server image and starts it on UDP 7777, recording every match. Players type
-`your.server.address:7777` into the client's start menu (it remembers the servers they joined),
+`your.server.address:7777` into **Join a server** in the client (it remembers the servers they joined),
 or start it with the address: `./mftr.x86_64 -- your.server.address:7777` (`mftr.exe` on
 Windows; `godot --path client -- your.server.address:7777` from the source), then pick what to
 play. Open the port in your firewall, e.g. `ufw allow 7777/udp`.
@@ -295,6 +295,6 @@ Players see a version mismatch plainly. A client on another protocol is turned a
 0.17.0, and you have 0.16.1"* with a button to get it. On Windows the client installs the new
 release itself and restarts into the same server; on macOS the button downloads it; Linux
 players update through their package manager or the flake, so theirs opens the release page.
-Clients also check for a newer release when they start and say so in the start menu, the same
+Clients also check for a newer release when they start and say so on the home screen, the same
 way. `mftr-server --version` prints the server's release and protocol; the startup
 log has them too.
