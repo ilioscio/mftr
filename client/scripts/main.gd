@@ -151,6 +151,8 @@ func _ready() -> void:
 	add_child(sfx)
 	client = MatchClient.new()
 	add_child(client)
+	if roster.is_empty():
+		roster = client.champion_names()  # before any champion file joins them
 	_build_shop()
 	solo = Solo.new()
 	add_child(solo)
@@ -324,7 +326,11 @@ func _ready() -> void:
 					solo.champion = parts[2]
 				i += 1
 		elif args[i] == "--play-screen":
-			_open_play_screen_at_start = true
+			_menu_page = "play"
+		elif args[i] == "--menu-page" and i + 1 < args.size():
+			# Open the menu on this page (front.gd PAGES), for captures.
+			_menu_page = args[i + 1]
+			i += 1
 		elif args[i] == "--creator":
 			_start_creator = true
 		elif args[i] == "--creator-load" and i + 1 < args.size():
@@ -544,9 +550,8 @@ func _ready() -> void:
 		_start_solo.call_deferred()
 	elif address == "" or _back_to_menu:
 		_back_to_menu = false
-		_show_menu("")
-		if _open_play_screen_at_start:
-			_open_play_screen.call_deferred()
+		_show_menu("", _menu_return)
+		_menu_return = ""
 	else:
 		_connect(address)
 
@@ -877,7 +882,7 @@ func _connect(address: String) -> void:
 	var recent: bool = Time.get_unix_time_from_system() - float(saved.get("at", 0.0)) < 7200.0
 	client.set_resume_token(saved.get("token", "") if saved.get("address", "") == address and recent else "")
 	if not client.connect_to_server(address):
-		_show_menu("Could not connect to %s: %s" % [address, client.last_error()])
+		_show_menu("Could not connect to %s: %s" % [address, client.last_error()], "join")
 
 
 ## `--shot <file.png>`: scripted capture for automated visual checks. Waits until playing,
@@ -1373,7 +1378,7 @@ func _apply_display() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
 
 
-## The menus' backdrop and logo, behind every screen that isn't the match itself.
+## The menus' backdrop, behind every screen that isn't the match itself.
 func _build_backdrop() -> void:
 	backdrop = CanvasLayer.new()
 	backdrop.layer = -1
@@ -1385,48 +1390,90 @@ func _build_backdrop() -> void:
 	m.shader = load("res://shaders/backdrop.gdshader")
 	bg.material = m
 	backdrop.add_child(bg)
-	var logo := VBoxContainer.new()
-	logo.name = "Logo"
-	logo.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	logo.alignment = BoxContainer.ALIGNMENT_CENTER
-	var word := Label.new()
-	word.text = "MFTR"
-	var f := FontVariation.new()
-	f.base_font = ThemeDB.fallback_font
-	f.variation_embolden = 1.1
-	f.spacing_glyph = 18
-	word.add_theme_font_override("font", f)
-	word.add_theme_font_size_override("font_size", 92)
-	word.add_theme_color_override("font_color", Color(0.97, 0.9, 0.72))
-	word.add_theme_color_override("font_outline_color", Color(0.3, 0.2, 0.06))
-	word.add_theme_constant_override("outline_size", 6)
-	word.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
-	word.add_theme_constant_override("shadow_offset_y", 5)
-	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.add_child(word)
-	# What MFTR stands for today, rolled from splashes.txt.
-	var tag := Label.new()
-	tag.text = Splashes.roll().to_upper()
-	var spaced := FontVariation.new()
-	spaced.base_font = ThemeDB.fallback_font
-	spaced.spacing_glyph = 4
-	spaced.spacing_space = 10
-	tag.add_theme_font_override("font", spaced)
-	tag.add_theme_font_size_override("font_size", 14)
-	tag.add_theme_color_override("font_color", Color(0.78, 0.65, 0.38))
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.add_child(tag)
-	backdrop.add_child(logo)
+	if DisplayServer.get_name() == "headless":
+		return
+	stage = Stage.new()
+	backdrop.add_child(stage)
+	stage.setup(_model_for, _model_ready, CHAMPION_COLORS)
+	stage_view = TextureRect.new()
+	stage_view.texture = stage.texture
+	stage_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stage_view.stretch_mode = TextureRect.STRETCH_SCALE
+	stage_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_view.modulate.a = 0.0
+	backdrop.add_child(stage_view)
+	# Behind the panels of joining and champion select: the picture a little darker.
+	stage_dim = ColorRect.new()
+	stage_dim.color = Color(0.02, 0.026, 0.045)
+	stage_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_dim.modulate.a = 0.0
+	backdrop.add_child(stage_dim)
 
 
-func _update_backdrop(phase: String) -> void:
+const Stage := preload("res://scripts/stage.gd")
+var stage: Node                          # stage.gd: the living backdrop (null when headless)
+var stage_view: TextureRect
+var stage_dim: ColorRect
+var _stage_loading := false
+var _stage_wait := 0.0
+
+
+## The backdrop covers every screen that isn't the match. The 2D one is there from the first
+## frame; the stage loads once the menu is up, and is gone when the match is on screen.
+func _update_backdrop(phase: String, delta: float) -> void:
 	backdrop.visible = phase != "playing" or loading_panel != null
-	var logo: Control = backdrop.get_node("Logo")
-	logo.visible = (menu_panel != null or phase in ["", "connecting"]) and not is_instance_valid(play_screen)
-	logo.position = Vector2((overlay.size.x - logo.size.x) / 2.0, overlay.size.y * 0.06)
-	var m: ShaderMaterial = (backdrop.get_child(0) as ColorRect).material
-	m.set_shader_parameter("aspect", overlay.size.x / maxf(overlay.size.y, 1.0))
+	# Nothing of the match's world is on screen behind it: don't draw it.
+	get_viewport().disable_3d = backdrop.visible and phase != "playing"
+	var bg: ColorRect = backdrop.get_child(0)
+	(bg.material as ShaderMaterial).set_shader_parameter("aspect", overlay.size.x / maxf(overlay.size.y, 1.0))
+	if stage == null:
+		return
+	if not backdrop.visible:
+		stage.queue_free()
+		stage = null
+		stage_view.texture = null
+		return
+	if not _stage_loading:
+		# Not in the menu's first moments, while it slides in, nor when a match is on its way.
+		_stage_wait += delta
+		if _stage_wait > 0.5 and not Solo.active() and phase not in ["joining", "playing"] and get_tree().get_nodes_in_group("forge_screen").is_empty():
+			_stage_loading = true
+			_load_stage()
+		return
+	stage.set_quality(settings.world_detail == "low", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
+	stage.set_size(Vector2(get_window().size))
+	# An editor over everything, or a match loading: the last picture stays, and costs nothing.
+	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0
+	if menu_panel == null:
+		stage.look("lobby" if lobby_panel != null else "side")
+	if lobby_panel != null:
+		if _lobby_space != null and is_instance_valid(_lobby_space) and _lobby_space.size.y > 60.0:
+			var room := _lobby_space.get_global_rect()
+			stage.fit("lobby", room.position.y / overlay.size.y, room.end.y / overlay.size.y)
+			_lobby_space.self_modulate.a = 1.0 - stage.alpha
+		for slot in _last_lobby.get("slots", []):
+			if slot.you and slot.champion != "":
+				stage.show_champion(slot.champion)
+	stage_view.modulate.a = stage.alpha
+	bg.visible = stage.alpha < 1.0
+	var dim := 0.0 if menu_panel != null else (0.72 if loading_panel != null else 0.35)
+	stage_dim.modulate.a = lerpf(stage_dim.modulate.a, dim, minf(1.0, delta * 6.0))
+
+
+func _load_stage() -> void:
+	stage.set_quality(settings.world_detail == "low", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
+	stage.set_size(Vector2(get_window().size))
+	var text := ""
+	if solo.map != "":
+		text = FileAccess.get_file_as_string(solo.map)
+	if text == "":
+		text = MftrMaps.crossroads() if Solo.mode_info(solo.mode).kind == "classic" else MftrMaps.bridge()
+	_map_season = str(MftrMaps.parse(text).get("season", "summer"))
+	await stage.load_map(text, _wanted_season())
+	if stage != null:
+		print("MFTR: backdrop built in %s ms" % str(stage.load_ms))
 
 
 func _unshaded(color: Color, alpha := 1.0) -> StandardMaterial3D:
@@ -2010,7 +2057,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_inspect()
 		elif solo_panel != null:
 			_leave()
-		elif menu_panel == null:
+		elif menu_panel != null:
+			menu_panel.back()
+		elif connecting_panel != null or queues_panel != null:
+			_leave()
+		elif get_tree().get_nodes_in_group("editors").is_empty():
 			_toggle_pause_menu()
 		return
 	if _item_drag >= 0 and event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not event.is_pressed():
@@ -2195,8 +2246,10 @@ func _process(delta: float) -> void:
 	if perf_report != null and perf_report.update(delta, get_viewport(), playing, settings):
 		get_tree().quit()
 	horde_status = client.horde_status() if playing else {}
+	_match_s = _match_s + delta if playing else 0.0
 	if phase == "lobby" and _last_phase_seen in ["joining", "playing"] and Solo.active():
-		_leave_with(_solo_result)  # our own match is over, and its server with it
+		_leave_with("")  # our own match is over, and its server with it
+		_menu_return = "result"
 		return
 	if phase == "lobby" and _last_phase_seen in ["joining", "playing"]:
 		_reset_match_view()  # the match ended; champion select again
@@ -2205,7 +2258,7 @@ func _process(delta: float) -> void:
 		_remember_server()
 	_update_connecting(phase)
 	_update_queues(phase)
-	_update_backdrop(phase)
+	_update_backdrop(phase, delta)
 	if playing and not _map_built:
 		_build_map()
 	elif _map_built:
@@ -3966,8 +4019,9 @@ func _update_combat_text(delta: float) -> void:
 				else:
 					match_banner_subtitle = "Base destroyed on wave %d. A new match starts shortly." % horde_status.get("wave", 0)
 			if Solo.active():
-				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "Back to the menu shortly")
-				_solo_result = "Your last match: %s." % ("a victory" if n.won or horde_status.get("won", false) else "a defeat")
+				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "How it went, shortly")
+				var won: bool = n.won or horde_status.get("won", false)
+				_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "seconds": _match_s, "champion": own_champion}
 			match_banner_age = 0.0
 			if champion_model != null:
 				sfx.play_flat(_sfx_table("").get("match.victory" if n.won else "match.defeat", []))
@@ -5927,6 +5981,7 @@ func _save_session(delta: float, playing: bool) -> void:
 
 var lobby_panel: Control
 var lobby_box: VBoxContainer
+var _lobby_space: Control                 # where our champion shows
 var _lobby_refresh := 0.0
 var _lobby_ready := false
 var _lobby_sig := ""                      # the lobby as last drawn (rebuilt when it changes)
@@ -6140,6 +6195,10 @@ func _update_lobby(delta: float, phase: String) -> void:
 	var feather := ShaderMaterial.new()
 	feather.shader = _feather_shader()
 	splash.material = feather
+	# The champion stands there itself once the stage is up (`_update_backdrop`).
+	_lobby_space = splash
+	if stage != null:
+		splash.self_modulate.a = 1.0 - stage.alpha
 	center.add_child(splash)
 	var name_label := Label.new()
 	name_label.text = String(me.get("champion", "")).to_upper()
@@ -6533,7 +6592,7 @@ const MAX_SERVERS := 10
 const JOIN_MODES := ["Play", "Spectate", "Blind playtest"]
 
 static var _back_to_menu := false       # leaving a server reloads the scene into the menu
-var menu_panel: PanelContainer
+var menu_panel: Control                 # front.gd, while a menu page is up
 var menu_address: LineEdit
 var _menu_mode := 0                     # index into JOIN_MODES
 var _menu_champion := ""                # "" = the server picks
@@ -6593,7 +6652,6 @@ func _remember_server() -> void:
 
 func _forget_server(address: String) -> void:
 	_save_servers(_load_servers().filter(func(e): return e.get("address", "") != address))
-	_show_menu("")
 
 
 func _ago(at: float) -> String:
@@ -6625,7 +6683,13 @@ func _center(panel: Control) -> void:
 	panel.position = ((overlay.size - panel.size) / 2.0).max(Vector2.ZERO)
 
 
-func _show_menu(error: String) -> void:
+## Down the left like the menu's pages: the champion stands on the right.
+func _place_left(panel: Control) -> void:
+	panel.position = Vector2(minf(clampf(overlay.size.x * 0.055, 48.0, 150.0), maxf(0.0, overlay.size.x - panel.size.x)), maxf(0.0, (overlay.size.y - panel.size.y) / 2.0))
+
+
+## The front end (front.gd), on its home page or on `page`, saying `error` if there's one.
+func _show_menu(error: String, page := "") -> void:
 	# Back from the creator's Test: stop the practice server and reopen the creator on it.
 	if practice != null and practice.running():
 		practice.stop()
@@ -6636,170 +6700,27 @@ func _show_menu(error: String) -> void:
 	print("MFTR: start menu")
 	if menu_panel != null:
 		menu_panel.queue_free()
-	var made := _panel(620)
-	menu_panel = made[0]
-	var v: VBoxContainer = made[1]
-	var title := Label.new()
-	title.text = "Play"
-	title.theme_type_variation = "TitleLabel"
-	v.add_child(title)
-	menu_update = VBoxContainer.new()
-	v.add_child(menu_update)
-	_fill_update_notice()
+	menu_panel = preload("res://scripts/front.gd").new()
+	menu_panel.setup(self, stage)
+	menu_panel.error = error
+	overlay.get_parent().add_child(menu_panel)
+	if page == "" and _menu_page != "":
+		page = _menu_page
+		_menu_page = ""
+	if page != "" and (page != "result" or not _last_match.is_empty()):
+		menu_panel.go(page)
+	if _menu_auto_join and _load_servers().size() > 0:
+		_menu_auto_join = false
+		var last: Dictionary = _load_servers()[0]
+		_auto_queue_key = last.get("queue", "")
+		await get_tree().create_timer(1.0).timeout
+		_menu_join(last.get("address", ""))
 
-	if _menu_notice != "":
-		var said := Label.new()
-		said.text = _menu_notice
-		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if _menu_notice_log:
-			said.add_theme_color_override("font_color", Color(1.0, 0.62, 0.45))
-		v.add_child(said)
-		if _menu_notice_log:
-			var log := Button.new()
-			log.text = "Show the server's log"
-			log.tooltip_text = "Attach it if you report this"
-			log.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			log.pressed.connect(func(): OS.shell_show_in_file_manager(ProjectSettings.globalize_path(Solo.LOG)))
-			v.add_child(log)
-		_menu_notice = ""
-		_menu_notice_log = false
-	# The first thing to do here: a match on this computer, as last chosen.
-	var bots_row := HBoxContainer.new()
-	bots_row.add_theme_constant_override("separation", 8)
-	var bots := Button.new()
-	bots.text = "Play vs bots"
-	bots.theme_type_variation = "PrimaryButton"
-	bots.add_theme_font_size_override("font_size", 22)
-	bots.custom_minimum_size = Vector2(0, 58)
-	bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bots.pressed.connect(_start_solo)
-	bots_row.add_child(bots)
-	var change := Button.new()
-	change.text = "Change…"
-	change.tooltip_text = "Pick the mode, the map, how well the bots play and your champion"
-	change.custom_minimum_size = Vector2(110, 58)
-	change.pressed.connect(_open_play_screen)
-	bots_row.add_child(change)
-	v.add_child(bots_row)
-	var plan := Label.new()
-	plan.text = solo.summary()
-	plan.theme_type_variation = "HintLabel"
-	v.add_child(plan)
-	var online := Label.new()
-	online.text = "JOIN A SERVER"
-	online.theme_type_variation = "HeaderLabel"
-	v.add_child(online)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	menu_address = LineEdit.new()
-	menu_address.placeholder_text = "host:port   (host:port#fingerprint pins the server's key)"
-	menu_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_address.text_submitted.connect(func(_t): _menu_join(menu_address.text))
-	row.add_child(menu_address)
-	var join := Button.new()
-	join.text = "Join"
-	join.custom_minimum_size = Vector2(96, 0)
-	join.pressed.connect(func(): _menu_join(menu_address.text))
-	row.add_child(join)
-	v.add_child(row)
-
-	var servers := _load_servers()
-	menu_address.text = servers[0].get("address", "") if servers.size() > 0 else "127.0.0.1:7777"
-	if servers.size() > 0:
-		var head := Label.new()
-		head.text = "RECENT SERVERS"
-		head.theme_type_variation = "HeaderLabel"
-		v.add_child(head)
-		for e in servers.slice(0, 2 if overlay.size.y < 800.0 else 3):
-			var address: String = e.get("address", "")
-			var line := HBoxContainer.new()
-			line.add_theme_constant_override("separation", 6)
-			var b := Button.new()
-			b.text = "%s   ·   %s   ·   %s" % [address, e.get("game", "?"), _ago(float(e.get("at", 0.0)))]
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.tooltip_text = "Join %s" % address
-			b.pressed.connect(func(): _menu_join(address))
-			line.add_child(b)
-			var x := Button.new()
-			x.text = "✕"
-			x.tooltip_text = "Forget this server"
-			x.pressed.connect(func(): _forget_server(address))
-			line.add_child(x)
-			v.add_child(line)
-
-	var opts := GridContainer.new()
-	opts.columns = 2
-	opts.add_theme_constant_override("h_separation", 12)
-	var mode_label := Label.new()
-	mode_label.text = "Join as"
-	opts.add_child(mode_label)
-	var mode := OptionButton.new()
-	for m in JOIN_MODES:
-		mode.add_item(m)
-	mode.selected = clampi(_menu_mode, 0, JOIN_MODES.size() - 1)
-	mode.item_selected.connect(func(i): _menu_mode = i)
-	opts.add_child(mode)
-	var champ_label := Label.new()
-	champ_label.text = "Champion"
-	opts.add_child(champ_label)
-	var champ := OptionButton.new()
-	champ.add_item("Server picks")
-	var names: PackedStringArray = client.champion_names()
-	for n in names:
-		champ.add_item(n)
-	champ.selected = 0
-	for n in names.size():
-		if names[n].to_lower() == _menu_champion.to_lower():
-			champ.selected = n + 1
-	champ.item_selected.connect(func(i): _menu_champion = "" if i == 0 else names[i - 1])
-	champ.tooltip_text = "Duel and sandbox servers. ARAM deals random champions in champion select."
-	opts.add_child(champ)
-	v.add_child(opts)
-
-	var hint := Label.new()
-	hint.text = "ARAM servers deal random champions in champion select. Blind playtest: rounds under hidden network conditions, rated after each (send the results file to the developers)."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.theme_type_variation = "HintLabel"
-	v.add_child(hint)
-	if error != "":
-		var err := Label.new()
-		err.text = error
-		err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		err.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4))
-		v.add_child(err)
-	v.add_child(HSeparator.new())
-	var creator := Button.new()
-	creator.text = "Champion creator"
-	creator.tooltip_text = "Make your own champion: build, face, body and kit; save it as a champion file a server can offer."
-	creator.pressed.connect(_open_creator)
-	v.add_child(creator)
-	var editor := Button.new()
-	editor.text = "Map editor"
-	editor.tooltip_text = "Draw lane maps: lanes, river, jungle and camps; export one for a server to host."
-	editor.pressed.connect(_open_map_editor)
-	v.add_child(editor)
-	var quit := Button.new()
-	quit.text = "Quit"
-	quit.pressed.connect(func(): get_tree().quit())
-	v.add_child(quit)
-	var version := Label.new()
-	version.text = "MFTR %s" % MftrRelease.current()
-	version.theme_type_variation = "HintLabel"
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	v.add_child(version)
-	await get_tree().process_frame
+func _close_menu() -> void:
 	if menu_panel != null:
-		_center(menu_panel)
-		# Below the logo when there's room for both.
-		menu_panel.position.y = clampf(overlay.size.y * 0.27, 8.0, maxf(8.0, overlay.size.y - menu_panel.size.y - 8.0))
-		bots.grab_focus()
-		if _menu_auto_join and servers.size() > 0:
-			_menu_auto_join = false
-			_auto_queue_key = servers[0].get("queue", "")
-			await get_tree().create_timer(1.0).timeout
-			_menu_join(servers[0].get("address", ""))
+		menu_panel.queue_free()
+		menu_panel = null
 
 
 ## A newer release is out (updates.gd): say so at the top of the start menu. On Windows with an
@@ -6900,10 +6821,9 @@ func _release_to_get() -> String:
 ## The champion creator (20, CR3), over everything; closing it brings the menu back. A champion
 ## it saves is registered here, so it can be picked and its model forged.
 func _open_creator() -> void:
-	if menu_panel != null:
-		menu_panel.queue_free()
-		menu_panel = null
+	_close_menu()
 	var screen: Control = preload("res://scripts/creator.gd").new()
+	screen.add_to_group("editors")
 	screen.setup(_art_root())
 	if _creator_yaw != INF:
 		screen._yaw = _creator_yaw
@@ -6949,7 +6869,7 @@ func _open_creator() -> void:
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
 	screen.test.connect(_start_practice)
-	screen.closed.connect(func(): _show_menu(""))
+	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
 		await get_tree().create_timer(maxf(_shot_at, 1.5)).timeout
 		get_viewport().get_texture().get_image().save_png(_shot_path)
@@ -6978,32 +6898,21 @@ func _start_practice(path: String, champion: String) -> void:
 ## ---- Play vs bots (13 §9) -----------------------------------------------------------------------
 
 var solo                                # solo.gd: the choices and the match server
-var play_screen: Control                # play_screen.gd, while it's open
 var solo_panel: PanelContainer          # "Setting up your match…", until the loading screen
-var _solo_result := "Your last match ended."
+static var _menu_return := ""           # the page the menu comes back on after a match
 var _solo_start := false                # `--solo [MODE[:TIER[:CHAMPION]]]`
 static var _solo_started := false       # …done already (it survives the leave's reload)
-var _open_play_screen_at_start := false # `--play-screen`
+var _menu_page := ""                    # `--menu-page NAME`, `--play-screen`: the page the menu opens on
+static var _last_match := {}            # how our last match went, for the menu's result page
+var _match_s := 0.0                     # how long we've been playing it
+static var roster := PackedStringArray()  # the game's own champions (files add to the client's)
+static var splash := Splashes.roll()    # what MFTR stands for today
 static var _menu_notice := ""           # what the menu says when we're back in it
 static var _menu_notice_log := false    # …about a match server that died: offer its log
 
 
-func _open_play_screen() -> void:
-	if menu_panel != null:
-		menu_panel.queue_free()
-		menu_panel = null
-	var screen: Control = preload("res://scripts/play_screen.gd").new()
-	screen.setup(solo, portraits, client.champion_names(), _saved_champions())
-	screen.play.connect(_start_solo)
-	screen.closed.connect(func(): _show_menu(""))
-	overlay.get_parent().add_child(screen)
-	play_screen = screen
-
-
 func _start_solo() -> void:
-	if menu_panel != null:
-		menu_panel.queue_free()
-		menu_panel = null
+	_close_menu()
 	var err: String = solo.start()
 	if err != "":
 		_show_menu(err)
@@ -7026,7 +6935,7 @@ func _start_solo() -> void:
 	v.add_child(cancel)
 	await get_tree().process_frame
 	if solo_panel != null:
-		_center(solo_panel)
+		_place_left(solo_panel)
 
 
 ## Our match server listens: join it, as ourselves.
@@ -7046,10 +6955,9 @@ func _on_solo_lost(why: String) -> void:
 
 ## The map editor (12), over everything; closing it brings the menu back.
 func _open_map_editor() -> void:
-	if menu_panel != null:
-		menu_panel.queue_free()
-		menu_panel = null
+	_close_menu()
 	var editor: Control = preload("res://scripts/map_editor.gd").new()
+	editor.add_to_group("editors")
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)
@@ -7057,7 +6965,7 @@ func _open_map_editor() -> void:
 		editor.call_deferred("open_map", _editor_map)
 	if _editor_actual:
 		editor.call_deferred("show_actual_view", _editor_angle)
-	editor.closed.connect(func(): _show_menu(""))
+	editor.closed.connect(func(): _show_menu("", "workshop"))
 
 
 func _menu_join(address: String) -> void:
@@ -7068,8 +6976,7 @@ func _menu_join(address: String) -> void:
 	blind_enabled = _menu_mode == 2
 	client.set_champion(_menu_champion)
 	_save_servers(_load_servers(), true)
-	menu_panel.queue_free()
-	menu_panel = null
+	_close_menu()
 	_connect(address)
 
 
@@ -7107,7 +7014,7 @@ func _update_connecting(phase: String) -> void:
 		connecting_get.pressed.connect(_on_connecting_get)
 		v.add_child(connecting_get)
 		var cancel := Button.new()
-		cancel.text = "Back to the server list"
+		cancel.text = "Back"
 		connecting_label.theme_type_variation = "HeaderLabel"
 		cancel.pressed.connect(_leave)
 		v.add_child(cancel)
@@ -7126,7 +7033,7 @@ func _update_connecting(phase: String) -> void:
 	else:
 		connecting_get.text = ("Get MFTR %s" % newer) if MftrRelease.offers_download() else "Release Page"
 		connecting_get.tooltip_text = _link_to(newer) if newer != "" else ""
-	_center(connecting_panel)
+	_place_left(connecting_panel)
 	if _shot_trust and connecting_trust.visible:
 		_shot_trust = false
 		print("MFTR: trusting the new key")
@@ -7253,12 +7160,12 @@ func _update_queues(phase: String) -> void:
 	hint.theme_type_variation = "HintLabel"
 	v.add_child(hint)
 	var back := Button.new()
-	back.text = "Back to the server list"
+	back.text = "Back"
 	back.pressed.connect(_leave)
 	v.add_child(back)
 	await get_tree().process_frame
 	if queues_panel != null:
-		_center(queues_panel)
+		_place_left(queues_panel)
 
 
 func _toggle_pause_menu() -> void:

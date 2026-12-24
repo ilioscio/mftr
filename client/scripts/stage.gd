@@ -26,10 +26,10 @@ const SWAP_S := 0.35                     # a champion's fade out, and the next o
 ## champion stands (-1 the left edge, 1 the right), `fov` (degrees, vertical).
 const VIEWS := {
 	"home": {"at": Vector3(0.7, 1.25, 4.6), "aim": 1.12, "side": 0.42, "fov": 34.0},
-	"play": {"at": Vector3(-0.5, 1.2, 5.0), "aim": 0.86, "side": 0.0, "fov": 34.0},
+	"play": {"at": Vector3(1.7, 1.2, 4.8), "aim": 0.86, "side": 0.0, "fov": 34.0},
 	"side": {"at": Vector3(1.6, 1.5, 5.4), "aim": 1.25, "side": 0.62, "fov": 36.0},
 	"wide": {"at": Vector3(2.6, 2.6, 8.5), "aim": 1.6, "side": 0.55, "fov": 40.0},
-	"lobby": {"at": Vector3(0.0, 1.15, 5.6), "aim": 0.78, "side": 0.0, "fov": 34.0},
+	"lobby": {"at": Vector3(1.8, 1.15, 5.3), "aim": 0.78, "side": 0.0, "fov": 34.0},
 }
 
 var texture: ViewportTexture
@@ -56,11 +56,12 @@ var _view := {}                          # the camera now
 var _from := {}
 var _to := {}
 var _glide := 1.0
+var _name := "home"                      # the view we're at
+var _fits := {}                          # view -> [top, bottom, the view made to fit]
 var _t := 0.0
 var _due := 0.0
 var _dirty := 6                          # frames a still has to be drawn again
 var _loaded := false
-var _frozen := false
 var _quality := ""
 var _scale := 1.0
 var _elapsed := 0.0                      # animation time owed since the last frame drawn
@@ -320,10 +321,12 @@ func _stand(who: String) -> void:
 	var skeleton: Skeleton3D = model.get_node("Skeleton")
 	var life := FaceLife.new()
 	_rig = {"skeleton": skeleton, "animator": source.new_animator(), "springs": Springs.attach(model, source),
-		"life": life if life.setup(skeleton) else null, "model": model}
+		"life": life if life.setup(skeleton) else null, "model": model, "tall": mesh.mesh.get_aabb().end.y}
 	_place_body()
 	for i in 12:
 		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
+	for v in _fits.keys():
+		fit(v, _fits[v][0], _fits[v][1])
 	shown_champion.emit(who)
 
 
@@ -338,11 +341,29 @@ func _place_body() -> void:
 
 ## ---- The camera ----------------------------------------------------------------------------------
 
+## Frame `view` so that the champion stands between `top` and `bottom` of the picture (0-1).
+func fit(view: String, top: float, bottom: float) -> void:
+	var tall: float = maxf(2.0, _rig.get("tall", 2.0))
+	var base: Dictionary = VIEWS[view]
+	var lens := 2.0 * tan(deg_to_rad(base.fov) / 2.0)
+	var far := tall / (maxf(bottom - top, 0.2) * lens)
+	var aim := tall / 2.0 + ((top + bottom) / 2.0 - 0.5) * lens * far
+	var flat := Vector2(base.at.x, base.at.z).normalized() * far
+	var made := {"at": Vector3(flat.x, aim + 0.3, flat.y), "aim": aim, "side": base.side, "fov": base.fov}
+	_fits[view] = [top, bottom, made]
+	if _name == view and made != _to:
+		_head_for(made)
+
+
 ## Glide to a page's view.
 func look(view: String) -> void:
-	var to: Dictionary = VIEWS.get(view, VIEWS.home)
-	if to == _to:
-		return
+	_name = view if VIEWS.has(view) else "home"
+	var to: Dictionary = _fits[_name][2] if _fits.has(_name) else VIEWS[_name]
+	if to != _to:
+		_head_for(to)
+
+
+func _head_for(to: Dictionary) -> void:
 	_from = _view.duplicate()
 	_to = to
 	_glide = 0.0
@@ -374,14 +395,16 @@ func _place_camera() -> void:
 
 ## ---- Each frame ------------------------------------------------------------------------------------
 
-## Stop drawing and keep the last picture (the match loads behind it).
-func freeze() -> void:
-	_frozen = true
-	_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+## Stop drawing and keep the last picture.
+var frozen := false:
+	set(on):
+		if on and not frozen:
+			_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		frozen = on
 
 
 func _process(delta: float) -> void:
-	if _frozen or not _loaded:
+	if frozen or not _loaded:
 		return
 	_t += delta
 	if _wanted != champion and _wanted != "" and _model_ready.call(_wanted):
@@ -406,6 +429,7 @@ func _process(delta: float) -> void:
 		if _rig.life != null:
 			_rig.life.tick(_rig.skeleton, _elapsed)
 	if _air != null:
-		_air.update(_elapsed, _spot.origin)
+		# The motes stay past the champion: one a hand from the lens is a grey disc.
+		_air.update(_elapsed, _spot * Vector3(0.0, 0.0, -17.0))
 	_elapsed = 0.0
 	_port.render_target_update_mode = SubViewport.UPDATE_ONCE
