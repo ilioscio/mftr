@@ -7,7 +7,7 @@ use std::io::Write;
 
 fn sheet(path: &std::path::Path, rgba: &[u8], n: usize) -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
-    write!(out, "P5 {} {} 255\n", n * 4, n)?;
+    writeln!(out, "P5 {} {} 255", n * 4, n)?;
     for y in 0..n {
         for c in 0..4 {
             let row: Vec<u8> = (0..n).map(|x| rgba[(y * n + x) * 4 + c]).collect();
