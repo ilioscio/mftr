@@ -92,6 +92,14 @@ func _catalog(main: Node, front: Control) -> void:
 	check(front.page == "home", "Esc again: home")
 
 
+class ScriptErrors extends Logger:
+	var count := 0
+
+	func _log_error(_function: String, _file: String, _line: int, _code: String, _rationale: String, _notify: bool, type: int, _traces: Array) -> void:
+		if type == ERROR_TYPE_SCRIPT:
+			count += 1
+
+
 func _run() -> void:
 	var Main: GDScript = load("res://scripts/main.gd")
 	Main._back_to_menu = true  # the menu, whatever the arguments
@@ -154,5 +162,22 @@ func _run() -> void:
 	await _frames(3)
 	check(main.menu_panel != null and main.menu_panel.page == "workshop", "and closes back to the workshop")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Main.servers_path))
+	# A match that starts while the backdrop is still being built: it stops and goes, cleanly.
+	var errors := ScriptErrors.new()
+	OS.add_logger(errors)
+	for frames in [0, 1, 4, 12]:
+		var half: Node = load("res://scripts/stage.gd").new()
+		root.add_child(half)
+		half.setup(main._model_for, main._model_ready, main.CHAMPION_COLORS)
+		half.set_quality(false, 100.0, "off", false, false)
+		half.load_map(MftrMaps.bridge(), "winter")
+		await _frames(frames)
+		half.leave()
+		var end := Time.get_ticks_msec() + 15000
+		while is_instance_valid(half) and Time.get_ticks_msec() < end:
+			await process_frame
+		check(not is_instance_valid(half), "a backdrop left after %d frames goes" % frames)
+	OS.remove_logger(errors)
+	check(errors.count == 0, "without a script error (%d)" % errors.count)
 	print("front: %d failures" % fails)
 	quit(1 if fails > 0 else 0)
