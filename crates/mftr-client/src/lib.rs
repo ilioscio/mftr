@@ -22,6 +22,7 @@ use mftr_net::delta;
 use mftr_net::msg::{self, ClientMessage, CommandReport, RemoteUnit, ServerMessage, Snapshot};
 use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
+use mftr_sim::terrain::Fixture;
 use mftr_sim::time::tick_at;
 use mftr_sim::{
     ChampionId, Command, CommandKind, Order, PlayerId, QPoint, SUBTICKS, SimEvent, SimTime, TICK_DT_F64, Team, Tick,
@@ -189,6 +190,31 @@ pub struct CombatText {
 }
 
 /// Kills and respawns of units this client knows about.
+/// A fixture as drawn (`GameClient::fixtures_render`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FixtureRender {
+    pub fixture: Fixture,
+    /// The same for our prediction of it and for the server's.
+    pub key: u32,
+    pub ours: bool,
+    pub own: bool,
+    /// Seconds until it stands (negative: it does), and until it's gone.
+    pub until_up: f32,
+    pub left: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Known {
+    f: Fixture,
+    predicted: Option<Tick>,
+    key: u32,
+}
+
+/// Whether a predicted fixture is the one the server speaks of.
+fn same_fixture(a: &Fixture, b: &Fixture) -> bool {
+    a.owner == b.owner && a.cast_seq == b.cast_seq && a.slot == b.slot && a.a.distance(b.a) < 30.0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
     Died {
@@ -217,6 +243,12 @@ pub enum Notice {
     /// A guard took an ability whole.
     Blocked {
         unit: UnitId,
+    },
+    /// Somebody was knocked into a wall.
+    Slammed {
+        unit: UnitId,
+        by: UnitId,
+        pos: Vec2,
     },
     /// We traded places with an effigy, or an ally did.
     Traded {
@@ -457,6 +489,13 @@ pub struct ClientSession {
     /// ticks.
     veils: Vec<(UnitId, Team, Vec2, f32, f64, f64)>,
     notices: Vec<Notice>,
+    /// Walls, tunnels and mirrors (25 §4.1), with the tick we predicted them at if the server
+    /// hasn't spoken of them yet.
+    fixtures: Vec<Known>,
+    /// The earliest start among fixtures the last snapshot told of.
+    fixtures_since: Option<SimTime>,
+    /// How many of them stood at the last update.
+    standing: usize,
     /// Latest own blink already announced (re-simulation replays it).
     last_own_blink: SimTime,
 }
@@ -539,6 +578,9 @@ impl ClientSession {
             item_uses: Vec::new(),
             veils: Vec::new(),
             notices: Vec::new(),
+            fixtures: Vec::new(),
+            fixtures_since: None,
+            standing: 0,
             last_own_blink: SimTime(0),
         }
     }
@@ -989,6 +1031,17 @@ impl ClientSession {
             book.prune_predicted(SimTime(u64::MAX), stale);
         }
         self.book = book;
+        // Fixtures: gone ones, and predicted ones the server never confirmed.
+        let (now_tick, old) = (self.world.tick(), self.fixtures.len());
+        self.fixtures.retain(|o| {
+            o.f.until.0 + 60 * SUBTICKS as u64 > SimTime::end_of(now_tick).0
+                && o.predicted.is_none_or(|k| now_tick.0 < k.0 + 30)
+        });
+        let standing = self.fixtures.iter().filter(|o| o.f.active(SimTime::end_of(now_tick))).count();
+        if self.fixtures.len() != old || standing != self.standing {
+            self.standing = standing;
+            self.book.retrace(self.world.map());
+        }
         if let Some(t_interp) = self.interp_time(now) {
             self.effects.forget_before(t_interp);
         }
@@ -1025,13 +1078,20 @@ impl ClientSession {
             })
             .collect();
         self.world.replace_others(self.unit, proxies);
+        self.world.set_fixtures(self.fixtures.iter().map(|k| k.f).collect());
         self.world.step(&cmds);
         for e in self.world.take_events() {
             match e {
                 SimEvent::MissileSpawned(m) if m.owner == self.unit => {
-                    self.book.predicted_own.insert((m.cast_seq, m.shot), m);
+                    self.book.predict_own(m, self.world.map());
                 }
                 SimEvent::AreaSpawned(a) if a.owner == self.unit => self.effects.predict_area(a),
+                // Set by our own hand: it stands for us at once.
+                SimEvent::FixturePlaced(f) if !self.fixtures.iter().any(|o| same_fixture(&o.f, &f)) => {
+                    let nth = self.fixtures.iter().filter(|o| o.f.cast_seq == f.cast_seq).count() as u32;
+                    let key = 1 << 31 | f.cast_seq.wrapping_shl(4) | nth;
+                    self.fixtures.push(Known { f, predicted: Some(k), key });
+                }
                 SimEvent::AttackLaunched(b) if b.owner == self.unit => self.effects.predict_bolt(b),
                 SimEvent::Blinked { unit, from, to, at } if unit == self.unit && at > self.last_own_blink => {
                     self.last_own_blink = at;
@@ -1077,6 +1137,7 @@ impl ClientSession {
         // re-simulation.
         self.book.prune_predicted(SimTime::end_of(base_tick), SimTime(0));
         self.effects.prune_predicted(SimTime::end_of(base_tick), SimTime(0));
+        self.fixtures.retain(|o| o.predicted.is_none_or(|k| k <= base_tick));
         while self.world.tick() < end {
             self.step_prediction();
         }
@@ -1382,7 +1443,7 @@ impl ClientSession {
                         self.remote_casts.insert(unit, (at, fire_at, dir, slot, variant));
                     }
                 }
-                SimEvent::MissileSpawned(m) => self.book.on_spawn(m, self.unit, self.team, now),
+                SimEvent::MissileSpawned(m) => self.book.on_spawn(m, self.unit, self.team, now, self.world.map()),
                 SimEvent::MissileHit { id, target, at } => self.book.on_end(id, at, Some(target)),
                 SimEvent::MissileExpired { id, at } => self.book.on_end(id, at, None),
                 SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team),
@@ -1390,6 +1451,20 @@ impl ClientSession {
                 SimEvent::BeamInterrupted { id, at } => self.effects.on_beam_interrupted(id, at),
                 SimEvent::AttackLaunched(b) => self.effects.on_bolt(b, self.unit, self.team),
                 SimEvent::AttackLanded { id, at, .. } => self.effects.on_bolt_landed(id, at),
+                SimEvent::FixturePlaced(f) => {
+                    // Ours keeps the key we predicted it with, so what's drawn stays.
+                    match self.fixtures.iter_mut().find(|o| o.predicted.is_some() && same_fixture(&o.f, &f)) {
+                        Some(o) => (o.f, o.predicted) = (f, None),
+                        None => self.fixtures.push(Known { f, predicted: None, key: f.id }),
+                    }
+                    self.fixtures_since = Some(f.from.min(self.fixtures_since.unwrap_or(f.from)));
+                }
+                SimEvent::FixtureGone { id, at } => {
+                    if let Some(o) = self.fixtures.iter_mut().find(|o| o.f.id == id) {
+                        o.f.until = at;
+                    }
+                }
+                SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
                     if source == self.unit {
                         self.stats.damage_dealt += (amount + absorbed) as f64;
@@ -1451,8 +1526,8 @@ impl ClientSession {
                 }),
                 SimEvent::ItemUsed { unit, item, point, .. } => self.item_uses.push((unit, item, point)),
                 SimEvent::Veiled { unit, team, center, radius, from, until } => {
-                    // One cloud per caster; drop the ones long gone.
-                    self.veils.retain(|v| v.0 != unit && v.5 + 30.0 > from.as_ticks());
+                    // One cast's clouds per caster; drop the ones long gone.
+                    self.veils.retain(|v| (v.0 != unit || v.4 == from.as_ticks()) && v.5 + 30.0 > from.as_ticks());
                     self.veils.push((unit, team, center, radius, from.as_ticks(), until.as_ticks()));
                 }
                 SimEvent::Reward { unit, gold, xp, .. } if unit == self.unit => {
@@ -1522,6 +1597,13 @@ impl ClientSession {
         self.remote.retain(|id, _| alive.contains(id));
 
         let mut resim_from: Option<Tick> = None;
+        // A wall we only learned of now changes what we predicted since it stands.
+        if let Some(at) = self.fixtures_since.take()
+            && self.phase == Phase::Playing
+            && at <= SimTime::end_of(self.world.tick())
+        {
+            resim_from = Some(tick_at(at.as_ticks()).0);
+        }
         // New information about nearby units changes the proxies (blockers, and targets while
         // attacking): re-predict everything after this snapshot so they are always the freshest.
         if self.phase == Phase::Playing {
@@ -1934,6 +2016,27 @@ impl ClientSession {
             .filter(|v| t >= v.4 && t < v.5)
             .map(|&(owner, team, center, radius, from, until)| {
                 (owner, team == self.team, center, radius, ((t - from) / (until - from).max(1e-3)) as f32)
+            })
+            .collect()
+    }
+
+    /// Walls, tunnels and mirrors to draw now, with how far each is in coming up (0 to 1) and
+    /// in its time (0 to 1). On the input timeline: that's where they stop our own champion.
+    pub fn fixtures_render(&self, now: f64) -> Vec<FixtureRender> {
+        let Some(t) = self.input_time(now) else { return Vec::new() };
+        self.fixtures
+            .iter()
+            .filter(|o| t < o.f.until.as_ticks())
+            .map(|&Known { f, key, .. }| {
+                let from = f.from.as_ticks();
+                FixtureRender {
+                    fixture: f,
+                    key,
+                    ours: f.team == self.team,
+                    own: f.owner == self.unit,
+                    until_up: ((from - t) / 30.0) as f32,
+                    left: ((f.until.as_ticks() - t) / 30.0) as f32,
+                }
             })
             .collect()
     }

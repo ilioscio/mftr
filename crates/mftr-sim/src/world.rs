@@ -37,7 +37,7 @@ use crate::time::{SUBTICKS, SUBTICKS_PER_SECOND, SimDuration, SimTime, SubTick, 
 use std::sync::Arc;
 
 mod geo;
-pub use geo::{DashMode, Impact, Sweep};
+pub use geo::{DashMode, Impact, Sweep, wall_turn};
 
 #[cfg(test)]
 #[path = "world_horde_tests.rs"]

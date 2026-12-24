@@ -472,6 +472,46 @@ fn crossing(a: Vec2, b: Vec2, p: Vec2, q: Vec2) -> Option<f32> {
     (den != 0.0).then(|| ((w.x * e.y - w.y * e.x) / den).clamp(0.0, 1.0))
 }
 
+/// `m` flying on from `p`, where it ended.
+fn next_leg(m: &Missile, p: Vec2, at: SimTime, dir: Vec2, range: f32, power: f32) -> Missile {
+    let mut n =
+        Missile { origin: p, dir, lean: 0.0, bend: 0.0, spawn_at: at, power, leg: m.leg.saturating_add(1), ..*m };
+    n.spec.range = range.max(1.0);
+    n.spec.speed = m.speed_at(m.travelled_at(at));
+    n.spec.flight.bow = 0.0;
+    n
+}
+
+/// `m` off the wall it met at `p`, if it banks (again).
+fn banked(m: &Missile, p: Vec2, at: SimTime, normal: Vec2) -> Option<Missile> {
+    let WallRule::Bank { times: 1.., refill, amp } = m.spec.flight.walls else { return None };
+    let WallRule::Bank { times, .. } = m.spec.flight.walls else { return None };
+    let left = (m.spec.range - m.travelled_at(at)) + m.spec.range * refill;
+    let mut n = next_leg(m, p, at, flight::mirrored(m.heading_at(at), normal), left, m.power * amp);
+    // Off the wall, so it doesn't meet it again at once.
+    n.origin = p + normal;
+    n.spec.flight.walls = WallRule::Bank { times: times - 1, refill, amp };
+    Some(n)
+}
+
+/// When `m` meets a wall that matters to it, by the step's own arithmetic, and how it flies on
+/// from there: clients show it before the server's word arrives.
+pub fn wall_turn(m: &Missile, map: &Map) -> Option<(SimTime, Option<Missile>)> {
+    if !matches!(m.spec.flight.walls, WallRule::Stop | WallRule::Bank { .. }) {
+        return None;
+    }
+    let end = m.end_at();
+    let mut a = m.spawn_at;
+    while a < end {
+        let b = SimTime((a.0 / SUBTICKS as u64 + 1) * SUBTICKS as u64).min(end);
+        if let Some((at, Snag::Wall(n))) = snag(m, a, b, map, &[]) {
+            return Some((at, banked(m, m.position_at(at), at, n)));
+        }
+        a = b;
+    }
+    None
+}
+
 /// Why a missile ended.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum End {
@@ -499,16 +539,7 @@ pub(super) fn aftermath(
 ) -> (Vec<Missile>, Option<Area>) {
     let f = m.spec.flight;
     let mut born = Vec::new();
-    let x = m.travelled_at(at);
-    // The next leg starts where this one ended.
-    let leg = |dir: Vec2, range: f32, power: f32| {
-        let mut n =
-            Missile { origin: p, dir, lean: 0.0, bend: 0.0, spawn_at: at, power, leg: m.leg.saturating_add(1), ..*m };
-        n.spec.range = range.max(1.0);
-        n.spec.speed = m.speed_at(x);
-        n.spec.flight.bow = 0.0;
-        n
-    };
+    let leg = |dir: Vec2, range: f32, power: f32| next_leg(m, p, at, dir, range, power);
     let near = |units: &[Unit], from: Vec2, reach: f32, champions: bool, skip: &dyn Fn(UnitId) -> bool| {
         units
             .iter()
@@ -551,14 +582,7 @@ pub(super) fn aftermath(
             }
         }
         End::Snag(Snag::Wall(normal)) => {
-            if let WallRule::Bank { times, refill, amp } = f.walls
-                && times > 0
-            {
-                let left = (m.spec.range - x) + m.spec.range * refill;
-                let mut n = leg(flight::mirrored(m.heading_at(at), normal), left, m.power * amp);
-                // Off the wall, so it doesn't meet it again at once.
-                n.origin = p + normal;
-                n.spec.flight.walls = WallRule::Bank { times: times - 1, refill, amp };
+            if let Some(n) = banked(m, p, at, normal) {
                 born.push(n);
                 return (born, None);
             }

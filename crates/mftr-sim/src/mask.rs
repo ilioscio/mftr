@@ -175,6 +175,11 @@ impl Masks {
             SimEvent::Veiled { unit, team: t, center, radius, from, until } => {
                 SimEvent::Veiled { unit: id(unit), team: t, center, radius, from, until }
             }
+            SimEvent::Slammed { unit, by, pos, at } => SimEvent::Slammed { unit: id(unit), by: id(by), pos, at },
+            SimEvent::FixturePlaced(mut f) => {
+                f.owner = id(f.owner);
+                return Some(self.blur(team, SimEvent::FixturePlaced(f)));
+            }
             other => other,
         })
     }
@@ -199,6 +204,10 @@ impl Masks {
             SimEvent::AttackLaunched(mut b) if foe(b.team) => {
                 b.power = 0.0;
                 SimEvent::AttackLaunched(b)
+            }
+            SimEvent::FixturePlaced(mut f) if foe(f.team) => {
+                f.cast_seq = 0;
+                SimEvent::FixturePlaced(f)
             }
             e => e,
         }

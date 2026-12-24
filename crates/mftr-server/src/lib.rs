@@ -1538,6 +1538,7 @@ impl ServerCore {
                     | SimEvent::Dashed { unit, .. }
                     | SimEvent::Shielded { unit, .. }
                     | SimEvent::Healed { unit, .. }
+                    | SimEvent::Slammed { unit, .. }
                     | SimEvent::Blinked { unit, .. } => knows(i, unit),
                     SimEvent::MatchEnded { .. } | SimEvent::HordeWon { .. } => true,
                     _ => false,
@@ -1629,12 +1630,23 @@ impl ServerCore {
                     push(conn, tell(SimEvent::AreaSpawned(*a)));
                 }
             }
+            // Walls, tunnels and mirrors (25 §4.1): a team's own at once, others' once any part of
+            // one is in vision. From the world and not from the events, so whoever joins or walks
+            // up later learns of those that stand.
+            for f in self.game.world.fixtures() {
+                if !conn.revealed.contains(&f.id) && (at_spawn(f.team) || sees_fixture(f, |p| sees(ti, p))) {
+                    conn.revealed.insert(f.id);
+                    push(conn, tell(SimEvent::FixturePlaced(*f)));
+                }
+            }
             // Enemy beams: shown once any part of the line is in vision (its caster may not be).
             for c in self.channels.values() {
                 if !at_spawn(c.team)
                     && !conn.revealed.contains(&c.id)
                     && !ended.contains_key(&c.id)
-                    && [0.0, 0.25, 0.5, 0.75, 1.0].iter().any(|f| sees(ti, c.origin + c.dir * (c.spec.range * f)))
+                    && [0.0, 0.25, 0.5, 0.75, 1.0]
+                        .iter()
+                        .any(|f| sees(ti, c.origin_at(s1) + c.dir * (c.spec.range * f)))
                 {
                     conn.revealed.insert(c.id);
                     push(conn, tell(SimEvent::BeamStarted(*c)));
@@ -1646,6 +1658,7 @@ impl ServerCore {
                 | SimEvent::MissileExpired { id, .. }
                 | SimEvent::AreaDetonated { id, .. }
                 | SimEvent::BeamInterrupted { id, .. }
+                | SimEvent::FixtureGone { id, .. }
                 | SimEvent::AttackLanded { id, .. } = *e
                     && conn.revealed.remove(&id)
                 {
@@ -2381,15 +2394,26 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
     }
 }
 
+/// Whether any part of a fixture is in sight. A standing wall hides its own middle, so it's
+/// looked at along its sides.
+fn sees_fixture(f: &mftr_sim::terrain::Fixture, sees: impl Fn(Vec2) -> bool) -> bool {
+    let side = mftr_sim::flight::left((f.b - f.a).normalize_or_zero()) * (f.radius + 10.0);
+    [0.0, 0.25, 0.5, 0.75, 1.0].iter().any(|k| {
+        let p = f.a.lerp(f.b, *k);
+        sees(p + side) || sees(p - side)
+    })
+}
+
 fn rebase(m: &Missile, t: SimTime) -> Missile {
     if t <= m.spawn_at {
         return *m;
     }
-    let traveled = m.spec.speed * t.secs_since(m.spawn_at);
+    let x = m.travelled_at(t);
     Missile {
         origin: m.position_at(t),
         spawn_at: t,
-        spec: LineSkillshot { range: (m.spec.range - traveled).max(0.0), ..m.spec },
+        spec: LineSkillshot { speed: m.speed_at(x), range: (m.spec.range - x).max(0.0), ..m.spec },
+        lean: mftr_sim::flight::rebase(m.lean, m.bend, x),
         ..*m
     }
 }
