@@ -4735,14 +4735,7 @@ fn try_cast(
 }
 
 /// The allied champion nearest `target` within `range` of `from`.
-fn ally_near<'a>(
-    roster: &'a [Target],
-    me: UnitId,
-    team: Team,
-    from: Vec2,
-    target: Vec2,
-    range: f32,
-) -> Option<&'a Target> {
+fn ally_near(roster: &[Target], me: UnitId, team: Team, from: Vec2, target: Vec2, range: f32) -> Option<&Target> {
     roster
         .iter()
         .filter(|r| r.team == team && r.id != me && r.kind == UnitKind::Champion && r.summon.is_none())

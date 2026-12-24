@@ -65,6 +65,9 @@ pub struct LabResult {
     /// Wall-clock cost of one server tick (simulation + snapshots), mean and max, in ms.
     pub tick_ms_mean: f64,
     pub tick_ms_max: f64,
+    /// The largest snapshot packet, in bytes, and the most units kits had made at once.
+    pub snapshot_max: usize,
+    pub summons_max: usize,
     /// The server's recording of the session (M2 slice 5).
     pub replay: mftr_server::Replay,
     /// Wall polygons of each client's map and of the server's (a custom map downloaded and
@@ -120,6 +123,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
     let mut t = 0.0;
     let (mut fog_violations, mut fog_hidden) = (0u64, 0u64);
     let (mut tick_cost, mut tick_max, mut ticks_timed) = (0.0f64, 0.0f64, 0u64);
+    let (mut snapshot_max, mut summons_max) = (0usize, 0usize);
     let mut measuring = cfg.warmup <= 0.0;
     while t < cfg.warmup + cfg.seconds {
         if !measuring && t >= cfg.warmup {
@@ -156,12 +160,14 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                 tick_max = tick_max.max(cost);
                 ticks_timed += 1;
             }
+            summons_max = summons_max.max(server.world().units().iter().filter(|u| u.summon.is_some()).count());
             let mut allowed: [Option<std::collections::BTreeSet<mftr_sim::UnitId>>; 2] = [None, None];
             for (to, bytes) in &packets {
                 let (Some(team), Ok((_, ServerMessage::Snapshot(_)))) = (server.team_of(*to), decode_server(bytes))
                 else {
                     continue;
                 };
+                snapshot_max = snapshot_max.max(bytes.len());
                 // Everything the client now knows about (deltas and coasting included) must be
                 // visible to its team.
                 let set = allowed[(team == Team::Red) as usize].get_or_insert_with(|| server.visible_to(team));
@@ -237,6 +243,8 @@ pub fn run(cfg: &LabConfig) -> LabResult {
         fog_hidden,
         tick_ms_mean: tick_cost / ticks_timed.max(1) as f64,
         tick_ms_max: tick_max,
+        snapshot_max,
+        summons_max,
         replay: server.game().replay(),
         client_walls: clients.iter().map(|c| c.session.map().walls.len()).collect(),
         server_walls: server.world().map().walls.len(),
@@ -565,6 +573,45 @@ mod tests {
         // Phantom hits (shown, not dealt) run near 4% here against 2% without Multishot: three
         // missiles per cast triple the chances that a proxy misses an interception.
         assert!((s.dodge.phantom_hits as f64) <= 0.06 * s.dodge.near_misses as f64, "{}", s.dodge_row());
+    }
+
+    /// The most units kits can make (25 §4.6): ten Marrows in waves on The Bridge, raising
+    /// everything that dies. Traffic and tick time keep their budgets.
+    #[test]
+    fn ten_puppeteers_stay_within_budgets() {
+        let lab = |champions| {
+            run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 10,
+                seconds: 150.0,
+                seed: 3,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Aram,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            })
+        };
+        let r = lab(&[mftr_sim::ChampionId::Marrow]);
+        let plain = lab(&[mftr_sim::ChampionId::Wren]);
+        for r in [&r, &plain] {
+            println!(
+                "{}\nsummons {}  largest snapshot {} B  tick {:.3} ms (max {:.2})",
+                r.summary.row(),
+                r.summons_max,
+                r.snapshot_max,
+                r.tick_ms_mean,
+                r.tick_ms_max
+            );
+        }
+        assert!(r.summons_max >= 15, "the stage was full: {}", r.summons_max);
+        assert_eq!(r.fog_violations, 0);
+        assert!(r.summary.down_kbps < 32.0, "{}", r.summary.row());
+        assert!(r.tick_ms_mean < 3.0, "tick {:.3} ms (max {:.3})", r.tick_ms_mean, r.tick_ms_max);
     }
 
     /// M2 slice 1: ARAM on The Bridge with 3v3 bots (waves, turrets, relics, fountains): stable

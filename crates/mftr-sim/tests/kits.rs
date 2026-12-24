@@ -498,7 +498,7 @@ fn strings_with_nobody_on_them_stay_in_her_hand() {
 /// Enemy champions crush bones underfoot; her own side walks over them.
 #[test]
 fn walking_over_bones_breaks_them() {
-    let (mut a, me, foe) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 900.0);
+    let (mut a, me, _) = Arena::new(ChampionId::Marrow, ChampionId::Rook, 900.0);
     let grave = Vec2::new(2300.0, 2000.0);
     a.graves(grave, 1);
     a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(grave)))]);
