@@ -276,6 +276,8 @@ pub struct KitView {
     pub hot: bool,
     /// It rises for the enemy if it dies now.
     pub doomed: bool,
+    /// Braced: it takes less, and stores it.
+    pub bracing: bool,
     /// Rings on it (`Passive::Resonance`, up to 7).
     pub rings: u8,
 }
@@ -289,6 +291,7 @@ impl KitView {
             formed: k.formed(now),
             flying: k.flying(now),
             riding: k.riding(now),
+            bracing: k.bracing(now),
             hot: k.white_hot(passive, now),
             doomed: k.doom_until > now,
             rings: if k.rings_until > now { k.rings.min(7) } else { 0 },
@@ -2292,7 +2295,7 @@ fn write_update(w: &mut BitWriter, u: &UnitUpdate) {
     }
     if u.mask & delta::KIT != 0 {
         let k = &o.kit;
-        for f in [k.guarding, k.formed, k.flying, k.riding, k.hot, k.doomed] {
+        for f in [k.guarding, k.formed, k.flying, k.riding, k.hot, k.doomed, k.bracing] {
             w.write_bool(f);
         }
         w.write(k.rings.min(7) as u64, 3);
@@ -2405,7 +2408,9 @@ fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
     }
     if mask & delta::KIT != 0 {
         let k = &mut o.kit;
-        for f in [&mut k.guarding, &mut k.formed, &mut k.flying, &mut k.riding, &mut k.hot, &mut k.doomed] {
+        let flags =
+            [&mut k.guarding, &mut k.formed, &mut k.flying, &mut k.riding, &mut k.hot, &mut k.doomed, &mut k.bracing];
+        for f in flags {
             *f = r.read_bool()?;
         }
         k.rings = r.read(3)? as u8;

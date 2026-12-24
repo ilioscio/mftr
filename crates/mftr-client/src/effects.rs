@@ -70,6 +70,8 @@ pub struct BoltRender {
     pub dir: Vec2,
     /// The attacker (its champion's VFX, A4b).
     pub owner: UnitId,
+    /// How often it has bounced on.
+    pub leg: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -242,7 +244,7 @@ impl EffectBook {
                 return; // arrived where the target is drawn; damage shows when confirmed
             }
             let dir = to.normalize_or_zero();
-            out.push(BoltRender { key, side, pos: b.origin + dir * flown, dir, owner: b.owner });
+            out.push(BoltRender { key, side, pos: b.origin + dir * flown, dir, owner: b.owner, leg: b.leg });
         };
         for (at, b) in &self.predicted_bolts {
             push(u32::MAX - (at.0 as u32), b, Side::Own, None);

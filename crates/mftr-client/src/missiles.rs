@@ -81,6 +81,10 @@ pub struct MissileRender {
     /// The ability that fired it, and as which of its variants.
     pub slot: u8,
     pub variant: u8,
+    /// How often it has turned, split or been sent on.
+    pub leg: u8,
+    /// It broke on a wall (with `impact`).
+    pub wall: bool,
 }
 
 /// An enemy missile as the player sees it, for scripted dodgers (dodge rig bot).
@@ -350,13 +354,19 @@ impl MissileBook {
                         at: f64,
                         end: Option<(SimTime, bool)>,
                         unconfirmed: bool| {
-            // Past the wall it met: on its next leg, until the server's own missile takes over.
-            let m = match turn {
-                Some((w, next)) if end.is_none() && at >= w.0 as f64 => match next {
-                    Some(n) => n,
-                    None => return,
+            // Past the wall it met: broken there, or on its next leg until the server's own
+            // missile takes over.
+            let mut wall = false;
+            let (m, end) = match turn {
+                Some((w, next)) if at >= w.0 as f64 && end.is_none_or(|(e, hit)| e >= *w && !hit) => match next {
+                    Some(n) if end.is_none() => (n, end),
+                    Some(_) => (m, end),
+                    None => {
+                        wall = true;
+                        (m, Some((*w, true)))
+                    }
                 },
-                _ => m,
+                _ => (m, end),
             };
             if at < m.spawn_at.0 as f64 {
                 return;
@@ -377,6 +387,8 @@ impl MissileBook {
                         item: m.item,
                         slot: m.slot,
                         variant: m.variant,
+                        leg: m.leg,
+                        wall,
                     });
                 }
                 return;
@@ -397,6 +409,8 @@ impl MissileBook {
                 item,
                 slot,
                 variant,
+                leg: m.leg,
+                wall: false,
             });
         };
         let hits = self.self_hits(own_radius, history, last, interceptions);

@@ -73,6 +73,9 @@ var _chips := {}                          # unit -> lagging health (the bars' da
 var _hud_dt := 0.0
 var _bold: FontVariation
 const Hud := preload("res://scripts/hud.gd")
+const KitHud := preload("res://scripts/kit_hud.gd")
+var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
+var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
 const Windows := preload("res://scripts/windows.gd")
 const GameCursor := preload("res://scripts/cursor.gd")
@@ -143,6 +146,9 @@ func _ready() -> void:
 	portraits.rendered.connect(_on_portrait)
 	portraits.rendered.connect(ItemIcons.on_rendered)
 	ItemIcons.renderer = portraits
+	kit_fx = preload("res://scripts/kit_fx.gd").new()
+	kit_fx.main = self
+	add_child(kit_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -1699,6 +1705,8 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		var champ: String = info.get("champion", "")
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
+		elif e.begins_with("beat:"):
+			_vfx_play(champ, e.substr(5), "beat", p)
 		elif e.begins_with("fire:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
@@ -2211,6 +2219,7 @@ func _process(delta: float) -> void:
 		if not _note_dash(caster, who, int(c.slot)):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
+	kit_fx.tick(delta)
 	_update_life()
 	_update_occluders()
 	_update_hover()
@@ -3888,6 +3897,8 @@ func _update_combat_text(delta: float) -> void:
 		var size := clampf(19.0 + total / 28.0, 19.0, 34.0) * (1.3 if crit else 1.0)
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
 	for n in client.take_notices():
+		if kit_fx.notice(n):
+			continue
 		var text := ""
 		if n.kind == "died":
 			if not remote_info.has(n.unit) and n.unit != client.own_unit_id():
@@ -4274,7 +4285,8 @@ func _draw_bottom_hud(font: Font) -> void:
 		var bx := x + slot * (A + G) if slot < 4 else x + 4.0 * A + 3.0 * G + 14.0 * k + (slot - 4) * (S + G)
 		var box := Rect2(bx, top + (A - size), size, size)
 		_ability_boxes.append(box)
-		var cd: float = cds[slot]
+		# (While it can be cast again, that matters and the cooldown doesn't.)
+		var cd: float = cds[slot] if KitHud.stage(own_status, slot) == 0 else 0.0
 		if cd <= 0.0:
 			_cd_total[slot] = 0.0
 		elif cd > _cd_total[slot]:
@@ -4282,7 +4294,7 @@ func _draw_bottom_hud(font: Font) -> void:
 		var rank: int = own_status.ranks[slot] if slot < 4 and ranked else 1
 		var kind: String = _ability_kinds.get(slot, "line")
 		overlay.draw_rect(box.grow(2.0 * k), Color(0, 0, 0, 0.9))
-		overlay.draw_texture_rect(Hud.ability_icon(kind, tint if slot < 4 else Color(0.36, 0.42, 0.5)), box, false, Color(1, 1, 1) if rank > 0 else Color(0.4, 0.4, 0.42))
+		overlay.draw_texture_rect(Hud.ability_icon(KitHud.icon_key(own_status, slot, kind), tint if slot < 4 else Color(0.36, 0.42, 0.5)), box, false, Color(1, 1, 1) if rank > 0 else Color(0.4, 0.4, 0.42))
 		if rank == 0:
 			overlay.draw_rect(box, Color(0, 0, 0, 0.5))
 		elif cd > 0.0:
@@ -4316,9 +4328,12 @@ func _draw_bottom_hud(font: Font) -> void:
 				Hud.panel(overlay, btn, k, Color(0.3, 0.22, 0.05, 0.95) if not on else Color(0.5, 0.38, 0.1, 0.98), Hud.GOLD)
 				var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 180.0)
 				overlay.draw_colored_polygon(tri, Color(1.0, 0.86, 0.4, pulse))
+		kit_hud.box(overlay, own_status, slot, box, k)
 		if slot == 5 and names[5] != "Barrier" and names[5] != "":
 			# An augment's spell in F's place: a gold corner mark.
 			overlay.draw_colored_polygon(PackedVector2Array([box.position + Vector2(size - 12.0 * k, 0), box.position + Vector2(size, 0), box.position + Vector2(size, 12.0 * k)]), Hud.GOLD)
+
+	kit_hud.pills(overlay, font, own_status, Vector2(x, y0 - 12.0 * k), k)
 
 	# Health across the abilities' width, numbers on it.
 	var hp: float = own_status.health

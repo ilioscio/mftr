@@ -959,6 +959,7 @@ impl MatchClient {
             d.set("owner", b.owner.0 as i64);
             d.set("champion", champions.get(&b.owner).map_or("", |c| c.def().name));
             d.set("key", b.key as i64);
+            d.set("leg", b.leg as i64);
             d.set("pos", Vector2::new(b.pos.x, b.pos.y));
             d.set("dir", Vector2::new(b.dir.x, b.dir.y));
             d.set("side", side_name(b.side));
@@ -977,6 +978,12 @@ impl MatchClient {
             d.set("target", c.target.0 as i64);
             d.set("source", c.source.0 as i64);
             d.set("amount", c.amount);
+            // The ability that dealt it (0 to 5), or -1.
+            let slot = match c.origin {
+                mftr_sim::world::DamageOrigin::Ability(s) if !c.heal => s as i64,
+                _ => -1,
+            };
+            d.set("slot", slot);
             d.set("absorbed", c.absorbed);
             d.set("heal", c.heal);
             d.set("crit", c.crit);
@@ -1082,6 +1089,8 @@ impl MatchClient {
             d.set("unconfirmed", m.unconfirmed);
             d.set("hard_cc", m.hard_cc);
             d.set("owner", m.owner.0 as i64);
+            d.set("leg", m.leg as i64);
+            d.set("wall", m.wall);
             out.push(&d.to_variant());
         }
         out
@@ -1346,10 +1355,20 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Effigy(e)) => ("effigy", e.radius, e.range),
+                Some(Effect::Guard(g)) => ("nova", g.radius, 0.0),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
         };
+        // Lines that pass through people, and those that part in two.
+        let line = |f: &dyn Fn(mftr_sim::flight::Flight) -> bool| {
+            variant::of_action(&action.to_string())
+                .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+                .is_some_and(|e| matches!(e, Effect::Line(l) if f(l.flight)))
+        };
+        d.set("pierce", line(&|f| f.pierce));
+        d.set("split", line(&|f| f.split.range > 0.0));
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
@@ -1768,6 +1787,7 @@ impl MatchClient {
                 ("riding", u.kit.riding),
                 ("hot", u.kit.hot),
                 ("doomed", u.kit.doomed),
+                ("bracing", u.kit.bracing),
             ] {
                 d.set(name, on);
             }
@@ -2402,9 +2422,14 @@ impl MatchClient {
             ("flying", k.flying_until),
             ("riding", k.ride_until),
             ("doomed", k.doom_until),
+            ("brace", k.brace_until),
         ] {
             d.set(name, left(until));
         }
+        d.set("passive_name", champ.def().about.passive);
+        let form = (0..4).filter_map(|i| champ.ability(i));
+        let form = form.filter(|a| matches!(a.effect, mftr_sim::ability::Effect::Form(_))).map(|a| a.name).next();
+        d.set("form_name", form.unwrap_or("Form"));
         d.set("form_len", k.form.duration.0 as f32 / 1920.0);
         d.set("bank", k.bank);
         d.set("stored", k.stored);
