@@ -110,6 +110,7 @@ impl Masks {
         let k: &mut Kit = &mut s.kit;
         k.rings_by = id(k.rings_by);
         k.doom_by = id(k.doom_by);
+        k.robbed = id(k.robbed);
         s
     }
 
