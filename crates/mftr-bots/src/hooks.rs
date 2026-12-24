@@ -254,14 +254,14 @@ pub fn carried(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             let Some(ab) = me.ability_now(slot, now).filter(|_| me.can_cast(now, slot)) else { continue };
             let cmd = match ab.effect {
                 Effect::Area(ar) if ar.range == 0.0 && near < ar.radius => Some(st.pos),
-                Effect::Line(l) if !l.flight.pierce || near < l.range * 0.8 => c
-                    .b
-                    .enemies
-                    .iter()
-                    .filter(|e| e.targetable())
-                    .min_by(|x, y| x.state.pos.distance(st.pos).total_cmp(&y.state.pos.distance(st.pos)))
-                    .map(|e| ahead(c, e, kit::impact_time(&ab, e.state.pos.distance(st.pos))))
-                    .filter(|p| p.distance(st.pos) < l.range),
+                Effect::Line(l) if !l.flight.pierce || near < l.range * 0.8 => {
+                    c.b.enemies
+                        .iter()
+                        .filter(|e| e.targetable())
+                        .min_by(|x, y| x.state.pos.distance(st.pos).total_cmp(&y.state.pos.distance(st.pos)))
+                        .map(|e| ahead(c, e, kit::impact_time(&ab, e.state.pos.distance(st.pos))))
+                        .filter(|p| p.distance(st.pos) < l.range)
+                }
                 _ => None,
             };
             if let Some(at) = cmd {
@@ -274,9 +274,8 @@ pub fn carried(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let quiet = near > 1000.0 && st.kit.ride_until.secs_since(now) < 2.5;
     (falling || quiet).then(|| {
         // Out on the side away from them.
-        let foe = c.b.enemies.iter().min_by(|x, y| {
-            x.state.pos.distance(st.pos).total_cmp(&y.state.pos.distance(st.pos))
-        });
+        let foe =
+            c.b.enemies.iter().min_by(|x, y| x.state.pos.distance(st.pos).total_cmp(&y.state.pos.distance(st.pos)));
         let away = foe.map_or(Vec2::ZERO, |e| (st.pos - e.state.pos).normalize_or_zero());
         cast(slot, st.pos + away * 250.0)
     })
@@ -289,9 +288,7 @@ pub fn light(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         return None;
     }
     let (me, st, now) = (c.me, &c.me.state, c.now);
-    let friends = || {
-        c.b.allies.iter().copied().filter(|u| u.id != me.id && u.targetable() && !u.state.recalling())
-    };
+    let friends = || c.b.allies.iter().copied().filter(|u| u.id != me.id && u.targetable() && !u.state.recalling());
     let hit = |u: &Unit, s: f32| c.memory.damage_on(u.id, s, now) / u.stats.max_health.max(1.0);
     let near = nearest_enemy(c, st.pos);
 
@@ -307,13 +304,12 @@ pub fn light(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         }
         let lands = |e: &Unit| ahead(c, e, t.airtime(e.state.pos.distance(st.pos)));
         let caught = |p: Vec2| c.b.enemies.iter().filter(|e| lands(e).distance(p) < t.radius).count();
-        let at = c
-            .b
-            .enemies
-            .iter()
-            .map(|e| lands(e))
-            .filter(|p| p.distance(st.pos) < t.range + t.radius * 0.5 && !micro::turret_unsafe(c, *p))
-            .max_by_key(|p| caught(*p))?;
+        let at =
+            c.b.enemies
+                .iter()
+                .map(|e| lands(e))
+                .filter(|p| p.distance(st.pos) < t.range + t.radius * 0.5 && !micro::turret_unsafe(c, *p))
+                .max_by_key(|p| caught(*p))?;
         return Some(cast(slot, at));
     }
 
@@ -323,9 +319,9 @@ pub fn light(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             d < k.range && d > 700.0
         };
         // Out of trouble, if it's any better here.
-        let dying = friends().filter(far).find(|u| {
-            share(u) < 0.35 && hit(u, 1.5) > 0.02 && near > 800.0 && nearest_enemy(c, u.state.pos) < 700.0
-        });
+        let dying = friends()
+            .filter(far)
+            .find(|u| share(u) < 0.35 && hit(u, 1.5) > 0.02 && near > 800.0 && nearest_enemy(c, u.state.pos) < 700.0);
         // Into a fight worth having: somebody whole who isn't in one.
         let crowd = c.b.enemies.iter().filter(|e| e.state.pos.distance(st.pos) < 900.0).count();
         let fresh = friends().filter(far).find(|u| {
