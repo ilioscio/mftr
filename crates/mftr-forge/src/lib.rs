@@ -515,6 +515,7 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         let body: Vec<usize> =
             model.nodes.iter().filter(|n| !n.name.starts_with("part.")).filter_map(|n| n.mesh).collect();
         wardrobe::hide_covered(model, &body, &covering);
+        wardrobe::hide_flecks(model, &body, &covering);
     }
     // Hair and beards hide under headwear and masks (22 §7 item 5).
     let meshes_in = |model: &Model, slot: &str| -> Vec<usize> {

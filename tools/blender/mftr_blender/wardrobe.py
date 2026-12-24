@@ -257,7 +257,7 @@ def _push_out(obj, body, offset, reach=0.05, arms=True):
 PEAK_CAP = 0.05
 
 
-def _clear_peaks(obj, body, offset, rounds=8, arms=True):
+def _clear_peaks(obj, body, offset, rounds=8, arms=True, above=None):
     """From the body's side: a body vertex at or past the item's surface (a bust's tip, a
     shoulder's point, under the middle of one of the item's big faces, where no item vertex is
     near it) pushes that face's vertices out along the face's normal until it's `offset` under
@@ -269,6 +269,7 @@ def _clear_peaks(obj, body, offset, rounds=8, arms=True):
     # Only where the item is: a hem's rim must not be pushed by the foot below it.
     lo = min(v.co.z for v in me.vertices) + 0.03
     hi = max(v.co.z for v in me.vertices) - 0.03
+    lo = lo if above is None else max(lo, above)
     pts = [(p, bn) for p, bn in pts if lo < p.z < hi]
     total = {}
     for _ in range(rounds):
@@ -410,7 +411,7 @@ def _spread(rest, moves, pieces, radius):
     return out
 
 
-def _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, peaks=True, rounds=10):
+def _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, above=None, rounds=10):
     """`_push_out` and `_clear_peaks` as one smooth swelling: what they'd move each vertex, spread
     over its neighbours, over and over until nothing is left to move. A dent in the body under a
     plate then lifts the plate, not one corner of it."""
@@ -418,8 +419,7 @@ def _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, peaks=True, r
     for _ in range(rounds):
         before = [v.co.copy() for v in me.vertices]
         _push_out(obj, body, offset, arms=arms)
-        if peaks:
-            _clear_peaks(obj, body, offset, rounds=1, arms=arms)
+        _clear_peaks(obj, body, offset, rounds=1, arms=arms, above=above)
         moves = [v.co - b for v, b in zip(me.vertices, before)]
         worst = max(m.length for m in moves)
         # Averaged, a lone push shrinks: brought back to its own size where it was made.
@@ -744,8 +744,8 @@ def fit_items(armature, body, gender, room=1.0):
             moves = _spread(rest, [v.co - r for v, r in zip(me.vertices, rest)], pieces, reach)
             for v, r, m in zip(me.vertices, rest, moves):
                 v.co = r + m
-            # A boot hides the foot whole, toes and all: only its own vertices keep off the skin.
-            _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, peaks=info["slot"] != "feet")
+            # A boot hides the foot whole, toes and all: it need only clear the leg.
+            _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, above=0.16 if info["slot"] == "feet" else None)
         else:
             _push_out(obj, body, offset, arms=arms)
             _clear_peaks(obj, body, offset, arms=arms)

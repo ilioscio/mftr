@@ -38,8 +38,8 @@ BACK_TOP = 1.27
 # The sides under the arms are open, top to bottom: within this many degrees of straight out
 # (the arm tucked in at the side, as in a whirling blow, would go through them).
 OPEN = 40.0
-LIFT = 0.012
-BARREL = 0.006
+LIFT = 0.008
+BARREL = 0.001
 GEM_Z = 1.25
 
 

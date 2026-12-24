@@ -159,6 +159,28 @@ glowing parts are left alone, and hair only gets a soft depth. It takes about 0.
 takes seconds, and the result is cached with the forge. It must come out the same to the last bit
 every time (tested).
 
+### 4.9 Champions up close
+
+The menus show a champion at full screen height, four times nearer than the match does. Looked at
+there, the ten had crumpled boots, torn hems and skirts drawn in between the legs. The causes, and
+what was done:
+
+- **Clothes go onto a body as one shape.** Fitting moved each vertex by the bit of skin nearest it,
+  so a boot followed five toes at once. Now the moves are averaged over each piece, wider below the
+  hips, and a small hard piece (a knee plate, a buckle) is moved and weighted whole
+  ([22 §4.2](22-body-and-wardrobe.md#42-fitting-at-build-time)).
+- **Boots have feet.** Six boots share one authored foot (`plates.foot`): a flat sole, a heel, a
+  rounded toe. The ranger's boots were the skin of the toes, blown up.
+- **What hangs together swings together.** A jacket's skirt under Rook's tabard takes the tabard's
+  weights, and flecks of skin or lining up to 1.5 cm through a garment are hidden at the forge.
+- **Rook's tabard** is cut from straight panels, each on two chains, one over each leg, and ends
+  above the knee.
+- **The edge light leaves the feet alone.** From eye height the top of a boot lies at a slant, and
+  the rim light turned black boots tan.
+
+Look at a new item with every base before it's done: the fitted copy should look like the authored
+one.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)

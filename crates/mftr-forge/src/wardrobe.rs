@@ -333,9 +333,9 @@ pub fn layer(model: &mut Model, inner: &[usize], outer: &[usize], reach: f32) {
     hide_flecks(model, inner, outer);
 }
 
-/// Hide what still comes through an outer garment a little: the inner's triangles with all three
+/// Hide what still comes through an outer garment a little: the skin's or the inner's triangles with all three
 /// corners under it or less than `FLECK` out through it.
-fn hide_flecks(model: &mut Model, inner: &[usize], outer: &[usize]) {
+pub fn hide_flecks(model: &mut Model, inner: &[usize], outer: &[usize]) {
     const FLECK: f32 = 0.015;
     let tris = triangles(model, outer, true);
     if tris.is_empty() {
@@ -378,7 +378,8 @@ pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[boo
         for p in &model.meshes[mi] {
             for t in p.indices.as_chunks::<3>().0 {
                 let of = |i: u32| -> Option<(V3, Bones)> {
-                    let (at, j, w) = (p.positions.get(i as usize)?, p.joints.get(i as usize)?, p.weights.get(i as usize)?);
+                    let (at, j, w) =
+                        (p.positions.get(i as usize)?, p.joints.get(i as usize)?, p.weights.get(i as usize)?);
                     Some((*at, (0..4).filter(|&k| w[k] > 0.0).map(|k| (j[k] as u32, w[k])).collect()))
                 };
                 if let [Some(a), Some(b), Some(c)] = t.map(of) {

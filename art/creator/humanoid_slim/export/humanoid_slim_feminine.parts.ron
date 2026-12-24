@@ -35,7 +35,7 @@
         (id: "torso.jerkin", slot: "torso", name: "Leather jerkin", hides: ["spine_01", "spine_02", "chest"], accent: false, triangles: 160),
         (id: "back.backpack", slot: "back", name: "Traveler's pack", hides: [], accent: false, triangles: 76),
         (id: "feet.wraps", slot: "feet", name: "Foot wraps", hides: ["foot_l", "foot_r", "toe_l", "toe_r"], accent: false, triangles: 120),
-        (id: "hair.braids", slot: "hair", name: "Braids", hides: [], accent: false, triangles: 1751),
+        (id: "hair.braids", slot: "hair", name: "Braids", hides: [], accent: false, triangles: 1743),
         (id: "hair.buzz", slot: "hair", name: "Buzz cut", hides: [], accent: false, triangles: 405),
         (id: "hair.coils", slot: "hair", name: "Coils", hides: [], accent: false, triangles: 1304),
         (id: "hair.locs", slot: "hair", name: "Locs", hides: [], accent: false, triangles: 1736),
