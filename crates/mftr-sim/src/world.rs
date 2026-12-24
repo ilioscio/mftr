@@ -7201,8 +7201,19 @@ mod tests {
                 predicted.set_fixtures(full.fixtures().to_vec());
                 predicted.replace_others(me, proxies);
                 predicted.step(&c);
+                // A mote walked over is the server's to give, like damage is.
+                let motes = |w: &World| {
+                    let is = |u: &&Unit| u.state.alive() && u.summon.is_some_and(|s| s.kind == SummonKind::Mote);
+                    w.units().iter().filter(is).count()
+                };
+                let lit = motes(&full);
                 full.step(&c);
                 full.take_events();
+                if motes(&full) < lit {
+                    let given = full.unit(me).unwrap().state;
+                    let st = &mut predicted.unit_mut(me).unwrap().state;
+                    (st.fx, st.health) = (given.fx, given.health);
+                }
                 assert!(
                     predicted.unit(me).unwrap().state.bits_eq(&full.unit(me).unwrap().state),
                     "{champ:?} tick {k}\n{:?}\n{:?}",

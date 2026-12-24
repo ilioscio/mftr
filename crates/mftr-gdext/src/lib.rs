@@ -1543,6 +1543,8 @@ impl MatchClient {
                 Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
                 Some(Effect::Throw(t)) => ("area", t.radius, t.range),
+                Some(Effect::Ride(r)) => ("ride", 0.0, r.range),
+                Some(Effect::Call(k)) => ("call", 0.0, k.range),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
@@ -2630,6 +2632,7 @@ impl MatchClient {
         ] {
             d.set(name, left(until));
         }
+        d.set("held", k.held);
         d.set("passive_name", champ.def().about.passive);
         let form = (0..4).filter_map(|i| champ.ability(i));
         let form = form

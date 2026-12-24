@@ -126,7 +126,9 @@ impl Match {
         self.record(ReplayEntry::Join { tick: self.world.tick(), player, champion });
         self.players.insert(player);
         let scenario = self.cfg.scenario;
-        let team = if player.0.is_multiple_of(2) || matches!(scenario, Scenario::DodgeRig | Scenario::Horde) {
+        let friends = scenario == Scenario::Duel && player.0 == 1 && lab("MFTR_LAB_FRIENDS");
+        let team = if player.0.is_multiple_of(2) || friends || matches!(scenario, Scenario::DodgeRig | Scenario::Horde)
+        {
             Team::Blue
         } else {
             Team::Red
@@ -628,7 +630,13 @@ fn parse_kind(f: &[&str]) -> Option<CommandKind> {
 /// For looking at what kits do with the dead (kit_lab.gd), in a duel only: one blow fells a
 /// minion, and red's champion joins with a sliver of health.
 fn frail() -> bool {
-    std::env::var_os("MFTR_LAB_FRAIL").is_some()
+    lab("MFTR_LAB_FRAIL")
+}
+
+/// A switch for looking at kits. `MFTR_LAB_FRIENDS`: the first two in a duel are on one side (for
+/// what's done to friends), and a third is against them.
+fn lab(switch: &str) -> bool {
+    std::env::var_os(switch).is_some()
 }
 
 /// Populate the scenario's map: rig turrets, minion clumps and waves, or an ARAM match.

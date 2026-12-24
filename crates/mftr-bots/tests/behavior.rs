@@ -363,3 +363,63 @@ fn a_bot_holds_its_guard_up() {
     }
     assert!(blocked, "never blocked one");
 }
+
+/// 25 §3.9: a Lumen (blue, bot) beside a friend, with an enemy near one of them. Runs four
+/// seconds with `friend` kept at its share of health and hurt a little all the while; every
+/// ability of hers that was cast.
+fn beside_a_friend(friend: Vec2, share: f32, foe: Vec2, ranks: [u8; 4]) -> (World, UnitId, UnitId, Vec<u8>) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let lumen = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, at);
+    let pal = w.spawn_champion(PlayerId(2), Team::Blue, ChampionId::Rook, at + friend);
+    let ember = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, at + foe);
+    bots.add(PlayerId(0), Tier::Elite);
+    for (id, r) in [(lumen, ranks), (pal, [4, 3, 2, 2]), (ember, [0; 4])] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = r;
+    }
+    let mut cast = Vec::new();
+    for i in 0..120u32 {
+        let k = Tick(w.tick().0 + 1);
+        let most = w.unit(pal).unwrap().stats.max_health;
+        if i % 30 == 0 && w.unit(pal).unwrap().targetable() {
+            w.unit_mut(pal).unwrap().state.health = most * share;
+        }
+        let mut cmds = bots.think(&w, k);
+        cast.extend(cmds.iter().filter_map(|c| match c.kind {
+            mftr_sim::CommandKind::Cast { slot, .. } => Some(slot),
+            _ => None,
+        }));
+        let kind = mftr_sim::CommandKind::Attack(pal);
+        cmds.push(mftr_sim::Command { player: PlayerId(1), seq: i + 1, tick: k, sub: mftr_sim::SubTick::START, kind });
+        w.step(&cmds);
+        let events = w.take_events();
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    (w, lumen, pal, cast)
+}
+
+#[test]
+fn a_lumen_goes_into_a_friend_in_a_fight() {
+    let (_, _, _, cast) = beside_a_friend(Vec2::new(400.0, 0.0), 0.6, Vec2::new(620.0, 0.0), [1, 5, 1, 0]);
+    let ride = cast.iter().position(|s| *s == 1).expect("never rode");
+    assert!(cast[ride..].contains(&2), "never raised the water inside: {cast:?}");
+}
+
+#[test]
+fn a_lumen_mends_a_friend() {
+    let (_, _, _, cast) = beside_a_friend(Vec2::new(500.0, 0.0), 0.35, Vec2::new(3000.0, 0.0), [5, 0, 0, 0]);
+    assert!(cast.contains(&0), "{cast:?}");
+}
+
+#[test]
+fn a_lumen_calls_a_friend_out() {
+    let (w, lumen, pal, cast) = beside_a_friend(Vec2::new(1700.0, 0.0), 0.3, Vec2::new(2050.0, 0.0), [0, 0, 0, 2]);
+    assert!(cast.contains(&3), "{cast:?}");
+    let d = |id: UnitId| w.unit(id).unwrap().state.pos;
+    assert!(d(lumen).distance(d(pal)) < 900.0, "it's still there");
+}
