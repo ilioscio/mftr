@@ -40,7 +40,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
 | **Quill** | Artillery | Nothing she fires goes straight, and her biggest gun throws her backwards over walls | 3 |
 | **Wren** | Skirmisher | Everything bounces: his bolts off walls, enemies and a tossed trinket, and he off anyone's head | 3 |
 | **Vesper** | Marksman | Walls are hers: she shoots over them, hides along them, skims them, and flies | 2 |
-| **Shade** | Assassin | Her effigy: a perfect double that fights, lies and trades places with her | 3 |
+| **Shade** | Assassin | His effigy: a perfect double that fights, lies and trades places with him | 3 |
 | **Rook** | Bruiser | The bell's rhythm: blows struck on the beat toll | 3 |
 | **Marrow** | Battlemage | Puppets: what dies near her gets up again | 2 |
 | **Lumen** | Enchanter | People become light: she rides in allies and calls them home | 2 |
