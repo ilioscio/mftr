@@ -50,6 +50,7 @@ var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
 var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
                                   # bus by itself (FILE.own.wav…), saved as the game closes
+var _tape: AudioStreamPlayer      # silence, for how far a recording is: the log counts in its time
 var started := 0
 var refused := 0
 var stolen := 0
@@ -98,6 +99,15 @@ func _ready() -> void:
 	add_child(_listener)
 	_listener.make_current()
 	if "--sound-record" in OS.get_cmdline_user_args():
+		_tape = AudioStreamPlayer.new()
+		var silence := AudioStreamWAV.new()
+		silence.mix_rate = 8000   # its position moves in steps of 128 samples
+		var nothing := PackedByteArray()
+		nothing.resize(8000 * 1200)   # twenty minutes
+		silence.data = nothing
+		_tape.stream = silence
+		add_child(_tape)
+		_tape.play()
 		for bus in ["Master", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
 			_records[bus] = AudioEffectRecord.new()
 			AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), _records[bus])
@@ -132,6 +142,10 @@ func _exit_tree() -> void:
 		for bus: String in _records:
 			_records[bus].get_recording().save_to_wav(
 				file if bus == "Master" else "%s.%s.wav" % [file.get_basename(), bus.to_lower()])
+
+
+func _log_time() -> float:
+	return _tape.get_playback_position() if _tape != null else _clock
 
 
 ## The game's own sounds for `event`.
@@ -245,7 +259,7 @@ func play(key: String, variants: Array, pos: Vector3, how := {}) -> AudioStreamP
 	v.play()
 	started += 1
 	if logging:
-		print("MFTR sound: %6.2f %s (%s) on %s at %.0f dB" % [_clock, key, pick.name, v.bus, v.volume_db])
+		print("MFTR sound: %6.2f %s (%s) on %s at %.0f dB" % [_log_time(), key, pick.name, v.bus, v.volume_db])
 	return v
 
 
@@ -273,7 +287,7 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 	v.play()
 	started += 1
 	if logging:
-		print("MFTR sound: %6.2f %s (%s) flat on %s at %.0f dB" % [_clock, event, pick.name, bus, v.volume_db])
+		print("MFTR sound: %6.2f %s (%s) flat on %s at %.0f dB" % [_log_time(), event, pick.name, bus, v.volume_db])
 
 
 ## A looping bed at `want` of its level (0 off, 1 full), getting there over a few seconds. Ask

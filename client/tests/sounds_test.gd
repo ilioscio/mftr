@@ -89,6 +89,7 @@ func _run() -> void:
 	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing
 	fails += 0 if cut else 1
 	print("%s  a boulder's burst ends its own roll" % ("PASS" if cut else "FAIL"))
+	_aimed()
 	print("sounds: %d failures" % fails)
 	# A stream still playing when the engine quits is reported as leaked.
 	for p in sfx.get_children():
@@ -97,3 +98,30 @@ func _run() -> void:
 	for i in 30:
 		await process_frame
 	quit(1 if fails > 0 else 0)
+
+
+## What an enemy sends at us (we stand at the origin) is told from what passes.
+func _aimed() -> void:
+	var at := {"side": "enemy", "champion": "Rook", "action": "q2"}
+	var shot := at.merged({"pos": Vector2(800, 40), "dir": Vector2(-1, 0), "radius": 60.0})
+	var area := at.merged({"center": Vector2(200, 0), "radius": 220.0})
+	var cone := at.merged({"at": Vector2(300, 0), "dir": Vector2(-1, 0), "shape": "cone", "radius": 400.0, "angle": 1.0})
+	var far := Vector3(8, 0, 0)
+	for c in [
+		["a shot at us", true, [shot], [], []],
+		["one that passes", false, [shot.merged({"pos": Vector2(800, 400)}, true)], [], []],
+		["one that flies away", false, [shot.merged({"dir": Vector2(1, 0)}, true)], [], []],
+		["an ally's", false, [shot.merged({"side": "ally"}, true)], [], []],
+		["another ability's", false, [shot.merged({"action": "w"}, true)], [], []],
+		["an area over us", true, [], [area], []],
+		["an area beside us", false, [], [area.merged({"center": Vector2(900, 0)}, true)], []],
+		["a blow wound up at us", true, [], [], [cone]],
+		["a blow wound up the other way", false, [], [], [cone.merged({"dir": Vector2(1, 0)}, true)]],
+	]:
+		var ok: bool = sounds.aimed("Rook", "q2.release", far, c[2], c[3], c[4], []) == c[1]
+		fails += 0 if ok else 1
+		print("%s  aimed at us: %s" % ["PASS" if ok else "FAIL", c[0]])
+	var hit: bool = sounds.aimed("Rook", "q.impact", Vector3(0.5, 1, 0), [], [], [], [])
+	var miss: bool = sounds.aimed("Rook", "q.impact", far, [shot], [], [], [])
+	fails += 0 if hit and not miss else 1
+	print("%s  a hit on us, not one beside us" % ("PASS" if hit and not miss else "FAIL"))

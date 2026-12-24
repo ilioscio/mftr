@@ -1912,7 +1912,7 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	if champion == "":
 		return   # minions and monsters: `sounds.gd` speaks for them
 	sounds.ending(champion, keys, pos)
-	var how: Dictionary = sounds.place(keys[0], champion != "" and champion == own_champion)
+	var how: Dictionary = sounds.place(keys[0], champion == own_champion, champion, pos)
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
