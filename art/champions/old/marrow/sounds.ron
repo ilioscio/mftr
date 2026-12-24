@@ -61,7 +61,7 @@
         ]),
 
         // W, Strings: sinew drawn tight, the lot of them hoisted; and dropped together.
-        (name: "strings_tighten", events: ["w.fire"], level: -22, pitch: 0.04, takes: 2, layers: [
+        (name: "strings_tighten", events: ["w.release"], level: -22, pitch: 0.04, takes: 2, layers: [
             (strike: (of: "leather", size: 1.0, hard: 1.0)),
             (gain: 1, scrape: (of: "leather", size: 1.6, rate: [(0, 70), (0.26, 260)], over: 0.28, rough: 0.7)),
             (gain: -3, scrape: (of: "wood", size: 1.3, rate: [(0, 30), (0.26, 95)], over: 0.27, rough: 0.7)),
