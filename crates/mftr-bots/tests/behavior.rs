@@ -290,3 +290,74 @@ fn bots_refuse_a_hopeless_call() {
         assert!(w.unit(*id).unwrap().state.alive(), "nobody fed it");
     }
 }
+
+/// A human's champion (blue) and an Elite Rook (red) facing each other on an open map, all learned.
+fn face_off(human: ChampionId, gap: f32) -> (World, Bots, UnitId, UnitId) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let me = w.spawn_champion(PlayerId(0), Team::Blue, human, at);
+    let rook = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Rook, at + Vec2::new(gap, 0.0));
+    bots.add(PlayerId(1), Tier::Elite);
+    for id in [me, rook] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = [4, 3, 2, 2];
+    }
+    (w, bots, me, rook)
+}
+
+/// 25 §4.7: a double is a champion to a bot, as it is to a person, until it's seen through.
+#[test]
+fn a_bot_goes_after_a_double() {
+    let (mut w, mut bots, shade, rook) = face_off(ChampionId::Shade, 420.0);
+    let mut pings = Vec::new();
+    w.step(&[]);
+    let cast = mftr_sim::CommandKind::Cast { slot: 1, target: mftr_sim::QPoint::from_vec2(Vec2::new(5000.0, 5000.0)) };
+    let k = Tick(w.tick().0 + 1);
+    let cmd = mftr_sim::Command { player: PlayerId(0), seq: 1, tick: k, sub: mftr_sim::SubTick::START, kind: cast };
+    w.step(&[cmd]);
+    let double = w.units().iter().find(|u| u.summon.is_some()).expect("a double").id;
+    let mut went = false;
+    for _ in 0..60 {
+        step(&mut w, &mut bots, &mut pings);
+        let r = w.unit(rook).unwrap();
+        went |= r.state.order == mftr_sim::Order::Attack(double);
+    }
+    assert!(went, "the bot never took the double for {shade:?}");
+}
+
+/// 25 §3.7: a bot with a guard holds it up for a blow it sees coming.
+#[test]
+fn a_bot_holds_its_guard_up() {
+    let (mut w, mut bots, me, _) = face_off(ChampionId::Rook, 200.0);
+    let mut blocked = false;
+    for i in 0..600u32 {
+        // Three tolls, over and over.
+        if i % 90 == 0 {
+            w.unit_mut(me).unwrap().state.cooldowns = Default::default();
+        }
+        w.unit_mut(me).unwrap().state.health = 1500.0;
+        let k = Tick(w.tick().0 + 1);
+        let mut cmds = bots.think(&w, k);
+        if i % 22 == 0 {
+            let foe = w.units().iter().find(|u| u.team == Team::Red).unwrap().state.pos;
+            w.unit_mut(me).unwrap().state.pos = foe - Vec2::new(190.0, 0.0);
+            let kind = mftr_sim::CommandKind::Cast { slot: 0, target: mftr_sim::QPoint::from_vec2(foe) };
+            cmds.push(mftr_sim::Command {
+                player: PlayerId(0),
+                seq: i + 1,
+                tick: k,
+                sub: mftr_sim::SubTick::START,
+                kind,
+            });
+        }
+        w.step(&cmds);
+        let events = w.take_events();
+        blocked |= events.iter().any(|e| matches!(e, SimEvent::Blocked { .. }));
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    assert!(blocked, "never blocked one");
+}

@@ -34,9 +34,9 @@ pub fn guard(c: &Ctx, t: &Threat, walks_out: bool) -> Option<CommandKind> {
         return None;
     }
     let answers = c.b.enemies.iter().any(|e| e.state.pos.distance(c.me.state.pos) < g.radius + e.gameplay_radius);
-    let hurt = c.me.state.health < c.me.stats.max_health * 0.4;
+    let hurt = c.me.state.health < c.me.stats.max_health * 0.6;
     // A small shot from far off isn't worth it: that's the bait.
-    (t.hard || answers || (hurt && !walks_out)).then(|| cast(slot, c.me.state.pos))
+    (answers || ((t.hard || hurt) && !walks_out)).then(|| cast(slot, c.me.state.pos))
 }
 
 /// Whether hitting `t` with an ability now would only ring its guard. Learners don't look.
