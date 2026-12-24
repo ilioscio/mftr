@@ -66,6 +66,9 @@ pub struct MatchClient {
     key_conflict: Option<(Fingerprint, Fingerprint)>,
     clock: Instant,
     next_hello: f64,
+    /// Seconds without a packet from the server, and when `pump` last looked.
+    silent: f64,
+    pumped: f64,
     last_error: GString,
     champion_request: Option<ChampionId>,
     /// A requested champion's name not known yet (a server's custom one).
@@ -144,6 +147,8 @@ impl INode for MatchClient {
             key_conflict: None,
             clock: Instant::now(),
             next_hello: 0.0,
+            silent: 0.0,
+            pumped: 0.0,
             last_error: GString::new(),
             champion_request: None,
             champion_name: None,
@@ -204,6 +209,7 @@ impl MatchClient {
                 self.session.set_resume(self.resume);
                 self.session.set_spectate(self.spectate);
                 self.next_hello = 0.0;
+                self.silent = 0.0;
                 self.last_error = GString::new();
                 true
             }
@@ -223,6 +229,21 @@ impl MatchClient {
             }
         }
         self.secure = None;
+    }
+
+    /// Forget the connection without a goodbye, which would give up our seat in the match: to
+    /// connect again with `session_token`.
+    #[func]
+    fn drop_connection(&mut self) {
+        self.socket = None;
+        self.secure = None;
+    }
+
+    /// For how many seconds nothing has come from the server. Only time in which we were
+    /// listening counts: not a freeze of our own, whose packets wait in the socket.
+    #[func]
+    fn silent_for(&self) -> f64 {
+        self.silent
     }
 
     /// What the server runs, for the server list: "ARAM", "Duel Sandbox", ... (empty until
@@ -978,6 +999,12 @@ impl MatchClient {
         if self.session.undo_trade(now).is_some() {
             self.send_input(now);
         }
+    }
+
+    /// Whether our champion is in its base, a few steps from its fountain.
+    #[func]
+    fn at_home(&self) -> bool {
+        self.session.at_home()
     }
 
     /// Whether buying and selling works right now (dead or in the own fountain, ranked).
@@ -2064,6 +2091,7 @@ impl MatchClient {
             d.set("deaths", r.deaths as i64);
             d.set("assists", r.assists as i64);
             d.set("cs", r.cs as i64);
+            d.set("damage", r.damage as i64);
             let items: PackedInt32Array = r.items.iter().map(|i| *i as i32).collect();
             d.set("items", &items);
             let mut augs = VarArray::new();
@@ -2435,6 +2463,8 @@ impl MatchClient {
             }
         }
         let now = self.now();
+        self.silent += (now - self.pumped).clamp(0.0, 0.25);
+        self.pumped = now;
         if let Some((up, down)) = self.links.as_mut() {
             // Added latency (blind playtests): deliver what is due in both directions. Timing
             // granularity is one frame.
@@ -2453,6 +2483,7 @@ impl MatchClient {
             let packet = secure.receive(&p);
             let replies = secure.take_outgoing();
             if let Some(packet) = packet {
+                self.silent = 0.0;
                 self.session.handle_packet(&packet, now);
             }
             for d in replies {

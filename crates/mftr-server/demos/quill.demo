@@ -1,0 +1,36 @@
+# Quill's demonstrations (28 §3, `demo.rs`).
+[p] Trajectory
+say The farther her target, the harder it hits.
+foe 1000,0
+for 5
+0.8 q foe
+
+[q] Forked Star
+say It splits where it hits, or where she says: press again, level with somebody hiding.
+minion 300,-190
+foe 480,-290
+for 4.5
+0.8 q 1000,150
+1.36 q 1000,150
+
+[w] Crescent
+say Always round her left side, and it bursts exactly where she aims.
+minion 380,0
+minion2 440,0
+foe 800,0
+for 5
+0.8 w foe
+
+[e] Recoil
+say A blast up close, and the kick throws her back, over walls too.
+foe 230,0 Rook
+for 5
+0.0 foe hit me
+0.9 e foe
+2.6 hit foe
+
+[r] Starfall Lance
+say The recoil lifts her: she flies slowly backwards while the beam burns.
+foe 760,0
+for 6
+0.8 r foe

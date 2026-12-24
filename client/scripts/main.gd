@@ -140,6 +140,9 @@ var _was_dead := false
 
 
 func _ready() -> void:
+	if demo_of != null:
+		_ready_demo()
+		return
 	# The UI theme goes into the engine's default theme: our panels live under CanvasLayers,
 	# which a theme set on the window wouldn't reach.
 	ThemeDB.get_default_theme().merge_with(preload("res://scripts/ui_theme.gd").build())
@@ -154,22 +157,7 @@ func _ready() -> void:
 	portraits.rendered.connect(_on_portrait)
 	portraits.rendered.connect(ItemIcons.on_rendered)
 	ItemIcons.renderer = portraits
-	kit_fx = preload("res://scripts/kit_fx.gd").new()
-	kit_fx.main = self
-	kit_light = preload("res://scripts/kit_light.gd").new()
-	kit_light.main = self
-	add_child(kit_light)
-	add_child(kit_fx)
-	kit_units = KitUnits.new()
-	kit_units.main = self
-	add_child(kit_units)
-	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
-	terrain_fx.main = self
-	add_child(terrain_fx)
-	vfx = preload("res://scripts/vfx.gd").new()
-	add_child(vfx)
-	sfx = preload("res://scripts/sfx.gd").new()
-	add_child(sfx)
+	_build_effects()
 	sfx.load_banks(_art_root())
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -183,10 +171,13 @@ func _ready() -> void:
 	add_child(solo)
 	solo.ready_to_join.connect(_join_solo)
 	solo.lost.connect(_on_solo_lost)
+	lifeline = Lifeline.new()
+	lifeline.host = self
+	add_child(lifeline)
 	# The champions forged from their recipes take seconds each: start them all now, on
 	# worker threads, kept in the player's data folder between launches (D78). When any has to
 	# be built (after an update), a screen covers the menu until they're done.
-	MftrModel.set_forge_cache(OS.get_user_data_dir().path_join("forged"))
+	MftrModel.set_forge_cache(OS.get_user_data_dir().path_join(forge_cache))
 	var forged := []
 	for n in client.champion_names():
 		if not FileAccess.file_exists(_champion_pack(n)):
@@ -202,8 +193,13 @@ func _ready() -> void:
 		screen.portraits = portraits
 		screen.colors = CHAMPION_COLORS
 		layer.add_child(screen)
+		_forging = true
 		screen.watch(forged)
-		screen.finished.connect(layer.queue_free)
+		screen.finished.connect(func():
+			layer.queue_free()
+			_forging = false
+			if _join_after_forge != "":
+				_connect(_join_after_forge))
 	updates = preload("res://scripts/updates.gd").new()
 	add_child(updates)
 	updates.checked.connect(func(_info):
@@ -570,6 +566,8 @@ func _ready() -> void:
 		updates.start()
 	if _lineup != "":
 		_start_lineup.call_deferred()
+	elif not Lifeline.again.is_empty():
+		lifeline.resume()
 	elif _start_editor:
 		_open_map_editor.call_deferred()
 	elif _start_creator:
@@ -840,7 +838,7 @@ func _champion_pack(champion: String) -> String:
 	return _art_path("champions/%s/export/%s.glb" % [id, id])
 
 
-## Whether `_model_for(champion)` would return without waiting on a forge.
+## Whether `_model_for(champion)` has the champion's own model; the forge starts if it hasn't.
 func _model_ready(key: String) -> bool:
 	if key.contains(":") or champion_models.has(_model_key(key)) or FileAccess.file_exists(_champion_pack(key)):
 		return true
@@ -853,7 +851,11 @@ func _model_key(champion: String) -> String:
 	return champion + "|" + MftrModel.champion_file_key(champion)
 
 
+## One that isn't built here yet (somebody just brought it, D83) is the template for now, and
+## nothing waits: `_stand_ins` has the bodies that change once it's there.
 func _model_for(champion: String) -> MftrModel:
+	if not _model_ready(champion):
+		return champion_model
 	var key := _model_key(champion)
 	if not champion_models.has(key):
 		var path := _champion_pack(champion)
@@ -904,9 +906,20 @@ func _minion_model(kind: String) -> MftrModel:
 	return minion_models[kind]
 
 
+const Lifeline := preload("res://scripts/lifeline.gd")
+var lifeline                            # lifeline.gd: a server gone silent
+static var forge_cache := "forged"      # in the player's data folder (a test has its own)
+var _forging := false                   # the launch's champions aren't all built yet
+var _join_after_forge := ""             # …and this address waits for them
+
+
 ## Join `address` (as set up: spectating, champion, blind playtest).
 func _connect(address: String) -> void:
 	_server_address = address
+	# The champions first, behind their screen (D78): in a match there's no time to wait for them.
+	_join_after_forge = address if _forging else ""
+	if _forging:
+		return
 	_remembered = false
 	# Reconnect: a match on this server we dropped out of holds our seat (a bot plays it
 	# meanwhile, 13 §4) and gives the champion back. A token the server no longer holds is
@@ -914,7 +927,10 @@ func _connect(address: String) -> void:
 	var saved := _load_session()
 	var recent: bool = Time.get_unix_time_from_system() - float(saved.get("at", 0.0)) < 7200.0
 	client.set_resume_token(saved.get("token", "") if saved.get("address", "") == address and recent else "")
+	if not Lifeline.again.is_empty():
+		client.set_resume_token(Lifeline.token_for(address))
 	if not client.connect_to_server(address):
+		Lifeline.again = {}
 		_show_menu("Could not connect to %s: %s" % [address, client.last_error()], "join")
 
 
@@ -1283,6 +1299,25 @@ func _build_world() -> void:
 	hud.add_child(net_label)
 
 
+func _build_effects() -> void:
+	kit_fx = preload("res://scripts/kit_fx.gd").new()
+	kit_fx.main = self
+	kit_light = preload("res://scripts/kit_light.gd").new()
+	kit_light.main = self
+	add_child(kit_light)
+	add_child(kit_fx)
+	kit_units = KitUnits.new()
+	kit_units.main = self
+	add_child(kit_units)
+	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
+	terrain_fx.main = self
+	add_child(terrain_fx)
+	vfx = preload("res://scripts/vfx.gd").new()
+	add_child(vfx)
+	sfx = preload("res://scripts/sfx.gd").new()
+	add_child(sfx)
+
+
 ## `--dump-portraits DIR`: render every champion's portraits to DIR as PNGs, then quit (review).
 func _dump_portraits(dir: String) -> void:
 	var names: PackedStringArray = client.champion_names()
@@ -1411,6 +1446,8 @@ func _apply_display() -> void:
 	# we use Mobile.)
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = scale
+	if demo_of != null:
+		return
 	Engine.max_fps = settings.fps_limit
 	if _fixed_window or DisplayServer.get_name() == "headless":
 		return
@@ -1419,6 +1456,65 @@ func _apply_display() -> void:
 	if win.mode != mode and not (mode == Window.MODE_WINDOWED and win.mode == Window.MODE_MAXIMIZED):
 		win.mode = mode
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if settings.vsync else DisplayServer.VSYNC_DISABLED)
+
+
+## ---- Demonstrations (28 §3) ----------------------------------------------------------------------
+## The champion catalog watches a practice server through a second main, inside its own viewport:
+## the same world, bodies, effects and sounds as a match, without the menus, the HUD or any say
+## over the window, the settings or the saved servers. `demo.gd` owns it.
+
+var demo_of = null                       # the main whose menu shows us (null: we're the game)
+
+
+func _ready_demo() -> void:
+	settings = demo_of.settings
+	portraits = demo_of.portraits
+	champion_model = demo_of.champion_model
+	champion_models = demo_of.champion_models
+	minion_models = demo_of.minion_models
+	_build_world()
+	_build_effects()
+	sfx.share(demo_of.sfx)
+	client = MatchClient.new()
+	sounds = preload("res://scripts/sounds.gd").new()
+	add_child(sounds)
+	sounds.setup(sfx, client, settings, _unit_world_pos)
+	sounds.always = "clear"
+	add_child(client)
+	client.set_spectate(true)
+
+
+## The arena on a summer's day whatever the season and the weather, so that everything reads, with
+## a lane map's ground in place of the test arena's grid.
+func _dress_for_demo(geo: Dictionary) -> void:
+	_season = "summer"
+	geo["season"] = _season
+	var snow := MapView.snow
+	_dress_map(geo)
+	MapView.snow = snow
+	var gm: ShaderMaterial = ground.material_override
+	gm.set_shader_parameter("control", ImageTexture.create_from_image(geo.ground))
+	gm.set_shader_parameter("control_on", true)
+	gm.set_shader_parameter("map_size", geo.size * UNITS_TO_METERS)
+	gm.set_shader_parameter("lane_mode", 1.0)
+
+
+func _process_demo(delta: float) -> void:
+	var playing := client.phase() == "playing"
+	if playing and not _map_built:
+		_build_map()
+	if not _map_built:
+		return
+	_place_camera(_to_world(_shot_look if _shot_look != null else client.map_geometry().size / 2.0))
+	_process_world(delta)
+	sounds.frame(delta, client.phase(), {}, null, remote_info, false)
+	_update_fx(delta)
+	if atmosphere != null:
+		atmosphere.update(delta, _look_point)
+	weather.update(delta, _look_point, get_node_or_null("MapView"), null)
+	_apply_graphics()
+	_hud_dt = delta
+	overlay.queue_redraw()
 
 
 ## The menus' backdrop, behind every screen that isn't the match itself.
@@ -1466,8 +1562,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	if stage == null:
 		return
 	if not backdrop.visible:
-		stage.view.queue_free()
-		stage.queue_free()
+		stage.leave()
 		stage = null
 		return
 	if not _stage_loading:
@@ -1480,7 +1575,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	stage.set_quality(settings.world_detail == "high", settings.render_scale, settings.antialias, settings.shadow_quality != "off", settings.bloom)
 	stage.set_size(Vector2(get_window().size))
 	# An editor over everything, or a match loading: the last picture stays, and costs nothing.
-	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0
+	stage.frozen = loading_panel != null or phase in ["joining", "playing"] or get_tree().get_nodes_in_group("editors").size() > 0 or (menu_panel != null and menu_panel.covers_stage())
 	if menu_panel == null:
 		stage.look("lobby" if lobby_panel != null else "side")
 	if lobby_panel != null:
@@ -1508,7 +1603,7 @@ func _load_stage() -> void:
 	_map_season = str(MftrMaps.parse(text).get("season", "summer"))
 	await stage.load_map(text, _wanted_season())
 	if stage != null:
-		print("MFTR: backdrop built in %s ms" % str(stage.load_ms))
+		print("MFTR: backdrop built over %s frames, %s ms at most at a time" % stage.load_ms)
 
 
 func _unshaded(color: Color, alpha := 1.0) -> StandardMaterial3D:
@@ -1693,8 +1788,27 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
 		_attach_model(body, color, champion)
+		if not _model_ready(champion):
+			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
 	return body
+
+
+var _stand_ins := []                    # { body, color, champion }: drawn as the template until forged
+
+
+## The champions forged since take their stand-ins' places.
+func _swap_stand_ins() -> void:
+	for s in _stand_ins.duplicate():
+		if not is_instance_valid(s.body):
+			_stand_ins.erase(s)
+		elif _model_ready(s.champion):
+			_stand_ins.erase(s)
+			var body: MeshInstance3D = s.body
+			body.get_meta("rig").model.queue_free()
+			body.set_meta("flash_mats", body.get_meta("flash_mats").slice(0, 1))  # the placeholder's
+			_attach_model(body, s.color, s.champion)
+			_apply_model_mode(body)
 
 
 func _outline_material(team: Color) -> ShaderMaterial:
@@ -1927,6 +2041,8 @@ func _action_keys(action: String, phase: String) -> Array:
 
 func _vfx_table(champion: String) -> Dictionary:
 	if not _vfx_tables.has(champion):
+		if champion != "" and not _model_ready(champion):
+			return {}   # a stand-in's: not to be kept
 		var model: MftrModel = champion_model if champion == "" else _model_for(champion)
 		var table := {}
 		if model != null and (champion == "" or model != champion_model):
@@ -1975,6 +2091,8 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 
 func _sfx_table(champion: String) -> Dictionary:
 	if not _sfx_tables.has(champion):
+		if champion != "" and not _model_ready(champion):
+			return {}
 		var model: MftrModel = null if champion == "" else _model_for(champion)
 		var table := {}
 		if model != null and model != champion_model:
@@ -2156,6 +2274,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_MIDDLE:
 		cam.drag(event.is_pressed(), (event as InputEventMouseButton).position)
 		return
+	if event is InputEventMouseButton and event.is_pressed() and not client.can_shop() and shop.at_home and shop.strip_note()[1] \
+			and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
+		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			shop.toggle()   # "Open the shop"
+		return
 	if event is InputEventMouseButton and event.is_pressed() and client.can_shop() and shop.strip_rect.has_point(overlay.get_local_mouse_position()):
 		# The quick-buy strip: buys the goal's next part. Only where we can shop: anywhere else
 		# it's a note, and a click there is the fight's, like any other.
@@ -2304,6 +2427,9 @@ var _last_phase := ""
 
 
 func _process(delta: float) -> void:
+	if demo_of != null:
+		_process_demo(delta)
+		return
 	if _lineup != "":
 		_update_lineup(delta)
 		return
@@ -2325,6 +2451,9 @@ func _process(delta: float) -> void:
 	_last_phase_seen = phase
 	if phase in ["lobby", "joining", "playing"]:
 		_remember_server()
+	lifeline.update(phase)
+	if not is_inside_tree():
+		return   # it started over
 	_update_connecting(phase)
 	_update_queues(phase)
 	_update_backdrop(phase, delta)
@@ -2375,6 +2504,29 @@ func _process(delta: float) -> void:
 		_show_item_effects(own_body, own_status.get("encased", false) and float(own_status.get("riding", 0.0)) <= 0.0)
 		_show_recall(own_body, own_status.get("recall", 0.0) > 0.0, ALLY_COLOR, own_status.get("champion", ""))
 		_animate(own_body, own_status, delta)
+	_process_world(delta)
+	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
+	_update_fx(delta)
+	_update_click_marker(delta)
+	_update_net_graph()
+	_update_minimap(delta, playing)
+	_update_shot(delta)
+	if atmosphere != null:
+		atmosphere.update(delta, _look_point)
+	if _map_built:
+		weather.update(delta, _look_point, get_node_or_null("MapView"), own_body)
+	_apply_graphics()
+	_apply_audio()
+	_apply_hud_scale()
+	_update_ability_tip()
+	_hud_dt = delta
+	overlay.queue_redraw()
+
+
+## The units and everything they do, as the last updates have it.
+func _process_world(delta: float) -> void:
+	if not _stand_ins.is_empty():
+		_swap_stand_ins()
 	# Item actives (18 §4): each one's effect where it happened, for everyone.
 	for use in client.take_item_uses():
 		_play_item_use(use)
@@ -2394,29 +2546,14 @@ func _process(delta: float) -> void:
 	kit_light.tick(delta)
 	_update_life()
 	_update_occluders()
-	_update_hover()
+	if demo_of == null:
+		_update_hover()
 	_update_missiles()
 	_update_areas()
 	_update_veils()
 	_update_beams()
 	_update_bolts()
 	_update_combat_text(delta)
-	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
-	_update_fx(delta)
-	_update_click_marker(delta)
-	_update_net_graph()
-	_update_minimap(delta, playing)
-	_update_shot(delta)
-	if atmosphere != null:
-		atmosphere.update(delta, _look_point)
-	if _map_built:
-		weather.update(delta, _look_point, get_node_or_null("MapView"), own_body)
-	_apply_graphics()
-	_apply_audio()
-	_apply_hud_scale()
-	_update_ability_tip()
-	_hud_dt = delta
-	overlay.queue_redraw()
 
 
 ## Small life reacts to the units we can see: butterflies scatter from them (15 §8).
@@ -2887,9 +3024,13 @@ func _build_map() -> void:
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
-	vignette.visible = true
+	vignette.visible = demo_of == null
 	var size: Vector2 = geo.size
-	_build_minimap(geo)
+	if demo_of == null:
+		_build_minimap(geo)
+	if demo_of != null:
+		_dress_for_demo(geo)
+		return
 	_dress_map(geo)
 	# The shops beside the fountains (19 §4).
 	shopkeepers = preload("res://scripts/shopkeepers.gd").new()
@@ -2921,7 +3062,7 @@ func _dress_map(geo: Dictionary) -> void:
 ## The season's light and air under the weather (D82): the sun or moon, the fill, the clouds and
 ## motes, the rain and the lamps' lights. Again when the weather changes.
 func _dress_sky(geo: Dictionary) -> void:
-	weather.current = settings.weather if settings.weather in weather.NAMES else "clear"
+	weather.current = settings.weather if settings.weather in weather.NAMES and demo_of == null else "clear"
 	var look: Dictionary = weather.dress(Seasons.get_season(geo.season))
 	Seasons.apply_light(look, world_env, sun)
 	if atmosphere != null:
@@ -4064,7 +4205,7 @@ func _update_combat_text(delta: float) -> void:
 			_flash(c.target)
 			terrain_fx.hit(c)
 			kit_fx.hit(c)
-		if c.source != me and c.target != me:
+		if c.source != me and c.target != me and demo_of == null:
 			continue
 		var p = _unit_world_pos(c.target)
 		if p == null:
@@ -4175,7 +4316,7 @@ func _draw_overlay() -> void:
 		return  # the loading screen covers the match until it fades
 	_draw_screen_edges()
 	var font := ThemeDB.fallback_font
-	if client.phase() == "playing" and client.is_spectator():
+	if client.phase() == "playing" and client.is_spectator() and demo_of == null:
 		var who: String = remote_info[spectate_target].champion if remote_info.has(spectate_target) else "the map"
 		overlay.draw_string(font, Vector2(0, overlay.size.y - 40), "Spectating %s   —   N: next champion   ·   Tab: match breakdown" % who, HORIZONTAL_ALIGNMENT_CENTER, overlay.size.x, 22, Color.WHITE)
 	if own_body != null and own_body.visible:
@@ -4231,6 +4372,8 @@ func _draw_overlay() -> void:
 		var bold := _bold_font()
 		overlay.draw_string_outline(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, maxi(4, fs / 5), Color(0, 0, 0, 0.85 * c.a))
 		overlay.draw_string(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, c)
+	if demo_of != null:
+		return
 	_draw_pings(font)
 	_draw_ability_bar(font)
 	_draw_top_right(font)
@@ -4942,8 +5085,10 @@ func _tab_label(text: String, size: int, color: Color) -> Label:
 
 ## One row. `mirrored` (the enemy's side) runs right to left: items, score, portrait, spells,
 ## augments on the outer edge.
-func _score_row(r: Dictionary, mirrored: bool) -> Control:
-	var dead: bool = r.respawn > 0.0
+## On the result page (`most`: the match's highest damage), with the champion's name and the damage
+## it dealt to champions, and without its spells.
+func _score_row(r: Dictionary, mirrored: bool, most := 0) -> Control:
+	var dead: bool = r.respawn > 0.0 and most == 0
 	var row := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.32, 0.06, 0.06, 0.85) if dead else (Color(0.13, 0.11, 0.06, 0.9) if r.you else Color(0.05, 0.065, 0.085, 0.85))
@@ -4985,7 +5130,10 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 		sp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sp.texture = Hud.ability_icon(kind, Color(0.36, 0.42, 0.5))
 		spells.add_child(sp)
-	parts.append(spells)
+	if most == 0:
+		parts.append(spells)
+	else:
+		spells.free()
 
 	# The portrait: level in the corner, the respawn timer over it while dead.
 	var face := Control.new()
@@ -5031,7 +5179,11 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 	var kda := _tab_label("%d / %d / %d" % [r.kills, r.deaths, r.assists], 16, Color(0.92, 0.94, 0.96))
 	kda.custom_minimum_size = Vector2(86, 0)
 	kda.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parts.append(kda)
+	if most == 0:
+		parts.append(kda)
+	else:
+		parts.insert(parts.size() - 1, _result_name(r, kda, mirrored))
+		parts.append(_result_damage(r, most, mirrored))
 
 	# Items.
 	var items := HBoxContainer.new()
@@ -5054,6 +5206,56 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 		c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(c)
 	return row
+
+
+## Its name over its kills, deaths and assists.
+func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(104, 0)
+	v.add_theme_constant_override("separation", -3)
+	var side := HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
+	var name := _tab_label(r.champion, 15, Color(0.95, 0.88, 0.7) if r.you else Color(0.86, 0.88, 0.91))
+	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.tooltip_text = "You" if r.you else ("A bot" if r.bot else "")
+	name.mouse_filter = Control.MOUSE_FILTER_PASS
+	kda.custom_minimum_size = Vector2.ZERO
+	kda.add_theme_font_size_override("font_size", 14)
+	kda.tooltip_text = "Kills / deaths / assists"
+	kda.mouse_filter = Control.MOUSE_FILTER_PASS
+	for l: Label in [name, kda]:
+		l.horizontal_alignment = side
+		v.add_child(l)
+	return v
+
+
+## The damage it dealt to champions, and how that compares to the most anyone did.
+func _result_damage(r: Dictionary, most: int, mirrored: bool) -> Control:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(76, 0)
+	v.add_theme_constant_override("separation", 2)
+	v.tooltip_text = "Damage dealt to champions"
+	var n := _tab_label(_thousands(r.damage), 16, Color(1.0, 0.62, 0.3))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(n)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 5)
+	bar.max_value = maxi(most, 1)
+	bar.value = r.damage
+	bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN if mirrored else ProgressBar.FILL_BEGIN_TO_END
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for pair in [["background", Color(0, 0, 0, 0.5)], ["fill", Color(0.92, 0.45, 0.18)]]:
+		var b := StyleBoxFlat.new()
+		b.bg_color = pair[1]
+		b.set_corner_radius_all(2)
+		bar.add_theme_stylebox_override(pair[0], b)
+	v.add_child(bar)
+	return v
+
+
+static func _thousands(n: int) -> String:
+	return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
 
 
 ## Hovering this shows its tooltip (an item's or an augment's), from the breakdown too.
@@ -6697,7 +6899,7 @@ func _update_spectator_camera() -> void:
 ## `user://servers.cfg` with their game type, most recent first, so playing again is one click.
 ## Esc opens a small menu to leave the server (back to the start menu) at any time.
 
-const SERVERS_PATH := "user://servers.cfg"
+static var servers_path := "user://servers.cfg"
 const MAX_SERVERS := 10
 const JOIN_MODES := ["Play", "Spectate", "Blind playtest"]
 
@@ -6724,14 +6926,14 @@ var _update_at_once := false            # `--update-now`: press Update as soon a
 
 func _load_servers() -> Array:
 	var cfg := ConfigFile.new()
-	if cfg.load(SERVERS_PATH) != OK:
+	if cfg.load(servers_path) != OK:
 		return []
 	return cfg.get_value("servers", "list", [])
 
 
 func _load_menu_choices() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SERVERS_PATH) == OK:
+	if cfg.load(servers_path) == OK:
 		_menu_mode = cfg.get_value("menu", "mode", 0)
 		_menu_champion = cfg.get_value("menu", "champion", "")
 
@@ -6739,12 +6941,12 @@ func _load_menu_choices() -> void:
 ## The list, and with `choices` the menu's join mode and champion too.
 func _save_servers(list: Array, choices := false) -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(SERVERS_PATH)
+	cfg.load(servers_path)
 	cfg.set_value("servers", "list", list.slice(0, MAX_SERVERS))
 	if choices:
 		cfg.set_value("menu", "mode", _menu_mode)
 		cfg.set_value("menu", "champion", _menu_champion)
-	cfg.save(SERVERS_PATH)
+	cfg.save(servers_path)
 
 
 ## Once a server answers (champion select or a welcome), put it first in the list.
@@ -6813,12 +7015,12 @@ func _show_menu(error: String, page := "") -> void:
 	menu_panel = preload("res://scripts/front.gd").new()
 	menu_panel.setup(self, stage)
 	menu_panel.error = error
-	overlay.get_parent().add_child(menu_panel)
 	if page == "" and _menu_page != "":
 		page = _menu_page
 		_menu_page = ""
 	if page != "" and (page != "result" or not _last_match.is_empty()):
-		menu_panel.go(page)
+		menu_panel.first = page
+	overlay.get_parent().add_child(menu_panel)
 	if _menu_auto_join and _load_servers().size() > 0:
 		_menu_auto_join = false
 		var last: Dictionary = _load_servers()[0]
@@ -7103,7 +7305,7 @@ func _update_connecting(phase: String) -> void:
 		solo_panel = null
 	if Solo.active():
 		return  # `solo_panel` says what's going on
-	if phase != "connecting":
+	if phase != "connecting" or lifeline.shown():
 		if connecting_panel != null:
 			connecting_panel.queue_free()
 			connecting_panel = null
@@ -7485,6 +7687,7 @@ func _leave() -> void:
 ## Back to the menu, which then says `notice`.
 func _leave_with(notice: String) -> void:
 	_menu_notice = notice
+	Lifeline.again = {}
 	client.disconnect_from_server()
 	solo.stop()
 	_back_to_menu = true

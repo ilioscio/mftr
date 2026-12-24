@@ -62,6 +62,9 @@ var _shown_key := ""
 var full_shown := false                 # as if the key were held (scripted looks)
 
 
+var _page := false                       # part of a page (`page`)
+
+
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
@@ -115,6 +118,20 @@ func show_for(info: Dictionary, key: String, level_key: String, anchor: Rect2, b
 	position = pos
 
 
+## The same as part of a page (the catalog, 28): no frame, as wide as its place, the numbers of
+## every rank and nobody's rank in particular.
+func page(info: Dictionary, key: String) -> void:
+	_page = true
+	visible = true
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	custom_minimum_size = Vector2.ZERO
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_text.custom_minimum_size = Vector2.ZERO
+	for s in ["normal_font_size", "bold_font_size"]:
+		_text.add_theme_font_size_override(s, 16)
+	_build(info, key, "", true)
+
+
 ## Shows a tooltip written by `fill` (called with the RichTextLabel when `key` changes) above
 ## `anchor`: items, augments.
 func show_custom(key: String, fill: Callable, anchor: Rect2, bounds: Vector2) -> void:
@@ -142,7 +159,7 @@ func _build(info: Dictionary, key: String, level_key: String, full: bool) -> voi
 	# Title line: name, binding, rank.
 	t.append_text("[font_size=19][b][color=#f2e2b0]%s[/color][/b][/font_size]" % info.name)
 	t.append_text("  [color=#%s][%s][/color]" % [C_DIM, key])
-	if ranked:
+	if ranked and not _page:
 		t.append_text("\n[color=#%s]Rank %d / %d[/color]" % [C_DIM, rank, max_rank] if rank > 0 else "\n[color=#%s]Not learned yet[/color]" % C_DIM)
 	t.append_text("\n")
 
@@ -190,10 +207,13 @@ func _build(info: Dictionary, key: String, level_key: String, full: bool) -> voi
 			rows.append(["Heal", _per_rank(info.heal.base, now, "", 0, C_HEAL)])
 		if info.has("shield") and info.kind in SHIELDS:
 			rows.append(["Shield", _per_rank(info.shield.base, now, "", 0, C_SHIELD)])
-		rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
+		if not _page:
+			rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
 		t.append_text("\n")
 		for r in rows:
 			t.append_text("\n[color=#%s]%s:[/color] %s" % [C_DIM, r[0], r[1]])
+		if _page:
+			return
 		if rank < max_rank:
 			var changes := []
 			if rank == 0:
@@ -493,7 +513,8 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text(" [color=#%s]%s[/color]" % [C_HEAL, _num(h.base[now], 0)])
 				if h.ap > 0.0:
 					t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(h.ap * 100.0)])
-					t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(h.total, 0)])
+					if not _page:
+						t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(h.total, 0)])
 				if h.get("missing_pct", 0.0) > 0.0:
 					t.append_text(" plus [color=#%s]%d%% of missing health[/color]" % [C_HEAL, roundi(h.missing_pct)])
 				parts += 1
@@ -504,7 +525,8 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text(" [color=#%s]%s[/color]" % [C_SHIELD, _num(s.base[now], 0)])
 				if s.ap > 0.0:
 					t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(s.ap * 100.0)])
-					t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(s.total, 0)])
+					if not _page:
+						t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(s.total, 0)])
 				t.append_text(" for %s s" % _num(s.seconds, 1))
 			t.append_text(".")
 
@@ -628,7 +650,8 @@ func _damage(d: Dictionary, now: int) -> void:
 		t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(d.ap * 100.0)])
 	t.append_text(" [color=#%s]%s damage[/color]" % [c, d.kind])
 	if d.ad > 0.0 or d.ap > 0.0:
-		t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(d.total, 0)])
+		if not _page:
+			t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(d.total, 0)])
 
 
 ## ", stunning it for 1.2 s" (with the status icon), or nothing.

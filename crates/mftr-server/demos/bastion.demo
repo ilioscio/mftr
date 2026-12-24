@@ -1,0 +1,44 @@
+# Bastion's demonstrations (28 §3, `demo.rs`).
+[p] Shatter
+say Drive somebody into a wall and the ice breaks: more damage, and a shield for him.
+wall 520
+foe 300,0
+for 5
+1.0 e foe
+2.8 hit foe
+
+[q] Chainhook
+say The first enemy it meets comes to him. A wall it meets first pulls him over instead.
+wall 850
+foe 560,-150
+for 6.5
+0.8 q 850,-227
+2.4 hit foe
+3.4 stop
+
+[w] Rimeguard
+say He stores what hits him while he braces, and bursts it out.
+foe 240,0 Rook
+foe2 90,190 Shade
+for 5
+0.0 foe hit me
+0.0 foe2 hit me
+1.0 w me
+1.4 foe q me
+2.7 w me
+
+[e] Haymaker
+say Whoever meets a wall on the way is stunned.
+wall 560
+foe 260,0
+for 5
+1.0 e foe
+2.6 hit foe
+
+[r] Breakthrough
+say Through the wall, with him right behind. Then he's Unbound: faster, stronger, easier to hurt.
+wall 420
+foe 280,0
+for 7
+0.9 r foe
+2.9 hit foe
