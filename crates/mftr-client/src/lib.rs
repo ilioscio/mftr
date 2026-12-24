@@ -502,6 +502,9 @@ pub struct ClientSession {
     /// Casts with no windup (supports, shields, blinks) since the last take: `(unit, slot)`.
     /// Their animation can only start on the confirmed event (A6).
     instant_casts: Vec<(UnitId, u8, u8)>,
+    /// Whose ultimate each unit casts, or cast last, instead of its own (25, Stolen Fire): what
+    /// it does and leaves in the world looks and sounds like theirs.
+    lenders: BTreeMap<UnitId, ChampionId>,
     /// Item actives used since the last take: `(unit, item, point)` (18 §4), confirmed.
     item_uses: Vec<(UnitId, u8, Vec2)>,
     /// Veils (Shade's clouds) on the ground: `(owner, team, center, radius, from, until)`, in
@@ -594,6 +597,7 @@ impl ClientSession {
             horde: None,
             inspected: None,
             instant_casts: Vec::new(),
+            lenders: BTreeMap::new(),
             item_uses: Vec::new(),
             veils: Vec::new(),
             notices: Vec::new(),
@@ -1620,6 +1624,11 @@ impl ClientSession {
             }
             track.latest = *o;
             track.latest_tick = s.tick;
+            match (o.kit.loot, o.kit.spent) {
+                (Some(c), true) => _ = self.lenders.insert(o.id, c),
+                (Some(_), false) => _ = self.lenders.remove(&o.id), // a new one, not cast yet
+                _ => {}
+            }
         }
         let alive: Vec<UnitId> = others.iter().map(|o| o.id).collect();
         self.remote.retain(|id, _| alive.contains(id));
@@ -2025,6 +2034,15 @@ impl ClientSession {
         std::mem::take(&mut self.combat_text)
     }
 
+    /// Whose ability `unit`'s casts from `slot` are, if they aren't its own champion's.
+    pub fn lender(&self, unit: UnitId, slot: u8) -> Option<ChampionId> {
+        if slot != 3 {
+            return None;
+        }
+        let own = self.own_state_now().filter(|_| unit == self.unit).and_then(|s| s.kit.stolen.filter(|_| s.kit.spent));
+        own.or_else(|| self.lenders.get(&unit).copied())
+    }
+
     /// Instant casts since the last call (see `instant_casts`).
     pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8)> {
         std::mem::take(&mut self.instant_casts)
@@ -2082,11 +2100,12 @@ impl ClientSession {
             && let Some(c) = st.cast
         {
             let side = missiles::Side::Own;
-            push(self.unit, side, self.champion, (c.slot, c.variant), p, c.dir, t_input, c.fire_at);
+            let whose = self.lender(self.unit, c.slot).unwrap_or(self.champion);
+            push(self.unit, side, whose, (c.slot, c.variant), p, c.dir, t_input, c.fire_at);
         }
         for r in self.remote_render_units(now) {
             let Some(&(_, fire, dir, slot, v)) = self.remote_casts.get(&r.id) else { continue };
-            let Some(c) = r.champion else { continue };
+            let Some(c) = self.lender(r.id, slot).or(r.champion) else { continue };
             let (side, t) =
                 if r.team == self.team { (missiles::Side::Ally, t_interp) } else { (missiles::Side::Enemy, t_input) };
             push(r.id, side, c, (slot, v), r.pos, dir, t, fire);

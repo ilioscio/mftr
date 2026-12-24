@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn what_a_kit_shows_comes_and_goes() {
         let base = unit(1000.0, None);
-        let guarded = RemoteUnit { kit: KitView { guarding: true, rings: 2, ..Default::default() }, ..base };
+        let guarded = RemoteUnit { kit: KitView { guarding: true, rings: 2, loot: Some(mftr_sim::ChampionId::Quill), spent: true, ..Default::default() }, ..base };
         for (from, to) in [(base, guarded), (guarded, base)] {
             let upd = diff(Some(&from), &to, 1).0.unwrap();
             assert_eq!(upd.mask, KIT);

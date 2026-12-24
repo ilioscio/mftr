@@ -527,7 +527,7 @@ mod rank_tests {
             (max_rank(3, 5), max_rank(3, 6), max_rank(3, 11), max_rank(3, 16), max_rank(3, 18)),
             (0, 1, 2, 3, 3)
         );
-        let ember = ChampionId::Ember.def();
+        let ember = crate::classic::ember().def();
         assert_eq!(ember.stats_at(1), ember.stats);
         let l18 = ChampionId::Vesper.def().stats_at(18);
         assert!((l18.max_health - (590.0 + 96.0 * 17.0)).abs() < 1e-3);

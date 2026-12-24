@@ -280,6 +280,9 @@ pub struct KitView {
     pub bracing: bool,
     /// Rings on it (`Passive::Resonance`, up to 7).
     pub rings: u8,
+    /// Whose ultimate it holds instead of its own; `spent` once that was cast.
+    pub loot: Option<ChampionId>,
+    pub spent: bool,
 }
 
 impl KitView {
@@ -295,7 +298,18 @@ impl KitView {
             hot: k.white_hot(passive, now),
             doomed: k.doom_until > now,
             rings: if k.rings_until > now { k.rings.min(7) } else { 0 },
+            loot: k.stolen,
+            spent: k.spent,
         }
+    }
+
+    /// `u`'s as others see it: a double's hands glow as its owner's do.
+    pub fn seen(u: &mftr_sim::Unit, units: &[mftr_sim::Unit], now: SimTime) -> KitView {
+        let own = KitView::of(u, now);
+        let Some(s) = u.summon.filter(|s| s.kind == SummonKind::Effigy) else { return own };
+        let Some(o) = units.iter().find(|o| o.id == s.owner) else { return own };
+        let o = KitView::of(o, now);
+        KitView { hot: o.hot, loot: o.loot, spent: o.spent, ..own }
     }
 }
 
@@ -2312,6 +2326,11 @@ fn write_update(w: &mut BitWriter, u: &UnitUpdate) {
             w.write_bool(f);
         }
         w.write(k.rings.min(7) as u64, 3);
+        w.write_bool(k.loot.is_some());
+        if k.loot.is_some() {
+            write_champion(w, k.loot);
+            w.write_bool(k.spent);
+        }
     }
 }
 
@@ -2427,6 +2446,10 @@ fn read_update(r: &mut BitReader) -> Result<UnitUpdate, DecodeError> {
             *f = r.read_bool()?;
         }
         k.rings = r.read(3)? as u8;
+        if r.read_bool()? {
+            k.loot = read_champion(r)?;
+            k.spent = r.read_bool()?;
+        }
     }
     Ok(UnitUpdate { mask, unit: o })
 }
@@ -3801,7 +3824,7 @@ mod tests {
     #[test]
     fn snapshot_round_trip_is_lossless_for_own_state_and_events() {
         let own_state = sample_state();
-        let spec = match mftr_sim::ChampionId::Ember.def().abilities[3].effect {
+        let spec = match mftr_sim::ChampionId::Wren.def().abilities[3].effect {
             mftr_sim::ability::Effect::Line(s) => s,
             _ => unreachable!(),
         };
