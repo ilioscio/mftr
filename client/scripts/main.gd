@@ -4728,7 +4728,7 @@ func _draw_bottom_hud(font: Font) -> void:
 	if recall > 0.0:
 		# Recalling: a channel bar above the panel, filling as home gets closer.
 		var total: float = own_status.get("recall_total", 8.0)
-		var rb := Rect2(x + abil_w / 2.0 - 130.0 * k, y0 - 36.0 * k, 260.0 * k, 16.0 * k)
+		var rb := Rect2(x + 3.0 * k, y0 - 36.0 * k, minf(260.0 * k, room - x - 6.0 * k), 16.0 * k)
 		Hud.panel(overlay, rb.grow(3.0 * k), k, Color(0.04, 0.05, 0.08, 0.92), Hud.GOLD_DIM)
 		overlay.draw_rect(Rect2(rb.position, Vector2(rb.size.x * clampf(1.0 - recall / total, 0.0, 1.0), rb.size.y)), Color(0.35, 0.72, 0.95))
 		Hud.text(overlay, bold, rb.position + Vector2(0, rb.size.y / 2.0 + 5.0 * k), "Recall  %.1f" % recall, roundi(13.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, rb.size.x)
@@ -4803,12 +4803,17 @@ func _draw_hud_messages(font: Font) -> void:
 		if told != "" and not attack_move_armed:
 			hint = told
 	if hint != "" and _bar_rect.size.x > 0.0:
-		Hud.text(overlay, font, Vector2(_bar_rect.position.x, _hud_top - 4.0 * k), hint, roundi(15.0 * k), hint_color, HORIZONTAL_ALIGNMENT_CENTER, _bar_rect.size.x)
+		# Centered on the bar; beside the shop's strip when it would run into it.
+		var wide := _bar_rect.size.x
+		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
+		if shop.strip_rect.has_area() and _bar_rect.get_center().x + half > shop.strip_rect.position.x - 10.0 * k:
+			wide = shop.strip_rect.position.x - _bar_rect.position.x
+		Hud.text(overlay, font, Vector2(_bar_rect.position.x, _hud_top - 4.0 * k), hint, roundi(15.0 * k), hint_color, HORIZONTAL_ALIGNMENT_CENTER, wide)
 	if own_status.get("dead", false):
 		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), Color(0.05, 0.06, 0.08, 0.45))
 		# Just above the HUD, out of the way of the fight we're watching.
 		var top: float = _bar_rect.position.y if _bar_rect.size.y > 0.0 else overlay.size.y
-		var r := Rect2(overlay.size.x / 2.0 - 140.0 * k, top - 128.0 * k, 280.0 * k, 78.0 * k)
+		var r := Rect2(overlay.size.x / 2.0 - 140.0 * k, minf(top - 50.0 * k, _hud_top - 28.0 * k) - 78.0 * k, 280.0 * k, 78.0 * k)
 		Hud.panel(overlay, r, k)
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
@@ -7897,8 +7902,8 @@ func _update_draft(playing: bool) -> void:
 	# itself. The shop covers the middle of the screen: the draft waits behind it.
 	draft_panel.size = draft_panel.get_combined_minimum_size()
 	draft_panel.visible = not shop.visible and loading_panel == null
-	# Low on the screen, above the ability bar, so the fight stays visible (or where it was put).
-	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 196.0)
+	# Low on the screen, above the ability bar and the lines over it, so the fight stays visible (or where it was put).
+	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 234.0)
 	Windows.place(draft_panel, "augments", settings, default, overlay.size)
 
 

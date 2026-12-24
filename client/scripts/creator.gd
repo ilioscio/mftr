@@ -1864,7 +1864,7 @@ func _save() -> void:
 	file_path = path
 	dirty = false
 	_update_header()
-	_toast_show("Saved to %s" % path, "ok")
+	_toast_show("Saved. It's in the Workshop and on the play page.", "ok")
 	saved.emit(path)
 
 
