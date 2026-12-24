@@ -107,9 +107,13 @@ The measures catch what is wrong. They don't say that something is good.
 - **Champion packs** hold only their own (caps as in [11 §3.2](11-content-packs-and-mods.md#32-sound-files)). Any
   event a champion doesn't bind falls back to its `*.<phase>`, then to the bank's (except `fire`, a
   marker most moves pass while something else already sounds).
+- **The creator's library moves** ([20 §8.2](20-champion-creator.md)) have a bank too, `art/audio/moves`, with events
+  `<move>.<phase>` that the forge renames for the slot a move is put on. They sound of what a move does (steel,
+  frost, thunder, smoke), never of a champion. A move with no sounds there borrows an official one's; an
+  official champion's move brings that champion's sounds.
 - `looped` sounds have their end faded into their beginning by the build.
 
-**Size:** the banks are 2.3 MB, Bastion 0.52 and Vesper 0.38. At that rate ten champions come to about 7 MB in
+**Size:** the banks are 2.8 MB, and a finished champion 0.4 to 0.55. At that rate ten champions come to about 7 MB in
 all, under the 8 MB this may take.
 
 ## 5. Identities

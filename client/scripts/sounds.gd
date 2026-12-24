@@ -9,7 +9,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow": "bone"}
 ## Long sounds of things that can end early, and the event that ends them: a boulder's roll stops
 ## when it bursts. `<champion>/<event>` -> the event it breaks off.
-const ENDS := {"Cairn/q.detonate": "Cairn/q.fire", "Rook/w.detonate": "Rook/w.fire"}
+const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire"}
 const BIG_GOLD := 150.0
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 

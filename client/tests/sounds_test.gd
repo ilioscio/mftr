@@ -81,9 +81,9 @@ func _run() -> void:
 		remotes.erase(3)
 		_frame())
 	# A boulder's roll is broken off when it bursts; the one farther away (another Cairn's) rolls on.
-	var ours = sfx.play("Cairn/q.fire", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	var ours = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
 	sfx._recent.clear()
-	var theirs = sfx.play("Cairn/q.fire", sfx.bank("structure.fall"), Vector3(6, 0, 0))
+	var theirs = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(6, 0, 0))
 	sounds.ending("Cairn", ["q.detonate", "*.detonate"], Vector3(2, 0, 0))
 	await create_timer(0.4).timeout
 	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing

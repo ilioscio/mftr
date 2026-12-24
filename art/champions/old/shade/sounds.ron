@@ -21,7 +21,7 @@
             (env: (0.18, 0.03, 0.03), noise: (band: [(0, 900), (0.24, 2100)], q: 1.1, color: "pink", gust: (0.25, 14))),
             (gain: -4, whoosh: (of: "cloth", over: 0.25, peak: 0.8, size: 0.7)),
         ]),
-        (name: "sickle", events: ["q.release", "q.fire"], level: -24, pitch: 0.06, takes: 3, layers: [
+        (name: "sickle", events: ["q.release"], level: -24, pitch: 0.06, takes: 3, layers: [
             (strike: (of: "leather", size: 0.7, hard: 0.8)),
             (whoosh: (of: "blade", over: 0.12, peak: 0.3, speed: 1.3)),
             (at: 0.09, gain: -4, whoosh: (of: "blade", over: 0.11, peak: 0.5, speed: 1.2)),

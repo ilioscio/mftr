@@ -1,0 +1,173 @@
+// The champion creator's library moves (20 §8.2, art/library/biped/moves.ron), each `<id>.<phase>`:
+// the forge renames them for the slot a move is put on. Any humanoid can carry any of these with
+// any weapon, so they sound of what the move does (steel, frost, thunder, smoke), never of a
+// champion. Short and dry: they have to sit beside ten champions who own their sounds.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
+(
+    pack: "moves",
+    sounds: [
+        // ---- Steel, bodies and ground
+        (name: "whirl_in", events: ["whirlwind.cast"], level: -28, pitch: 0.05, layers: [
+            (whoosh: (of: "heavy", over: 0.32, peak: 0.8, speed: 1.1)),
+        ]),
+        (name: "whirl", events: ["whirlwind.detonate"], level: -20, pitch: 0.04, takes: 2, layers: [
+            (whoosh: (of: "blade", over: 0.26, peak: 0.4, speed: 1.5, size: 1.6)),
+            (gain: 0, whoosh: (of: "heavy", over: 0.3, peak: 0.4, speed: 1.6)),
+            (at: 0.2, gain: -1, whoosh: (of: "blade", over: 0.28, peak: 0.4, speed: 1.4, size: 1.7)),
+            (at: 0.04, gain: -3, thump: (from: 140, to: 55, fall: 0.03, t60: 0.2)),
+        ]),
+        (name: "charge", events: ["shoulder_charge.start", "shoulder_charge.fire"], level: -24, pitch: 0.05, layers: [
+            (whoosh: (of: "body", over: 0.36, peak: 0.4, speed: 1.4)),
+            (gain: -2, strike: (of: "earth", size: 1.8, hard: 0.6, rough: 0.8)),
+        ]),
+        (name: "charge_hits", events: ["shoulder_charge.land", "shoulder_charge.impact"], level: -19, pitch: 0.04, takes: 2, glue: 0.8, room: (of: "field", wet: -15), layers: [
+            (strike: (of: "flesh", size: 2.2, hard: 0.6)),
+            (gain: 0, strike: (of: "leather", size: 2.0, hard: 0.8)),
+            (gain: 2, boom: (size: 0.5, crack: 0.35, bright: 0.3, rumble: 0.4)),
+        ]),
+        (name: "hook_whirls", events: ["chain_hook.cast"], level: -26, pitch: 0.04, layers: [
+            (whoosh: (of: "blade", over: 0.2, peak: 0.5, size: 1.4)),
+            (at: 0.2, whoosh: (of: "blade", over: 0.18, peak: 0.6, size: 1.3, speed: 1.2)),
+            (gain: -3, grains: (of: "iron", count: 18, size: (0.6, 1.2), over: 0.38, shape: "even", ring: 0.35)),
+        ]),
+        (name: "hook_thrown", events: ["chain_hook.release"], level: -23, pitch: 0.04, layers: [
+            (whoosh: (of: "heavy", over: 0.3, peak: 0.15, speed: 1.4)),
+            (gain: 0, grains: (of: "iron", count: 26, size: (0.6, 1.2), over: 0.45, shape: "even", ring: 0.35)),
+        ]),
+        (name: "hook_catches", events: ["chain_hook.impact"], level: -21, pitch: 0.04, glue: 0.8, layers: [
+            (strike: (of: "iron", size: 2.2, hard: 0.9, ring: 0.35, rough: 0.6)),
+            (gain: 0, strike: (of: "flesh", size: 1.6, hard: 0.7)),
+            (at: 0.03, gain: -4, grains: (of: "iron", count: 12, size: (0.7, 1.3), over: 0.2, ring: 0.3)),
+        ]),
+        (name: "leaps", events: ["leap_strike.start"], level: -25, pitch: 0.05, layers: [
+            (strike: (of: "earth", size: 1.8, hard: 0.6, rough: 0.8)),
+            (gain: 0, whoosh: (of: "body", over: 0.42, peak: 0.3, speed: 1.3)),
+        ]),
+        (name: "leap_lands", events: ["leap_strike.land"], level: -19, pitch: 0.04, takes: 2, glue: 0.7, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "earth", size: 3, hard: 0.7, rough: 0.9)),
+            (gain: 1, thump: (from: 140, to: 44, fall: 0.04, t60: 0.3)),
+            (gain: -3, strike: (of: "blade", size: 1.8, hard: 0.8, ring: 0.15, rough: 0.6)),
+            (at: 0.02, gain: -5, grains: (of: "stone", count: 24, size: (0.12, 0.7), over: 0.4, bounce: 0.35, ring: 0.3)),
+        ]),
+        (name: "guard_snaps", events: ["riposte.fire"], level: -23, pitch: 0.04, takes: 2, room: (of: "tight", wet: -16), layers: [
+            (whoosh: (of: "blade", over: 0.1, peak: 0.7, speed: 1.3)),
+            (at: 0.07, gain: 1, strike: (of: "blade", size: 1.5, hard: 0.8, ring: 0.3, rough: 0.4)),
+            (at: 0.07, gain: -2, strike: (of: "leather", size: 1.2, hard: 0.7)),
+        ]),
+        (name: "knives_drawn", events: ["knife_fan.cast"], level: -30, pitch: 0.06, layers: [
+            (scrape: (of: "blade", size: 0.8, rate: [(0, 300), (0.14, 900)], over: 0.15, rough: 0.9, ring: 0.12)),
+            (at: 0.1, gain: 0, whoosh: (of: "cloth", over: 0.2, peak: 0.7)),
+        ]),
+        (name: "knives_fly", events: ["knife_fan.release"], level: -23, pitch: 0.05, takes: 2, layers: [
+            (whoosh: (of: "arrow", over: 0.2, peak: 0.15, speed: 1.2)),
+            (at: 0.02, whoosh: (of: "arrow", over: 0.2, peak: 0.15, speed: 1.3)),
+            (at: 0.045, whoosh: (of: "arrow", over: 0.2, peak: 0.15, speed: 1.1)),
+            (gain: 0, strike: (of: "leather", size: 0.8, hard: 0.9)),
+        ]),
+        (name: "knife_in", events: ["knife_fan.impact"], level: -23, pitch: 0.07, takes: 2, layers: [
+            (strike: (of: "blade", size: 0.8, hard: 0.9, ring: 0.14, rough: 0.6)),
+            (gain: 1, strike: (of: "flesh", size: 1.0, hard: 0.8)),
+        ]),
+        (name: "heaves_high", events: ["earthsplitter.cast"], level: -23, layers: [
+            (whoosh: (of: "heavy", over: 0.58, peak: 0.88, speed: 1.2, size: 1.3)),
+            (gain: -2, scrape: (of: "earth", size: 2.4, rate: [(0, 24), (0.5, 80)], over: 0.52, rough: 1.0, grit: 0.6)),
+        ]),
+        (name: "earth_splits", events: ["earthsplitter.release"], level: -16, stereo: true, glue: 0.6, room: (of: "canyon", wet: -12), layers: [
+            (boom: (size: 1.2, crack: 0.7, bright: 0.4, rumble: 0.9)),
+            (gain: 1, strike: (of: "earth", size: 4, hard: 0.8, rough: 1.0)),
+            (at: 0.05, gain: 0, scrape: (of: "stone", size: 5, rate: [(0, 140), (0.7, 40)], over: 0.75, rough: 1.0, grit: 0.8)),
+            (at: 0.05, gain: -3, grains: (of: "stone", count: 60, size: (0.12, 1.4), over: 0.9, shape: "even", bounce: 0.35, ring: 0.55, wide: 1.0)),
+        ]),
+        (name: "split_under", events: ["earthsplitter.impact"], level: -19, pitch: 0.04, glue: 0.8, layers: [
+            (gain: 2, boom: (size: 0.7, crack: 0.4, bright: 0.3, rumble: 0.6)),
+            (gain: 0, strike: (of: "stone", size: 3, hard: 0.7, rough: 0.9)),
+            (gain: -1, strike: (of: "flesh", size: 2, hard: 0.6)),
+        ]),
+        (name: "roars", events: ["battle_cry.fire"], level: -20, pitch: 0.04, room: (of: "field", wet: -12), layers: [
+            (env: (0.05, 0.35, 0.3), throat: (pitch: [(0, 118), (0.2, 158), (0.7, 104)], mouth: [(0, "oh"), (0.2, "ah"), (0.7, "uh")], size: 1.25, breath: 0.4, rough: 0.95)),
+            (gain: -2, thump: (from: 130, to: 50, fall: 0.05, t60: 0.3)),
+        ]),
+
+        // ---- Shadow and smoke
+        (name: "vanishes", events: ["shadow_step.fire"], level: -23, pitch: 0.04, room: (of: "ether", wet: -14), layers: [
+            (reverse: true, env: (0.01, 0.02, 0.16), noise: (band: [(0, 2400), (0.18, 700)], q: 0.8, color: "pink")),
+            (at: 0.16, gain: 1, strike: (of: "leather", size: 1.6, hard: 0.7)),
+            (at: 0.16, gain: 0, whoosh: (of: "cloth", over: 0.3, peak: 0.12, speed: 1.4, size: 1.1)),
+        ]),
+        (name: "smoke_bursts", events: ["smoke_bomb.start"], level: -21, pitch: 0.04, room: (of: "field", wet: -15), layers: [
+            (strike: (of: "glass", size: 0.9, hard: 0.8, ring: 0.12, rough: 1.0)),
+            (gain: 0, thump: (from: 210, to: 60, fall: 0.03, t60: 0.2)),
+            (gain: 1, env: (0.01, 0.1, 0.7), noise: (band: [(0, 2600), (0.2, 1100), (0.8, 400)], q: 0.6, color: "pink", gust: (0.5, 26))),
+        ]),
+        (name: "rolls_out", events: ["smoke_bomb.land"], level: -28, pitch: 0.06, layers: [
+            (strike: (of: "earth", size: 1.2, hard: 0.4, rough: 0.8)),
+            (gain: -1, whoosh: (of: "cloth", over: 0.22, peak: 0.3)),
+        ]),
+
+        // ---- Fire, frost, storm, light, and raw magic
+        (name: "star_called", events: ["meteor_call.cast"], level: -22, stereo: true, room: (of: "canyon", wet: -13), layers: [
+            (swell: [(0, -14), (0.6, 0)], env: (0.4, 0.15, 0.15), noise: (band: [(0, 90), (0.6, 300)], q: 0.9, color: "brown", gust: (0.4, 12), wide: true)),
+            (gain: -5, swell: [(0, -14), (0.6, 0)], env: (0.19, 0.37, 0.06), fire: (roar: 1.0, hiss: 0.3)),
+        ]),
+        (name: "star_falls", events: ["meteor_call.release"], level: -23, stereo: true, layers: [
+            (swell: [(0, -18), (0.85, 0)], env: (0.5, 0.35, 0.05), noise: (band: [(0, 1500), (0.9, 380)], q: 1.0, color: "pink", gust: (0.5, 26), wide: true)),
+            (gain: -4, swell: [(0, -16), (0.85, 0)], env: (0.27, 0.54, 0.06), fire: (roar: 1.0, hiss: 0.3)),
+        ]),
+        (name: "star_lands", events: ["meteor_call.detonate"], level: -14, stereo: true, glue: 0.5, room: (of: "canyon", wet: -9), layers: [
+            (boom: (size: 1.8, crack: 0.9, bright: 0.6, rumble: 1.0)),
+            (gain: -1, strike: (of: "stone", size: 6.5, hard: 0.8, rough: 1.0)),
+            (at: 0.03, gain: -3, env: (0.02, 0.4, 0.8), fire: (roar: 1.0, hiss: 0.3)),
+            (at: 0.05, gain: -4, grains: (of: "stone", count: 70, size: (0.12, 1.8), over: 1.1, bounce: 0.4, ring: 0.55, wide: 1.0)),
+        ]),
+        (name: "frost_gathers", events: ["frost_nova.cast"], level: -27, pitch: 0.04, layers: [
+            (env: (0.18, 0.04, 0.04), noise: (band: [(0, 1100), (0.25, 3200)], q: 0.8, gust: (0.6, 45))),
+            (gain: -4, scrape: (of: "ice", size: 1.4, rate: [(0, 40), (0.24, 380)], over: 0.25, rough: 1.0, ring: 0.6)),
+        ]),
+        (name: "frost_bursts", events: ["frost_nova.detonate"], level: -18, pitch: 0.03, takes: 2, glue: 0.6, room: (of: "field", wet: -13), layers: [
+            (strike: (of: "ice", size: 3.4, hard: 0.9, rough: 1.0)),
+            (gain: 1, thump: (from: 170, to: 50, fall: 0.04, t60: 0.28)),
+            (at: 0.01, gain: -3, grains: (of: "ice", count: 60, size: (0.25, 1.5), over: 0.6, bounce: 0.3, ring: 0.6, wide: 0.8)),
+        ]),
+        (name: "storm_gathers", events: ["storm_call.cast"], level: -24, layers: [
+            (swell: [(0, -14), (0.4, 0)], env: (0.3, 0.08, 0.1), noise: (band: [(0, 120), (0.4, 340)], q: 0.8, color: "brown", gust: (0.6, 18))),
+            (gain: -6, swell: [(0, -12), (0.4, 0)], env: (0.13, 0.25, 0.06), spark: (rate: 90, wild: 0.8, edge: 2200, snap: 0.5)),
+        ]),
+        (name: "storm_crackles", events: ["storm_call.release"], level: -30, layers: [
+            (swell: [(0, -10), (0.8, 0)], env: (0.24, 0.48, 0.06), spark: (rate: 90, wild: 0.8, edge: 2200, snap: 0.5)),
+        ]),
+        (name: "bolt_strikes", events: ["storm_call.detonate"], level: -16, pitch: 0.03, takes: 2, stereo: true, glue: 0.6, room: (of: "canyon", wet: -11), layers: [
+            (boom: (size: 1.5, crack: 1.0, bright: 0.9, rumble: 1.0)),
+            (at: 0.02, gain: -2, boom: (size: 0.8, crack: 0.9, bright: 0.8, rumble: 0.7)),
+            (gain: -2, env: (0.001, 0.05, 0.3), spark: (rate: 90, wild: 0.8, edge: 2200, snap: 0.5)),
+        ]),
+        (name: "light_gathers", events: ["lance_of_light.cast"], level: -23, stereo: true, room: (of: "hall", wet: -13), layers: [
+            (swell: [(0, -18), (0.85, 0)], env: (0.6, 0.18, 0.08), noise: (band: [(0, 260), (0.85, 1500)], q: 0.9, color: "pink", gust: (0.3, 11), wide: true)),
+            (gain: -5, swell: [(0, -16), (0.85, 0)], env: (0.5, 0.3, 0.08), tone: (of: "breath", notes: [146.8, 220], glide: [(0, -5), (0.85, 0)])),
+        ]),
+        (name: "light_pours", events: ["lance_of_light.release"], level: -18, stereo: true, glue: 0.6, room: (of: "hall", wet: -13), layers: [
+            (gain: 1, boom: (size: 0.8, crack: 0.6, bright: 0.7, rumble: 0.4)),
+            (gain: 0, env: (0.03, 1.75, 0.3), noise: (band: [(0, 900), (2.0, 700)], q: 0.6, color: "pink", gust: (0.55, 26), wide: true)),
+            (gain: -2, env: (0.03, 1.75, 0.3), noise: (band: [(0, 170), (2.0, 140)], q: 0.8, color: "brown", gust: (0.5, 19), wide: true)),
+        ]),
+        (name: "light_burns", events: ["lance_of_light.impact"], level: -28, pitch: 0.07, takes: 2, layers: [
+            (env: (0.004, 0.03, 0.12), noise: (band: [(0, 2400), (0.14, 900)], q: 0.7, color: "pink", gust: (0.6, 60))),
+            (gain: -2, strike: (of: "flesh", size: 1.2, hard: 0.4)),
+        ]),
+        (name: "spark_gathers", events: ["arcane_bolt.cast"], level: -28, pitch: 0.05, layers: [
+            (env: (0.2, 0.05, 0.05), noise: (band: [(0, 500), (0.3, 1700)], q: 1.1, color: "pink", gust: (0.4, 30))),
+        ]),
+        (name: "bolt_leaves", events: ["arcane_bolt.release"], level: -22, pitch: 0.05, takes: 2, layers: [
+            (thump: (from: 230, to: 70, fall: 0.03, t60: 0.17)),
+            (gain: 1, env: (0.004, 0.03, 0.26), noise: (band: [(0, 2300), (0.25, 600)], q: 0.8, color: "pink", gust: (0.5, 40))),
+            (gain: -5, env: (0.002, 0.02, 0.08), spark: (rate: 90, wild: 0.8, edge: 2200, snap: 0.5)),
+        ]),
+        (name: "bolt_breaks", events: ["arcane_bolt.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.6, room: (of: "field", wet: -16), layers: [
+            (boom: (size: 0.4, crack: 0.7, bright: 0.7, rumble: 0.2)),
+            (gain: -2, env: (0.003, 0.03, 0.2), noise: (band: [(0, 3000), (0.2, 700)], q: 0.7, color: "pink", gust: (0.6, 45))),
+        ]),
+        (name: "light_falls", events: ["benediction.fire"], level: -25, stereo: true, room: (of: "hall", wet: -9), sings: "a soft low chord of breath, for a kindness", layers: [
+            (env: (0.12, 0.2, 0.7), tone: (of: "breath", notes: [146.8, 220, 293.7])),
+            (gain: 0, env: (0.08, 0.15, 0.6), noise: (band: [(0, 1800), (0.8, 600)], q: 0.7, color: "pink", gust: (0.4, 9), wide: true)),
+        ]),
+    ],
+)
