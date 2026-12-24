@@ -3657,8 +3657,9 @@ func _update_areas() -> void:
 				for e in _effects(champ, action, "projectile"):
 					if e.kit == "lob" and owner != null:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
-				# A thrown area's release (a nova around the caster has its cast sound).
-				if owner != null and client.action_info(champ, action).get("shape", "") != "nova":
+				# A thrown area's release (a nova around the caster has its cast sound; one that
+				# bursts as it appears, like a boulder's, was never thrown).
+				if owner != null and not a.detonated and client.action_info(champ, action).get("shape", "") != "nova":
 					_sfx_play(champ, [action + ".release", "*.release"], owner.global_position)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)
