@@ -29,6 +29,7 @@ const VIEWS := {
 	"play": {"at": Vector3(1.7, 1.2, 4.8), "aim": 0.86, "side": 0.0, "fov": 34.0},
 	"side": {"at": Vector3(1.6, 1.5, 5.4), "aim": 1.25, "side": 0.62, "fov": 36.0},
 	"wide": {"at": Vector3(2.6, 2.6, 8.5), "aim": 1.6, "side": 0.55, "fov": 40.0},
+	"result": {"at": Vector3(1.4, 1.4, 5.6), "aim": 1.1, "side": 0.8, "fov": 36.0},
 	"lobby": {"at": Vector3(1.8, 1.15, 5.3), "aim": 0.78, "side": 0.0, "fov": 34.0},
 }
 

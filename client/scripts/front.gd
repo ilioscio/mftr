@@ -22,7 +22,7 @@ const PAGES := {
 	"host": ["side", 1.0, 0.35],
 	"champions": ["home", 0.95, 0.5],
 	"workshop": ["wide", 1.0, 0.6],
-	"result": ["wide", 0.6, 1.0],
+	"result": ["result", 0.5, 1.0],
 }
 
 var page := ""
@@ -786,6 +786,7 @@ func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, p
 
 func _page_result() -> void:
 	var r: Dictionary = host._last_match
+	host.portraits.prepare(r.rows.map(func(x): return x.champion))
 	var m := _whole(36)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)
@@ -1070,6 +1071,9 @@ func _portrait_in(b: Button, id: String, label: String) -> void:
 func _on_portrait(champion: String) -> void:
 	if _faces.has(champion) and is_instance_valid(_faces[champion]):
 		_faces[champion].texture = host.portraits.portrait(champion, "bust")
+	# The result's rows are drawn once: again when the last of their faces is there.
+	if page == "result" and host._last_match.rows.all(func(r): return host.portraits.is_done(r.champion)):
+		reload()
 
 
 func _card(parent: Control, pad := 18) -> VBoxContainer:

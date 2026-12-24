@@ -1452,7 +1452,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 		if _lobby_space != null and is_instance_valid(_lobby_space) and _lobby_space.size.y > 60.0:
 			var room := _lobby_space.get_global_rect()
 			stage.fit("lobby", room.position.y / overlay.size.y, room.end.y / overlay.size.y)
-			_lobby_space.self_modulate.a = 1.0 - stage.alpha
+			_lobby_space.modulate.a = 1.0 - stage.alpha
 		for slot in _last_lobby.get("slots", []):
 			if slot.you and slot.champion != "":
 				stage.show_champion(slot.champion)
@@ -6198,7 +6198,7 @@ func _update_lobby(delta: float, phase: String) -> void:
 	# The champion stands there itself once the stage is up (`_update_backdrop`).
 	_lobby_space = splash
 	if stage != null:
-		splash.self_modulate.a = 1.0 - stage.alpha
+		splash.modulate.a = 1.0 - stage.alpha
 	center.add_child(splash)
 	var name_label := Label.new()
 	name_label.text = String(me.get("champion", "")).to_upper()
@@ -6516,7 +6516,9 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	v.add_theme_constant_override("separation", 2)
 	card.add_child(v)
 	var face := TextureRect.new()
-	face.custom_minimum_size = Vector2(150, 225)
+	# Two rows of five fill the window, whatever its size.
+	var tall := clampf(minf((overlay.size.y - 260.0) / 2.0 - 50.0, (overlay.size.x - 200.0) / 5.0 * 1.4), 150.0, 420.0)
+	face.custom_minimum_size = Vector2(tall / 1.4, tall)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	face.texture = portraits.portrait(slot.champion, "full")
@@ -7360,6 +7362,8 @@ func _update_minimap(delta: float, playing: bool) -> void:
 
 ## Disconnect and start over in the menu (a fresh scene: nothing of the match is left).
 func _leave() -> void:
+	if not Solo.active() and (practice == null or not practice.running()):
+		_menu_return = "join"  # that's where we came from
 	_leave_with("")
 
 
