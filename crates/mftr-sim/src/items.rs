@@ -1563,10 +1563,11 @@ pub fn apply_items(
 /// A champion's stats and basic attack for its level, items and augments.
 pub fn champion_stats(def: &ChampionDef, key: &crate::world::StatsKey) -> (Stats, AttackSpec) {
     let (level, inventory, augments, growth) = key;
-    let (stats, attack_speed) =
+    let (mut stats, attack_speed) =
         apply_items(def.stats_at(*level), def.attack.attack_speed, inventory, augments, *growth);
     let mut attack = AttackSpec { attack_speed, ..def.attack };
     let ranged = attack.bolt_speed > 0.0;
+    stats.ability_power += growth.light as f32;
     for a in crate::augments::held(augments) {
         match a.effect {
             // Close Quarters: the ranged attack becomes a melee strike.

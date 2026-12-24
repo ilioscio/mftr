@@ -78,6 +78,33 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("share_pct", share_pct as i64);
             }
             Rider::Bank => m.set("kind", "bank"),
+            Rider::Wake { duration, share_pct } => {
+                m.set("kind", "wake");
+                m.set("seconds", secs(duration));
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Doom { duration, rise, share_pct } => {
+                m.set("kind", "doom");
+                m.set("seconds", secs(duration));
+                m.set("rise", secs(rise));
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Soul { duration, share_pct, tear, slow_pct, slow } => {
+                m.set("kind", "soul");
+                m.set("seconds", secs(duration));
+                m.set("share_pct", share_pct as i64);
+                m.set("tear", tear as i64);
+                m.set("slow_pct", slow_pct as i64);
+                m.set("slow", secs(slow));
+            }
+            Rider::Mend { heal, heal_ap } => {
+                m.set("kind", "mend");
+                let raw = |r: u8| heal + a.bonus_damage_at(r) * 0.6;
+                let base: PackedFloat32Array = (1..=who.max_rank).map(raw).collect();
+                m.set("base", &base);
+                m.set("ap", heal_ap);
+                m.set("total", raw(who.rank.max(1)) + heal_ap * who.ability_power);
+            }
             Rider::Form(f) => form(&mut m, &f),
             Rider::Refund { slot, duration } => {
                 m.set("kind", "refund");
@@ -350,6 +377,55 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
         Effect::Blink(b) => {
             d.set("kind", "blink");
             d.set("range", b.range);
+            if b.left.some() {
+                d.set("left_radius", b.left.radius);
+                d.set("left_delay", secs(b.left.delay));
+                d.set("damage", &damage(b.left.damage));
+                set_cc(d, b.left.cc);
+            }
+        }
+        Effect::Strings(s) => {
+            d.set("kind", "strings");
+            d.set("range", s.range);
+            d.set("reach", s.reach);
+            d.set("radius", s.radius);
+            d.set("delay", secs(s.delay));
+            d.set("damage", &damage(s.damage));
+            d.set("each_pct", s.each * 100.0);
+            d.set("need", s.need as i64);
+            set_cc(d, s.cc);
+        }
+        Effect::Ride(r) => {
+            d.set("kind", "ride");
+            d.set("range", r.range);
+            d.set("duration", secs(r.duration));
+            d.set("step", r.step);
+            if r.shield > 0.0 {
+                let mut m = VarDictionary::new();
+                m.set("base", &per_rank(&|k| r.shield + a.bonus_damage_at(k)));
+                m.set("ap", r.shield_ap);
+                m.set("total", r.shield + r.shield_ap * who.ability_power + a.bonus_damage_at(now_rank));
+                m.set("seconds", secs(r.duration));
+                d.set("shield", &m);
+            }
+        }
+        Effect::Call(c) => {
+            d.set("kind", "call");
+            d.set("range", c.range);
+            d.set("duration", secs(c.hold));
+        }
+        Effect::Throw(t) => {
+            d.set("kind", "throw");
+            d.set("range", t.range);
+            d.set("radius", t.radius);
+            d.set("damage", &damage(t.damage));
+            set_cc(d, t.cc);
+        }
+        Effect::Steal(s) => {
+            d.set("kind", "steal");
+            d.set("range", s.range);
+            d.set("duration", secs(s.keep));
+            d.set("again", secs(s.again));
         }
         Effect::Claim(c) => {
             d.set("kind", "claim");

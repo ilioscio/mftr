@@ -269,11 +269,23 @@ fn detail(cfg: &BotmatchConfig, m: &BotMatch, secs: f64) {
     let c = &m.cost;
     let n = c.ticks.max(1) as f64;
     println!(
-        "bots: {:.1} µs a tick on average (worst {:.0} µs), simulation {:.1} µs",
+        "bots: {:.1} µs a tick on average (worst {:.0} µs), simulation {:.1} µs (worst {:.0} µs)",
         c.bots_us / n,
         c.bots_worst_us,
-        c.sim_us / n
+        c.sim_us / n,
+        c.sim_worst_us
     );
+    for s in &c.slowest {
+        println!(
+            "  tick {:>6} ({}): bots {:>5.0} µs, simulation {:>5.0} µs, {} units, {} of them summoned",
+            s.tick,
+            clock(s.tick),
+            s.bots_us,
+            s.sim_us,
+            s.units,
+            s.summons
+        );
+    }
 }
 
 /// How the teams stood on a one-lane map (17 §13): the gap between their medians and where the
