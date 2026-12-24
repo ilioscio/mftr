@@ -358,6 +358,16 @@ pub struct ChampionDef {
     pub about: About,
 }
 
+/// What one-lane modes (ARAM and its kin) make of a champion's damage: (dealt, taken) factors
+/// (25 §7). For a champion the budget can't bring near the others there; 1 for everybody else.
+/// Not part of a kit, so it costs no budget and no player-made champion can ask for it.
+pub fn one_lane(c: ChampionId) -> (f32, f32) {
+    match c {
+        ChampionId::Bastion => (1.35, 0.72),
+        _ => (1.0, 1.0),
+    }
+}
+
 /// A kit's resource (01 §9, 20 §8.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {

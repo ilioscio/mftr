@@ -71,6 +71,13 @@ pub fn unit_info(world: &World, id: UnitId, team: Option<Team>) -> Option<UnitIn
             add(InfoEffectKind::ChampionDamage, 0, whole(u.champion_damage_taken * 100.0));
         }
     }
+    let (dealt, taken) = u.mode_amp;
+    if dealt != 1.0 {
+        add(InfoEffectKind::ModeDealt, 0, whole(dealt * 100.0));
+    }
+    if taken != 1.0 {
+        add(InfoEffectKind::ModeTaken, 0, whole(taken * 100.0));
+    }
     let attack = u.attack;
     Some(UnitInfo {
         unit: id,

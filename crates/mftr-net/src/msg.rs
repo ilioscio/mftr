@@ -507,10 +507,14 @@ pub enum InfoEffectKind {
     Dead = 13,
     /// A Horde wave's boss.
     Boss = 14,
+    /// What a one-lane mode makes of a champion's attacks and abilities: `value` percent dealt.
+    ModeDealt = 15,
+    /// The same for what champions' attacks and abilities deal to it.
+    ModeTaken = 16,
 }
 
 impl InfoEffectKind {
-    pub const ALL: [InfoEffectKind; 15] = [
+    pub const ALL: [InfoEffectKind; 17] = [
         InfoEffectKind::Stunned,
         InfoEffectKind::Rooted,
         InfoEffectKind::Slowed,
@@ -526,6 +530,8 @@ impl InfoEffectKind {
         InfoEffectKind::Stacks,
         InfoEffectKind::Dead,
         InfoEffectKind::Boss,
+        InfoEffectKind::ModeDealt,
+        InfoEffectKind::ModeTaken,
     ];
 
     pub fn from_u8(v: u8) -> Option<Self> {

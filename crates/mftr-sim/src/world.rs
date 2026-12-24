@@ -1119,6 +1119,8 @@ pub struct Unit {
     /// Damage from champions is multiplied by this (structures, late in a match: D55).
     /// Recomputed every tick; 1 for everything else.
     pub champion_damage_taken: f32,
+    /// What the mode makes of this champion's damage, dealt and taken (`champion::one_lane`).
+    pub mode_amp: (f32, f32),
     /// The level, items and augments `stats` and `attack` were computed for (champions:
     /// recomputed when any of them changes).
     pub stats_for: StatsKey,
@@ -1174,6 +1176,7 @@ impl Unit {
             ward: None,
             placed_by: None,
             champion_damage_taken: 1.0,
+            mode_amp: (1.0, 1.0),
             stats_for: (1, [0; INVENTORY], [0; augments::SLOTS], augments::Growth::NONE),
             encased: false,
             by_wall: false,
@@ -2121,6 +2124,9 @@ impl World {
         let mut u = Unit::champion(id, owner, team, champion, pos, pos, stats);
         u.state.progress = progress;
         u.reset_stats();
+        if self.map.layout.lanes.len() == 1 && !self.rules.horde {
+            u.mode_amp = crate::champion::one_lane(champion);
+        }
         self.units.push(u);
         id
     }
@@ -5392,7 +5398,7 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
         return 1.0;
     }
     // Structures take more from champions late in a match (D55).
-    let mut amp = t.champion_damage_taken;
+    let mut amp = t.champion_damage_taken * o.mode_amp.0 * t.mode_amp.1;
     if ability {
         amp *= geo::distance_amp(o, t);
     }
@@ -6305,6 +6311,23 @@ mod tests {
 
     /// R03: walking at a standing champion, ally or enemy, stops at contact and then paths
     /// around it to the far side.
+    /// One lane has its own factors for a champion's damage (`champion::one_lane`); Classic none.
+    #[test]
+    fn one_lane_modes_tune_a_champions_damage() {
+        let amps = |map: MapId, rules: Rules| {
+            let mut w = World::new(1);
+            w.set_map(map.shared());
+            w.set_rules(rules);
+            let at = w.map().layout.champion_spawn[0];
+            let b = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, at);
+            let v = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, at);
+            let mut rng = Pcg32::new(1, 1);
+            (damage_amp(&w.units, b, v, true, &mut rng), damage_amp(&w.units, v, b, false, &mut rng))
+        };
+        assert_eq!(amps(MapId::Bridge, Rules::ARAM), crate::champion::one_lane(ChampionId::Bastion));
+        assert_eq!(amps(MapId::Crossroads, Rules::CLASSIC), (1.0, 1.0));
+    }
+
     #[test]
     fn champions_path_around_allied_and_enemy_champions() {
         for other_team in [Team::Blue, Team::Red] {
