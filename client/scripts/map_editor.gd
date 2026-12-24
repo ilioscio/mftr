@@ -10,6 +10,7 @@ extends Control
 ## saves.
 
 const Seasons = preload("res://scripts/seasons.gd")
+const Unsaved := preload("res://scripts/unsaved.gd")
 
 signal closed
 
@@ -123,6 +124,7 @@ func _ready() -> void:
 		widths[k] = WIDTHS[k][0]
 	_build_ui()
 	_open_text(_default_map_text("crossroads"), "")
+	status_label.text = "This is Crossroads, the game's own map: change it as you like and Save keeps your copy. New starts from an empty one."
 	_load_config()
 	await get_tree().process_frame
 	_fit_view()
@@ -321,11 +323,11 @@ func _build_ui() -> void:
 	defaults.tooltip_text = "Open one of the game's built-in maps to edit or start from. Save as… keeps your copy; the built-in map doesn't change."
 	for i in DEFAULT_MAPS.size():
 		defaults.get_popup().add_item(DEFAULT_MAPS[i][1], i)
-	defaults.get_popup().id_pressed.connect(func(i: int): open_map(DEFAULT_MAPS[i][0]))
+	defaults.get_popup().id_pressed.connect(func(i: int): _leaving_it(open_map.bind(DEFAULT_MAPS[i][0])))
 	lv.add_child(defaults)
 	var files := GridContainer.new()
 	files.columns = 2
-	for f in [["New", _new_map], ["Open…", _open_dialog], ["Save", _save], ["Save as…", _save_as], ["Export…", _export]]:
+	for f in [["New", _leaving_it.bind(_new_map)], ["Open…", _leaving_it.bind(_open_dialog)], ["Save", _save], ["Save as…", _save_as], ["Export…", _export]]:
 		var b := Button.new()
 		b.text = f[0]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -334,8 +336,8 @@ func _build_ui() -> void:
 	lv.add_child(files)
 	var close := Button.new()
 	close.text = "Close editor"
-	close.pressed.connect(_close)
-	lv.add_child(close)
+	close.pressed.connect(_leaving_it.bind(_close))
+	left[2].add_child(close)               # below the scroll: in sight in a small window too
 
 	canvas = Control.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -367,9 +369,12 @@ func _build_ui() -> void:
 func _side_panel(width: float) -> Array:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(width, 0)
+	var all := VBoxContainer.new()
+	panel.add_child(all)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	all.add_child(scroll)
 	var margin := MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side in ["left", "right", "top", "bottom"]:
@@ -378,7 +383,11 @@ func _side_panel(width: float) -> Array:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	margin.add_child(v)
-	return [panel, v]
+	var foot := MarginContainer.new()
+	for side in ["left", "right", "bottom"]:
+		foot.add_theme_constant_override("margin_" + side, 14)
+	all.add_child(foot)
+	return [panel, v, foot]
 
 
 func _header(text: String) -> Label:
@@ -783,7 +792,9 @@ func _draw_canvas() -> void:
 			c.draw_rect(Rect2(p - Vector2(7, 7), Vector2(14, 14)), Color.BLACK, false, 2.0)
 	# Where the cursor is.
 	var half := "blue's half" if mouse_map.y >= mouse_map.x else "red's half (blue's, turned)"
-	c.draw_string(font, Vector2(10, c.size.y - 12), "%d, %d   ·   %s   ·   zoom %d%%" % [roundi(mouse_map.x), roundi(mouse_map.y), half, roundi(zoom * 100.0)], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.88, 0.92))
+	var where := "%d, %d   ·   %s   ·   zoom %d%%" % [roundi(mouse_map.x), roundi(mouse_map.y), half, roundi(zoom * 100.0)]
+	c.draw_rect(Rect2(0, c.size.y - 30, font.get_string_size(where, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20, 30), Color(0.05, 0.06, 0.08, 0.85))
+	c.draw_string(font, Vector2(10, c.size.y - 11), where, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.88, 0.92))
 
 
 func _screen_poly(poly: PackedVector2Array) -> PackedVector2Array:
@@ -1208,14 +1219,42 @@ func _write(path: String) -> bool:
 	return true
 
 
+## Saves where it was opened from. A map saved for the first time goes with the player's other
+## maps, where the play page finds it, under its own name: never over another map, and not under
+## the name of one of the game's.
 func _save() -> void:
 	if file_path == "":
-		_save_as()
-		return
+		var named := name_edit.text.strip_edges()
+		if named == "" or DEFAULT_MAPS.any(func(d): return d[1].to_lower() == named.to_lower()):
+			named = "My %s" % (named if named != "" else "map")
+			spec.name = named
+			name_edit.text = named
+		file_path = _free_path(named)
 	if _write(file_path):
 		dirty = false
 		_rebuild_now()
-		status_label.text = "Saved %s." % file_path.get_file()
+		status_label.text = "Saved as %s. %s" % [spec.name, "It's on the play page now, under Map." if problems.is_empty() else "It can be played once the problems above are solved."]
+
+
+func _free_path(named: String) -> String:
+	var slug := ""
+	for ch in named.to_lower():
+		slug += ch if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "-" else "_"
+	if slug.replace("_", "") == "":
+		slug = "map"
+	var again := 1
+	var path := ""
+	while path == "" or FileAccess.file_exists(path):
+		path = _maps_dir().path_join("%s%s.mftrmap" % [slug, "" if again == 1 else "_%d" % again])
+		again += 1
+	return path
+
+
+## Runs `go` once what's unsaved is saved or let go.
+func _leaving_it(go: Callable) -> void:
+	Unsaved.ask(self, dirty, str(spec.name), func():
+		_save()
+		return not dirty, go)
 
 
 func _save_as() -> void:
