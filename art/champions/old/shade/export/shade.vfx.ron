@@ -25,6 +25,7 @@
         (event: "w.fire", kit: "smoke", ramp: [(0.40, 0.32, 0.52), (0.24, 0.18, 0.34), (0.12, 0.09, 0.18)], count: 12, speed: 0.9, size: 1.1, lifetime: 0.8),
         (event: "w.fire", kit: "motes", ramp: [(0.64, 0.36, 0.86), (0.30, 0.10, 0.46), (0.10, 0.04, 0.16)], count: 10, speed: 1.0, lifetime: 0.7),
         (event: "w.rise", kit: "smoke", ramp: [(0.40, 0.32, 0.52), (0.24, 0.18, 0.34), (0.12, 0.09, 0.18)], count: 8, speed: 0.7, size: 0.9, lifetime: 0.6),
+        (event: "w.expire", kit: "motes", ramp: [(0.64, 0.36, 0.86), (0.30, 0.10, 0.46), (0.10, 0.04, 0.16)], count: 14, speed: 1.6, lifetime: 0.9),
         (event: "w.detonate", kit: "shock", ramp: [(0.96, 0.86, 1.0), (0.74, 0.40, 1.0), (0.36, 0.10, 0.56)], lifetime: 0.4),
         (event: "w.detonate", kit: "smoke", ramp: [(0.40, 0.32, 0.52), (0.24, 0.18, 0.34), (0.12, 0.09, 0.18)], count: 22, speed: 2.4, size: 1.6, lifetime: 1.1),
         (event: "w.detonate", kit: "burst", ramp: [(0.96, 0.86, 1.0), (0.74, 0.40, 1.0), (0.36, 0.10, 0.56)], count: 16, speed: 3.6, lifetime: 0.5),
@@ -41,7 +42,7 @@
 
         // R Four in the Field: the one becomes four. A dark star where he stood, and four columns of
         // shadow rising at once, each the same to the last spark.
-        (event: "r.start", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.88, 0.60, 1.0), (0.50, 0.18, 0.76)], count: 14, size: 1.8, lifetime: 0.3),
+        (event: "r.start", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.88, 0.60, 1.0), (0.50, 0.18, 0.76)], count: 10, size: 1.1, lifetime: 0.22),
         (event: "r.start", kit: "shock", ramp: [(0.96, 0.86, 1.0), (0.74, 0.40, 1.0), (0.36, 0.10, 0.56)], size: 1.4, lifetime: 0.45),
         (event: "r.start", kit: "smoke", ramp: [(0.40, 0.32, 0.52), (0.24, 0.18, 0.34), (0.12, 0.09, 0.18)], count: 20, speed: 2.6, size: 1.5, lifetime: 1.0),
         (event: "r.rise", kit: "pillar", ramp: [(0.84, 0.56, 1.0), (0.46, 0.14, 0.70), (0.14, 0.04, 0.22)], count: 26, speed: 3.4, lifetime: 0.5),

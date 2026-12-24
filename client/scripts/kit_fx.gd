@@ -66,7 +66,7 @@ func notice(n: Dictionary) -> bool:
 		"faded":
 			var l = _last.get(int(n.unit))
 			if l != null and n.get("summon", "") == "effigy":
-				main._vfx_play(l[1], "w", "detonate", l[0], Vector3.ZERO, 2.25)
+				main._vfx_play(l[1], "w", "expire", l[0])  # its burst is an area, drawn as one
 			return true
 		"blocked":
 			var body = main._body_of(int(n.unit))

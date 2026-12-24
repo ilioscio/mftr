@@ -3395,7 +3395,8 @@ func _update_missiles() -> void:
 				arm.visible = true
 				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
 		node.get_node("Body").visible = not m.impact
-		node.get_node("Impact").visible = m.impact
+		# (The plain ball is only for shots without an impact effect of their own.)
+		node.get_node("Impact").visible = m.impact and _effects(m.get("champion", ""), m.get("action", ""), "impact").is_empty()
 		for c in node.get_children():
 			if c.name != "Body" and c.name != "Impact" and c.name != "Arm" and c.name != "Grab":
 				c.visible = not m.impact
@@ -3639,7 +3640,7 @@ func _update_areas() -> void:
 		node.position = center
 		var mat: ShaderMaterial = node.material_override
 		mat.set_shader_parameter("progress", a.progress)
-		mat.set_shader_parameter("detonated", 1.0 if a.detonated else 0.0)
+		mat.set_shader_parameter("detonated", 0.0 if not a.detonated else 1.0 if _effects(champ, action, "detonate").is_empty() else 0.35)
 	for key in area_nodes.keys():
 		if not seen.has(key):
 			area_nodes[key].queue_free()
