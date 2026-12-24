@@ -3945,11 +3945,11 @@ func _update_areas() -> void:
 				# A thrown area's release (a nova around the caster has its cast sound, and what a
 				# bolt or a boulder bursts into was never thrown).
 				var opens: String = client.action_info(champ, action).get("shape", "") if owner != null else ""
-				if opens == "area":
+				if opens == "area" and _sfx_table(champ).has(action + ".start"):
+					# Its mark on the ground, for whoever stands there to hear; the throw is its `fire`.
+					_sfx_play(champ, [action + ".start"], center)
+				elif opens == "area":
 					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
-					# Its mark on the ground, for whoever stands there to hear.
-					if _sfx_table(champ).has(action + ".start"):
-						_sfx_play(champ, [action + ".start"], center)
 				elif opens == "nova" and _sfx_table(champ).has(action + ".cast") \
 						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.

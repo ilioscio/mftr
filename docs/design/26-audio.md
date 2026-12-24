@@ -160,8 +160,9 @@ small ones, not one large one.
   a low breath under it; a champion rising is the same rattle, larger.
 - **Lumen.** Q: a slow wave, in and out. W: water closing overhead, and opening again. E: a drop, half a second of
   drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking. The friend
-  hears which it is: being ridden sinks and closes, being called rises, being thrown is a gust that lasts the
-  flight. Where they will land the sea draws back under three knocks that close up, for the enemy who stands there.
+  hears which it is: being ridden sinks and closes over them (`w.enter`, for them alone), being called rises, being
+  thrown is a gust that lasts the flight. Where they will land the sea draws back under three knocks that close up,
+  for the enemy who stands there.
 - **Ember.** Cold casts are short and dry: a spurt, a puff, a gust. White-hot ones have the draught first and a body
   under them: Q a roaring lance, W ground that crackles for its 4 s, E the blast left behind. The third stoke is a
   soft ignition only he hears close. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
@@ -193,7 +194,7 @@ The client plays them with their effects through `_vfx_play`. Everything else is
   ends them: `ENDS` in `sounds.gd`; a beam's roar goes with the beam (`beam_over`).
 - **`cast`** is the start of a windup. An area that opens around its caster with a delay instead of a windup
   (Lumen's High Water) sounds its own `cast` as it opens. One thrown onto the ground has its `release` at the
-  thrower, and `start` at its mark if the champion binds one.
+  thrower, or, if the champion binds one, a `start` at its mark (the throw is then its `fire`).
 - **A press can raise both `fire` and `release`.** Bind one: `release` for whatever is thrown or shot, `fire` for the
   rest. An event nobody binds falls back to the shared bank (`*.release`), except `fire`, which stays silent.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
@@ -216,6 +217,8 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 - **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
   what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
   lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.
+- **What a friend does with you** is yours to hear too: being ridden, called or thrown moves to the Own bus
+  (`_carries_us`).
 - **Two of the same champion:** a sound is yours if you are nearer to it than they are (`_nearer_us`).
 - **Distance** is measured from what the camera looks at. Full loudness within 9 m, 4 dB down at the edge
   of the screen (15 m), then falling fast and losing its highs until it's gone at 34 m. Ultimates carry

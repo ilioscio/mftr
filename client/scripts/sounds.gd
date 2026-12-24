@@ -16,6 +16,7 @@ const U := 0.01                   # metres a unit
 const SPARE := 90.0               # units past an ability's edge that still count as aimed at us
 const SHOT_REACH := 1500.0        # how far ahead a missile is ours to worry about
 const HIT_US := 1.3               # metres from us that a hit is on us
+const OUT_OF_US := 3.2            # and that who was inside us steps out to
 const BIG_GOLD := 150.0
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
@@ -104,7 +105,8 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 ## Whether a friend's ability has hold of us: somebody goes inside us or comes out, or we are
 ## called and thrown. It happens to us, so it is ours to hear.
 func _carries_us(champion: String, key: String, pos: Vector3) -> bool:
-	if not key.left(1) in ["q", "w", "e", "r"] or Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() > HIT_US:
+	var near := OUT_OF_US if key.get_extension() == "land" else HIT_US
+	if not key.left(1) in ["q", "w", "e", "r"] or Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() > near:
 		return false
 	return client.action_info(champion, key.left(1)).get("shape", "") in ["ride", "call"]
 
