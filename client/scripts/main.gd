@@ -1681,7 +1681,14 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	if dead != bool(body.get_meta("was_dead", false)):
 		body.set_meta("was_dead", dead)
 		_sfx_play(info.get("champion", ""), ["unit.death" if dead else "unit.respawn"], body.global_position)
+	# The step into a blow (25 §4.5) moves like a dash but belongs to the blow's clip.
 	var dashing: bool = info.get("dashing", false)
+	if not dashing:
+		body.set_meta("stepping", false)
+	elif not body.get_meta("was_dashing", false) and client.action_info(info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
+		body.set_meta("stepping", true)
+	dashing = dashing and not body.get_meta("stepping", false)
+	info["dashing"] = dashing
 	if dashing != bool(body.get_meta("was_dashing", false)):
 		body.set_meta("was_dashing", dashing)
 		var champ: String = info.get("champion", "")
@@ -1723,7 +1730,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
-			_vfx_play(champ, e.substr(5), "beat", p)
+			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
 		elif e.begins_with("fire:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 		else:
@@ -1756,7 +1763,7 @@ func _note_dash(body: Node3D, champion: String, slot: int) -> bool:
 var _action_info := {}
 
 
-func _fire_effects(champion: String, action: String, at: Vector3, yaw: float) -> void:
+func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, phase := "fire") -> void:
 	if champion == "":
 		return
 	var key := champion + "/" + action
@@ -1767,11 +1774,15 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float) ->
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
 	match info.get("shape", ""):
 		"nova":
-			_vfx_play(champion, action, "fire", ground, Vector3.ZERO, float(info.radius))
+			_vfx_play(champion, action, phase, ground, Vector3.ZERO, float(info.radius))
+		"strike":
+			# Under the weapon: a circle's middle, a ram's far end, around the body for a sweep.
+			var out := clampf(float(info.reach) - float(info.radius), 0.0, 1.9)
+			_vfx_play(champion, action, phase, ground + fwd * out + Vector3(0, 0.1, 0), fwd)
 		"melee", "line", "area":
-			_vfx_play(champion, action, "fire", ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
+			_vfx_play(champion, action, phase, ground + fwd * minf(float(info.reach), 1.6) * 0.8 + Vector3(0, 0.1, 0), fwd)
 		_:
-			_vfx_play(champion, action, "fire", ground + Vector3(0, 1.3, 0), Vector3.UP)
+			_vfx_play(champion, action, phase, ground + Vector3(0, 1.3, 0), Vector3.UP)
 
 
 ## The effects for a champion's `<action>.<phase>`: its own, its own `*.<phase>`, then the
@@ -2468,6 +2479,8 @@ func _update_remotes(delta: float) -> void:
 			if info.get("shape", "") == "beam":
 				aim_len = float(info.reach)
 				aim_width = float(info.radius) * 2.0
+			elif info.get("shape", "") == "strike":
+				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
 		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
 		var encased: bool = u.get("encased", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))

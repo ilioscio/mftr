@@ -142,7 +142,7 @@ func _show_bell(body: Node3D, on: bool, champion: String, delta: float) -> void:
 func _bell() -> ArrayMesh:
 	if _bell_mesh != null:
 		return _bell_mesh
-	var profile := [[0.05, 2.55, 0.7], [0.34, 2.46, 0.5], [0.55, 2.2, 0.28], [0.64, 1.7, 0.18], [0.72, 1.1, 0.16], [0.88, 0.55, 0.28], [1.12, 0.18, 0.75], [1.16, 0.08, 1.0]]
+	var profile := [[0.05, 2.55, 0.55], [0.34, 2.46, 0.4], [0.55, 2.2, 0.2], [0.62, 1.95, 0.5], [0.64, 1.9, 0.1], [0.72, 1.1, 0.07], [0.86, 0.6, 0.1], [0.89, 0.55, 0.5], [0.92, 0.5, 0.1], [1.06, 0.2, 0.12], [1.10, 0.14, 0.9], [1.16, 0.06, 0.9]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SIDES := 28

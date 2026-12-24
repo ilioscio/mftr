@@ -1634,6 +1634,7 @@ impl MatchClient {
             let (action, phase, prog) = if let Some(c) = s.cast {
                 d.set("anim_slot", c.slot as i64);
                 d.set("anim_stage", c.variant as i64);
+                d.set("windup_action", variant::action(c.slot, c.variant));
                 ("cast", "windup", progress(c.fire_at, windup_of(c.slot, c.variant)))
             } else if let Some(w) = s.attack {
                 ("attack", "windup", progress(w.fire_at, attack.windup()))
