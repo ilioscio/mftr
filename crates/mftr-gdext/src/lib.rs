@@ -33,7 +33,12 @@ mod release;
 struct MftrExtension;
 
 #[gdextension]
-unsafe impl ExtensionLibrary for MftrExtension {}
+unsafe impl ExtensionLibrary for MftrExtension {
+    /// The library is unloaded after the last stage: no thread of ours may outlive the first.
+    fn on_stage_deinit(_stage: godot::init::InitStage) {
+        model::stop_forges();
+    }
+}
 
 /// Connection to an `mftr-server`. Add it to the scene, call `connect_to_server`, then read
 /// positions every frame. All positions are in game units (1 u = 0.01 m in the client scene).

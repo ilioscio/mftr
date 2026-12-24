@@ -28,6 +28,7 @@ pub mod sculpt;
 pub mod wardrobe;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mftr_pack::glb::{Animation, Model, qmul, rotate};
 use mftr_pack::{Loaded, pose, sidecar};
@@ -42,6 +43,14 @@ pub fn official_recipe(art: &Path, name: &str) -> Option<String> {
     let c = mftr_sim::ChampionId::ALL.iter().find(|c| c.def().name.eq_ignore_ascii_case(name))?;
     let id = c.def().name.to_lowercase();
     std::fs::read_to_string(art.join(format!("champions/{id}/{id}.champion.ron"))).ok()
+}
+
+/// The error of a load or a forge given up because its `stop` was set.
+pub const STOPPED: &str = "stopped";
+
+/// `Err(STOPPED)` once `stop` is set.
+fn going(stop: &AtomicBool) -> Result<(), String> {
+    if stop.load(Ordering::Relaxed) { Err(STOPPED.to_string()) } else { Ok(()) }
 }
 
 /// What the forge builds from: the bases it has (each with its catalog parts) and the clip
@@ -110,6 +119,12 @@ impl Catalog {
     /// Load the catalog under `art` (the folder the packs live in): every base that's there,
     /// validated, and the clip library. Fails without the library or any base.
     pub fn load(art: &Path) -> Result<Catalog, String> {
+        Catalog::load_unless(art, &AtomicBool::new(false))
+    }
+
+    /// `load`, given up (`STOPPED`) before the next file once `stop` is set.
+    pub fn load_unless(art: &Path, stop: &AtomicBool) -> Result<Catalog, String> {
+        going(stop)?;
         let library = mftr_pack::load_file(&art.join("library/biped/export/biped_library.glb"))?;
         let mut bases = Vec::new();
         for (build, gendered) in looks::BUILDS {
@@ -121,6 +136,7 @@ impl Catalog {
             for key in keys {
                 let path = art.join(format!("creator/{build}/export/{key}.glb"));
                 if path.exists() {
+                    going(stop)?;
                     let base = mftr_pack::load_file(&path)?;
                     if base.kind != "base" {
                         return Err(format!("{}: not a creator base", path.display()));
@@ -151,6 +167,7 @@ impl Catalog {
             // champions the game now forges from their recipes, in the champion's folder for Bastion.
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
+                going(stop)?;
                 packs.push((c, mftr_pack::load_file(&path)?));
             }
         }
@@ -242,8 +259,16 @@ impl Catalog {
 
     /// Build the champion `name` as `looks` describes it.
     pub fn forge(&self, name: &str, looks: &Looks) -> Result<Loaded, String> {
+        self.forge_unless(name, looks, &AtomicBool::new(false))
+    }
+
+    /// `forge`, given up (`STOPPED`) within a clip's work once `stop` is set: a forge takes
+    /// seconds, and the client can't quit with one still running.
+    pub fn forge_unless(&self, name: &str, looks: &Looks, stop: &AtomicBool) -> Result<Loaded, String> {
+        going(stop)?;
         let key = looks.base_key();
         let (mut model, base) = self.dressed(looks)?;
+        going(stop)?;
         let scale = looks.proportions.factor(0) * looks.proportions.factor(1).sqrt();
         let (clips, vfx, sounds) = if base.library.clips.is_empty() {
             // A humanoid: the shared biped library, then the moves' clips from their champions.
@@ -289,11 +314,14 @@ impl Catalog {
             // What is worn on the trunk, which the arms keep out of too.
             let worn: Vec<usize> =
                 looks.outfit.iter().filter_map(|id| model.node_by_name(&format!("part.{id}"))).collect();
-            grip::apply(&mut model, &held, &worn, &|name| match clips.iter().find(|c| c.name == name) {
+            going(stop)?;
+            let kind = |name: &str| match clips.iter().find(|c| c.name == name) {
                 Some(c) if c.layer == "additive" => grip::Kind::Additive,
                 Some(c) => grip::Kind::Pose { looping: c.looping },
                 None => grip::Kind::Pose { looping: false },
-            });
+            };
+            grip::apply(&mut model, &held, &worn, &kind, stop);
+            going(stop)?;
         }
         self.settle(&mut model, looks);
         let side = sidecar::Sidecar {

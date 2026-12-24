@@ -69,12 +69,32 @@ static FORGES: std::sync::Mutex<Option<Forges>> = std::sync::Mutex::new(None);
 /// Where forged models are kept between launches (`MftrModel.set_forge_cache`); none: not kept.
 static FORGE_CACHE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
 
+/// Set as the game quits: running forges give up, and no more start.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The forges' threads, for `stop_forges` to wait on.
+static WORKERS: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+
+/// Stop the running forges and wait for their threads to end. Godot unloads this library as it
+/// quits, and a thread still running its code then crashes the process. Joined, not only
+/// waited on through their slots: a thread runs our code a little past its result.
+pub(crate) fn stop_forges() {
+    QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+    let workers = std::mem::take(&mut *WORKERS.lock().unwrap_or_else(|e| e.into_inner()));
+    for w in workers {
+        let _ = w.join();
+    }
+}
+
 /// The art a forge reads, fingerprinted once per run (see `art_fingerprint`).
 static ART_PRINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// The slot `champion`'s forge fills, starting it on a worker thread the first time; `None`
-/// with no champion file to forge from.
+/// with no champion file to forge from, or as the game quits.
 fn start_forge(art: &str, champion: &str) -> Option<Arc<ForgeSlot>> {
+    if QUITTING.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let text = mftr_client::champion_file(champion)
         .or_else(|| mftr_forge::official_recipe(std::path::Path::new(art), champion))?;
     let mut all = FORGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -90,12 +110,14 @@ fn start_forge(art: &str, champion: &str) -> Option<Arc<ForgeSlot>> {
     all.as_mut().expect("made above").insert(key, slot.clone());
     let (art, name, out) = (art.to_string(), champion.to_string(), slot.clone());
     let cache = FORGE_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    std::thread::spawn(move || {
+    let worker = std::thread::spawn(move || {
         let r = forge_kept(&art, &name, &text, cache.as_deref(), &out);
         *out.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
         out.state.store(FORGE_DONE, std::sync::atomic::Ordering::Release);
         out.done.notify_all();
     });
+    // Kept even once finished: only joining says a thread is out of our code.
+    WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(worker);
     Some(slot)
 }
 
@@ -228,14 +250,15 @@ fn forge_unguarded(art: &str, champion: &str, text: &str) -> Forged {
         return Ok(None);
     };
     let cat = catalog_quiet(art)?;
-    cat.forge(champion, &looks).map(|p| Some(Arc::new(p)))
+    cat.forge_unless(champion, &looks, &QUITTING).map(|p| Some(Arc::new(p)))
 }
 
 /// `catalog` for a worker thread: the error comes back instead of going to Godot's log.
 fn catalog_quiet(art: &str) -> Result<Arc<mftr_forge::Catalog>, String> {
     let mut c = CATALOG.lock().unwrap_or_else(|e| e.into_inner());
     if c.is_none() {
-        let cat = mftr_forge::Catalog::load(std::path::Path::new(art)).map_err(|e| format!("catalog: {e}"))?;
+        let cat = mftr_forge::Catalog::load_unless(std::path::Path::new(art), &QUITTING)
+            .map_err(|e| format!("catalog: {e}"))?;
         *c = Some(Arc::new(cat));
     }
     Ok(c.clone().expect("loaded above"))
@@ -888,6 +911,27 @@ fn auto_smooth(pos: &[[f32; 3]], idx: &[u32], crease_cos: f32) -> Smoothed {
 
 #[cfg(test)]
 mod tests {
+    /// The game quits while a champion is being forged (this crashed it: the thread outlived
+    /// the library). The only test here that forges: quitting is for good.
+    #[test]
+    fn quitting_stops_a_running_forge() {
+        let art = concat!(env!("CARGO_MANIFEST_DIR"), "/../../art");
+        let slot = start_forge(art, "Rook").expect("Rook has a recipe");
+        // Well into it: the catalog is loaded, the forge itself under way.
+        while CATALOG.try_lock().map_or(true, |c| c.is_none()) {
+            assert_ne!(slot.state.load(std::sync::atomic::Ordering::Acquire), FORGE_DONE, "forged too soon to test");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let t = std::time::Instant::now();
+        stop_forges();
+        println!("stopped in {:?}", t.elapsed());
+        assert_eq!(slot.state.load(std::sync::atomic::Ordering::Acquire), FORGE_DONE, "the thread has ended");
+        let r = slot.result.lock().unwrap();
+        assert!(matches!(&*r, Some(Err(e)) if e == mftr_forge::STOPPED), "given up, not finished");
+        assert!(start_forge(art, "Vesper").is_none(), "no forge starts while quitting");
+    }
+
     #[test]
     fn the_forge_cache_keeps_only_its_models_within_the_quota() {
         let dir = std::env::temp_dir().join(format!("mftr-forge-prune-{}", std::process::id()));
