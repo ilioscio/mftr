@@ -498,6 +498,7 @@ name = "mftr-server"
 version = "0.24.0"
 dependencies = [
  "mftr-bots",
+ "mftr-client",
  "mftr-forge",
  "mftr-net",
  "mftr-sim",

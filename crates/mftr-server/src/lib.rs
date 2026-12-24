@@ -183,6 +183,11 @@ pub struct ServerConfig {
     /// it for sandbox play, D83; the limits always apply). Ranked queues, when there are any
     /// (M5), keep it whatever this says.
     pub champion_budget: bool,
+    /// Players pick their champion in every mode, the all-random ones too (`--pick`): the
+    /// player's own server (13 §9).
+    pub pick: bool,
+    /// How long after every human is ready the match starts, in seconds.
+    pub ready_seconds: f64,
 }
 
 impl Default for ServerConfig {
@@ -203,6 +208,8 @@ impl Default for ServerConfig {
             champions: customs::ChampionPolicy::Official,
             player_champions: false,
             champion_budget: true,
+            pick: false,
+            ready_seconds: lobby::READY_SECONDS,
         }
     }
 }
@@ -1023,9 +1030,13 @@ impl ServerCore {
         }
     }
 
-    /// Champion select picks (Classic) instead of dealing (ARAM modes).
+    /// Champion select picks (Classic, Horde, `ServerConfig::pick`) instead of dealing (ARAM modes).
     fn pick(&self) -> bool {
-        matches!(self.cfg.scenario, Scenario::Classic | Scenario::Horde)
+        Self::picks(&self.cfg)
+    }
+
+    fn picks(cfg: &ServerConfig) -> bool {
+        cfg.pick || matches!(cfg.scenario, Scenario::Classic | Scenario::Horde)
     }
 
     fn make_lobby(cfg: &ServerConfig, seed: u64) -> Lobby {
@@ -1036,10 +1047,11 @@ impl ServerCore {
                 seed,
                 cfg.max_players,
                 cfg.bots,
-                cfg.scenario == Scenario::Classic,
+                Self::picks(cfg),
                 cfg.customs.pool(cfg.champions),
             )
-        };
+        }
+        .with_ready_seconds(cfg.ready_seconds);
         // Co-op humans choose how well the bots play (17 §9).
         if cfg.coop { lobby.with_bot_vote(cfg.bot_tier) } else { lobby }
     }

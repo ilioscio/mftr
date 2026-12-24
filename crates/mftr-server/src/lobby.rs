@@ -58,6 +58,8 @@ pub struct Lobby {
     blue_only: bool,
     /// When the match starts (wall clock); set when the first human joins.
     starts_at: Option<f64>,
+    /// Once every human is ready, the match starts this soon.
+    ready_seconds: f64,
     /// Co-op: the bots' tier is voted (17 §9), starting from this one.
     bot_vote: Option<Tier>,
     /// The champions drawn from (the official ten, the server's customs, or both: CR1d).
@@ -80,6 +82,7 @@ impl Lobby {
             pick,
             blue_only: false,
             starts_at: None,
+            ready_seconds: READY_SECONDS,
             bot_vote: None,
             pool,
         };
@@ -109,6 +112,11 @@ impl Lobby {
     /// Let humans vote for the bots' tier, starting from `default` (co-op).
     pub fn with_bot_vote(mut self, default: Tier) -> Self {
         self.bot_vote = Some(default);
+        self
+    }
+
+    pub fn with_ready_seconds(mut self, seconds: f64) -> Self {
+        self.ready_seconds = seconds;
         self
     }
 
@@ -338,7 +346,7 @@ impl Lobby {
     pub fn starts_in(&mut self, now: f64) -> Option<f64> {
         let at = self.starts_at?;
         let humans: Vec<&Slot> = self.slots.iter().filter(|s| !s.bot).collect();
-        let at = if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + READY_SECONDS) } else { at };
+        let at = if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + self.ready_seconds) } else { at };
         self.starts_at = Some(at);
         Some((at - now).max(0.0))
     }
