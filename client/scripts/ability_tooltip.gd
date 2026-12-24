@@ -129,7 +129,7 @@ func page(info: Dictionary, key: String) -> void:
 	_text.custom_minimum_size = Vector2.ZERO
 	for s in ["normal_font_size", "bold_font_size"]:
 		_text.add_theme_font_size_override(s, 16)
-	_build(info, key, "")
+	_build(info, key, "", true)
 
 
 ## Shows a tooltip written by `fill` (called with the RichTextLabel when `key` changes) above
