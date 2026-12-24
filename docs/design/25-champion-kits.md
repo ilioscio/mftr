@@ -122,7 +122,8 @@ forward, not back; get in and make her use Recoil.
 - **E Skip.** A hop. If he lands beside **any** unit, friend, foe or minion, he can hop again;
   three hops at most.
 - **R Magpie's Due.** One big bolt that jumps from enemy to enemy up to six times, coming back to
-  the same ones if there's nobody else, a little weaker each time.
+  the same ones if there's nobody else, a little weaker each time. A jump takes at least 0.125 s,
+  however close they stand, so each can be seen (`flight::JUMP_SECONDS`).
 
 *Decision:* where to leave the trinket, which everyone can see. *Skill:* a banked shot into it.
 *Counterplay:* spread out; stand away from your minions; once the trinket is up, he wants to

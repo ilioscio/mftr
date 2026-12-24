@@ -570,6 +570,16 @@ pub(super) fn aftermath(
                     let mut n = leg((q - p).normalize_or_zero(), d + 150.0, m.power * f.chain.share);
                     n.spec.flight.chain.count -= 1;
                     n.spec.flight.walls = WallRule::Ignore;
+                    // What the way to the first it'll touch doesn't take of a jump's time, it waits.
+                    let touch = units
+                        .iter()
+                        .filter(|u| u.team != m.team && u.targetable() && !u.kind.is_structure())
+                        .filter(|u| u.kind != UnitKind::Ward && if f.chain.again { !last(u.id) } else { !been(u.id) })
+                        .filter_map(|u| n.first_hit(at, n.end_at(), at, u.state.pos, u.state.pos, u.gameplay_radius))
+                        .min();
+                    let gap = SimDuration((flight::JUMP_SECONDS * SUBTICKS_PER_SECOND as f32) as u64);
+                    let way = touch.map_or(gap.0, |t| t.0 - at.0);
+                    n.spawn_at = SimTime(at.0 + gap.0.saturating_sub(way));
                     if f.chain.again {
                         n.pass = m.pass.saturating_add(1);
                         let (owner, cast_seq, echo, pass) = n.volley();

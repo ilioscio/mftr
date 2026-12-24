@@ -4850,6 +4850,10 @@ fn resolve_effects(
     let mut queue: Vec<Missile> = std::mem::take(missiles);
     queue.reverse();
     while let Some(m) = queue.pop() {
+        if m.spawn_at >= s1 {
+            missiles.push(m); // waiting for its next jump
+            continue;
+        }
         let a = m.spawn_at.max(s0);
         let mut b = m.end_at().min(s1);
         let volley = m.volley();
