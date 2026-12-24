@@ -15,6 +15,9 @@ uniform vec3 team_accent : source_color = vec3(0.25, 0.55, 1.0);
 // How white-hot `accent_glow` burns: champions' and minions' glows have a pale core; monsters'
 // glow in their camp's color (16 §2).
 uniform float glow_white = 0.35;
+// 1 where the team's color is a garment rather than a trim (minions' robes): the vertex shade
+// paints its folds.
+uniform float painted_accent = 0.0;
 // Until a champion ships its own model, the shared template wears its identity color.
 uniform vec3 identity : source_color = vec3(1.0);
 uniform float identity_mix = 0.0;
@@ -60,8 +63,13 @@ varying flat int lip;
 varying flat int hair;
 // How high on the body a point is (m over its feet), for the painted-in fall of light.
 varying float body_y;
+// Where it rests on the body (m), whatever the pose: what paint goes by.
+varying vec3 rest;
+
+global uniform sampler2D world_macro : filter_linear_mipmap, repeat_enable;
 
 void vertex() {
+	rest = CUSTOM0.xyz;
 	body_y = VERTEX.y;
 	region = int(round(UV2.x * 256.0)) - 1;
 	bool eye = UV.x >= 1.99 && UV.x < 9.99;
@@ -169,17 +177,46 @@ void fragment() {
 		c = mix(c, p.rgb / max(p.a, 0.001), smoothstep(0.3, 0.7, p.a));
 	}
 	if (slot == 4) {
-		c = team_accent * (0.75 + 0.25 * dot(COLOR.rgb, vec3(0.3333)));
+		float tone = dot(COLOR.rgb, vec3(0.3333));
+		c = team_accent * (0.75 + 0.25 * tone);
+		if (painted_accent > 0.0) {
+			// Dyed cloth: folds go deep and cool, crests fade toward the light (29 §4.7).
+			vec3 pure = max(mix(vec3(dot(team_accent, vec3(0.3333))), team_accent, 1.22), vec3(0.0));
+			vec3 dyed = pure * mix(vec3(0.16, 0.17, 0.26), vec3(0.95), smoothstep(0.1, 0.95, tone));
+			c = mix(c, dyed, painted_accent);
+		}
 	} else if (slot == 5) {
 		c = mix(team_accent, vec3(1.0), glow_white);
+		if (painted_accent > 0.0) {
+			c = max(mix(vec3(dot(team_accent, vec3(0.3333))), team_accent, 1.6), vec3(0.0)) * 0.7;  // eyes and orbs keep their team's hue instead of burning white
+		}
 	} else if (slot == 1) {
 		c = mix(c, identity * (0.55 + dot(COLOR.rgb, vec3(0.3333))), identity_mix);
+	}
+	if (hair == 0 && (slot == 1 || slot == 2 || (slot == 4 && painted_accent > 0.0))) {
+		// The painter's hand (29 §4.8): cloth streaked with folds as it hangs, metal dappled, and
+		// both drifting in tone over a hand's breadth.
+		vec2 at = vec2(rest.x + rest.z * 0.8, rest.y - rest.z * 0.25);
+		vec4 brush = texture(world_macro, at * 0.42);
+		if (slot == 2) {
+			c *= 0.62 + 0.76 * smoothstep(0.3, 0.7, brush.r * 0.55 + brush.b * 0.45);
+		} else {
+			float hang = texture(world_macro, vec2(at.x * 1.15 + at.y * 0.05, at.y * 0.16)).g;
+			c *= 0.66 + 0.56 * smoothstep(0.32, 0.66, hang * 0.72 + brush.r * 0.28);
+			c *= mix(vec3(0.95, 0.98, 1.06), vec3(1.05, 1.01, 0.94), smoothstep(0.35, 0.65, brush.a));
+		}
+	}
+	if (slot == 1 || slot == 2) {
+		// Whites and pales held back and colors a little richer, so there's room above them for the
+		// light: a white robe shades like cloth instead of burning out.
+		float l = dot(c, vec3(0.3, 0.55, 0.15));
+		c = max(mix(vec3(l), c, 1.18), vec3(0.0)) * (1.0 - 0.42 * smoothstep(0.08, 0.8, l));
 	}
 	// Occlusion tinted, not greyed: the creases of skin go warm, of cloth and metal cool.
 	vec3 crease = slot == 0 ? vec3(0.66, 0.5, 0.46) : vec3(0.52, 0.52, 0.6);
 	ALBEDO = c * mix(crease, vec3(1.0), COLOR.a) * exposure;
 	if (body_height > 0.0 && slot != 3 && slot != 5) {
-		ALBEDO *= mix(vec3(0.5, 0.53, 0.66), vec3(1.26, 1.23, 1.17), smoothstep(0.0, 0.85, body_y / body_height));
+		ALBEDO *= mix(vec3(0.5, 0.53, 0.66), vec3(1.16, 1.13, 1.08), smoothstep(0.0, 0.85, body_y / body_height));
 	}
 	ROUGHNESS = 1.0;
 	RIM = 0.15;
@@ -187,11 +224,11 @@ void fragment() {
 	vec3 sheen = vec3(0.0);
 	if (slot == 2) {
 		// Metal mirrors a painted sky: bright over a hard horizon, dark earth under it.
-		ALBEDO *= 0.7;
+		ALBEDO *= 0.5;
 		vec3 up = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		float sky = smoothstep(-0.08, 0.12, up.y);
 		vec3 mirror = mix(vec3(0.1, 0.08, 0.07), mix(vec3(0.95, 0.92, 0.84), vec3(0.34, 0.44, 0.6), smoothstep(0.05, 0.85, up.y)), sky);
-		sheen = mirror * mix(c, vec3(dot(c, vec3(0.3333))), 0.25) * 0.55 * mix(0.35, 1.0, COLOR.a);
+		sheen = mirror * mix(c, vec3(dot(c, vec3(0.3333))), 0.25) * 0.5 * mix(0.25, 1.0, COLOR.a);
 	}
 	EMISSION = sheen * cloud_sun + (slot == 3 ? c * 0.9 : (slot == 5 ? c * 1.4 : vec3(0.0))) + vec3(flash);
 	if (region >= 0 && region == active_region) {
@@ -206,10 +243,10 @@ void fragment() {
 }
 
 void light() {
-	// A soft light with a stylized shoulder: the shadowed side never goes black (0.38), and the
+	// A soft light with a stylized shoulder: the shadowed side never goes black (0.32), and the
 	// lit side fills a little early, so forms read at the gameplay camera.
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-	float band = 0.38 + 0.62 * smoothstep(0.02, 0.8, ndl);
+	float band = 0.32 + 0.68 * smoothstep(0.0, 0.9, ndl);
 	if (eye_style >= 0) {
 		// An eye: soft and bright (a shadow across an iris reads as a lid).
 		band = 0.7 + 0.3 * ndl;
@@ -247,6 +284,7 @@ void light() {
 		vec3 h = normalize(LIGHT + VIEW);
 		float nh = clamp(dot(NORMAL, h), 0.0, 1.0);
 		float hi = smoothstep(0.5, 0.8, pow(nh, 40.0)) * 0.85 + pow(nh, 6.0) * 0.16;
-		SPECULAR_LIGHT += hi * mix(vec3(1.0), ALBEDO / max(max(ALBEDO.r, ALBEDO.g), max(ALBEDO.b, 0.05)), 0.45) * ATTENUATION * LIGHT_COLOR * 0.55 * sun * step(0.0, dot(NORMAL, LIGHT));
+		SPECULAR_LIGHT += hi * mix(vec3(1.0), ALBEDO / max(max(ALBEDO.r, ALBEDO.g), max(ALBEDO.b, 0.05)), 0.45) * ATTENUATION * LIGHT_COLOR * 0.55 * sun * step(0.0, dot(NORMAL, LIGHT))
+			* mix(0.3, 1.0, smoothstep(0.03, 0.4, dot(ALBEDO, vec3(0.3333))));  // iron is duller than silver
 	}
 }

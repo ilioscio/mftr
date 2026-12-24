@@ -73,19 +73,27 @@ fn committed_exports_are_clean() {
     }
 }
 
-/// The maps' dressing and structures (art/props), winter's variants among them.
-const MAP_PROPS: [&str; 19] = [
+/// The maps' dressing and structures (art/props), the seasons' variants among them.
+const MAP_PROPS: [&str; 27] = [
     "turret",
     "gatehouse",
     "base",
     "pine_1",
     "pine_2",
-    "pine_3",
+    "tree_1",
+    "tree_1_autumn",
     "rock_1",
     "rock_2",
     "rock_3",
+    "rock_4",
+    "stones_1",
     "grass_1",
     "bush_1",
+    "bush_1_autumn",
+    "flowers_1",
+    "flowers_2",
+    "lily_1",
+    "frog_1",
     "fountain",
     "relic_pad",
     "rubble",
