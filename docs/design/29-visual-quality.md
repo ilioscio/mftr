@@ -53,11 +53,11 @@ days, L a week or more.
 | 4 | **Color script per season** (§4.4) | Each season has a mood; greens stop shouting; shadows are blue, not black | 0 / 0 | Team colors shifting | S | **Built** |
 | 5 | **Light, not balls** (§4.5): hits, attack bolts, shields | Fights look like an effect artist touched them | 0 / 0 | Too much glitter in a wave fight | S | **Built** |
 | 6 | **Grass that answers**: brush bends round whoever is in it, gusts cross the map | The brush feels alive | off / small | Giving away a hidden unit (it can't: only units you see bend it) | S | **Built** |
-| 7 | **Champion materials in the forge**: painted folds, worn edges, trim and gradients baked into vertex color and masks for every recipe at once | Clothes with seams and wear instead of flat fields of color | 0 / small | Muddying the clean color blocks | L | Next |
-| 8 | **Minions with materials**: cloth hood, leather, metal and a painted face-shadow, per class | The thing on screen most stops looking like plastic | 0 / 0 | Team color must stay the largest mass | S | Next |
+| 7 | **Champion materials in the forge**: painted folds, worn edges, trim and gradients baked into vertex color for every recipe at once (§4.8) | Clothes with folds and wear instead of flat fields of color | 0 / small | Muddying the clean color blocks | L | **Built** |
+| 8 | **Minions with materials**: cloth hood, leather, metal and a painted face-shadow, per class (§4.6) | The thing on screen most stops looking like plastic | 0 / 0 | Team color must stay the largest mass | S | **Built** |
 | 9 | **Telegraph interiors** ([23 §8](23-effects.md#8-next)): ground marks with depth and motion, exact edges | Abilities look expensive and stay honest | small / small | Hiding the edge | M | Milestone 3 |
 | 10 | **Kit effects pass**: tunnels, wall ribbons, afterimages, spell shields, weapon trails, tethers | Every ultimate a moment | capped / small | Clutter in teamfights | L | Milestone 3 |
-| 11 | **Softer forest**: rounder tree crowns with leaf clumps, a second broadleaf, roots | The walls between lanes stop being repeated cones | small / small | Triangles: forests are instanced by the hundred | M | Open |
+| 11 | **Softer forest** (§4.7): rounder tree crowns of leaf clumps, a broadleaf among the pines | The walls between lanes stop being repeated cones | small / small | Triangles: forests are instanced by the hundred | M | **Built** |
 | 12 | **Structures with paint**: tone changes by stone, soot, edge wear, banners that move | Turrets and bases hold up next to the new ground | 0 / small | None to speak of | M | Open |
 | 13 | **Weather that lands**: snow that gathers on the wind side, rain running off roofs, wet highlights on units | Weather changes the place, not only the light | off / small | Readability in storms | M | Open |
 | 14 | **Hair and cloth in motion** at the shoulders and hem | Movement reads richer | off / CPU | CPU time for ten champions | M | Open |
@@ -69,8 +69,8 @@ days, L a week or more.
 
 ### 4.1 Painted materials (D91)
 
-`mftr_client::materials` paints six tiling layers when the client starts, on worker threads while
-the menu comes up: grass, dirt, paving, rock, water and snow, 1024² texels over 8 m. There are no
+`mftr_client::materials` paints seven tiling layers when the client starts, on worker threads while
+the menu comes up: grass, dirt, paving, rock, water, snow and leaves, 1024² texels over 8 m. There are no
 texture files, so nothing is added to the download. It works as a painter would: grass is some
 27,000 blades laid far to near, each dark at the root and lit at the tip; dirt is dabs of a dry
 brush, then cracks where it dried, then stones in drifts with a shadow each; flagstones each have a
@@ -97,7 +97,8 @@ rocks, bushes and structures: how much sky each spot sees, and whether the sun r
 part is always used, under live shadows too. The sun part is used only when shadows are off, so the
 Low preset has soft sun shadows from the world at the cost of one texture fetch.
 
-A fallen structure keeps its baked shade: a turret's rubble still stands there.
+When a structure falls or rises again its shade is baked anew without it, on a thread, and swapped in
+a moment later.
 
 ### 4.3 Champions, minions and monsters (D93)
 
@@ -121,7 +122,46 @@ basic attacks are bolts with a hot head and a tail in the shooter's color, and s
 the middle and bright at the rim. They're laid over the picture, not added to it, so they show on
 snow.
 
+### 4.6 Minions with materials
+
+Each kind of minion is dressed in three or four materials instead of one: pleated robes and sewn
+hoods in the team's color, still the largest mass, with an iron helmet, shield and shoulder plate on
+the melee, a stole and a book on the caster, a leather apron, goggles and a gun shield on the siege,
+and a fur ruff and tabard on the super. The model's painted tone carries the pleats and seams, so
+dyed cloth has shade in it (`painted_accent` in the shared shader).
+
+### 4.7 Foliage, rocks and the ground's litter
+
+- **Crowns are built of leaves** (`Prop.leaf_clumps`): overlapping balls of broad leaves over a dark
+  heart, lit above and deep below; what a neighbor hides isn't built. Pines are whorls of drooping
+  boughs. A broadleaf stands among the pines, so a forest isn't one cone repeated.
+- **Autumn turns.** The broadleaves and bushes have an autumn model and each tree its own tint from
+  green-gold to rust; leaves gather on the ground at the foot of the walls. In winter the broadleaf
+  is bare.
+- **Rocks** take their strata and moss from the rock painting.
+- **Drawn by the stretch.** Scenery is batched per 26 m of map, so only what's near the camera is
+  drawn. Before, one batch held every tree on the map and all of them were drawn every frame.
+
+### 4.8 The champion's finish
+
+`mftr-forge`'s `finish.rs` gives every forged champion a last coat once it's dressed and settled, as
+a miniature painter would, so official and player-made champions rise together:
+
+- **shade** under collars, in hoods and between limbs, from short rays cast off every vertex;
+- **worn edges**, strongest on metal, and darker creases;
+- **hems** where cloth ends;
+- a slow **drift** in tone and warmth.
+
+The shader adds what's finer than the vertices, from the world's own noise texture: folds down cloth
+and dapples on metal. It places them by where each vertex rests on the body (`CUSTOM0`), so they move
+with the champion. Pale cloth is held back so the light has room to shape it. Eyes, brows, lips and
+glowing parts are left alone, and hair only gets a soft depth. It takes about 0.1 s of a forge that
+takes seconds, and the result is cached with the forge. It must come out the same to the last bit
+every time (tested).
+
 ## 5. Cost
+
+### 5.1 The first round (§4.1–4.5)
 
 GPU milliseconds a frame, before and after, on Crossroads' mid lane with ten bots at 1920×1080
 (`--perf-report 12`, summer, builds taking turns, two rounds that agreed within 2 %; Ultra on integrated once):
