@@ -527,8 +527,10 @@ func _page_join() -> void:
 		b.custom_minimum_size = Vector2(110, 38)
 		b.tooltip_text = ["Take a seat in a match", "Watch a match without playing"][i]
 		how.add_child(b)
-	if error != "":
-		var err := _label(error)
+	var said: String = error if error != "" else host._menu_notice   # why we're back here
+	host._menu_notice = ""
+	if said != "":
+		var err := _label(said)
 		err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		err.add_theme_color_override("font_color", Color(1.0, 0.6, 0.48))
 		col.add_child(err)

@@ -64,6 +64,22 @@ A spectator picks a queue too and watches its busiest instance.
   champion back as it is then.
 - When a match ends and champion select starts again, dropped players' seats are freed.
 
+**What the player sees** (`client/scripts/lifeline.gd`). The server lets go of a silent player without
+a word, so the client watches the silence itself. After 3 s without a packet it says "Connection lost,
+trying again…", with Leave; after 5 s it starts over in a fresh scene and connects with the match's
+token, without a goodbye (which would give the seat up). After 25 s of that it goes back to the menu and
+says why. Only time in which the client was listening counts, so a freeze of its own isn't mistaken for
+the server's.
+
+**Joining waits for the champions.** An update means that every champion is forged again, which takes
+several seconds. The forge screen covers that, and nothing is joined before it's done, however
+the join was started. In a match nothing waits for a forge: a champion somebody has just brought is drawn as the
+template until its own model is there. Before this, the first match after an update began with one frame
+of 6 to 11 s (measured, debug build), and past 10 s the server had let the player go.
+
+`client/tests/connection_test.gd` plays all of it with real servers: a match on an empty forge cache, a
+champion not built yet, a freeze of 12 s and the way back to the same champion, and a server that stops.
+
 ## 5. Instances
 
 - An instance is what one server process ran before: a match, its bots, champion select, its

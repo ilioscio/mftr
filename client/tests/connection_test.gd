@@ -104,7 +104,8 @@ func _run() -> void:
 	Lifeline.give_up_s = 6.0
 	OS.kill(pid)
 	check(await _until(func(): return main.lifeline.shown(), 8.0) >= 0, "a server that stopped: the player is told")
-	check(await _until(func(): return current_scene != null and current_scene.get("menu_panel") != null, 30.0) >= 0, "then home")
+	check(await _until(func(): return not Lifeline.again.is_empty(), 10.0) >= 0, "it's tried again")
+	check(await _until(func(): return Lifeline.again.is_empty() and current_scene != null and current_scene.get("menu_panel") != null, 30.0) >= 0, "then home")
 	check(current_scene.menu_panel.find_children("*", "Label", true, false).any(func(l): return "was lost" in l.text), "with why")
 	_wipe(cache)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Main.servers_path))
