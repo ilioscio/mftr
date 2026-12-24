@@ -183,7 +183,8 @@ The client plays them with their effects through `_vfx_play`. Everything else is
   `hit.cloth plate stone wood bone`. A critical strike adds `hit.crit`, and being hit adds `hit.own`. So
   weapons and materials combine without a file for each pair. Ticks of damage under about 1% don't knock.
 - **Turrets** warn once (`turret.warn`) when their first shot is aimed at you, before it arrives.
-- **Checked** by `client/tests/sounds_test.gd`: gold, levels, kills, deaths, trades and a turret's warning.
+- **Checked** by `client/tests/sounds_test.gd` (gold, levels, kills, deaths, trades, a turret's warning, what is
+  aimed at us) and `client/tests/ambience_test.gd`.
 - **Deaths** are the server's word (`died`), never a guess from a unit going out of sight. A structure that is
   gone fell, since structures are always in sight.
 - **Held sounds** of things that can end early (Cairn's boulder rolls up to 2 s) are broken off by the event that
