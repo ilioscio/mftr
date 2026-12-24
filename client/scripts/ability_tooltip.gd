@@ -291,7 +291,7 @@ func _describe(info: Dictionary, now: int) -> void:
 		"mirror":
 			t.append_text("Hangs in the air for [color=#%s]%s s[/color]. Up to [color=#%s]%d[/color] of your bolts that touch it turn on the nearest enemy champion within %d, dealing [color=#%s]%d%%[/color] of their damage." % [C_NUM, _num(info.duration, 1), C_NUM, info.uses, roundi(info.reach), C_NUM, roundi(info.amp * 100.0)])
 		"mist":
-			t.append_text("Lays [color=#%s]%d[/color] clouds along the wall for [color=#%s]%s s[/color]. Needs a wall near the cursor." % [C_NUM, info.clouds, C_NUM, _num(info.duration, 1)])
+			t.append_text("Lays [color=#%s]%d[/color] clouds along the wall for [color=#%s]%s s[/color]. With no wall near the cursor it is a single cloud." % [C_NUM, info.clouds, C_NUM, _num(info.duration, 1)])
 		"brace":
 			t.append_text("For up to [color=#%s]%s s[/color] you take [color=#%s]%d%%[/color] less damage and store [color=#%s]%d%%[/color] of what gets through, up to [color=#%s]%d[/color]. The burst deals " % [C_NUM, _num(info.duration, 1), C_NUM, info.reduction_pct, C_NUM, info.stored_pct, C_NUM, roundi(info.cap)])
 			_damage(info.damage, now)

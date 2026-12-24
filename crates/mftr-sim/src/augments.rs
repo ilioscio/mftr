@@ -44,6 +44,7 @@ impl Tier {
 }
 
 /// What an augment does beyond its stat bonus.
+#[allow(clippy::large_enum_variant)] // a few dozen of them in a static table, and `Copy`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
     None,

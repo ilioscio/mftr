@@ -141,6 +141,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_methods)] // the library is what it's checked against
     fn series_match_the_library() {
         for d in 0..=90 {
             let (c, s) = cos_sin(d as f32);

@@ -457,6 +457,10 @@ pub fn velocity(u: &Unit, now: SimTime) -> Vec2 {
     }
 }
 
+fn is_double(u: &Unit) -> bool {
+    u.summon.is_some_and(|s| s.kind == mftr_sim::kit::SummonKind::Effigy)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,8 +507,4 @@ mod tests {
         let t = m.earliest_at(camp, now, 8.0, homes, Team::Blue, true);
         assert!((t - (10.0 + 3100.0 / 345.0)).abs() < 0.1, "{t}");
     }
-}
-
-fn is_double(u: &Unit) -> bool {
-    u.summon.is_some_and(|s| s.kind == mftr_sim::kit::SummonKind::Effigy)
 }

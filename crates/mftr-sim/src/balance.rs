@@ -197,7 +197,13 @@ pub fn features(def: &ChampionDef) -> Features {
                     let fl = s.flight;
                     // What one good shot does in all: the halves, the jumps and the way back find a
                     // target of their own some of the time.
-                    let jumps: f32 = (1..=fl.chain.count as i32).map(|i| fl.chain.share.powi(i) * 0.3).sum();
+                    let mut each = 0.3;
+                    let jumps: f32 = (0..fl.chain.count)
+                        .map(|_| {
+                            each *= fl.chain.share;
+                            each
+                        })
+                        .sum();
                     let share = if fl.burst.radius > 0.0 && !fl.pierce { fl.burst.share } else { 1.0 }
                         + if fl.burst.radius > 0.0 && fl.pierce { fl.burst.share * 0.6 } else { 0.0 }
                         + if fl.split.range > 0.0 { fl.split.share * 0.35 } else { 0.0 }
