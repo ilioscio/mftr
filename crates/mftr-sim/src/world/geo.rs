@@ -916,3 +916,6 @@ pub(super) fn hash_world(w: &World, h: &mut StateHasher) {
         h.write_u32(i.target.0);
     }
 }
+
+#[cfg(test)]
+mod tests;
