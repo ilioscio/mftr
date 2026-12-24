@@ -179,8 +179,28 @@ replaced noise worked out per pixel. Compare the
 columns with each other, not with [05 §9.1](05-art-and-assets.md#91-measuring-d81)'s table: that's another map and
 view, and other work ran beside these.
 
-Memory: the paintings take about 35 MB of video memory with their mipmaps, and the noise texture they
-replace gave back 5 MB. Download: nothing.
+### 5.2 The second round (§4.6–4.8)
+
+AMD Radeon, integrated, summer, ten bots, the same method; "before" is the first round with the new
+minions. The Bridge is 90 seconds of its first minutes with all ten champions in one lane. The new
+kits had been merged into "after" and not into "before".
+
+| Preset, view | GPU before | GPU after | Frame rate |
+|---|---|---|---|
+| Low, mid lane | 15.6 ms | **9.0 ms** | 58 to 96 fps |
+| Low, over the forest | 17.4 ms | **12.5 ms** | 53 to 72 fps |
+| Low, The Bridge | 16.6 ms | **12.8 ms** | 55 to 68 fps (1 % low 47 to 48) |
+| Low, The Bridge in rain | 16.8 ms | **13.0 ms** | 53 to 67 fps (1 % low 40 to 48) |
+| Medium, mid lane | 30.8 ms | **19.5 ms** | 30 to 47 fps |
+| High, mid lane | 44.4 ms | **28.1 ms** | 21 to 32 fps |
+
+All of it comes from batching the scenery by stretch of map. The new trees and grass have more
+triangles, and with the old single batches they made Low a third slower.
+
+### 5.3 Memory and download
+
+The paintings take about 40 MB of video memory with their mipmaps, and the noise texture they
+replace gave back 5 MB. They add nothing to the download.
 
 ## 6. Rules from here
 
