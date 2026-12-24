@@ -4202,7 +4202,11 @@ func _name_of(id: int) -> String:
 		if c != "":
 			return c
 		return "Minion" if remote_info[id].minion else "Turret"
-	return "Unit %d" % id
+	# Out of our sight, or gone already: the scoreboard knows the champions.
+	for r in client.scoreboard():
+		if r.unit == id:
+			return r.champion
+	return "Something unseen"
 
 
 ## Confirmed damage only (03a §7): numbers float up from the unit that took it. Only what
@@ -4252,7 +4256,7 @@ func _update_combat_text(delta: float) -> void:
 			var victim := _name_of(n.unit)
 			if remote_info.has(n.unit) and remote_info[n.unit].minion:
 				continue
-			text = "%s killed %s" % [_name_of(n.killer), victim]
+			text = "%s killed %s" % [_name_of(n.killer), "you" if victim == "You" else victim]
 		elif n.kind == "reward":
 			if n.gold >= 1.0 and own_body != null:
 				floaters.append({ "pos": own_body.position + Vector3(0.6, 0, 0), "text": "+%dg" % roundi(n.gold), "color": Color(1.0, 0.85, 0.3), "age": 0.0 })
@@ -4424,8 +4428,8 @@ func _draw_augment_pips(font: Font, world: Vector3, held: Array) -> void:
 	if held.is_empty():
 		return
 	var s = _screen(world)
-	if s == null:
-		return
+	if s == null or not Rect2(Vector2.ZERO, overlay.size).grow(100.0).has_point(s):
+		return  # (far off the screen a diamond is too small for its coordinates to draw)
 	var step := 18.0
 	var x0: float = s.x - step * (held.size() - 1) / 2.0
 	for i in held.size():
@@ -4814,6 +4818,8 @@ func _draw_hud_messages(font: Font) -> void:
 		# Just above the HUD, out of the way of the fight we're watching.
 		var top: float = _bar_rect.position.y if _bar_rect.size.y > 0.0 else overlay.size.y
 		var r := Rect2(overlay.size.x / 2.0 - 140.0 * k, minf(top - 50.0 * k, _hud_top - 28.0 * k) - 78.0 * k, 280.0 * k, 78.0 * k)
+		if draft_panel != null and draft_panel.visible and draft_panel.get_global_rect().intersects(r):
+			r.position.y = draft_panel.position.y - r.size.y - 12.0 * k
 		Hud.panel(overlay, r, k)
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
@@ -5810,7 +5816,12 @@ func _update_recap(playing: bool) -> void:
 	if key != _recap_shown:
 		_recap_shown = key
 		_fill_recap(recap_panel.get_meta("box"), r)
+	# As tall as what it says (its texts ask for more while they're narrow), and clear of the clock
+	# and the minimap, which matter most to someone waiting to come back.
+	recap_panel.size = recap_panel.get_combined_minimum_size()
 	var default := Vector2(overlay.size.x - recap_panel.size.x - 20.0, (overlay.size.y - recap_panel.size.y) / 2.0)
+	if minimap != null and minimap.visible:
+		default.y = maxf(minf(default.y, minimap.position.y - recap_panel.size.y - 10.0), 54.0)
 	Windows.place(recap_panel, "recap", settings, default, overlay.size)
 
 
