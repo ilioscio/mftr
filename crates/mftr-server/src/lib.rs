@@ -1928,6 +1928,36 @@ pub struct BotCost {
     pub bots_us: f64,
     pub bots_worst_us: f64,
     pub sim_us: f64,
+    pub sim_worst_us: f64,
+    /// The dearest ticks, dearest first. The same tick in two runs of a seed is the game's own
+    /// work; another one each time is the machine being busy.
+    pub slowest: [SlowTick; 4],
+}
+
+/// One expensive tick of a bot match (microseconds).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlowTick {
+    pub tick: u32,
+    pub bots_us: f64,
+    pub sim_us: f64,
+    pub units: u32,
+    /// Of those, the ones kits made (puppets, effigies, bones).
+    pub summons: u32,
+}
+
+impl BotCost {
+    fn add(&mut self, t: SlowTick) {
+        self.ticks += 1;
+        self.bots_us += t.bots_us;
+        self.sim_us += t.sim_us;
+        self.bots_worst_us = self.bots_worst_us.max(t.bots_us);
+        self.sim_worst_us = self.sim_worst_us.max(t.sim_us);
+        let all = |s: &SlowTick| s.bots_us + s.sim_us;
+        if let Some(i) = self.slowest.iter().position(|s| all(s) < all(&t)) {
+            self.slowest[i..].rotate_right(1);
+            self.slowest[i] = t;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2038,11 +2068,14 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
             pings[p.kind as usize] += 1;
         }
         let t3 = std::time::Instant::now();
-        let bots_us = ((t1 - t0) + (t3 - t2)).as_secs_f64() * 1e6;
-        cost.ticks += 1;
-        cost.bots_us += bots_us;
-        cost.bots_worst_us = cost.bots_worst_us.max(bots_us);
-        cost.sim_us += (t2 - t1).as_secs_f64() * 1e6;
+        let units = core.game.world.units();
+        cost.add(SlowTick {
+            tick: k.0,
+            bots_us: ((t1 - t0) + (t3 - t2)).as_secs_f64() * 1e6,
+            sim_us: (t2 - t1).as_secs_f64() * 1e6,
+            units: units.len() as u32,
+            summons: units.iter().filter(|u| u.summon.is_some()).count() as u32,
+        });
         let secs_now = k.0 / mftr_sim::TICK_HZ;
         let log_of = |logs: &mut Vec<(UnitId, ItemLog)>, id: UnitId| -> usize {
             match logs.iter().position(|(u, _)| *u == id) {
