@@ -111,6 +111,15 @@ impl MftrMaps {
         cliffs_from(&pieces, walls_n, CLIFF_M)
     }
 
+    /// Where the simulation has the shops of the game's own map of `kind` ("classic", "aram"):
+    /// blue's, then red's. The client must draw them there (`shop_spots_test.gd`).
+    #[func]
+    fn shops(kind: GString) -> PackedVector2Array {
+        use mftr_sim::map::MapId;
+        let map = if kind == "classic".into() { MapId::Crossroads } else { MapId::Bridge }.shared();
+        map.layout.shops.iter().flatten().map(|p| v(*p)).collect()
+    }
+
     /// The built-in Bridge's text (ARAM).
     #[func]
     fn bridge() -> GString {

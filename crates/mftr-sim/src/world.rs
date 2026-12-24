@@ -3803,13 +3803,26 @@ fn works_while_dead(kind: CommandKind) -> bool {
     )
 }
 
-/// Whether `unit` may shop now (01 §11, ARAM rule 06 §2): ranked matches only, while dead or
-/// inside its own fountain.
+/// How close to the middle of its own shop a champion can buy (D101): at the counter, or a few
+/// steps from it (the shop's foot is 380 u wide each way).
+pub const SHOP_REACH: f32 = 700.0;
+/// Where the simulation doesn't know the shop's place (maps from the editor), buying works this
+/// far around the fountain, on whose rim the shop stands.
+pub const SHOP_MARGIN: f32 = 350.0;
+
+/// Whether `unit` may shop now (01 §11, ARAM rule 06 §2): ranked matches only, while dead, inside
+/// its own fountain or at its own shop.
 pub fn can_shop(unit: &Unit, map: &Map, rules: &Rules) -> bool {
     rules.ranked
         && unit.kind == UnitKind::Champion
         && (!unit.state.alive()
-            || map.layout.fountains[unit.team as usize].is_some_and(|(c, r)| (unit.state.pos - c).length() <= r))
+            || map.layout.fountains[unit.team as usize].is_some_and(|(c, r)| {
+                let near = |p: Vec2, reach: f32| (unit.state.pos - p).length() <= reach;
+                match map.layout.shops[unit.team as usize] {
+                    Some(shop) => near(c, r) || near(shop, SHOP_REACH),
+                    None => near(c, r + SHOP_MARGIN),
+                }
+            }))
 }
 
 /// Buy or sell (stats follow at the next tick's recompute). Invalid requests do nothing.
@@ -8183,6 +8196,24 @@ mod tests {
         w.step(&[shop(0, 12, 8, CommandKind::Undo), shop(0, 13, 8, CommandKind::Undo)]);
         let q = w.unit(me).unwrap().state.progress;
         assert_eq!((q.items, q.undo_len), ([LEECH_FANG, 0, 0, 0, 0, 0], 0), "the sale undone; nothing more");
+        // Beside the shop, off the fountain, trading works too; a few steps on, it doesn't. Only at
+        // our own.
+        let shop_at = w.map.layout.shops[0].unwrap();
+        let (fountain, r) = w.map.layout.fountains[0].unwrap();
+        let away = (shop_at - fountain) * (1.0 / shop_at.distance(fountain));
+        let side = Vec2::new(-away.y, away.x);
+        let beside = shop_at + side * (SHOP_REACH - 5.0);
+        assert!(beside.distance(fountain) > r, "off the fountain");
+        let can = |w: &World| can_shop(w.unit(me).unwrap(), &w.map, &w.rules);
+        let back = w.unit(me).unwrap().state;
+        w.unit_mut(me).unwrap().state.respawn_at = None;
+        w.unit_mut(me).unwrap().state.pos = beside;
+        assert!(can(&w));
+        w.unit_mut(me).unwrap().state.pos = shop_at + side * (SHOP_REACH + 5.0);
+        assert!(!can(&w));
+        w.unit_mut(me).unwrap().state.pos = w.map.layout.shops[1].unwrap();
+        assert!(!can(&w), "the enemy's shop sells us nothing");
+        w.unit_mut(me).unwrap().state = back;
         // Trades are final once the shop closes.
         w.step(&[shop(0, 14, 9, CommandKind::Sell(0))]);
         assert_eq!(w.unit(me).unwrap().state.progress.undo_len, 1);
