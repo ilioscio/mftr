@@ -6,6 +6,7 @@
 //! or touches others happens on the server; what happens to the caster itself is predicted.
 
 use crate::ability::{Ability, Cc, Damage, Effect, Pulses, Rider, variant};
+use crate::champion::AttackSpec;
 use crate::data::{DataError, Fields, Line, cc_field, cc_or, damage, int, ms_of, write_damage};
 use crate::gear;
 use crate::items::Passive;
@@ -15,8 +16,7 @@ use crate::math::Vec2;
 use crate::rng::Pcg32;
 use crate::time::{SUBTICKS_PER_SECOND, SimDuration, SimTime, TICK_DT};
 use crate::world::{
-    Area, AttackSpec, Brain, DamageOrigin, DashMode, DashMove, Order, SimEvent, Team, Unit, UnitId, UnitKind,
-    UnitState,
+    Area, Brain, DamageOrigin, DashMode, DashMove, Order, SimEvent, Team, Unit, UnitId, UnitKind, UnitState,
 };
 
 /// Pull the strings: every puppet of the caster's within `reach` of the point leaps there, and
@@ -146,9 +146,7 @@ pub(crate) fn effect(kind: &str, f: &mut Fields) -> Result<Option<Effect>, DataE
             damage: dmg(f)?,
             cc: cc_or(f)?,
         }),
-        "Steal" => {
-            Effect::Steal(Steal { range: f.f32("range")?, keep: f.ms("keep_ms")?, again: f.ms_or("again_ms")? })
-        }
+        "Steal" => Effect::Steal(Steal { range: f.f32("range")?, keep: f.ms("keep_ms")?, again: f.ms_or("again_ms")? }),
         _ => return Ok(None),
     }))
 }
@@ -553,13 +551,14 @@ pub(crate) fn pull(
 fn wake(units: &mut Vec<Unit>, next: &mut u32, blast: &Area, events: &mut Vec<SimEvent>) {
     let Some(o) = units.iter().find(|u| u.id == blast.owner && u.state.alive()).cloned() else { return };
     let Some((duration, share_pct)) = o.ability(blast.slot).and_then(|a| {
-        a.riders.iter().find_map(|r| {
-            if let Rider::Wake { duration, share_pct } = *r { Some((duration, share_pct)) } else { None }
-        })
+        a.riders
+            .iter()
+            .find_map(|r| if let Rider::Wake { duration, share_pct } = *r { Some((duration, share_pct)) } else { None })
     }) else {
         return;
     };
-    let mut room = PUPPETS_MOST.saturating_sub(units.iter().filter(|u| is_puppet_of(u, o.id) && u.state.alive()).count());
+    let mut room =
+        PUPPETS_MOST.saturating_sub(units.iter().filter(|u| is_puppet_of(u, o.id) && u.state.alive()).count());
     let mut up = Vec::new();
     for u in units.iter_mut() {
         let bones = u.summon.is_some_and(|s| s.kind == SummonKind::Bones && s.owner == o.id) && u.state.alive();
@@ -623,7 +622,8 @@ pub(crate) fn settle(
                 })
             })
     };
-    let passive = |u: &Unit| u.champion.filter(|_| u.kind == UnitKind::Champion).map_or(Passive::None, |c| c.def().passive);
+    let passive =
+        |u: &Unit| u.champion.filter(|_| u.kind == UnitKind::Champion).map_or(Passive::None, |c| c.def().passive);
     let keepers = any(&|u| matches!(passive(u), Passive::Remains { .. } | Passive::Motes { .. }));
     if !made && !keepers && !any(&has_rider) {
         return;
@@ -739,7 +739,9 @@ pub(crate) fn settle(
         for (owner, team, most, lasts) in keep {
             let mine: Vec<UnitId> = units
                 .iter()
-                .filter(|b| b.state.alive() && b.summon.is_some_and(|s| s.kind == SummonKind::Bones && s.owner == owner))
+                .filter(|b| {
+                    b.state.alive() && b.summon.is_some_and(|s| s.kind == SummonKind::Bones && s.owner == owner)
+                })
                 .map(|b| b.id)
                 .collect();
             if mine.len() >= most as usize
@@ -842,7 +844,9 @@ pub(crate) fn settle(
         })
         .collect();
     for (owner, team, pos) in due {
-        let mine = units.iter().filter(|u| u.state.alive() && u.summon.is_some_and(|s| s.kind == SummonKind::Mote && s.owner == owner));
+        let mine = units
+            .iter()
+            .filter(|u| u.state.alive() && u.summon.is_some_and(|s| s.kind == SummonKind::Mote && s.owner == owner));
         if mine.count() >= MOTES_MOST {
             continue;
         }

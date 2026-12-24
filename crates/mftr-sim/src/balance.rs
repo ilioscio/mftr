@@ -123,6 +123,9 @@ pub fn hit_chance(a: &Ability) -> f32 {
         // The answer to a blocked ability finds whoever stands close: about half the time.
         Effect::Guard(_) | Effect::Effigy(_) => 0.5,
         Effect::Form(_) | Effect::Trade(_) | Effect::Release => 1.0,
+        Effect::Strings(s) => skillshot(secs(s.delay), s.radius),
+        Effect::Throw(s) => skillshot(0.75, s.radius),
+        Effect::Ride(_) | Effect::Call(_) | Effect::Steal(_) => 1.0,
     }
 }
 
@@ -268,7 +271,40 @@ pub fn features(def: &ChampionDef) -> Features {
                     let way = if d.through { 1.25 } else { 1.0 };
                     f.mobility += (d.range + (d.skim - d.range).max(0.0) * 0.35) * way * veil / cd;
                 }
-                Effect::Blink(b) => f.mobility += b.range * 1.3 / cd,
+                Effect::Blink(b) => {
+                    f.mobility += b.range * 1.3 / cd;
+                    if b.left.some() {
+                        f.damage += dmg(b.left.damage) * 0.4 / cd;
+                        f.control += cc_value(b.left.cc) * 0.4 / cd;
+                    }
+                }
+                // Two or three puppets have to be there.
+                Effect::Strings(s) => {
+                    f.damage += dmg(s.damage) * (1.0 + s.each * 1.5) * p * 0.7 / cd;
+                    f.control += cc_value(s.cc) * p * 0.4 / cd;
+                    f.mobility += 40.0 / cd;
+                }
+                // Untouchable for as long as she likes, and half of what she'd do goes undone.
+                Effect::Ride(r) => {
+                    f.protection += ((r.shield + r.shield_ap * ap + bonus) * 1.4 + 45.0 * secs(r.duration)) / cd;
+                    f.mobility += (r.range + r.step) * 0.6 / cd;
+                }
+                Effect::Call(c) => {
+                    f.protection += 260.0 / cd;
+                    f.mobility += c.range * 0.25 / cd;
+                }
+                Effect::Throw(t) => {
+                    f.damage += dmg(t.damage) * p / cd;
+                    f.control += cc_value(t.cc) * p * 1.5 / cd;
+                    f.mobility += t.range * 0.6 / cd;
+                }
+                // Somebody's ultimate, about as good as one's own would be: a good shot with a
+                // second and a half of control.
+                Effect::Steal(_) => {
+                    f.damage += (330.0 + bonus + 0.7 * ap) * 0.6 / cd;
+                    f.control += 0.7 / cd;
+                    f.mobility += 200.0 / cd;
+                }
                 Effect::Shield(s) => f.protection += s.amount / cd,
                 Effect::Support(s) => {
                     let ally = if s.range > 0.0 { 1.4 } else { 1.0 };
@@ -301,6 +337,23 @@ pub fn features(def: &ChampionDef) -> Features {
                 Rider::Haste { pct, duration } => f.mobility += secs(duration) * 3.5 * pct as f32 / cd,
                 Rider::Refund { duration, .. } => f.damage += secs(duration) * 4.0 / cd,
                 Rider::Form(g) => form(def, &mut f, &g, &st, ad, cd),
+                // Two puppets at a time, on somebody half the time.
+                Rider::Wake { duration, share_pct } => {
+                    let blow = 10.0 + 2.0 * LEVEL as f32 + ap * share_pct as f32 / 100.0;
+                    f.damage += blow * 0.8 * secs(duration) * 1.1 / cd;
+                    f.protection += 90.0 / cd;
+                }
+                Rider::Doom { rise, share_pct, .. } => {
+                    f.damage += 90.0 * share_pct as f32 / 100.0 * secs(rise) * 0.35 / cd;
+                }
+                Rider::Soul { duration, share_pct, slow_pct, slow, .. } => {
+                    let p = hit_chance(a);
+                    f.damage += 45.0 * share_pct as f32 / 100.0 * secs(duration) * p / cd;
+                    f.control += secs(slow) * slow_pct as f32 / 100.0 * 0.25 * p / cd;
+                }
+                Rider::Mend { heal, heal_ap } => {
+                    f.protection += (heal + heal_ap * ap) * 1.3 / cd;
+                }
                 Rider::None | Rider::Mirror { .. } | Rider::Bank => {}
             }
         }

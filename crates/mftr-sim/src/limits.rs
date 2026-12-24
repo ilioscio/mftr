@@ -203,6 +203,35 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
                 c.range("haste %", pct as f32, 5.0, 60.0);
                 c.time("haste", duration, 250.0, 4000.0);
             }
+            Rider::Wake { duration, share_pct } => {
+                c.time("wake", duration, 2000.0, 12_000.0);
+                c.range("wake %", share_pct as f32, 0.0, 40.0);
+                if !a.effects().any(|(_, e)| matches!(e, Effect::Area(_))) {
+                    c.fail("riders: Wake needs an area to raise the dead in");
+                }
+            }
+            Rider::Doom { duration, rise, share_pct } => {
+                c.time("doom", duration, 1000.0, 10_000.0);
+                c.time("doom.rise", rise, 3000.0, 15_000.0);
+                c.range("doom %", share_pct as f32, 10.0, 60.0);
+                if slot != 3 {
+                    c.fail("riders: only an ultimate can doom");
+                }
+            }
+            Rider::Soul { duration, share_pct, tear, slow_pct, slow } => {
+                c.time("soul", duration, 1500.0, 8000.0);
+                c.range("soul %", share_pct as f32, 10.0, 60.0);
+                c.range("soul.tear", tear as f32, 400.0, 1500.0);
+                c.range("soul.slow %", slow_pct as f32, 0.0, 70.0);
+                c.time("soul.slow", slow, 0.0, 3000.0);
+            }
+            Rider::Mend { heal, heal_ap } => {
+                c.range("mend", heal, 0.0, 200.0);
+                c.range("mend ap", heal_ap, 0.0, 1.0);
+                if !matches!(a.effect, Effect::Line(l) if l.flight.pierce) {
+                    c.fail("riders: Mend needs a line that passes through");
+                }
+            }
             Rider::Mirror { share_pct } => c.range("mirror %", share_pct as f32, 10.0, 100.0),
             Rider::Refund { slot, duration } => {
                 c.range("refund slot", slot as f32, 0.0, 2.0);
@@ -276,7 +305,57 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
                 c.fail("hop: a hop needs a recast to hop on with");
             }
         }
-        Effect::Blink(b) => c.range("range", b.range, 100.0, 600.0),
+        Effect::Blink(b) => {
+            c.range("range", b.range, 100.0, 600.0);
+            if b.left.some() {
+                c.range("left.radius", b.left.radius, 50.0, 400.0);
+                c.time("left.delay", b.left.delay, 0.0, 2000.0);
+                c.damage(&b.left.damage);
+                c.cc(b.left.cc);
+            }
+        }
+        Effect::Strings(s) => {
+            c.range("range", s.range, 200.0, 1200.0);
+            c.range("reach", s.reach, 200.0, 1500.0);
+            c.range("radius", s.radius, 50.0, 300.0);
+            c.time("delay", s.delay, 300.0, 2000.0);
+            c.damage(&s.damage);
+            c.range("each", s.each, 0.0, 1.0);
+            c.range("need", s.need as f32, 1.0, 9.0);
+            c.cc(s.cc);
+        }
+        Effect::Ride(r) => {
+            c.range("range", r.range, 100.0, 1000.0);
+            c.time("duration", r.duration, 1000.0, 5000.0);
+            c.range("shield", r.shield, 0.0, 300.0);
+            c.range("shield_ap", r.shield_ap, 0.0, 1.0);
+            c.range("step", r.step, 0.0, 500.0);
+        }
+        Effect::Call(s) => {
+            c.range("range", s.range, 300.0, 2500.0);
+            c.time("hold", s.hold, 500.0, 4000.0);
+            if slot != 3 {
+                c.fail("Call: only an ultimate can call an ally over");
+            }
+        }
+        Effect::Throw(s) => {
+            c.range("range", s.range, 200.0, 1000.0);
+            c.range("speed", s.speed, 400.0, 2000.0);
+            c.range("radius", s.radius, 50.0, 350.0);
+            c.damage(&s.damage);
+            c.cc(s.cc);
+            if !matches!(a.effect, Effect::Call(_)) {
+                c.fail("Throw: there must be somebody to throw (it follows Call)");
+            }
+        }
+        Effect::Steal(s) => {
+            c.range("range", s.range, 300.0, 1200.0);
+            c.time("keep", s.keep, 5000.0, 45_000.0);
+            c.time("again", s.again, 0.0, 180_000.0);
+            if slot != 3 || a.recast.count() > 0 {
+                c.fail("Steal: only an ultimate, with no recast, can hold a stolen one");
+            }
+        }
         Effect::Shield(s) => {
             c.range("amount", s.amount, 0.0, 400.0);
             c.time("duration", s.duration, 500.0, 6000.0);
@@ -412,6 +491,10 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
         // Whoever used an ability on the guard chose to; a burst's answer must leave them be.
         Effect::Guard(_) => (Cc::None, true),
         Effect::Effigy(e) => (e.cc, false),
+        // Marked on the ground while they're in the air.
+        Effect::Strings(s) => (s.cc, true),
+        Effect::Throw(t) => (t.cc, true),
+        Effect::Blink(b) => (b.left.cc, b.left.delay.0 > 0),
         _ => (Cc::None, false),
     };
     if cc.is_hard() && !dodgeable {
