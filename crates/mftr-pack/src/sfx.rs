@@ -58,8 +58,15 @@ pub const BANK: Caps = Caps {
     seconds: 40.0,
 };
 
-pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "*"];
-pub const PHASES: &[&str] = &["cast", "release", "impact", "detonate", "start", "land", "fire"];
+pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive", "*"];
+/// What can happen in an ability (26 §6). The first seven every shape has; the rest belong to the
+/// mechanics of the redesigned kits (25 §4).
+pub const PHASES: &[&str] = &[
+    "cast", "release", "impact", "detonate", "start", "land", "fire", // every ability
+    "ready", "recast", "empower", "expire", "beat", // charges, recasts, empowered states
+    "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
+    "swap", "hatch", // doubles and puppets
+];
 pub const UNIT_EVENTS: &[&str] = &["foot", "death", "respawn", "recall", "emote"];
 pub const MATCH_EVENTS: &[&str] = &["victory", "defeat"];
 /// Pings (17 §8): `ping.<kind>`.

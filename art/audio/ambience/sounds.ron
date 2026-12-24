@@ -1,0 +1,36 @@
+// What the world sounds like when nothing happens (doc 26): beds that loop without a seam, under
+// everything else, and the weather. Nothing here sings, chirps or whistles.
+(
+    pack: "ambience",
+    sounds: [
+        // Open air by day: leaves and grass moving in slow, uneven gusts, wide.
+        (name: "air_day", events: ["air.day"], level: -40, stereo: true, looped: 2.5, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 15, 0.0), noise: (band: [(0, 520), (4, 760), (8, 460), (12, 700), (15, 520)], q: 0.5, color: "pink", gust: (0.55, 0.45), wide: true)),
+            (gain: -7, env: (0.0, 15, 0.0), low: [(0, 5200)], noise: (band: [(0, 2600), (5, 3400), (10, 2300), (15, 2600)], q: 0.6, color: "pink", gust: (0.85, 0.7), wide: true)),
+            (gain: -4, env: (0.0, 15, 0.0), noise: (band: [(0, 150)], q: 0.5, color: "brown", gust: (0.5, 0.3), wide: true)),
+        ]),
+        // Night: the wind drops low, and the valley is a large dark room.
+        (name: "air_night", events: ["air.night"], level: -42, stereo: true, looped: 2.5, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 15, 0.0), noise: (band: [(0, 230), (5, 330), (10, 210), (15, 230)], q: 0.7, color: "pink", gust: (0.6, 0.35), wide: true)),
+            (gain: -3, env: (0.0, 15, 0.0), noise: (band: [(0, 90)], q: 0.5, color: "brown", gust: (0.5, 0.2), wide: true)),
+            (gain: -14, env: (0.0, 15, 0.0), noise: (band: [(0, 1500), (7, 1900), (15, 1500)], q: 0.5, color: "pink", gust: (0.9, 0.5), wide: true)),
+        ]),
+        // Rain on leaves, stone and puddles: a soft bed and thousands of drops of every size.
+        (name: "rain", events: ["weather.rain"], level: -33, stereo: true, looped: 2.0, tilt: (0, 0), glue: 0, layers: [
+            (env: (0.0, 11, 0.0), noise: (band: [(0, 1900)], q: 0.35, color: "pink", gust: (0.18, 1.2), wide: true)),
+            (gain: -5, env: (0.0, 11, 0.0), noise: (band: [(0, 420)], q: 0.4, color: "pink", gust: (0.25, 0.8), wide: true)),
+            (gain: -3, grains: (of: "leather", count: 1500, size: (0.1, 0.4), over: 11, shape: "even", wide: 1.0)),
+            (gain: -9, grains: (of: "water", count: 260, size: (0.35, 1.0), over: 11, shape: "even", wide: 1.0)),
+        ]),
+        (name: "thunder_near", events: ["weather.thunder_near"], level: -19, takes: 2, stereo: true, tilt: (0, 0), room: (of: "canyon", wet: -4, long: 1.4), layers: [
+            (spark: (rate: 45, wild: 1.0, edge: 2600, snap: 1.0), env: (0.0, 0.12, 0.5)),
+            (at: 0.02, gain: 3, boom: (size: 4.5, crack: 0.8, bright: 0.5, rumble: 1.0)),
+            (at: 0.5, gain: -1, boom: (size: 4, crack: 0.1, bright: 0.2, rumble: 1.0)),
+            (at: 1.3, gain: -4, boom: (size: 4, crack: 0.0, bright: 0.15, rumble: 1.0)),
+        ]),
+        (name: "thunder_far", events: ["weather.thunder_far"], level: -27, takes: 2, stereo: true, tilt: (0, -4), room: (of: "canyon", wet: -3, long: 1.4), layers: [
+            (low: [(0, 420), (3, 140)], swell: [(0, -14), (0.7, 0), (1.3, -6), (1.9, -1), (4.5, -8)], boom: (size: 6, crack: 0.0, bright: 0.2, rumble: 1.0)),
+            (at: 0.9, gain: -2, low: [(0, 300), (2, 120)], boom: (size: 5, crack: 0.0, bright: 0.1, rumble: 1.0)),
+        ]),
+    ],
+)

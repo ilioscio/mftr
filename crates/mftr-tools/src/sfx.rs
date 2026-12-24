@@ -167,6 +167,9 @@ pub fn build(recipe: &Path, threads: usize) -> Result<Built, String> {
 /// Every `sounds.ron` under `dir`, in name order.
 pub fn find_recipes(dir: &Path, out: &mut Vec<PathBuf>) {
     find(dir, &|n| n == "sounds.ron", out);
+    // Recipes for the first synthesizer (`wave:` layers) keep the sounds they shipped until
+    // they're rewritten (26 §8).
+    out.retain(|p| !std::fs::read_to_string(p).is_ok_and(|t| t.contains("(wave: ")));
 }
 
 fn find(dir: &Path, wanted: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
