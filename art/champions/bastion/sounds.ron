@@ -62,7 +62,7 @@
             (at: 0.27, gain: 1, strike: (of: "ice", size: 4.2, hard: 0.55, rough: 0.6)),
             (at: 0.27, gain: 0, thump: (from: 120, to: 50, fall: 0.05, t60: 0.32)),
         ]),
-        (name: "rime_bursts", events: ["w.detonate", "w.recast"], level: -17, takes: 2, room: (of: "field", wet: -10), layers: [
+        (name: "rime_bursts", events: ["w.detonate", "w2.fire"], level: -17, takes: 2, room: (of: "field", wet: -10), layers: [
             (boom: (size: 0.9, crack: 0.8, bright: 0.7, rumble: 0.5)),
             (gain: -1, strike: (of: "ice", size: 3.6, hard: 1.0, rough: 1.0)),
             (at: 0.02, gain: -3, grains: (of: "ice", count: 80, size: (0.25, 1.8), over: 0.75, bounce: 0.35)),
