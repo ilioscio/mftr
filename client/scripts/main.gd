@@ -146,10 +146,6 @@ func _ready() -> void:
 	portraits.rendered.connect(_on_portrait)
 	portraits.rendered.connect(ItemIcons.on_rendered)
 	ItemIcons.renderer = portraits
-	if _kit_lab != "":
-		var lab := preload("res://scripts/kit_lab.gd").new()
-		lab.setup(self, _kit_lab, _shot_path)
-		add_child(lab)
 	kit_fx = preload("res://scripts/kit_fx.gd").new()
 	kit_fx.main = self
 	add_child(kit_fx)
@@ -305,6 +301,7 @@ func _ready() -> void:
 			_shot_tab = true
 		elif args[i] == "--kit-lab" and i + 1 < args.size():
 			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
+			_start_kit_lab.call_deferred()
 			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
@@ -937,6 +934,12 @@ var _forced_shopkeepers: Array = []       # `--shopkeepers A[,B]`: our base's ke
 var _shopkeeper_tour := false             # `--shopkeeper-tour`: the keepers play every clip in turn
 var _shot_season := ""                    # `--shot-season NAME`: switch to it 1.5 s before the shot (not saved)
 var shopkeepers: Node3D                   # the shops beside the fountains (shopkeepers.gd)
+
+
+func _start_kit_lab() -> void:
+	var lab := preload("res://scripts/kit_lab.gd").new()
+	lab.setup(self, _kit_lab, _shot_path)
+	add_child(lab)
 
 
 func _update_shot(delta: float) -> void:
