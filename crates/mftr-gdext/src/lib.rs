@@ -2060,6 +2060,7 @@ impl MatchClient {
             d.set("deaths", r.deaths as i64);
             d.set("assists", r.assists as i64);
             d.set("cs", r.cs as i64);
+            d.set("damage", r.damage as i64);
             let items: PackedInt32Array = r.items.iter().map(|i| *i as i32).collect();
             d.set("items", &items);
             let mut augs = VarArray::new();

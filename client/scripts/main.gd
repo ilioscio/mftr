@@ -4994,7 +4994,9 @@ func _tab_label(text: String, size: int, color: Color) -> Label:
 
 ## One row. `mirrored` (the enemy's side) runs right to left: items, score, portrait, spells,
 ## augments on the outer edge.
-func _score_row(r: Dictionary, mirrored: bool) -> Control:
+## On the result page (`most`: the match's highest damage), with the champion's name and the damage
+## it dealt to champions, and without its spells.
+func _score_row(r: Dictionary, mirrored: bool, most := 0) -> Control:
 	var dead: bool = r.respawn > 0.0
 	var row := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
@@ -5037,7 +5039,10 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 		sp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sp.texture = Hud.ability_icon(kind, Color(0.36, 0.42, 0.5))
 		spells.add_child(sp)
-	parts.append(spells)
+	if most == 0:
+		parts.append(spells)
+	else:
+		spells.free()
 
 	# The portrait: level in the corner, the respawn timer over it while dead.
 	var face := Control.new()
@@ -5083,7 +5088,11 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 	var kda := _tab_label("%d / %d / %d" % [r.kills, r.deaths, r.assists], 16, Color(0.92, 0.94, 0.96))
 	kda.custom_minimum_size = Vector2(86, 0)
 	kda.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	parts.append(kda)
+	if most == 0:
+		parts.append(kda)
+	else:
+		parts.insert(parts.size() - 1, _result_name(r, kda, mirrored))
+		parts.append(_result_damage(r, most, mirrored))
 
 	# Items.
 	var items := HBoxContainer.new()
@@ -5106,6 +5115,56 @@ func _score_row(r: Dictionary, mirrored: bool) -> Control:
 		c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(c)
 	return row
+
+
+## Its name over its kills, deaths and assists.
+func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(104, 0)
+	v.add_theme_constant_override("separation", -3)
+	var side := HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
+	var name := _tab_label(r.champion, 15, Color(0.95, 0.88, 0.7) if r.you else Color(0.86, 0.88, 0.91))
+	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.tooltip_text = "You" if r.you else ("A bot" if r.bot else "")
+	name.mouse_filter = Control.MOUSE_FILTER_PASS
+	kda.custom_minimum_size = Vector2.ZERO
+	kda.add_theme_font_size_override("font_size", 14)
+	kda.tooltip_text = "Kills / deaths / assists"
+	kda.mouse_filter = Control.MOUSE_FILTER_PASS
+	for l: Label in [name, kda]:
+		l.horizontal_alignment = side
+		v.add_child(l)
+	return v
+
+
+## The damage it dealt to champions, and how that compares to the most anyone did.
+func _result_damage(r: Dictionary, most: int, mirrored: bool) -> Control:
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(76, 0)
+	v.add_theme_constant_override("separation", 2)
+	v.tooltip_text = "Damage dealt to champions"
+	var n := _tab_label(_thousands(r.damage), 16, Color(1.0, 0.62, 0.3))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(n)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 5)
+	bar.max_value = maxi(most, 1)
+	bar.value = r.damage
+	bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN if mirrored else ProgressBar.FILL_BEGIN_TO_END
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for pair in [["background", Color(0, 0, 0, 0.5)], ["fill", Color(0.92, 0.45, 0.18)]]:
+		var b := StyleBoxFlat.new()
+		b.bg_color = pair[1]
+		b.set_corner_radius_all(2)
+		bar.add_theme_stylebox_override(pair[0], b)
+	v.add_child(bar)
+	return v
+
+
+static func _thousands(n: int) -> String:
+	return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
 
 
 ## Hovering this shows its tooltip (an item's or an augment's), from the breakdown too.

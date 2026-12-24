@@ -411,13 +411,19 @@ func _stand(who: String) -> void:
 	var skeleton: Skeleton3D = model.get_node("Skeleton")
 	var life := FaceLife.new()
 	_rig = {"skeleton": skeleton, "animator": source.new_animator(), "springs": Springs.attach(model, source),
-		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y}
+		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y, "face": _face_of(skeleton), "wide": mesh.mesh.get_aabb().size.x}
 	_place_body()
 	for i in 12:
 		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
 	for v in _fits.keys():
 		fit(v, _fits[v][0], _fits[v][1], _fits[v][3])
 	shown_champion.emit(who)
+
+
+## How high its face is (m), whatever it wears on its head.
+static func _face_of(skeleton: Skeleton3D) -> float:
+	var head := skeleton.find_bone("head")
+	return skeleton.get_bone_global_rest(head).origin.y + 0.12 if head >= 0 else 1.6
 
 
 func _place_body() -> void:
@@ -517,7 +523,7 @@ func _ease_look(delta: float) -> void:
 		_rim.light_energy = _key.light_energy / KEY_ENERGY * RIM_ENERGY
 
 
-const KEY_ENERGY := 1.0
+const KEY_ENERGY := 0.8
 const RIM_ENERGY := 1.3
 var _key: DirectionalLight3D
 var _rim: DirectionalLight3D
@@ -549,10 +555,10 @@ func _place_camera() -> void:
 	var at: Vector3 = _view.at
 	var aim_y: float = _view.aim
 	if _nearness > 0.0:
-		var tall: float = _rig.get("tall", 2.0)
-		var close := Vector3(at.x, 0.0, at.z).normalized() * 1.5
-		at = at.lerp(Vector3(close.x, tall * 0.9, close.z), _nearness)
-		aim_y = lerpf(aim_y, tall * 0.86, _nearness)
+		var face: float = _rig.get("face", 1.6)
+		var close := Vector3(at.x, 0.0, at.z).normalized() * maxf(1.5, float(_rig.get("wide", 1.0)) * 0.95)
+		at = at.lerp(Vector3(close.x, face + 0.08, close.z), _nearness)
+		aim_y = lerpf(aim_y, face - 0.12, _nearness)
 	var eye := _spot * (at + sway)
 	var aim := _spot * Vector3(0.0, aim_y, 0.0)
 	_camera.fov = _view.fov

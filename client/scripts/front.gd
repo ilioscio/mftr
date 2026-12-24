@@ -805,6 +805,9 @@ func _page_result() -> void:
 	board.alignment = BoxContainer.ALIGNMENT_CENTER
 	board.add_theme_constant_override("separation", 10)
 	v.add_child(board)
+	var most := 1
+	for x in r.rows:
+		most = maxi(most, x.damage)
 	for ally in [true, false]:
 		var rows: Array = r.rows.filter(func(x): return x.ally == ally)
 		if rows.is_empty():
@@ -818,7 +821,7 @@ func _page_result() -> void:
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if ally else HORIZONTAL_ALIGNMENT_RIGHT
 		side.add_child(h)
 		for x in rows:
-			side.add_child(host._score_row(x, not ally))
+			side.add_child(host._score_row(x, not ally, most))
 		board.add_child(side)
 	_gap(v, 10)
 	var foot := HBoxContainer.new()

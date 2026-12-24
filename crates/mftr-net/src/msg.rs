@@ -324,6 +324,8 @@ pub struct ScoreRow {
     pub assists: u16,
     /// Minions killed (last hits).
     pub cs: u16,
+    /// Damage dealt to enemy champions this match, their shields' share included.
+    pub damage: u32,
     pub items: [u8; INVENTORY],
     pub augments: [u8; mftr_sim::augments::SLOTS],
     /// Tenths of a second until it respawns; 0 while alive.
@@ -2610,6 +2612,7 @@ fn write_scoreboard(w: &mut BitWriter, b: &Scoreboard) {
         for n in [row.kills, row.deaths, row.assists, row.cs] {
             w.write(n as u64, 16);
         }
+        w.write(row.damage.min(MAX_DAMAGE) as u64, 24);
         for i in row.items {
             w.write_u8(i);
         }
@@ -2620,6 +2623,9 @@ fn write_scoreboard(w: &mut BitWriter, b: &Scoreboard) {
         w.write(row.spell_f as u64, 2);
     }
 }
+
+/// The most a score row's 24 bits hold.
+const MAX_DAMAGE: u32 = (1 << 24) - 1;
 
 fn read_scoreboard(r: &mut BitReader) -> Result<Scoreboard, DecodeError> {
     let started_at = read_time(r)?;
@@ -2637,6 +2643,7 @@ fn read_scoreboard(r: &mut BitReader) -> Result<Scoreboard, DecodeError> {
         let level = r.read(5)? as u8;
         let (kills, deaths, assists, cs) =
             (r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16, r.read(16)? as u16);
+        let damage = r.read(24)? as u32;
         let mut items = [0u8; INVENTORY];
         for i in items.iter_mut() {
             *i = r.read_u8()?;
@@ -2657,6 +2664,7 @@ fn read_scoreboard(r: &mut BitReader) -> Result<Scoreboard, DecodeError> {
             deaths,
             assists,
             cs,
+            damage,
             items,
             augments,
             respawn_ds,
@@ -3964,6 +3972,7 @@ mod tests {
                     deaths: 2,
                     assists: 11,
                     cs: 87,
+                    damage: 34_567,
                     items: [18, 0, 7, 0, 0, 3],
                     augments: [46, 0, 12, 0],
                     respawn_ds: 215,
