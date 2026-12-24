@@ -9,6 +9,8 @@ pub mod anvils;
 pub mod augments;
 pub mod balance;
 pub mod champion;
+#[cfg(test)]
+mod classic;
 pub mod collision;
 pub mod combat;
 pub mod data;

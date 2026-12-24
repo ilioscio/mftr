@@ -516,11 +516,11 @@ mod tests {
     #[test]
     fn fit_to_reaches_the_target_from_either_side() {
         // Down to it from above.
-        let d = fit_to(ChampionId::Wren.def(), 100.0);
+        let d = fit_to(crate::classic::wren().def(), 100.0);
         assert!((98.5..=100.0).contains(&price(&d).total()), "{}", price(&d).total());
         // Up toward it from below, as far as the limits allow (Quill's ultimate hits its bounds).
-        let before = price(ChampionId::Quill.def()).total();
-        let d = fit_to(ChampionId::Quill.def(), 100.0);
+        let before = price(crate::classic::quill().def()).total();
+        let d = fit_to(crate::classic::quill().def(), 100.0);
         assert!(price(&d).total() > before + 2.0 && price(&d).total() <= 100.0);
         assert!(crate::limits::problems(&d).is_empty());
     }
@@ -643,7 +643,13 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
         })
         .fold(0.0, f32::max);
     // Heals or shields that reach allies make a support.
-    let for_allies = def.abilities.iter().any(|a| matches!(a.effect, Effect::Support(s) if s.range > 0.0));
+    let for_allies = def.abilities.iter().any(|a| match a.effect {
+        Effect::Support(s) => s.range > 0.0,
+        // Cover from shots, and a way out with a shield at its end.
+        Effect::Raise(r) => r.stops_shots,
+        Effect::Passage(p) => p.shield > 0.0,
+        _ => false,
+    });
     if for_allies && p.protection / skills > 0.2 {
         return if ranged { Class::Enchanter } else { Class::Warden };
     }
@@ -661,6 +667,10 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
     }
     if p.control / skills > 0.18 {
         return Class::Battlemage;
+    }
+    // Hopping from unit to unit happens in the thick of it.
+    if def.abilities.iter().any(|a| matches!(a.effect, Effect::Dash(d) if d.hop)) {
+        return Class::Skirmisher;
     }
     if p.attack * 1.5 > p.damage {
         return Class::Marksman;
