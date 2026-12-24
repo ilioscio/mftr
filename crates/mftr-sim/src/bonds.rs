@@ -469,7 +469,11 @@ pub(crate) fn heel(units: &mut [Unit], hidden: &[Vec<UnitId>; 3], map: &Map) {
             Some(_) => {}
             None if me.distance(home) > PUPPET_HEEL => {
                 // Somewhere near the owner, each to its own side; not a new path every tick.
-                let side = Vec2::new(((u.id.0 % 3) as f32 - 1.0) * 90.0, ((u.id.0 / 3 % 3) as f32 - 1.0) * 90.0);
+                let n = u.id.0;
+                let side = Vec2::new(
+                    ((n % 3) as f32 - 1.0) * 105.0 + (n * 7 % 5) as f32 * 18.0,
+                    ((n / 3 % 3) as f32 - 1.0) * 105.0 + (n * 3 % 7) as f32 * 14.0,
+                );
                 let to = home + side;
                 let going = u.state.path.goal().is_some_and(|g| g.distance(to) < 200.0);
                 if !going || now.is_some() {

@@ -52,7 +52,7 @@ func _signature(champion: String) -> Color:
 	# (Whoever made it: a creator's champion strings its puppets in its own color.)
 	var r: Array = []
 	for e in main._effects(champion, "q", "rise"):
-		r = e.ramp
+		r = e.ramp if r.is_empty() else r
 	return r[1] if r.size() > 1 else Color(1.0, 0.36, 0.78)
 
 
@@ -232,7 +232,7 @@ func _move_puppet(body: Node3D, u: Dictionary, now: float, delta: float) -> void
 	for s in [["StringH", rig.get_node("Torso/Head"), Vector3(0, 0.22, 0)], ["StringL", rig.get_node("Torso/ArmL/Fore"), Vector3(0, -0.28, 0)], ["StringR", rig.get_node("Torso/ArmR/Fore"), Vector3(0, -0.28, 0)]]:
 		var line: Node3D = body.get_node(s[0])
 		line.position = body.to_local((s[1] as Node3D).to_global(s[2]))
-		line.scale = Vector3(1.0 + pull * 1.5, up * (1.0 + 0.3 * pull), 1.0 + pull * 1.5)
+		line.scale = Vector3(1.0 + pull * 0.7, up * (1.0 + 0.3 * pull), 1.0 + pull * 0.7)
 
 
 func _pose(rig: Node3D, u: Dictionary, now: float, speed: float, up: float, swing: float) -> void:
@@ -288,8 +288,8 @@ func _dress(body: Node3D, kind: String, by: String) -> void:
 	var over := ShaderMaterial.new()
 	over.shader = load("res://shaders/kit_ghost.gdshader")
 	over.set_shader_parameter("tint", tint)
-	over.set_shader_parameter("body", 0.55 if kind == "soul" else 0.34)
-	over.set_shader_parameter("rim", 1.3 if kind == "soul" else 0.9)
+	over.set_shader_parameter("body", 1.25 if kind == "soul" else 0.45)
+	over.set_shader_parameter("rim", 1.6 if kind == "soul" else 0.9)
 	over.set_shader_parameter("flow", 1.0 if kind == "soul" else 0.35)
 	var stack: Array = [body]
 	while not stack.is_empty():
@@ -297,7 +297,7 @@ func _dress(body: Node3D, kind: String, by: String) -> void:
 		if n is MeshInstance3D and n.name == "Mesh":
 			(n as MeshInstance3D).material_overlay = over
 			if kind == "soul":
-				(n as MeshInstance3D).transparency = 0.62
+				(n as MeshInstance3D).transparency = 0.30
 				(n as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		stack.append_array(n.get_children())
 
@@ -329,7 +329,8 @@ static func _glow_mat(key: String, color: Color, disc := false) -> Material:
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		# (Strings cover rather than add: they have to show on snow.)
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if key == "string" else BaseMaterial3D.BLEND_MODE_ADD
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.vertex_color_use_as_albedo = true
 		m.albedo_color = color
@@ -383,9 +384,9 @@ static func _mesh(name: String) -> Mesh:
 					var a := Vector3(-0.22 + 0.10 * i, 0.02, -0.02 + 0.07 * i)
 					_spike(st, a, a + Vector3(-0.05, 0.26, 0.05), 0.02)
 			"string":
-				for d in [Vector3(0.007, 0, 0), Vector3(0, 0, 0.007)]:
-					var c0 := Color(1.0, 0.42, 0.82, 0.85)
-					var c1 := Color(1.0, 0.42, 0.82, 0.0)
+				for d in [Vector3(0.011, 0, 0), Vector3(0, 0, 0.011)]:
+					var c0 := Color(0.95, 0.20, 0.66, 0.95)
+					var c1 := Color(0.95, 0.20, 0.66, 0.0)
 					for q in [[-d, c0], [d, c0], [d + Vector3(0, STRING, 0), c1], [-d, c0], [d + Vector3(0, STRING, 0), c1], [-d + Vector3(0, STRING, 0), c1]]:
 						st.set_color(q[1])
 						st.add_vertex(q[0])
