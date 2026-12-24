@@ -1043,13 +1043,7 @@ impl ServerCore {
         let lobby = if cfg.scenario == Scenario::Horde {
             Lobby::blue_only_from(seed, cfg.max_players, cfg.bots, true, cfg.customs.pool(cfg.champions))
         } else {
-            Lobby::from_pool(
-                seed,
-                cfg.max_players,
-                cfg.bots,
-                Self::picks(cfg),
-                cfg.customs.pool(cfg.champions),
-            )
+            Lobby::from_pool(seed, cfg.max_players, cfg.bots, Self::picks(cfg), cfg.customs.pool(cfg.champions))
         }
         .with_ready_seconds(cfg.ready_seconds);
         // Co-op humans choose how well the bots play (17 §9).
@@ -2753,7 +2747,10 @@ mod tests {
                 let mut t = 0.0;
                 run_until(&mut core, &[1], &mut t, 0.5);
                 let world = core.world();
-                assert!(world.units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(want)), "{scenario:?}");
+                assert!(
+                    world.units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(want)),
+                    "{scenario:?}"
+                );
             }
         }
     }

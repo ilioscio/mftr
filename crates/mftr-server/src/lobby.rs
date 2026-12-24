@@ -346,7 +346,8 @@ impl Lobby {
     pub fn starts_in(&mut self, now: f64) -> Option<f64> {
         let at = self.starts_at?;
         let humans: Vec<&Slot> = self.slots.iter().filter(|s| !s.bot).collect();
-        let at = if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + self.ready_seconds) } else { at };
+        let at =
+            if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + self.ready_seconds) } else { at };
         self.starts_at = Some(at);
         Some((at - now).max(0.0))
     }
