@@ -4,7 +4,7 @@ extends Node3D
 ## rather than on a slab. Purely visual: it never blocks, hides or reveals anything the
 ## simulation doesn't (walls, brush and vision come from the map's polygons).
 ##
-## Everything is batched (one MultiMeshInstance3D per prop), placed from a fixed seed, and each
+## Everything is batched (one MultiMeshInstance3D per prop and stretch of map), placed from a fixed seed, and each
 ## instance gets its own turn, size and a slight tint. On the side nearest the camera, only low
 ## props stand close to the lane, so trees never hide the fight.
 
@@ -13,6 +13,7 @@ const OUTSIDE_U := 1700.0                 # how far the forest reaches past the 
 ## The cliffs' height (the client extrudes walls this tall); scenery on them stands on top, and
 ## the land past the map is raised to it too.
 const CLIFF_M := 1.4
+const CHUNK_M := 26.0                     # the side of a batch's stretch of map
 
 var _walls: Array = []
 ## Which walls are outcrops: boulders in the field, drawn as rock clusters (from the built cliffs).
@@ -350,22 +351,32 @@ func _flush(materials_for: Callable) -> void:
 			made = materials_for.call(id)
 		if made == null:
 			continue
-		var list: Array = _batches[id]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = made[0]
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_custom_data(i, list[i][1])
-		var node := MultiMeshInstance3D.new()
-		node.name = id
-		node.multimesh = mm
+		var mesh: Mesh = made[0]
 		var mats: Array = made[1]
 		for i in mats.size():
-			mm.mesh.surface_set_material(i, mats[i])
-		add_child(node)
+			mesh.surface_set_material(i, mats[i])
+		# A batch per stretch of the map, so what's out of sight isn't drawn.
+		var cells := {}
+		for item in _batches[id]:
+			var at: Vector3 = item[0].origin
+			var cell := Vector2i(floori(at.x / CHUNK_M), floori(at.z / CHUNK_M))
+			if not cells.has(cell):
+				cells[cell] = []
+			cells[cell].append(item)
+		for cell: Vector2i in cells:
+			var list: Array = cells[cell]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = mesh
+			mm.instance_count = list.size()
+			for i in list.size():
+				mm.set_instance_transform(i, list[i][0])
+				mm.set_instance_custom_data(i, list[i][1])
+			var node := MultiMeshInstance3D.new()
+			node.name = "%s_%d_%d" % [id, cell.x, cell.y]
+			node.multimesh = mm
+			add_child(node)
 	for id in _batches:
 		placed[_substitute.get(id, id)] = _batches[id]
 	_batches = {}
