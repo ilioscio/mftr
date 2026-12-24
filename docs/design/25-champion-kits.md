@@ -132,8 +132,8 @@ shoot at it.
 
 *Strong next to terrain and late; weak where there's none, and fragile when found.*
 
-- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 75 u farther. In the open
-  her reach is short for a marksman (425 u): the walls make it a long one.
+- **Vantage** (passive). Within 200 u of a wall her basic attacks reach 50 u farther: 550 u
+  instead of 500. She pays for that reach with slow, light shots.
 - **Q Thermal.** An arrow through everything in its line. Over walls it rides the air: that
   distance costs only a fifth of its range.
 - **W Duskline.** Mist runs along the wall nearest the cursor, following its contour, for 5 s.
@@ -141,7 +141,7 @@ shoot at it.
 - **E Skim.** A dash. If it meets a wall she skims along it, around its corners, up to three times
   as far.
 - **R On the Wing.** For 6 s she flies: over walls and units, 15% faster, attacking 15% faster and
-  75 u farther.
+  50 u farther.
 
 *Decision:* flying over a wall is brilliant until the six seconds are over. *Skill:* planning a
 skim along a wall that ends where you want to be. *Counterplay:* fight her away from walls, sweep
@@ -379,7 +379,7 @@ in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). Item and pas
 its numbers. Whoever inspects the champion reads the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
 Use it only after the kit's own numbers have been tried inside the budget.
 
-**Bastion deals 30% more and takes 25% less** *(start)*. As he was, he won 19% of 180 Veteran ARAM
+**Bastion deals 35% more and takes 28% less** *(start)*. As he was, he won 19% of 180 Veteran ARAM
 games. Fighting near enemies he took 4,241 champion damage a minute and dealt 1,636 (Quill: 2,097
 and 4,495), and he had somebody in reach 29% of that time: he pays with much health for little damage.
 
@@ -398,8 +398,10 @@ about 6):
 | Numbers well over the budget (124 points against a cap of 110) | 33% |
 | Factors 1.25 dealt, 0.8 taken | 36% (120 games) |
 | Factors 1.4 dealt, 0.7 taken | 54% (120 games) |
+| Factors 1.3 dealt, 0.75 taken, bots reckoning with them | 38% |
+| **Factors 1.35 dealt, 0.72 taken, bots reckoning with them** | **40%** |
 
-So no single cause was found. The factors in use lie between the last two rows.
+So no single cause was found. The last row is in use.
 
 **It isn't the bridge.** The obvious reason, too few walls in one lane, doesn't hold: in Classic,
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90

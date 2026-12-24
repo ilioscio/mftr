@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn attack_timers_are_exact_subticks() {
         let a = ChampionId::Vesper.def().attack;
-        assert_eq!(a.period().0, 2824); // 1 / 0.68 s
+        assert_eq!(a.period().0, 3310); // 1 / 0.58 s
         assert_eq!(a.windup().0, 432); // 15.3% of it
         assert_eq!(ChampionId::by_name("ember"), Some(ChampionId::Ember));
         assert_eq!(ChampionId::from_u8(1), Some(ChampionId::Vesper));
