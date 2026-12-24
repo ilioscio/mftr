@@ -74,14 +74,15 @@ fn typical_hit(a: &mftr_sim::ability::Ability) -> f32 {
 pub fn power(u: &Unit, now: SimTime, known: bool, ready: impl Fn(u8) -> bool) -> Power {
     let st = &u.state;
     let mut p = Power {
-        hp: st.health + if st.shield_until > now { st.shield } else { 0.0 },
-        max_hp: u.stats.max_health,
+        // What champions have to deal to kill it, in a mode that changes what it takes.
+        hp: (st.health + if st.shield_until > now { st.shield } else { 0.0 }) / u.mode_amp.1,
+        max_hp: u.stats.max_health / u.mode_amp.1,
         armor: u.stats.armor,
         mr: u.stats.magic_resist,
         ..Power::default()
     };
     if let Some(a) = u.attack {
-        p.dps.phys += u.stats.attack_damage * a.attack_speed;
+        p.dps.phys += u.stats.attack_damage * a.attack_speed * u.mode_amp.0;
         p.range = a.range;
     }
     if u.champion.is_none() {

@@ -2,7 +2,7 @@
 [p] Vantage
 say Beside a wall she shoots farther.
 wall 150
-foe -560,0
+foe -610,0
 for 5
 0.6 hit foe
 

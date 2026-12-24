@@ -2851,6 +2851,18 @@ fn effect_text(e: &mftr_net::msg::InfoEffect) -> (&'static str, String, String, 
         }
         K::Stacks => ("stacks", format!("Spellhunger ×{v}"), format!("+{v} ability power from stacks."), "good"),
         K::Dead => ("dead", "Dead".into(), "Respawns when the timer runs out.".into(), "bad"),
+        K::ModeDealt => (
+            "mode_dealt",
+            "One lane".into(),
+            format!("In this mode this champion's attacks and abilities deal {v}% damage."),
+            if v < 100 { "bad" } else { "good" },
+        ),
+        K::ModeTaken => (
+            "mode_taken",
+            "One lane".into(),
+            format!("In this mode this champion takes {v}% damage from champions' attacks and abilities."),
+            if v > 100 { "bad" } else { "good" },
+        ),
         K::Boss => ("boss", "Horde boss".into(), "This wave's boss: defeat it to clear the wave.".into(), ""),
     }
 }
