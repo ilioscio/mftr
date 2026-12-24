@@ -250,6 +250,27 @@ fn four_stand_in_the_field() {
     assert!(places.len() >= 3, "any place: {places:?}");
 }
 
+/// Each cast an effigy mirrors is a volley of its own: a second one hits whom the first has hit.
+#[test]
+fn every_mirrored_cast_is_its_own_volley() {
+    let (mut a, me, foe) = Arena::new(ChampionId::Shade, ChampionId::Rook, 600.0);
+    a.cast(1, a.pos(foe));
+    let [double] = a.summons(SummonKind::Effigy)[..] else { panic!("one double") };
+    for _ in 0..2 {
+        a.w.unit_mut(me).unwrap().state.cooldowns[0] = SimTime(0);
+        a.cast(0, a.pos(foe));
+        a.wait(0.4);
+    }
+    let volleys: Vec<_> = a
+        .events
+        .iter()
+        .filter_map(
+            |e| if let SimEvent::MissileSpawned(m) = e { (m.owner == double).then(|| m.volley()) } else { None },
+        )
+        .collect();
+    assert!(volleys.len() == 2 && volleys[0] != volleys[1], "{volleys:?}");
+}
+
 /// The first hit from the dark strikes harder, once.
 #[test]
 fn from_the_dark() {

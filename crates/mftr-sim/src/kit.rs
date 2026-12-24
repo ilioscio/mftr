@@ -650,7 +650,9 @@ pub fn mirror_share(a: &Ability) -> f32 {
         .unwrap_or(1.0)
 }
 
-/// `owner`'s effigies start the same cast at the same point, each from where it stands.
+/// `owner`'s effigies start the same cast at the same point, each from where it stands. Nobody
+/// commanded it, so its number is its own: the moment it fires, which tells one volley from the
+/// next (each hits a unit once) and stays from the enemy like any other.
 pub(crate) fn mirror(
     units: &mut [Unit],
     owner: UnitId,
@@ -670,7 +672,8 @@ pub(crate) fn mirror(
         let fire_at = cast.fire_at.max(SimTime(s1.0 + 1));
         st.cancel_attack(at);
         st.face(dir);
-        st.cast = Some(Cast { dir, fire_at, ..cast });
+        let seq = fire_at.0 as u32;
+        st.cast = Some(Cast { dir, fire_at, seq, ..cast });
         events.push(SimEvent::CastStarted {
             unit: u.id,
             slot: cast.slot,
@@ -678,7 +681,7 @@ pub(crate) fn mirror(
             dir,
             point: cast.point,
             fire_at,
-            seq: 0,
+            seq,
             variant: cast.variant,
         });
     }

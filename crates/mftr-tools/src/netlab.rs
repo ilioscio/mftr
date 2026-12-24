@@ -269,6 +269,10 @@ mod tests {
         })
     }
 
+    /// The wire numbers of custom champions belong to the process, which is one game or one server
+    /// outside of tests: tests that bring rosters take turns.
+    static ROSTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Alone on a perfect link, prediction is exact with nothing to collide with. Among minions
     /// it can't be bit-exact: proxies come from 0.25 u-quantized positions and straight-line
     /// extrapolation, while minions slide and detour. Corrections must stay tiny, though.
@@ -717,7 +721,9 @@ mod tests {
     /// like any other). The server's recording carries the file and re-simulates exactly.
     #[test]
     fn custom_champion_end_to_end() {
-        let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string();
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        // A file of its own, so an earlier test's fetch isn't still in the cache.
+        let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string() + "// lab\n";
         let customs = mftr_server::customs::Customs::load(vec![grumble]).unwrap();
         let cfg = ServerConfig {
             seed: 4,
@@ -783,6 +789,7 @@ mod tests {
     /// carries both files and re-simulates exactly.
     #[test]
     fn players_bring_their_own_champions_end_to_end() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
         let stormwarden = include_str!("../../../art/champions/examples/stormwarden.champion.ron").to_string();
         let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string();
         let broken = grumble.replace("Champion(", "Champion((");
