@@ -458,27 +458,30 @@ def w(armature):
     return _clip(armature, "w", 25, keys, layer="upper", markers={"fire": 2})
 
 
+# Skim: she lies on the wind like a skater on one long edge: the near knee deep under her, the far
+# leg drawn out behind, the bow swept back out of the way, her free hand reaching for the wall.
+def skimming(sway=0.0):
+    return merge({"thigh_l": (-78, 0, 0), "calf_l": (84, 0, 0), "foot_l": (12, 0, 0),
+                  "thigh_r": (34 + sway, 0, 0), "calf_r": (14 - sway * 0.5, 0, 0), "foot_r": (46, 0, 0)},
+                 body(-14, lean=46, side=10 + sway, hips=0.5, curl=-8, nod=-30),
+                 arm("l", 0.50, -0.70, -0.30, 0.35, -0.85, -0.05), arm("r", 0.90, 0.25, -0.20 + sway * 0.02, 0.85, 0.45, -0.05),
+                 {"fingers_r": (-20, 0, 0)}, cape(58 + sway * 2.0, sway))
+
+
 def e_start(armature):
-    # Tumble: a quick dip, then a dive into the roll.
-    dip = merge(feet((0.15, 0.10), (0.15, -0.12)), BOW_LOW, {"spine_01": (24, 0, 0), "head": (-10, 0, 0)}, cape(6))
-    dive = merge(BOW_LOW, {"pelvis": (40, 0, 0), "spine_01": (30, 0, 0), "thigh_l": (-30, 0, 0), "thigh_r": (10, 0, 0),
-                           "calf_l": (40, 0, 0), "calf_r": (20, 0, 0)}, cape(10))
-    return _clip(armature, "e_start", 4, [(0, dip, {"pelvis": (0, 0, -0.22)}, "snap"), (4, dive, {"pelvis": (0, -0.15, -0.45)})], markers={"fire": 1})
-
-
-TUCK = merge(arm("l", 0.2, 0.9, -0.2, 0.0, 0.4, 0.9), arm("r", 0.2, 0.9, -0.2, 0.0, 0.4, 0.9),
-             sym("thigh", -110, -6, 0), sym("calf", 130, 0, 0), sym("foot", 20, 0, 0), {"spine_01": (40, 0, 0), "spine_02": (20, 0, 0), "head": (30, 0, 0)})
+    # A coil over the front foot, and she's pulled out flat onto the wind.
+    coil = merge(plant((0.18, 0.18, 14, 0.4), (0.20, -0.18, 46, 0.7)), body(-24, lean=30, hips=0.5, curl=14, nod=-12), BOW_LOW, cape(4))
+    return _clip(armature, "e_start", 4, [(0, coil, hips(0.30, -0.02), "snap"), (4, skimming(), hips(0.40, 0.06))], markers={"fire": 1})
 
 
 def e_travel(armature):
-    # A forward roll, in place: the curled body turns a full circle while the sim carries her.
-    keys = [(f, merge(TUCK, {"pelvis": (90 * i + 40, 0, 0)}, cape(60)), {"pelvis": (0, 0, -0.55)}) for i, f in enumerate((0, 3, 6, 9))]
-    keys.append((12, merge(TUCK, {"pelvis": (400, 0, 0)}, cape(60)), {"pelvis": (0, 0, -0.55)}))
+    # Held, not cycled: only the edge she rides on gives a little.
+    keys = [(0, skimming(-3), hips(0.40, 0.06)), (6, skimming(3), hips(0.36, 0.06)), (12, skimming(-3), hips(0.40, 0.06))]
     return _clip(armature, "e_travel", 12, keys, loop=True)
 
 
 def e_land(armature):
-    # Out of the roll onto one knee side on, the bow already coming up.
+    # The far foot comes down and stops her side on, low, the bow already coming up.
     kneel = merge({"ik_foot_l": clips.ik(at(0.18, 0.34, champion.ankle(), "l")), "thigh_r": (10, 0, 0), "calf_r": (112, 0, 0), "foot_r": (40, 0, 0)},
                   body(-48, lean=18, hips=0.35, curl=6), arm("l", 0.12, 0.90, -0.30, 0.0, 1, -0.05), bow_turn(CANTED, (0, 1, 0)),
                   arm("r", 0.55, 0.30, -0.45, -0.55, 0.80, 0.05), cape(22))
