@@ -16,7 +16,8 @@ var _practice: MftrPractice
 var _port: SubViewport
 var _game: Node                          # the watching main
 var _asked := []
-var _look := Vector2.INF
+var _frame_now := Rect2()                 # what the camera holds, in game units
+var _scene := []                         # the scene it was cut to
 
 
 func setup(host: Node) -> void:
@@ -78,22 +79,34 @@ func _process(delta: float) -> void:
 	ready_ = _game._map_built
 	var there: bool = ready_ and int(on.slot) == int(_asked[1]) and _game.remote_info.size() > 0
 	if there:
-		_frame()
+		_frame(delta)
 	# Dark at both ends of a scene: the cut between them is never seen.
 	var lit := there and float(on.t) > 0.12 and float(on.t) < float(on.seconds) - FADE_S - 0.05
 	view.self_modulate.a = move_toward(view.self_modulate.a, 1.0 if lit else 0.0, delta / FADE_S)
 
 
-## Everything that happens in the scene fits the picture.
-func _frame() -> void:
-	if on.look == _look:
-		return
-	_look = on.look
-	_game._shot_look = on.look
-	var aspect := view.size.x / maxf(view.size.y, 1.0)
-	var half: float = _game.CAMERA_DISTANCE_U * tan(deg_to_rad(_game.CAMERA_VFOV_DEG) / 2.0) * aspect
-	_game.camera_zoom = clampf(half / (float(on.reach) + MARGIN_U), 1.0, 2.2)
+## The camera holds the scene, and follows whoever is carried out of it.
+func _frame(delta: float) -> void:
+	var want: Rect2 = on.area
 	for id in _game.remote_info:
 		var u: Dictionary = _game.remote_info[id]
+		if u.champion == "":
+			continue
 		if u.ally and u.champion == _asked[0]:
 			_game.spectate_target = id
+		# A match's spawns are far off, for the moment before the scene is set.
+		if not u.get("dead", false) and want.grow(1600.0).has_point(u.pos):
+			want = want.expand(u.pos)
+	var scene := [_asked, on.area]
+	if scene != _scene or view.self_modulate.a <= 0.0:
+		_scene = scene
+		_frame_now = want
+	else:
+		var k := 1.0 - exp(-delta * 5.0)
+		_frame_now = Rect2(_frame_now.position.lerp(want.position, k), _frame_now.size.lerp(want.size, k))
+	_game._shot_look = _frame_now.get_center()
+	var half: float = _game.CAMERA_DISTANCE_U * tan(deg_to_rad(_game.CAMERA_VFOV_DEG) / 2.0)
+	var aspect := view.size.x / maxf(view.size.y, 1.0)
+	# The ground is seen at a slant: a little more of it fits up and down.
+	var zoom := minf(half * aspect / (_frame_now.size.x / 2.0 + MARGIN_U), half * 1.2 / (_frame_now.size.y / 2.0 + MARGIN_U))
+	_game.camera_zoom = clampf(zoom, 0.75, 1.9)

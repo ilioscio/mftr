@@ -1446,6 +1446,21 @@ func _ready_demo() -> void:
 	client.set_spectate(true)
 
 
+## The arena on a summer's day whatever the season and the weather, so that everything reads, with
+## a lane map's ground in place of the test arena's grid.
+func _dress_for_demo(geo: Dictionary) -> void:
+	_season = "summer"
+	geo["season"] = _season
+	var snow := MapView.snow
+	_dress_map(geo)
+	MapView.snow = snow
+	var gm: ShaderMaterial = ground.material_override
+	gm.set_shader_parameter("control", ImageTexture.create_from_image(geo.ground))
+	gm.set_shader_parameter("control_on", true)
+	gm.set_shader_parameter("map_size", geo.size * UNITS_TO_METERS)
+	gm.set_shader_parameter("lane_mode", 1.0)
+
+
 func _process_demo(delta: float) -> void:
 	var playing := client.phase() == "playing"
 	if playing and not _map_built:
@@ -2931,13 +2946,14 @@ func _build_map() -> void:
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
-	vignette.visible = true
+	vignette.visible = demo_of == null
 	var size: Vector2 = geo.size
 	if demo_of == null:
 		_build_minimap(geo)
-	_dress_map(geo)
 	if demo_of != null:
+		_dress_for_demo(geo)
 		return
+	_dress_map(geo)
 	# The shops beside the fountains (19 §4).
 	shopkeepers = preload("res://scripts/shopkeepers.gd").new()
 	shopkeepers.name = "Shopkeepers"

@@ -276,10 +276,9 @@ pub struct Showing {
     pub t: f32,
     pub seconds: f32,
     pub say: String,
-    /// Its middle on the map: where to look.
-    pub look: Vec2,
-    /// How far from the middle anything is meant to happen.
-    pub reach: f32,
+    /// Where on the map it plays: the corners around everyone's places and aims.
+    pub from: Vec2,
+    pub to: Vec2,
 }
 
 /// Plays a champion's demonstrations into a server's world, over and over, until it's asked for
@@ -434,22 +433,28 @@ impl Director {
 
     fn tell(&self, t: f32) {
         let demo = self.demo();
-        let mut xs = vec![0.0f32];
-        xs.extend(demo.actors.iter().map(|a| a.pos.x));
+        let mut lo = Vec2::ZERO;
+        let mut hi = Vec2::ZERO;
+        let mut hold = |p: Vec2| {
+            lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+        };
+        demo.actors.iter().for_each(|a| hold(a.pos));
         for s in &demo.steps {
             if let Act::Cast(_, At::Point(p)) | Act::Go(At::Point(p)) = s.act {
-                xs.push(p.x);
+                hold(p);
             }
         }
-        xs.extend(demo.wall);
-        let (lo, hi) = xs.iter().fold((0.0f32, 0.0f32), |(l, h), x| (l.min(*x), h.max(*x)));
+        if let Some(d) = demo.wall {
+            hold(Vec2::new(d, 0.0));
+        }
         let mut s = self.showing.lock().unwrap_or_else(|e| e.into_inner());
         s.slot = self.slot;
         s.t = t;
         s.seconds = demo.seconds;
         s.say.clone_from(&demo.say);
-        s.look = self.origin() + Vec2::new((lo + hi) / 2.0, 0.0);
-        s.reach = (hi - lo) / 2.0;
+        s.from = self.origin() + lo;
+        s.to = self.origin() + hi;
     }
 }
 

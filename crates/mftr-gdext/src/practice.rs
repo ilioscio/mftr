@@ -29,7 +29,13 @@ fn lock(s: &Mutex<Showing>) -> std::sync::MutexGuard<'_, Showing> {
 impl MftrPractice {
     #[func]
     fn create() -> Gd<MftrPractice> {
-        Gd::from_init_fn(|base| MftrPractice { base, server: None, error: String::new(), showing: Default::default(), shown: Vec::new() })
+        Gd::from_init_fn(|base| MftrPractice {
+            base,
+            server: None,
+            error: String::new(),
+            showing: Default::default(),
+            shown: Vec::new(),
+        })
     }
 
     /// Start a practice duel for the champion in `path` (a champion file): the address to join,
@@ -125,7 +131,7 @@ impl MftrPractice {
         true
     }
 
-    /// The demonstration on: `{ slot, t, seconds, say, look, reach }`, in seconds and game units;
+    /// The demonstration on: `{ slot, t, seconds, say, area }`, in seconds and game units;
     /// `slot` is -1 until the one asked for is on.
     #[func]
     fn showing(&self) -> VarDictionary {
@@ -135,8 +141,7 @@ impl MftrPractice {
         d.set("t", s.t);
         d.set("seconds", s.seconds);
         d.set("say", s.say.as_str());
-        d.set("look", Vector2::new(s.look.x, s.look.y));
-        d.set("reach", s.reach);
+        d.set("area", Rect2::new(Vector2::new(s.from.x, s.from.y), Vector2::new(s.to.x - s.from.x, s.to.y - s.from.y)));
         d
     }
 
