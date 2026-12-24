@@ -208,7 +208,8 @@ Two per champion, chosen before the match. *(start)* list:
 - Starter items, boots tier, consumables (potions, elixirs, control wards).
 - Legendary items have **unique passives** that can't stack with themselves.
 - Supports have a **support item quest** that upgrades as they earn income, and it grants wards.
-- The shop has recommended builds (data-driven, community-editable). Undo is allowed until you leave the fountain.
+- The shop has recommended builds: the bots' own, by play style (18 §9.1). Undo is allowed until you leave the fountain.
+- **The shop window and its quick-buy strip** are described in [18 §8.1](18-items.md#81-the-shop-window).
 - **As built:** the items by tier with their icons and prices (click to look, right-click or
   double-click to buy); the chosen item's build path as a tree of its components, the ones you
   own marked and the rest of their branch dimmed, what it builds into, and Buy at your price.
@@ -251,6 +252,7 @@ edges, at a speed the player sets; Esc closes settings, then the shop, then open
 | Recall | B |
 | Level-up ability | Alt + Q/W/E/R or Ctrl + Q/W/E/R (Alt+R is also the NVIDIA and AMD overlays' hotkey), or click the ability's + |
 | Shop | G |
+| Quick-buy the next part of your build | H |
 | Camera lock toggle / center (hold) | Y / Space |
 | Scroll the camera | Bump the screen edges, arrow keys, or drag with the middle mouse button |
 | Ping | Alt + left click (smart: an enemy, attack it; an ally, assist; the ground, look here); Alt + drag for the wheel of eight; Alt + click the minimap |

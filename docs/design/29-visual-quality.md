@@ -124,7 +124,7 @@ snow.
 ## 5. Cost
 
 GPU milliseconds a frame, before and after, on Crossroads' mid lane with ten bots at 1920×1080
-(`--perf-report 12`, summer, builds taking turns, two rounds; rounds agreed within 2 %):
+(`--perf-report 12`, summer, builds taking turns, two rounds that agreed within 2 %; Ultra on integrated once):
 
 | Preset | AMD Radeon, integrated | | RTX 5070 | |
 |---|---|---|---|---|
