@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn a_passive_costs_a_few_points() {
         use crate::items::Passive;
-        let base = *ChampionId::Rook.def();
+        let base = ChampionDef { passive: Passive::None, ..*ChampionId::Rook.def() };
         let plain = price(&base).total();
         for p in [
             Passive::OnHitMagic { base: 18.0, ap_ratio: 0.2 },
@@ -654,7 +654,7 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
         return if ranged { Class::Enchanter } else { Class::Warden };
     }
     if !ranged {
-        if p.control / skills > 0.22 && p.durability > p.damage + p.attack {
+        if p.control / skills > 0.3 && p.durability > p.damage + p.attack {
             return Class::Tank;
         }
         if p.mobility / skills > 0.2 {
