@@ -214,7 +214,7 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 
 ## 8. Not done yet
 
-- Seven champions still have their first sounds. `sfx build` skips recipes in the old format, and their
+- Five champions (Quill, Wren, Marrow, Lumen, Ember) still have their first sounds. `sfx build` skips recipes in the old format, and their
   files stay as they were until each is rewritten.
 - Ambience by map and season, a 5v5's mix tuned as a whole, music.
 
