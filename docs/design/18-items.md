@@ -53,8 +53,17 @@ the stronger version. **Actives** share nothing: each item's active has its own 
 counted per inventory slot (it moves when the item is dragged to another slot), and item
 cooldowns survive death. Ability haste does not shorten item cooldowns.
 
-The shop shows tiers as columns (starters and consumables, components, epics, legendaries,
-boots, role items), and the HUD shows an active's cooldown as a sweep on its slot, with its key.
+The shop groups items by tier, legendaries by class (§8.1), and the HUD shows an active's cooldown as a sweep on its slot, with its key.
+
+### 2.1 Buying toward an item
+
+The world's rule discounts an item by its *direct* parts. A Long Knife therefore doesn't
+discount Duskfang, it discounts the Whetted Kris inside it, and buying Duskfang outright used to
+waste the knife. The client now does what a careful player would: `mftr-sim/shopping.rs` matches
+the inventory against the whole recipe tree, the price shown is the item's cost less every part
+held at any depth, and buying sends the purchases that reach that price (the Kris, then
+Duskfang). Undo takes such a purchase back as one (up to the sim's four trades). The rule and
+the protocol are unchanged.
 
 ## 3. New stats
 
@@ -326,6 +335,45 @@ Every item is a **model** first (05 §6), from which its icon is rendered:
   model. Until a model loads (or for a modded item with none), the SVG in `art/items/icons/` or
   its main stat's glyph stands in.
 
+### 8.1 The shop window
+
+D86. The first shop was hard to follow because clicks moved it. What each click did, measured at
+1920×1080:
+
+| Click | What moved |
+|---|---|
+| Any item with a long description (Duskfang) | The **whole window** shrank to 82% and jumped from y = 64 to the top edge, and stayed so: the pane's text asked for a huge height while it was laid out, the window grew to hold it, and `Windows` scaled it to fit the screen |
+| Any item | The pane was rebuilt: build path, "builds into" and separators landed at other heights, since each block was as tall as its content |
+| A part in the build path | The path was **replaced** by the part's own; the item you were building was gone, with no way back but finding it again |
+| An item under "builds into" | The same, in the other direction |
+| An item in the inventory | **Sold at once** |
+
+The window also covered the HUD, and dimmed the entire catalog away from the fountain.
+
+The rule is now: **a click never moves anything.** `shop.gd` (with `item_cell.gd` and
+`item_card.gd`) follows it, and `client/tests/shop_test.gd` clicks every item, part and "builds
+into" at two screen sizes and fails if anything shifts by a pixel.
+
+- **Clicks:** left chooses, right or double buys, everywhere an item shows. In the inventory
+  right sells, left chooses it for the Sell button.
+- **The pane** (right) has fixed places: way back, item, text (it scrolls), build tree, builds
+  into, Buy. It keeps the *build* you opened: a part is looked at inside the tree. An item it
+  builds into opens as a new build, with "‹ Duskfang" to return (the mouse's back button too).
+  Buy says what it costs, or why it can't: "300 more gold needed", "Only one pair of boots".
+- **The tree** shows what you hold (green), what your gold buys now (gold frames) and what's
+  covered by a part you hold (faded). Prices are what's left to pay (§2.1).
+- **All items** shows the full catalog by tier and class, in one fixed order. Filters and the
+  search *fade* what doesn't match; they don't reflow. The search reads names, classes, stats and
+  effect texts, and scrolls only if no match is in view. Enter opens the best match.
+- **The goal.** "Set as goal" pins the build; without a pin it's the recommended build's next
+  step. A bar in the shop and a strip over the ability bar show how much of it is paid, what's
+  missing and the dearest part your gold buys now; the bar's button, a click on the strip or H buys
+  it. Goal parts have a gold corner in the catalog. A finished goal gives way to the next step.
+- The window's size follows the screen, never its contents. Above 1032 lines it leaves the
+  ability bar free.
+
+`--shop-pretend GOLD[:ID,ID…]` shows the shop with any gold and inventory for captures.
+
 ## 9. Bots
 
 Bots (17) buy from per-champion build paths over the new catalog (a starter, boots by the
@@ -335,6 +383,21 @@ with enemies in reach, Quake when engaged, Petrify and Embrace when allies take 
 on a stunned ally, Plunge on a killable champion. Supports run the quest; junglers buy a
 hatchling. Each bot's persona picks its legendaries, boots, starter, lantern and hatchling, and
 moves when it uses actives (17 §14); the steady persona keeps these balanced paths.
+
+### 9.1 Recommended builds
+
+The shop recommends what the bots build, from the same code (`mftr-bots/guide.rs`), so the two
+can't drift apart. A play style is a persona: Balanced (steady), Damage (carry), Aggressive
+(daredevil), Team (guardian), Safe (cautious), Mobile (trickster). From that persona's path for
+the champion, against the enemy team's damage:
+
+- **Start with:** its opener; the Ledger, the champion's hatchling and a flask for those who need
+  them.
+- **Core build:** the boots upgrade and the first three legendaries, in order.
+- **Finish with:** the path's other legendaries.
+- **Situational:** what the champion's other personas build instead, and both defensive boots,
+  up to six. Each has a reason read from what the item does ("Against healing" for Wounds, "Against
+  divers" for Encase), so new items need no text.
 
 ## 10. Implementation notes
 

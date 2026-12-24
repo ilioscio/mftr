@@ -464,6 +464,7 @@ name = "mftr-gdext"
 version = "0.24.0"
 dependencies = [
  "godot",
+ "mftr-bots",
  "mftr-client",
  "mftr-forge",
  "mftr-net",
