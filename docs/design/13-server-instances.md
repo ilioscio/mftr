@@ -153,3 +153,38 @@ What it means:
 - **Capacity:** per core, about 150 ARAM matches or 70 Classic ones (with networking, which
   about doubles the in-process cost, against the 33 ms tick). Bandwidth: 85 KB/s per match
   (0.7 Mbit/s), so a 100 Mbit/s uplink carries about 140 matches. On a small VPS, bandwidth or the default `--max-matches 32` comes first.
+
+## 9. Play vs bots: the player's own server
+
+**Play vs bots** in the start menu starts a match on the player's own computer, as last chosen,
+in one click; **Change…** picks the mode (ARAM, Mayhem, Hyper, Classic, Horde), the map (the
+mode's own, or one saved in the map editor), the bots' tier and the champion (any mode, random,
+or one from the creator). There is no single-player engine: the client starts the same
+`mftr-server` (D87), hidden, and joins it like any other. It ships beside the game in every
+client package.
+
+```
+mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit --pick
+            --max-matches 1 --workers 1 --player-champions on --champion-budget off
+```
+
+- **Reachable by nobody else.** `--local` listens on 127.0.0.1 alone, so nothing on the network
+  sees it and Windows' firewall doesn't ask. The system picks a free port, so nothing it could
+  be using is ever taken, and two games can run at once. The key is made for the run; the server
+  prints `local 127.0.0.1:PORT#FINGERPRINT`, and the client joins with that key pinned.
+- **It can't outlive the game.** The client holds the write end of the server's standard input,
+  and the server ends when that closes. The operating system closes it however the client ends:
+  leaving the match, quitting, a crash, a kill. A thread of its own waits for it, so a busy
+  server ends too. When told to stop, the client also waits for it to be gone (milliseconds),
+  and kills it after 1.5 s.
+- **If the server dies**, the client notices at once, goes back to the menu, says so, and offers
+  the server's log (`match-server.log` in the game's data folder, replaced on every start).
+- **No second champion select.** The player has chosen already: the client takes the champion
+  and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
+  be picked in the all-random modes. If the server refuses the choice (a champion file with a
+  problem), champion select opens and says why.
+- **When the match ends**, the client goes back to the menu, which says how it went, and the
+  server stops. It isn't remembered as a server, and has no seat to come back to.
+
+The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
+champion, opened and closed often.

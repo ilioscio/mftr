@@ -26,6 +26,7 @@ use std::time::Instant;
 mod abilityinfo;
 mod creator;
 mod itemtext;
+mod local;
 mod maps;
 mod model;
 mod paint;

@@ -21,6 +21,7 @@ const ItemCell := preload("res://scripts/item_cell.gd")
 const ItemCard := preload("res://scripts/item_card.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 
+signal refused                            # it couldn't be done (sounds.gd says so)
 signal bought                             # something was bought (the shopkeeper reacts)
 
 const SIZE_MOST := Vector2(1320, 876)
@@ -98,6 +99,8 @@ var _text: RichTextLabel
 var _text_id := -1
 var _tree_box: Control
 var _tree_cells := []
+var _into_list: VBoxContainer          # …and for an item without a recipe, in the tree's place
+var _list_id := -1
 var _into_box: HBoxContainer
 var _into_label: Label
 var _into_id := -1
@@ -811,6 +814,11 @@ func _make_detail() -> Control:
 	_into_box = _box(HBoxContainer.new(), 6)
 	_into_box.custom_minimum_size = Vector2(0, 40)
 	v.add_child(_into_box)
+	# An item without a recipe has no tree to show: what it builds into, by name, takes the
+	# place of both, and its text the rest.
+	_into_list = _box(VBoxContainer.new(), 6)
+	_into_list.mouse_filter = Control.MOUSE_FILTER_PASS
+	v.add_child(_into_list)
 	_buy = _button("", func(): buy(_chosen()), "PrimaryButton")
 	_buy.custom_minimum_size = Vector2(0, 46)
 	_buy.clip_text = true
@@ -867,6 +875,14 @@ func _show_detail() -> void:
 		_text.scroll_to_line(0)
 	_show_tree()
 	_show_into(it)
+	var simple := _tree.size() == 1
+	for c in [_tree_box, _into_label, _into_box]:
+		c.visible = not simple
+	_into_list.visible = simple
+	if simple:
+		_show_into_list(it)
+	if simple and not _back.visible:
+		_where.text = ""
 	# The buttons: what they'd do, or why they can't.
 	var mine := _goal == _root
 	_pin.text = "★  Your goal" if mine else "☆  Set as goal"
@@ -968,6 +984,45 @@ func _show_into(it: Dictionary) -> void:
 		_into_label.text = "USED WITH ITS KEY, 1–6"
 	for c in _into_box.get_children():
 		c.show_as("", {"owned": _holds(c.item.id), "frame": Color(1.0, 0.92, 0.65) if c.item.id == _root and _node != 0 else null})
+
+
+## The same for an item without a recipe: a row per item, two across, with names and prices.
+func _show_into_list(it: Dictionary) -> void:
+	if _list_id == it.id:
+		return
+	_list_id = it.id
+	for c in _into_list.get_children():
+		_into_list.remove_child(c)
+		c.queue_free()
+	var head := Label.new()
+	head.theme_type_variation = "HeaderLabel"
+	head.text = _into_label.text
+	_into_list.add_child(head)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	_into_list.add_child(grid)
+	for other in it.into:
+		if not catalog.has(other):
+			continue
+		var id: int = other
+		var row := _box(HBoxContainer.new(), 8)
+		row.custom_minimum_size = Vector2(floorf((DETAIL_W - 28.0 - 10.0) / 2.0), 40)
+		var c := _cell(catalog[id], 40.0, false)
+		c.picked.connect(func(): _choose_into(id))
+		c.traded.connect(func(): buy(id))
+		row.add_child(c)
+		var names := _box(VBoxContainer.new(), 0)
+		names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		names.alignment = BoxContainer.ALIGNMENT_CENTER
+		names.add_child(_label(catalog[id].name, 13, UiTheme.CREAM))
+		names.add_child(_label(_n(catalog[id].cost), 12, ItemCell.GOLD))
+		for l in names.get_children():
+			l.clip_text = true
+			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.add_child(names)
+		grid.add_child(row)
 
 
 ## ---- The goal, the inventory ----------------------------------------------------------------------
@@ -1184,6 +1239,8 @@ func _show() -> void:
 
 ## A word in the header: what a click did, or why it did nothing.
 func _say(text: String, problem := true) -> void:
+	if problem:
+		refused.emit()
 	if _notice == null:
 		return
 	_notice.text = text
@@ -1208,35 +1265,40 @@ func _gui_input(e: InputEvent) -> void:
 func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -> void:
 	strip_rect = Rect2()
 	var g := goal()
-	if g == 0 or not catalog.has(g) or _prices.is_empty():
+	if visible or g == 0 or not catalog.has(g) or _prices.is_empty():
 		return
 	var it: Dictionary = catalog[g]
-	var ready := not _next.is_empty()
+	# Buying is only offered where it can be done: elsewhere the strip is a dim note of the goal,
+	# and says when the gold is there.
+	var ready := not _next.is_empty() and _open
 	var h := 44.0 * k
 	var w := (262.0 if ready else 182.0) * k
 	var r := Rect2(bar.end.x - w, bar.position.y - h - 6.0 * k - lift, w, h)
 	strip_rect = r
-	var hot := ready and _open
+	var faint := 1.0 if _open else 0.6
 	Hud.panel(ci, r, k)
-	if hot:
+	if ready:
 		var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)
 		ci.draw_rect(r, Color(ItemCell.GOLD, 0.35 + 0.5 * beat), false, 2.0 * k)
 	var s := 32.0 * k
 	var icon := Rect2(r.position + Vector2(6.0, 6.0) * k, Vector2(s, s))
-	ci.draw_texture_rect(ItemIcons.icon(it), icon, false)
+	ci.draw_texture_rect(ItemIcons.icon(it), icon, false, Color(faint, faint, faint))
 	var x := icon.end.x + 8.0 * k
 	var text_w := 126.0 * k
 	var left := _price(g)
-	ci.draw_string(font, Vector2(x, r.position.y + 17.0 * k), it.name, HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(13.0 * k), Hud.TEXT)
+	ci.draw_string(font, Vector2(x, r.position.y + 17.0 * k), it.name, HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(13.0 * k), Color(Hud.TEXT, faint))
 	var track := Rect2(Vector2(x, r.position.y + 22.0 * k), Vector2(text_w, 4.0 * k))
 	ci.draw_rect(track, Color(0, 0, 0, 0.6))
 	ci.draw_rect(Rect2(track.position, Vector2(track.size.x * (1.0 - left / maxf(it.cost, 1.0)), track.size.y)), ItemCell.GREEN.darkened(0.1))
-	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), "%s to go" % _n(left), HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(11.0 * k), Hud.DIM)
+	var note := "%s to go" % _n(left)
+	var gold_now := not _open and not _next.is_empty()
+	if gold_now:
+		note = "Gold for %s" % catalog[_next.id].name
+	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), note, HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(11.0 * k), ItemCell.GOLD if gold_now else Hud.DIM)
 	if ready:
 		# The part our gold buys: its icon, its price and, at the fountain, the key.
 		var p := Rect2(Vector2(x + text_w + 8.0 * k, icon.position.y), Vector2(s, s))
-		ci.draw_texture_rect(ItemIcons.icon(catalog[_next.id]), p, false, Color(1, 1, 1, 1.0 if hot else 0.7))
+		ci.draw_texture_rect(ItemIcons.icon(catalog[_next.id]), p, false)
 		var tx := p.end.x + 5.0 * k
-		ci.draw_string(font, Vector2(tx, r.position.y + (19.0 if hot else 26.0) * k), _n(_next.price), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(13.0 * k), ItemCell.GOLD)
-		if hot:
-			ci.draw_string(font, Vector2(tx, r.position.y + 35.0 * k), "[%s]" % settings.primary_binding("quick_buy"), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(12.0 * k), Hud.TEXT)
+		ci.draw_string(font, Vector2(tx, r.position.y + 19.0 * k), _n(_next.price), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(13.0 * k), ItemCell.GOLD)
+		ci.draw_string(font, Vector2(tx, r.position.y + 35.0 * k), "[%s]" % settings.primary_binding("quick_buy"), HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(12.0 * k), Hud.TEXT)

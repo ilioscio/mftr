@@ -164,7 +164,9 @@ func _audio_tab() -> Control:
 	_row(g, "Effects", _slider(settings.effects_volume, 0, 100, func(v): settings.effects_volume = v, "%"),
 		"Abilities, attacks, impacts and footsteps.")
 	_row(g, "Interface", _slider(settings.interface_volume, 0, 100, func(v): settings.interface_volume = v, "%"),
-		"The victory and defeat fanfare, and other interface sounds.")
+		"Buttons, the shop, pings, kills and the end of the match.")
+	_row(g, "Ambience", _slider(settings.ambience_volume, 0, 100, func(v): settings.ambience_volume = v, "%"),
+		"Wind, rain and thunder.")
 	_row(g, "Mute in the background", _check(settings.mute_in_background, func(v): settings.mute_in_background = v),
 		"Silence the game while its window isn't focused.")
 	return g

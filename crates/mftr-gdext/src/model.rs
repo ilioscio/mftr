@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use godot::classes::audio_stream_wav::Format;
+use godot::classes::audio_stream_wav::{Format, LoopMode};
 use godot::classes::image::Format as ImageFormat;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::{
@@ -27,6 +27,40 @@ pub struct MftrModel {
     /// The creator's preview: each vertex carries its face region in UV2 (21 §3.2), which the
     /// shader lights under the cursor. Game models don't.
     regions: bool,
+}
+
+/// The game's sound banks being decoded, with what was wrong with them.
+type Banks = std::thread::JoinHandle<(Vec<mftr_pack::sfx::Sound>, Vec<String>)>;
+static BANKS: std::sync::Mutex<Option<Banks>> = std::sync::Mutex::new(None);
+
+/// Decoded sounds as `{name, events, volume, pitch, stream, loops}`.
+fn sounds_for_godot(sounds: &[mftr_pack::sfx::Sound]) -> VarArray {
+    let mut out = VarArray::new();
+    for s in sounds {
+        let mut stream = AudioStreamWav::new_gd();
+        stream.set_format(Format::FORMAT_16_BITS);
+        stream.set_mix_rate(s.rate as i32);
+        stream.set_stereo(s.channels == 2);
+        let mut bytes = Vec::with_capacity(s.pcm.len() * 2);
+        for v in s.pcm.iter() {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        stream.set_data(&PackedByteArray::from(bytes));
+        if s.spec.looped {
+            stream.set_loop_mode(LoopMode::FORWARD);
+            stream.set_loop_end((s.pcm.len() / s.channels.max(1) as usize) as i32);
+        }
+        let mut d = VarDictionary::new();
+        d.set("name", s.spec.name.as_str());
+        let events: PackedStringArray = s.spec.events.iter().map(|e| GString::from(e.as_str())).collect();
+        d.set("events", &events);
+        d.set("volume", s.spec.volume);
+        d.set("pitch", s.spec.pitch);
+        d.set("loops", s.spec.looped);
+        d.set("stream", &stream);
+        out.push(&d.to_variant());
+    }
+    out
 }
 
 /// The champion creator's catalog (CR2), loaded once from the art folder.
@@ -539,24 +573,43 @@ impl MftrModel {
     /// `[{ name, events: PackedStringArray, volume, pitch, stream: AudioStreamWAV }]`.
     #[func]
     fn sounds(&self) -> VarArray {
-        let mut out = VarArray::new();
-        for s in &self.pack.sounds {
-            let mut stream = AudioStreamWav::new_gd();
-            stream.set_format(Format::FORMAT_16_BITS);
-            stream.set_mix_rate(s.rate as i32);
-            stream.set_stereo(s.channels == 2);
-            let bytes: PackedByteArray = s.pcm.iter().flat_map(|v| v.to_le_bytes()).collect();
-            stream.set_data(&bytes);
-            let mut d = VarDictionary::new();
-            d.set("name", s.spec.name.as_str());
-            let events: PackedStringArray = s.spec.events.iter().map(|e| GString::from(e.as_str())).collect();
-            d.set("events", &events);
-            d.set("volume", s.spec.volume);
-            d.set("pitch", s.spec.pitch);
-            d.set("stream", &stream);
-            out.push(&d.to_variant());
+        sounds_for_godot(&self.pack.sounds)
+    }
+
+    /// Starts decoding the game's own sound banks, `<art>/audio/<id>/export` for each of `ids`
+    /// (26 §5), on a thread of their own. `bank_take` collects them.
+    #[func]
+    fn bank_start(art: GString, ids: PackedStringArray) {
+        let art = std::path::PathBuf::from(art.to_string());
+        let ids: Vec<String> = ids.as_slice().iter().map(|s| s.to_string()).collect();
+        let worker = std::thread::spawn(move || {
+            let (mut sounds, mut problems) = (Vec::new(), Vec::new());
+            for id in &ids {
+                let (s, _, p) = mftr_pack::sfx::load_bank(&art.join("audio").join(id).join("export"), id);
+                sounds.extend(s);
+                problems.extend(p);
+            }
+            (sounds, problems)
+        });
+        *BANKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
+    }
+
+    /// The banks' sounds, as `sounds()` gives a champion's, once they're decoded; nothing until
+    /// then, and nothing again after they've been taken.
+    #[func]
+    fn bank_take() -> VarArray {
+        let mut banks = BANKS.lock().unwrap_or_else(|e| e.into_inner());
+        if !banks.as_ref().is_some_and(|w| w.is_finished()) {
+            return VarArray::new();
         }
-        out
+        let Some(Ok((sounds, problems))) = banks.take().map(|w| w.join()) else {
+            godot_error!("MFTR: the sound banks couldn't be read");
+            return VarArray::new();
+        };
+        for p in problems {
+            godot_error!("MFTR sound bank: {p}");
+        }
+        sounds_for_godot(&sounds)
     }
 
     /// A new animator for one instance of this model.

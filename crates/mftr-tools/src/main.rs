@@ -7,7 +7,11 @@
 //!
 //!   mftr-tools blind-report FILE.tsv...
 //!   mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...
-//!   mftr-tools sfx build [sounds.ron|DIR...]   (default: art)
+//!   mftr-tools sfx build [sounds.ron|DIR...] [--threads N]   (default: art; doc 26)
+//!   mftr-tools sfx report [--art DIR] [--filter TEXT]        (each built sound, measured)
+//!   mftr-tools sfx mask [--art DIR]                          (what covers the cues that matter)
+//!   mftr-tools sfx wav --out DIR [--art DIR] [--filter TEXT]
+//!   mftr-tools sfx page --out FILE.html [--art DIR] [--old DIR]   (a page to listen to them all)
 //!   mftr-tools map svg open|arena|bridge|crossroads|FILE.mftrmap   (an SVG of the layout, on stdout)
 //!   mftr-tools release-key FILE        (a new release key: private half into FILE, public half printed)
 //!   mftr-tools release-manifest DIR    (latest.json + .sig beside the client archives; key in MFTR_RELEASE_KEY)
@@ -344,29 +348,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some("sfx") if args.get(1).map(String::as_str) == Some("build") => {
-            // A4c (05 §7): render every `sounds.ron` recipe into its pack's `export/`.
-            let mut recipes = Vec::new();
-            let roots: Vec<&str> =
-                if args.len() > 2 { args[2..].iter().map(String::as_str).collect() } else { vec!["art"] };
-            for arg in roots {
-                let path = std::path::Path::new(arg);
-                if path.is_dir() {
-                    mftr_tools::sfx::find_recipes(path, &mut recipes);
-                } else {
-                    recipes.push(path.to_path_buf());
-                }
-            }
-            for r in &recipes {
-                match mftr_tools::sfx::build(r) {
-                    Ok(b) => {
-                        println!("{}: {} sounds, {:.1} KB", b.binding.display(), b.sounds, b.bytes as f32 / 1000.0)
-                    }
-                    Err(e) => {
-                        eprintln!("{}: {e}", r.display());
-                        std::process::exit(1);
-                    }
-                }
+        Some("sfx") => {
+            if let Err(e) = sfx(&args[1..], &get) {
+                eprintln!("{e}");
+                std::process::exit(1);
             }
         }
         Some("map") if args.get(1).map(String::as_str) == Some("svg") => {
@@ -397,12 +382,84 @@ fn main() {
                 "       mftr-tools botmatch [--horde|--mayhem|--hyper|--classic] [--champion-file FILE.champion.ron,...] [--team NAME,...] [--seed N] [--seeds N] [--minutes N] [--items] [--shuffle-builds] [--tier|--blue|--red recruit|veteran|elite|nightmare|legacy]"
             );
             eprintln!("       mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...");
-            eprintln!("       mftr-tools sfx build [sounds.ron|DIR...]");
+            eprintln!(
+                "       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE"
+            );
             eprintln!("       mftr-tools map svg open|arena|bridge|crossroads");
             eprintln!("       mftr-tools release-key FILE");
             eprintln!("       mftr-tools release-manifest DIR");
             std::process::exit(2);
         }
+    }
+}
+
+/// The sound commands (doc 26).
+fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    use std::path::Path;
+    let art = get("--art").unwrap_or_else(|| "art".into());
+    let filter = get("--filter").unwrap_or_default();
+    let write = |path: &str, text: &str| std::fs::write(path, text).map_err(|e| format!("{path}: {e}"));
+    match args.first().map(String::as_str) {
+        Some("build") => {
+            let threads = get("--threads").and_then(|t| t.parse().ok()).unwrap_or(3);
+            let mut roots: Vec<&str> = Vec::new();
+            let mut rest = args[1..].iter();
+            while let Some(a) = rest.next() {
+                if a == "--threads" {
+                    rest.next();
+                } else {
+                    roots.push(a)
+                }
+            }
+            if roots.is_empty() {
+                roots.push("art");
+            }
+            let mut recipes = Vec::new();
+            for r in roots.into_iter().map(Path::new) {
+                if r.is_dir() { mftr_tools::sfx::find_recipes(r, &mut recipes) } else { recipes.push(r.to_path_buf()) }
+            }
+            let (mut bytes, mut flawed) = (0, 0);
+            for r in &recipes {
+                let b = mftr_tools::sfx::build(r, threads)?;
+                bytes += b.bytes;
+                flawed += b.notes.len();
+                println!(
+                    "{}: {} sounds, {:.0} s, {:.0} KB",
+                    b.binding.display(),
+                    b.sounds,
+                    b.seconds,
+                    b.bytes as f32 / 1e3
+                );
+                b.notes.iter().for_each(|n| println!("  {n}"));
+            }
+            println!("{:.2} MB in all, {flawed} to look at", bytes as f32 / 1e6);
+            Ok(())
+        }
+        Some("report") => {
+            print!("{}", mftr_tools::sfx::report(Path::new(&art), &filter)?);
+            Ok(())
+        }
+        Some("mask") => {
+            let mut recipes = Vec::new();
+            mftr_tools::sfx::find_recipes(Path::new(&art), &mut recipes);
+            for (name, by, share) in mftr_tools::sfx::masking(&recipes)? {
+                println!("{:3.0}% of {name} covered by {by}", share * 100.0);
+            }
+            Ok(())
+        }
+        Some("wav") => {
+            let out = get("--out").ok_or("sfx wav needs --out DIR")?;
+            println!("{} files", mftr_tools::sfx::wavs(Path::new(&art), &filter, Path::new(&out))?);
+            Ok(())
+        }
+        Some("page") => {
+            let out = get("--out").ok_or("sfx page needs --out FILE.html")?;
+            let old = get("--old");
+            write(&out, &mftr_tools::sfx::page(Path::new(&art), old.as_deref().map(Path::new))?)?;
+            println!("{out}");
+            Ok(())
+        }
+        _ => Err("usage: mftr-tools sfx build|report|mask|wav|page (see the top of main.rs)".into()),
     }
 }
 
