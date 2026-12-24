@@ -332,8 +332,8 @@ An enemy's client must not be *able* to know which Shade is real, or a changed c
 - **Everything else an enemy hears is translated** the same way: casts, hits, missiles, healing,
   death. The mirrored sickles all look alike: same wind-up, same speed, no hint of the damage.
 - **Commands are translated back**: attack the one you see, and the one you see is attacked.
-- **Bots** get what players get: the id they'd be sent, and a guess that gets better the more
-  they see (17 §17).
+- **Bots** know what players know: a double is a champion to them, chased and shot at like one,
+  until they've watched it for a while (1.8 s for one that only walks on, 3.5 s in a ring of four).
 
 ## 5. Generic abilities for the creator
 
@@ -343,9 +343,9 @@ effects and inside the same budget, for champions nobody has thought of yet. *(b
 - **From the ground and flight:** a boulder that gathers speed, a standing stone, a tunnel, a
   throw that stuns against a wall, a crescent, a bank shot, a shot over walls, a hop off
   anybody, mist along a wall, a brace.
-- **From casts, bodies and units:** a guard that slows, a line
-followed by a short dash, three strikes with a beat, a decoy, a vanish, a war shape, a burst with a
-white-hot field, and an effigy thrown ahead to trade places with.
+- **From casts, bodies and units:** a guard that slows, a line followed by a short dash,
+  three strikes with a beat, a decoy, a vanish, a war shape, a burst with a white-hot field, and
+  an effigy thrown ahead to trade places with.
 
 ## 6. Bots
 
@@ -353,8 +353,10 @@ Bots play a kit from its parts, not its name, so a creator champion's kit gets t
 ([17](17-bots.md)). `ground.rs` has the terrain: a wall behind whoever runs or before whoever
 chases, a tunnel toward home, a throw worth more when it ends at a wall, a star split when a half
 would meet somebody, a trinket to shoot at, mist beside a wall when focused, and a brace held
-until it's full, its time is up or the last one in it is leaving. `hooks.rs` has guards, forms,
-doubles, trades and blows on the beat. They dodge a curving or speeding shot where it will be, not
+until it's full, its time is up or the last one in it is leaving. `hooks.rs` has a guard
+held up for the ability they see coming, a form at the start of a real fight and its bank let go for
+a kill or at its end, a double left behind or sent ahead, a trade to get out or to get in, and
+follow-ups struck on the beat (learners mash). They don't spend abilities on a raised guard. They dodge a curving or speeding shot where it will be, not
 along a straight line, and step out of strikes while they're wound up.
 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a

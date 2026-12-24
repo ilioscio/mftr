@@ -3265,12 +3265,12 @@ mod tests {
         assert_eq!(unit(&core, 2).state.pos, Vec2::new(3500.0, 2000.0));
     }
 
-    /// Fog applies to combat events: blue lobs an area into a bush where red hides. The server
+    /// Fog applies to combat events: blue throws a blade into a bush where red hides. The server
     /// damages red and red's client hears it, but blue's client learns nothing about red.
     #[test]
     fn damage_to_a_hidden_unit_is_not_sent_to_the_attacker() {
         let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
-        hello_as(&mut core, 1, ChampionId::Vesper);
+        hello_as(&mut core, 1, ChampionId::Shade);
         hello_as(&mut core, 2, ChampionId::Ember);
         let (blue, red) = (core.conns[&1].unit, core.conns[&2].unit);
         let minions: Vec<UnitId> = core.game.world.units().iter().filter(|u| u.owner.is_none()).map(|u| u.id).collect();
@@ -3288,7 +3288,7 @@ mod tests {
                 seq: 1,
                 tick: Tick(2),
                 sub: SubTick::START,
-                kind: mftr_sim::CommandKind::Cast { slot: 1, target: QPoint::from_vec2(Vec2::new(1015.0, 1675.0)) },
+                kind: mftr_sim::CommandKind::Cast { slot: 0, target: QPoint::from_vec2(Vec2::new(1015.0, 1675.0)) },
             }],
         };
         core.handle_packet(1, &encode_client(&PacketHeader { seq: 1, ack: 0, ack_bits: 0 }, &cast), 0.0);
@@ -3307,7 +3307,7 @@ mod tests {
             }
         }
         let hp = core.game.world.unit(red).unwrap().state.health;
-        assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red took the area: {hp}");
+        assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red was hit: {hp}");
         assert!(red_heard, "the victim's client hears its own damage");
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
     }

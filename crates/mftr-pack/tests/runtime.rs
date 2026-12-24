@@ -342,7 +342,7 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
     anim.update(&lib, &Drive { dt: 0.02, speed: 340.0, ..Default::default() });
     assert_eq!(anim.events, vec![AnimEvent::Fire(cleave)]);
 
-    // An instant cast (Second Wind) pulses: its clip plays from `fire` and fires in the next update.
+    // An instant cast (Counter-Toll) pulses: its clip plays from `fire` and fires in the next update.
     let wind = ActionKind::Cast { slot: 1, variant: 0 };
     let mut anim = Animator::new(&lib);
     anim.pulse(&lib, wind);
@@ -350,7 +350,7 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
     assert_eq!(anim.events, vec![AnimEvent::Fire(wind)]);
     let clip = lib.clip("w").unwrap();
     assert!(anim.action_time().is_some_and(|(c, t)| c == clip && t >= lib.clips[clip].fire()));
-    for _ in 0..60 {
+    for _ in 0..120 {
         anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
     }
     assert!(anim.action_time().is_none(), "the pulse played out and blended away");
@@ -358,9 +358,17 @@ fn actions_announce_their_fire_once_even_when_cut_at_the_windup_or_instant() {
 
 #[test]
 fn a_kit_with_several_dashes_plays_each_ones_clips() {
-    // A10: Shade has three (Shadow Step, Veil Step, Execution); the drive's slot picks the set.
+    // A10: a kit may have a dash on every key; the drive's slot picks the set. (No official one has
+    // two today: Shade's Veil Step stands in for the others under their names.)
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/old/shade/export/shade.glb");
-    let lib = mftr_pack::load_file(&path).unwrap().library;
+    let mut lib = mftr_pack::load_file(&path).unwrap().library;
+    for slot in ["q", "r"] {
+        for part in ["start", "travel", "land"] {
+            let mut clip = lib.clips[lib.clip(&format!("e_{part}")).unwrap()].clone();
+            clip.name = format!("{slot}_{part}");
+            lib.clips.push(clip);
+        }
+    }
     for (slot, name) in [(0u8, "q_start"), (2, "e_start"), (3, "r_start")] {
         let mut anim = Animator::new(&lib);
         anim.update(&lib, &Drive { dt: 0.016, ..Default::default() });
