@@ -168,8 +168,9 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 	if info.get("text", "") != "":
 		t.append_text("%s\n\n" % info.text)
 	_describe(info, now)
+	_riders(info, false)
 	_stages(info, now)
-	_riders(info)
+	_riders(info, true)
 
 	# Every rank, and what the next one changes.
 	if ranked and max_rank > 1:
@@ -257,6 +258,8 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text("Hops toward the cursor, over units.")
 			else:
 				t.append_text("Dashes toward the cursor, through units, sliding along walls.")
+			if info.has("veil_radius"):
+				t.append_text(" Where it ends, a cloud [color=#%s]%d[/color] across hangs for [color=#%s]%s s[/color]: inside it enemies can't see you, except for a moment when you attack or cast." % [C_NUM, roundi(info.veil_radius * 2.0), C_NUM, _num(info.veil_seconds, 1)])
 		"blink":
 			t.append_text("Teleports toward the cursor, landing short of walls.")
 		"strike":
@@ -308,14 +311,14 @@ func _describe(info: Dictionary, now: int) -> void:
 		"form":
 			_form(info, "For")
 		"effigy":
-			t.append_text("Leaves %s standing for up to [color=#%s]%s s[/color]." % ["an image of you" if info.count == 1 else "%d images of you" % info.count, C_NUM, _num(info.duration, 1)])
+			t.append_text("Leaves %s standing for up to [color=#%s]%s s[/color]." % ["a double of you" if info.count == 1 else "%d doubles of you" % info.count, C_NUM, _num(info.duration, 1)])
 			if info.has("damage"):
 				t.append_text(" When one goes it bursts for ")
 				_damage(info.damage, now)
 				_cc(info, "them", true)
 				t.append_text(".")
 		"trade":
-			t.append_text("Trades places with your image nearest the cursor.")
+			t.append_text("Trades places with your double nearest the cursor.")
 		"release":
 			t.append_text("Lets it go.")
 		"claim":
@@ -411,10 +414,12 @@ func _stages(info: Dictionary, now: int) -> void:
 		_describe(info.hot, now)
 
 
-## What comes along with a cast.
-func _riders(info: Dictionary) -> void:
+## What comes along with a cast; `last`: what the press that ends it does.
+func _riders(info: Dictionary, last: bool) -> void:
 	var t := _text
 	for r in info.get("riders", []):
+		if (r.kind == "bank") != last:
+			continue
 		t.append_text("\n")
 		match r.kind:
 			"stealth":
@@ -423,7 +428,7 @@ func _riders(info: Dictionary) -> void:
 			"haste":
 				t.append_text("You move [color=#%s]%d%%[/color] faster for [color=#%s]%s s[/color]." % [C_NUM, r.haste_pct, C_NUM, _num(r.seconds, 2)])
 			"mirror":
-				t.append_text("Your images cast it too, for [color=#%s]%d%%[/color] of its damage." % [C_NUM, r.share_pct])
+				t.append_text("Your doubles cast it too, for [color=#%s]%d%%[/color] of its damage." % [C_NUM, r.share_pct])
 			"bank":
 				t.append_text("It adds all the damage you have stored, and ends the form.")
 			"form":

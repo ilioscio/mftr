@@ -342,6 +342,10 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("through", x.through);
             d.set("skim", x.skim);
             d.set("hop", x.hop);
+            if x.veil.some() {
+                d.set("veil_radius", x.veil.radius);
+                d.set("veil_seconds", x.veil.duration.0 as f32 / 1920.0);
+            }
         }
         Effect::Blink(b) => {
             d.set("kind", "blink");
