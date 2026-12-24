@@ -44,7 +44,7 @@ var _alcoves: Array = []
 const ALCOVE_CLEAR_U := preload("res://scripts/shopkeepers.gd").ALCOVE_R_U + 250.0
 
 
-func build(geo: Dictionary, materials_for: Callable) -> void:
+func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	for s in geo.get("shop_spots", []):
 		if s.get("notch", false):
 			_alcoves.append(s.center)
@@ -94,6 +94,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	var margin := OUTSIDE_U if lane_map else 900.0
 	var y := -margin
 	while y < size.y + margin:
+		if pace != null:
+			await pace.rest()
 		var x := -margin
 		while x < size.x + margin:
 			var p := Vector2(x + _rng.randf_range(-110, 110), y + _rng.randf_range(-110, 110))
@@ -104,6 +106,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 		y += step
 	# Outcrops (small walls on their own, in the lane) are drawn as rock clusters.
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			var r := _bounds(poly)
@@ -117,6 +121,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	# the wall so they lean against its face and rise up it; never on the cliff's edge, where
 	# half a rock would hang over the drop. Only along edges that face open ground.
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -142,6 +148,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	# The cliffs' tops along their edges: tufts of grass near the lip, a bush set back from it,
 	# so the edge reads as a meadow's rim rather than a cut (each set back past its own radius).
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -171,6 +179,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 						_add("bush_1", g, scale)
 	# Tall grass filling the brush.
 	for poly in brush:
+		if pace != null:
+			await pace.rest()
 		var r := _bounds(poly)
 		var gy := r.position.y
 		while gy < r.end.y:
@@ -189,13 +199,15 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 			_add("stones_1", p, _rng.randf_range(0.7, 1.2))
 	# Tufts scattered over the walkable grass, sparse in the middle of the lane.
 	for i in int(size.x * size.y / 90000.0):
+		if pace != null and i % 64 == 0:
+			await pace.rest()
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		if _edge_distance(p, walls, size) > 0.0 or wet.call(p):
 			continue
 		var from_mid := clampf(absf((p - _lane_mid).dot(_across)) / 1500.0, 0.0, 1.0) if lane_map else 1.0
 		if _rng.randf() < from_mid * 0.9:
 			_add("grass_1", p, _rng.randf_range(0.7, 1.2))
-	_flush(materials_for)
+	await _flush(materials_for, pace)
 
 
 ## Trees where there's room, low props near the lane on the camera's side.
@@ -338,8 +350,10 @@ func _add_at(id: String, p: Vector2, scale: float, height: float) -> void:
 	_batches[id].append([t, tint])
 
 
-func _flush(materials_for: Callable) -> void:
+func _flush(materials_for: Callable, pace) -> void:
 	for id in _batches:
+		if pace != null:
+			await pace.rest()
 		# The season's variant of the prop, when it has one.
 		var made = materials_for.call(_substitute[id]) if _substitute.has(id) else null
 		if made == null:

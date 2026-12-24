@@ -14,6 +14,7 @@ const MapView := preload("res://scripts/map_view.gd")
 const Seasons := preload("res://scripts/seasons.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Springs := preload("res://scripts/springs.gd")
+const Pace := preload("res://scripts/pace.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const SLOTS := ["skin", "cloth", "metal", "emissive", "accent", "accent_glow"]
 const ALLY := Color(0.35, 0.62, 1.0)
@@ -41,7 +42,7 @@ var view: Control                        # what to put on screen
 var alpha := 0.0                         # how far it has faded in
 var champion := ""                       # who stands there, or is on the way
 var layered := false                     # the map a still, the champion live over it
-var load_ms := []                        # what each step of loading took (measurements)
+var load_ms := []                        # the frames loading took, and its longest piece (ms)
 
 var _model_for: Callable                 # champion -> MftrModel
 var _model_ready: Callable               # champion -> bool, without waiting for a forge
@@ -71,6 +72,8 @@ var _t := 0.0
 var _due := 0.0
 var _dirty := REDRAW                     # frames a still has to be drawn again
 var _loaded := false
+var _building := false
+var _leaving := false
 var _quality := ""
 var _rich := true
 var _scale := 1.0
@@ -158,15 +161,35 @@ func set_size(px: Vector2) -> void:
 		_dirty = REDRAW
 
 
-## Build the map `text` (map text, 12) dressed for `season`, a step a frame.
+## Build the map `text` (map text, 12) dressed for `season`, a few milliseconds a frame: the menu
+## is in use meanwhile.
 func load_map(text: String, season: String) -> void:
-	var t0 := Time.get_ticks_usec()
+	_building = true
+	await _build(text, season)
+	_building = false
+	if _leaving:
+		queue_free()
+
+
+## Off the screen for good. What's half built is finished first: nothing stops it on its way.
+func leave() -> void:
+	view.queue_free()
+	_leaving = true
+	set_process(false)
+	_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_near.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if not _building:
+		queue_free()
+
+
+func _build(text: String, season: String) -> void:
+	var pace := Pace.new()
+	while not MapView.painted():
+		await Engine.get_main_loop().process_frame
 	var built: Dictionary = MftrMaps.build(text)
 	if not built.get("ok", false):
 		return
-	t0 = _lap(t0)
-	await get_tree().process_frame
-	t0 = Time.get_ticks_usec()
+	await pace.rest()
 	var s := float(built.size)
 	var f: PackedVector2Array = built.fountains
 	var r := float(built.get("fountain_radius", 750.0))
@@ -182,11 +205,10 @@ func load_map(text: String, season: String) -> void:
 	root.add_child(ground)
 	var world: Node3D = MapView.new()
 	root.add_child(world)
-	world.build(geo, ground, ALLY, ENEMY)
-	t0 = _lap(t0)
-	await get_tree().process_frame
-	t0 = Time.get_ticks_usec()
+	await pace.rest()
+	await world.build(geo, ground, ALLY, ENEMY, pace)
 	for st in built.structures:
+		await pace.rest()
 		var blue: bool = st.team == "blue"
 		var node: Node3D = MapView.prop_node(st.kind, ALLY if blue else ENEMY)
 		if node == null:
@@ -198,23 +220,19 @@ func load_map(text: String, season: String) -> void:
 		node.rotation.y = atan2(dir.x, dir.y)
 		root.add_child(node)
 		world.add_glows(node, st.kind, ALLY if blue else ENEMY)
+	await pace.rest()
 	_air = Atmosphere.new()
 	_port.add_child(_air)
 	var look := Seasons.get_season(season)
 	_air.setup(Vector2(s, s) / 2.0 * MapView.U, look.get("motes", "pollen"), look.get("clouds", 0.4))
 	_spot = _pick_spot(built, f)
-	_lap(t0)
 	# Outside a match nothing is fogged.
 	RenderingServer.global_shader_parameter_set("fog_on", 0.0)
 	_aim_sun()
 	_loaded = true
 	_dirty = REDRAW
 	_place_body()
-
-
-func _lap(t0: int) -> int:
-	load_ms.append(snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1))
-	return Time.get_ticks_usec()
+	load_ms = [pace.frames, snappedf(pace.worst_ms, 0.1)]
 
 
 ## The season's own light, the sun lower and warmer, and a sky: from the ground, unlike from the

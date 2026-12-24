@@ -1524,8 +1524,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	if stage == null:
 		return
 	if not backdrop.visible:
-		stage.view.queue_free()
-		stage.queue_free()
+		stage.leave()
 		stage = null
 		return
 	if not _stage_loading:
@@ -1566,7 +1565,7 @@ func _load_stage() -> void:
 	_map_season = str(MftrMaps.parse(text).get("season", "summer"))
 	await stage.load_map(text, _wanted_season())
 	if stage != null:
-		print("MFTR: backdrop built in %s ms" % str(stage.load_ms))
+		print("MFTR: backdrop built over %s frames, %s ms at most at a time" % stage.load_ms)
 
 
 func _unshaded(color: Color, alpha := 1.0) -> StandardMaterial3D:

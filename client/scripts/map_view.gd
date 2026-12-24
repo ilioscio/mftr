@@ -67,6 +67,11 @@ static func paint_world() -> void:
 	finish_paint()
 
 
+## Whether they are, or could be without waiting.
+static func painted() -> bool:
+	return _paint != null or MftrPaint.done()
+
+
 ## The materials must be there from here on: waits for what's still being painted.
 static func finish_paint() -> void:
 	if _paint != null:
@@ -92,7 +97,8 @@ const STRUCTURE := [1.45, 5.0, 0.0, 1.0, 0.25]
 
 ## The shade of everything that stands still (`mftr_client::shade`): `placed` is the scenery's
 ## id -> transforms, `spots` where the structures stand (u).
-static func bake_shade(size_m: Vector2, placed: Dictionary, spots: Array, control: Image) -> ImageTexture:
+## With a `pace` it's baked on a thread, while the frames go on.
+static func bake_shade(size_m: Vector2, placed: Dictionary, spots: Array, control: Image, pace_ = null) -> ImageTexture:
 	var list := PackedFloat32Array()
 	for id: String in placed:
 		var c: Array = []
@@ -108,7 +114,14 @@ static func bake_shade(size_m: Vector2, placed: Dictionary, spots: Array, contro
 	for p: Vector2 in spots:
 		list.append_array([p.x * U, p.y * U] + STRUCTURE)
 	var sun := Basis.from_euler(preload("res://scripts/weather.gd").SUN_ROTATION * (PI / 180.0)) * Vector3.FORWARD
-	return ImageTexture.create_from_image(MftrPaint.shade(size_m, list, control, CLIFF_M, sun))
+	if pace_ == null:
+		return ImageTexture.create_from_image(MftrPaint.shade(size_m, list, control, CLIFF_M, sun))
+	MftrPaint.shade_start(size_m, list, control, CLIFF_M, sun)
+	var made: Image = null
+	while made == null:
+		await pace_.wait()
+		made = MftrPaint.shade_take()
+	return ImageTexture.create_from_image(made)
 
 
 static func prop_model(id: String) -> MftrModel:
@@ -185,7 +198,7 @@ static func make_ground() -> MeshInstance3D:
 ## river, ground, cliffs }` (game units; `ground` the ground control map, an Image, 15 §3;
 ## `cliffs` the cliffs' meshes and outcrops, 15 §4); `ground` is
 ## sized and shaded for it. Fountains take the ally or enemy color.
-func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -> void:
+func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, pace = null) -> void:
 	finish_paint()
 	var size: Vector2 = geo.size
 	var season := Seasons.get_season(geo.get("season", "summer"))
@@ -217,7 +230,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 				m.set_shader_parameter("crown_height", 0.55)
 				_grass_mats.append(m)
 		return [model.static_mesh(), mats]
-	dressing.build(geo, materials_for)
+	await dressing.build(geo, materials_for, pace)
 	for c in dressing.get_children():
 		c.layers = LAYERS
 	var fountains: Array = geo.get("fountains", [])
@@ -228,7 +241,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		var life := preload("res://scripts/life.gd").new()
 		life.name = "Life"
 		add_child(life)
+		if pace != null:
+			await pace.rest()
 		life.build(geo, control, season, materials_for)
+		if pace != null:
+			await pace.rest()
 	Seasons.apply_palette(season, "ground", gm)
 	if control is Image and not fountains.is_empty():
 		# A lane map (Horde's have only blue's fountain): the ground's materials come from its
@@ -275,7 +292,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 		var spots: Array = []
 		for st in geo.get("structures", []):
 			spots.append(st if st is Vector2 else st.pos)
-		var shade := bake_shade(size * U, dressing.placed, spots, control)
+		var shade: ImageTexture = await bake_shade(size * U, dressing.placed, spots, control, pace)
 		var margin := MftrPaint.shade_margin()
 		for m in [gm, wall_mat]:
 			m.set_shader_parameter("shade_map", shade)
@@ -288,6 +305,8 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color) -
 	# The cliffs (15 §4), built whole from the wall pieces (`maps::cliffs`): one mesh per group.
 	var cliffs: Dictionary = geo.get("cliffs", {})
 	for tris in cliffs.get("groups", []):
+		if pace != null:
+			await pace.rest()
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = tris

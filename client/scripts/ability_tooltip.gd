@@ -198,7 +198,8 @@ func _build(info: Dictionary, key: String, level_key: String) -> void:
 			rows.append(["Heal", _per_rank(info.heal.base, now, "", 0, C_HEAL)])
 		if info.has("shield") and info.kind in ["support", "tunnel"]:
 			rows.append(["Shield", _per_rank(info.shield.base, now, "", 0, C_SHIELD)])
-		rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
+		if not _page:
+			rows.append(["Cooldown", _per_rank(cds, now, "s", 1)])
 		t.append_text("\n")
 		for r in rows:
 			t.append_text("\n[color=#%s]%s:[/color] %s" % [C_DIM, r[0], r[1]])
@@ -358,7 +359,8 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text(" [color=#%s]%s[/color]" % [C_HEAL, _num(h.base[now], 0)])
 				if h.ap > 0.0:
 					t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(h.ap * 100.0)])
-					t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(h.total, 0)])
+					if not _page:
+						t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(h.total, 0)])
 				if h.get("missing_pct", 0.0) > 0.0:
 					t.append_text(" plus [color=#%s]%d%% of missing health[/color]" % [C_HEAL, roundi(h.missing_pct)])
 				parts += 1
@@ -369,7 +371,8 @@ func _describe(info: Dictionary, now: int) -> void:
 				t.append_text(" [color=#%s]%s[/color]" % [C_SHIELD, _num(s.base[now], 0)])
 				if s.ap > 0.0:
 					t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(s.ap * 100.0)])
-					t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(s.total, 0)])
+					if not _page:
+						t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(s.total, 0)])
 				t.append_text(" for %s s" % _num(s.seconds, 1))
 			t.append_text(".")
 
@@ -482,7 +485,8 @@ func _damage(d: Dictionary, now: int) -> void:
 		t.append_text(" [color=#%s](+%d%% AP)[/color]" % [C_AP, roundi(d.ap * 100.0)])
 	t.append_text(" [color=#%s]%s damage[/color]" % [c, d.kind])
 	if d.ad > 0.0 or d.ap > 0.0:
-		t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(d.total, 0)])
+		if not _page:
+			t.append_text(" [color=#%s](%s now)[/color]" % [C_DIM, _num(d.total, 0)])
 
 
 ## ", stunning it for 1.2 s" (with the status icon), or nothing.
