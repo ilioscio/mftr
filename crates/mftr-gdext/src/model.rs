@@ -259,7 +259,7 @@ fn art_fingerprint(art: &std::path::Path) -> String {
         }
     }
     let mut all = Vec::new();
-    for d in ["library", "creator", "wardrobe", "champions"] {
+    for d in ["library", "creator", "wardrobe", "champions", "audio/moves"] {
         walk(&art.join(d), &mut all, art);
     }
     all.sort();
