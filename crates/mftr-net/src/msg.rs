@@ -3633,6 +3633,9 @@ mod tests {
                 rings_until: SimTime(78),
                 doom_by: UnitId(11),
                 doom_until: SimTime(79),
+                anchor: Vec2::new(1234.5, 987.0),
+                anchor_from: SimTime(83),
+                anchor_shield: SimTime(84),
                 worn: UnitId(0),
             },
             ..sample_state()

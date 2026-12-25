@@ -517,6 +517,38 @@ mod tests {
         }
     }
 
+    /// An anchor's kit at 80 ms, against those who dash, blink and pull the most: ground that holds
+    /// and water that runs, set by the other side, reach a client before they matter to it.
+    #[test]
+    fn ground_somebody_else_holds_is_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        let kedge = mftr_sim::limits::load_champion_file(include_str!("../../mftr-sim/tests/kedge.ron")).unwrap();
+        for foe in [C::Vesper, C::Wren, C::Bastion, C::Rook] {
+            let r = run(&LabConfig {
+                champions: vec![kedge, foe].leak(),
+                profile: LinkProfile::MID,
+                clients: 2,
+                seconds: 180.0,
+                seed: 13,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Duel,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            });
+            let s = &r.summary;
+            println!("{foe:?}\n{}", s.row());
+            assert_eq!(s.hard_resets, 0, "{foe:?} {}", s.row());
+            assert!(s.visible_mean < 1.0, "{foe:?} {}", s.row());
+            assert!(s.corr_per_min_over_15 < 12.0, "{foe:?} {}", s.row());
+            assert_eq!(r.fog_violations, 0);
+        }
+    }
+
     /// Stolen Fire (25 §3.10) at 80 ms: Ember casts the ultimate of everyone there is, as his own.
     #[test]
     fn a_stolen_ultimate_is_predicted_at_80_ms() {
@@ -1563,6 +1595,117 @@ mod tests {
         }
         assert_eq!(session.champion().def().name, "Jackstraw");
         assert!(trades >= 3, "{trades} trades");
+        assert_eq!(session.stats.hard_resets, 0);
+        assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
+    }
+
+    /// An anchor over a jittery link: throwing it, the haul pressed while it's in the air, casts from
+    /// where it stands, the tide and its turn are predicted exactly; a blink on held ground is
+    /// refused at the press, once, and isn't spent.
+    #[test]
+    fn an_anchor_and_the_ground_it_holds_are_predicted() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        use mftr_client::Notice;
+        use mftr_sim::terrain::FixtureKind;
+        let file = include_str!("../../mftr-sim/tests/kedge.ron").to_string();
+        let customs = mftr_server::customs::Customs::load(vec![file]).unwrap();
+        let cfg = ServerConfig { seed: 5, scenario: Scenario::Empty, customs, ..Default::default() };
+        let mut server = ServerCore::new(cfg, 0.0);
+        let mut session = ClientSession::new();
+        session.set_champion_name(Some("Kedge".into()));
+        let (mut up, mut down) = (SimLink::new(LinkProfile::MID, 41), SimLink::new(LinkProfile::MID, 42));
+        let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
+        let mut home = mftr_sim::Vec2::ZERO;
+        let (mut done, mut told, mut seen) = (0, Vec::new(), std::collections::BTreeSet::new());
+        let mut drawn_in_hand = None;
+        while t < 40.0 {
+            while let Some(p) = up.recv(t) {
+                for (_, bytes) in server.handle_packet(1, &p, t) {
+                    down.send(bytes, t);
+                }
+            }
+            if t >= server.next_tick_due() {
+                for (_, bytes) in server.step(t) {
+                    down.send(bytes, t);
+                }
+            }
+            while let Some(p) = down.recv(t) {
+                session.handle_packet(&p, t);
+            }
+            session.update(t);
+            for n in session.take_notices() {
+                if let Notice::Held { unit, own, .. } = n {
+                    told.push((t, unit == session.unit() && own));
+                }
+            }
+            for f in session.fixtures_render(t) {
+                seen.insert(match f.fixture.kind {
+                    FixtureKind::Anchor => "anchor",
+                    FixtureKind::Hold => "hold",
+                    FixtureKind::Tide { out: true, .. } => "out",
+                    FixtureKind::Tide { .. } if f.slack => "slack",
+                    FixtureKind::Tide { .. } => "in",
+                    _ => "?",
+                });
+            }
+            match session.phase() {
+                Phase::Connecting if t >= next_hello => {
+                    up.send(session.hello_packet(t), t);
+                    next_hello = t + 0.05;
+                }
+                Phase::Playing => {
+                    let t0 = *start.get_or_insert(t + 1.0);
+                    let own = session.own_render_position(t).unwrap();
+                    if done == 0 {
+                        home = own;
+                    }
+                    let at = |x: f32, y: f32| home + mftr_sim::Vec2::new(x, y);
+                    // (when, slot, x, y); slot 9: walk.
+                    let script = [
+                        (0.0, 1, 450.0, 0.0),  // let go
+                        (0.5, 1, 450.0, 0.0),  // hauls once it bites
+                        (3.0, 9, 0.0, 0.0),    // back
+                        (6.0, 2, 0.0, 0.0),    // hold the ground
+                        (6.7, 4, 600.0, 0.0),  // a blink: refused
+                        (10.0, 4, 0.0, 300.0), // and still there
+                        (11.0, 3, 0.0, 0.0),   // the tide
+                        (12.0, 9, 0.0, -700.0),
+                        (13.0, 3, 0.0, 0.0), // turned, on the way
+                        (18.0, 1, 400.0, -700.0),
+                        (19.2, 0, 0.0, 0.0), // round the anchor
+                        (20.5, 9, 400.0, -700.0),
+                        (23.0, 9, 0.0, 0.0),
+                    ];
+                    if let Some(&(when, slot, x, y)) = script.get(done)
+                        && t >= t0 + when
+                    {
+                        done += 1;
+                        match slot {
+                            9 => _ = session.move_to(at(x, y), t),
+                            _ => _ = session.cast(slot, at(x, y), t),
+                        }
+                    }
+                    if done == script.len() && drawn_in_hand.is_none() {
+                        let anchors =
+                            session.fixtures_render(t).iter().filter(|f| f.fixture.kind == FixtureKind::Anchor).count();
+                        drawn_in_hand = Some(anchors == 0);
+                    }
+                    if session.should_send(t) {
+                        up.send(session.input_packet(t), t);
+                    }
+                }
+                _ => {}
+            }
+            t += 0.002;
+        }
+        let me = server.world().unit(session.unit()).unwrap();
+        assert_eq!(session.champion().def().name, "Kedge");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].1 && told[0].0 < start.unwrap() + 6.7 + 0.06, "at the press: {told:?} from {start:?}");
+        assert!(me.state.cooldowns[4].0 > 0, "the blink was still there");
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["anchor", "hold", "in", "out", "slack"]);
+        assert_eq!(drawn_in_hand, Some(true));
+        assert!(me.state.kit.planted().is_none());
         assert_eq!(session.stats.hard_resets, 0);
         assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
     }
