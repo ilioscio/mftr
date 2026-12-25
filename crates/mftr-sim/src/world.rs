@@ -6391,6 +6391,14 @@ mod tests {
             (damage_amp(&w.units, b, v, true, &mut rng), damage_amp(&w.units, v, b, false, &mut rng))
         };
         assert_eq!(amps(MapId::Bridge, Rules::ARAM), crate::champion::one_lane(ChampionId::Bastion));
+        // Not to minions: he clears a wave as fast as in Classic.
+        let mut w = World::new(1);
+        w.set_map(MapId::Bridge.shared());
+        w.set_rules(Rules::ARAM);
+        let at = w.map().layout.champion_spawn[0];
+        let b = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, at);
+        let m = w.spawn_minion(MinionKind::Melee, Team::Red, at, None);
+        assert_eq!(damage_amp(&w.units, b, m, false, &mut Pcg32::new(1, 1)), 1.0);
         assert_eq!(amps(MapId::Crossroads, Rules::CLASSIC), (1.0, 1.0));
     }
 
