@@ -33,7 +33,7 @@ Champion(
     about: (
         hook: "Three spells stoke him; the next one comes out white-hot. His ultimate is a copy of yours.",
         passive: "Furnace",
-        passive_text: "Jab, Flashover and Afterglow each stoke Ember for 10 s. At three stokes his hands glow, and the next of them is white-hot: it uses up the stokes and does more.",
+        passive_text: "Jab, Flashover and Afterglow each stoke you for 10 s. At three stokes your hands glow, and the next of them is white-hot: it uses up the stokes and does more.",
         difficulty: 2,
         playing: [
             "Choose which spell gets the heat before you start: Jab stuns a whole line, Flashover holds ground, Afterglow turns an escape into a trap.",
@@ -66,7 +66,7 @@ Champion(
             per_rank: (damage: 31, cooldown_ms: 500),
             transforms: [Echo, Wide],
             empowered: Area(windup_ms: 250, range: 800, radius: 200, delay_ms: 1000, damage: (kind: Magic, base: 75, ap_ratio: 0.55), pulses: (count: 8, every_ms: 500, share: 0.18)),
-            blurb: "The ground bursts into flame where he points. White-hot: it is wider and goes on burning for 4 s.",
+            blurb: "The ground bursts into flame where you point. White-hot: it is wider and goes on burning for 4 s.",
         ),
         (
             name: "Afterglow",
@@ -75,7 +75,7 @@ Champion(
             reaction: None,
             per_rank: (damage: 30, cooldown_ms: 1000),
             empowered: Blink(range: 350, left: (radius: 225, delay_ms: 600, damage: (kind: Magic, base: 80, ap_ratio: 0.5))),
-            blurb: "A short blink. White-hot: what he leaves behind explodes.",
+            blurb: "A short blink. White-hot: what you leave behind explodes.",
         ),
         (
             name: "Stolen Fire",
@@ -83,7 +83,7 @@ Champion(
             effect: Steal(range: 900, keep_ms: 25000, again_ms: 60000),
             reaction: None,
             per_rank: (cooldown_ms: 8000),
-            blurb: "Takes a copy of an enemy champion's ultimate. For 25 s it is his to cast, once, at his rank and with his ability power. The same champion can't be robbed again for 60 s.",
+            blurb: "Takes a copy of an enemy champion's ultimate. For 25 s it is yours to cast, once, at your rank and with your ability power. The same champion can't be robbed again for 60 s.",
         ),
     ],
 )

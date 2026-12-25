@@ -318,6 +318,9 @@ one chosen: icon, name, whose it is, what it does, cooldown and what it takes of
   (`moves::uses`, worked out from the ability, so a new move sorts itself). Ultimates go to R and back.
 - **Marks:** white-hot needs, brings or has Furnace; Strings needs a move that raises puppets
   (`moves::needs`, `brings`); the kit's sum as it would be with the move pointed at.
+- **Words:** a row says first what the move does and to whom, as "you", since anybody's champion can
+  have it (the official champions' texts too). How it looks is a library move's `gesture`, in the big card.
+- **A new champion** has a plain kit of 89 points (`Recipe::fresh`), so Balance opens without a warning.
 - **Pointing at a move plays it** on the champion (`move_look.gd`), on its own bones, with its
   effects, its stages and its white-hot version; an attack comes with its weapon and stance. A
   worker forges only that move's clips (`Catalog::forge_move`, about 70 ms against 300 for the whole
