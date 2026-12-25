@@ -447,8 +447,8 @@ finds the walls better than they do may find him too strong in one lane. Playtes
 
 ### 7.1 The round over all ten (2026-12-24)
 
-Three passes at the end, 360 Veteran ARAM games each with all ten in every game, on fresh seeds. At
-360 games the noise is about 5 points either way. Games that reach 40 minutes without a winner are
+Nine passes of Veteran ARAM games with all ten in every game, each on fresh seeds. The table shows
+the last. At 360 games the noise is about 5 points either way. Games that reach 40 minutes without a winner are
 left out (29 of the last 360).
 
 | Champion | Before (180 games) | After (360 games) | What changed |
@@ -469,11 +469,14 @@ Only numbers changed, never what an ability does. **Three more champions have on
 
 | Champion | Dealt | Taken | Why |
 |---|---|---|---|
-| Shade | +28% | −26% | 33% at the old numbers; with much higher ones 29% of 180 ARAM games but 58% of 60 Classic games, so more in the kit would break Classic |
-| Rook | +23% | −18% | 34% of 180 with his kit already over the cap of 110 |
-| Cairn | +12% | −8% | 37% of 240 with 106.6 points |
+| Shade | +28% | −26% | 33% at the old numbers; with much higher ones 31% of 180 ARAM games but 58% of 60 Classic games, so more in the kit would break Classic |
+| Rook | +23% | −18% | 36% of 180 with his kit already over the cap of 110 |
+| Cairn | +12% | −8% | 41% of 240 with 106.6 points |
 
-Classic wasn't tuned, and it differs: over 90 games on the numbers of three passes before the last
+Shade's and Rook's factors are large, and both reward skill the bots lack (the trade, the toll): a good
+player may find them too strong there. Playtests decide.
+
+Classic wasn't tuned, and it differs: over 90 games on the numbers of four passes before the last
 (noise about 10 points) Marrow won 71%, Ember 60% and Wren 37%.
 
 ## 8. Aim previews
