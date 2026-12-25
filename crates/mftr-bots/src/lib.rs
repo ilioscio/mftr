@@ -175,10 +175,12 @@ impl Bots {
     }
 
     fn knowledge(&mut self, world: &World) -> Arc<Knowledge> {
-        let id = Arc::as_ptr(world.map()) as usize;
+        // The loaded map: a raised wall makes the world's another, and bots don't forget who's
+        // dead for that.
+        let id = Arc::as_ptr(world.ground()) as usize;
         if self.map != id || self.knowledge.is_none() {
             self.map = id;
-            self.knowledge = Some(Knowledge::of(world.map()));
+            self.knowledge = Some(Knowledge::of(world.ground()));
             self.minds = [None, None];
         }
         self.knowledge.clone().expect("set above")

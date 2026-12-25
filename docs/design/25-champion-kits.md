@@ -400,7 +400,8 @@ game, its recasts, and where the damage came from. That table is how a kit's num
 A correction from outside the kit, for a champion the budget can't bring near the others in
 one-lane games. `champion::one_lane` holds factors on the
 damage champions' attacks and abilities deal, for the one who deals it and the one who takes it,
-in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). Item and passive damage keeps
+in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). The damage dealt to minions is
+left alone: a champion who clears waves alone holds every push up (§7.2). Item and passive damage keeps
 its numbers. Whoever inspects the champion reads the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
 Use it only after the kit's own numbers have been tried inside the budget.
 
@@ -447,22 +448,22 @@ finds the walls better than they do may find him too strong in one lane. Playtes
 
 ### 7.1 The round over all ten (2026-12-24)
 
-Nine passes of Veteran ARAM games with all ten in every game, each on fresh seeds. The table shows
-the last. At 360 games the noise is about 5 points either way. Games that reach 40 minutes without a winner are
-left out (29 of the last 360).
+Passes of Veteran ARAM games with all ten in every game, each on fresh seeds. The table shows
+the last, with the fixes of §7.2 in. At 360 games the noise is about 5 points either way. Games that
+reach 40 minutes without a winner are left out (6 of the 360).
 
 | Champion | Before (180 games) | After (360 games) | What changed |
 |---|---|---|---|
-| Wren | 55% | 56% | up a little: health, attack damage, Q |
-| Marrow | 60% | 54% | down: ability power, Q, health growth |
+| Wren | 55% | 49% | up a hair: health, attack damage, Q |
+| Marrow | 60% | 49% | down: ability power, Q, health growth |
 | Cairn | 30% | 54% | up: health, attack damage, Q and R damage, shorter Q, W and E cooldowns, Bedrock 16% |
-| Lumen | 58% | 53% | down: health, ability power, shield, motes, longer cooldowns |
-| Rook | 33% | 52% | up: health, Q and E damage |
-| Quill | 64% | 50% | down: ability power, health, Q and W damage |
-| Ember | 66% | 47% | down: ability power, health, Q and W damage, his white-hot stun 0.9 s |
-| Shade | 33% | 47% | up: health, armor, Q, the double's burst, shorter W and E cooldowns |
-| Vesper | 53% | 46% | 15 more health |
-| Bastion | 47% | 41% | nothing: he waits for the owner's playtest |
+| Lumen | 58% | 54% | down: health, ability power, shield, motes, longer cooldowns |
+| Rook | 33% | 49% | up: health, Q and E damage |
+| Quill | 64% | 47% | down: ability power, health, Q and W damage |
+| Ember | 66% | 58% | down: ability power, health, Q and W damage, his white-hot stun 0.9 s |
+| Shade | 33% | 46% | up: health, armor, Q, the double's burst, shorter W and E cooldowns |
+| Vesper | 53% | 47% | 15 more health |
+| Bastion | 47% | 46% | nothing: he waits for the owner's playtest |
 
 Only numbers changed, never what an ability does. **Three more champions have one-lane factors**
 *(start)*, for the same reason as Bastion:
@@ -479,6 +480,31 @@ player may find them too strong there. Playtests decide.
 Classic wasn't tuned. Over 90 games on the last numbers (noise about 10 points): Marrow 64%, Vesper
 54%, Ember and Shade 52%, Cairn 49%, Quill and Lumen 48%, Wren 47%, Bastion 46%, Rook 40%. Marrow won 71%
 of 90 the batch before, so she is too strong there; that is open.
+
+### 7.2 The games that never ended (2026-12-25)
+
+At the round's end 29 of 360 ARAM games reached 40 minutes, against 3 of 180 before. The same 240
+seeds, played by each build:
+
+| Build | Average | Unfinished |
+|---|---|---|
+| Numbers before the round | 23.8 min | 5 |
+| Numbers after it | 27.9 | 22 |
+| … and the bots' memory mended (doc 17 §18) | 26.2 | 16 |
+| … and without the three new factors | 24.3 | 4 |
+| … or with them, but not against minions | 25.3 | 4 |
+
+So there were two causes. **The factors:** Shade, Rook or Cairn alone cleared waves so fast that no push
+reached a structure. **The bots:** they lost their memory whenever Cairn's wall rose or fell, and
+with it who was dead and what the team was doing. After winning a fight they often didn't go on.
+
+Watching the longest games also showed that builds are finished by about 20:00 and gold then piles up
+unspent, so nothing breaks a stalemate. In one lane **the damage champions deal to structures now
+goes on growing** *(start)*: +25% at 20:00, as before, to +100% at 35:00. Classic keeps its curve.
+
+With all of it, 6 of 360 fresh games were unfinished (1.7%), and the average is 25.2 minutes.
+Tried and dropped: bots marching on a structure whenever most of the enemy team is dead. It made no
+difference over 360 pairs of games.
 
 ## 8. Aim previews
 
