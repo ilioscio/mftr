@@ -12,9 +12,10 @@ const LIGHT := Color(1.0, 0.92, 0.62)
 const STEP := 1.0 / 14.0                       # a puppet moves by jerks: its pose is held this long
 const STRING := 2.3                            # how far up the strings are seen
 
-## What each kind plays when it comes and when it goes: [action, phase].
-const COMES := {"bones": ["passive", "start"], "puppet": ["q", "rise"], "mote": ["passive", "start"], "soul": ["e", "rise"], "risen": ["r", "rise"]}
-const GOES := {"bones": ["passive", "land"], "puppet": ["q", "expire"], "mote": ["passive", "impact"], "soul": ["e", "expire"], "risen": ["r", "expire"]}
+## What each kind plays when it comes and when it goes: [action, phase]; an action of "" is the
+## ability that makes them, whatever slot it's on.
+const COMES := {"bones": ["passive", "start"], "puppet": ["", "rise"], "mote": ["passive", "start"], "soul": ["", "rise"], "risen": ["", "rise"]}
+const GOES := {"bones": ["passive", "land"], "puppet": ["", "expire"], "mote": ["passive", "impact"], "soul": ["", "expire"], "risen": ["", "expire"]}
 
 var main                                       # main.gd
 var _known := {}                               # unit id -> {kind, champion, pos}
@@ -53,7 +54,7 @@ static func title(u: Dictionary) -> String:
 func _signature(champion: String) -> Color:
 	# (Whoever made it: a creator's champion strings its puppets in its own color.)
 	var r: Array = []
-	for e in main._effects(champion, "q", "rise"):
+	for e in main._effects(champion, main.client.action_of(champion, "puppet"), "rise"):
 		r = e.ramp if r.is_empty() else r
 	return r[1] if r.size() > 1 else Color(1.0, 0.36, 0.78)
 
@@ -228,7 +229,8 @@ func _maker(id: int) -> String:
 func _play(table: Dictionary, k: Dictionary, at: Vector3) -> void:
 	if table.has(k.kind):
 		var what: Array = table[k.kind]
-		main._vfx_play(k.champion, what[0], what[1], Vector3(at.x, 0.05, at.z))
+		var action: String = what[0] if what[0] != "" else main.client.action_of(k.champion, k.kind)
+		main._vfx_play(k.champion, action, what[1], Vector3(at.x, 0.05, at.z))
 
 
 ## A marionette's gait: the pose jumps from one to the next, the body hangs from the head and the

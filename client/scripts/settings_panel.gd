@@ -277,6 +277,8 @@ func _keys_tab() -> Control:
 	scroll.add_child(v)
 	var g := _grid("List")
 	v.add_child(g)
+	_row(g, "Casting abilities", _choice(settings.CAST_MODES, ["On the press", "Show, then click", "Show while held"], settings.cast_mode, func(k): settings.cast_mode = k),
+		"On the press: at the cursor, at once.\nShow, then click: the key shows exactly what the ability would do; a click or the key again casts it.\nShow while held: the same, cast when you let go of the key.\nA right click or Esc calls it off. Abilities that aren't aimed are always cast on the press.")
 	for b in settings.BINDINGS:
 		var action: String = b[0]
 		var btn := Button.new()

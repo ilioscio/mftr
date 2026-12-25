@@ -485,7 +485,11 @@ func _describe(info: Dictionary, now: int) -> void:
 		"form":
 			_form(info, "For")
 		"effigy":
-			t.append_text("Leaves %s standing for up to [color=#%s]%s s[/color]." % ["a double of you" if info.count == 1 else "%d doubles of you" % info.count, C_NUM, _num(info.duration, 1)])
+			var how := "Throws a double of you ahead, where it stands" if info.count == 1 and info.range > 0.0 else ""
+			if how != "":
+				t.append_text("%s for up to [color=#%s]%s s[/color]." % [how, C_NUM, _num(info.duration, 1)])
+			else:
+				t.append_text("Leaves %s standing for up to [color=#%s]%s s[/color]." % ["a double of you" if info.count == 1 else "%d doubles of you" % info.count, C_NUM, _num(info.duration, 1)])
 			if info.has("damage"):
 				t.append_text(" When one goes it bursts for ")
 				_damage(info.damage, now)

@@ -24,6 +24,7 @@ use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
 use mftr_sim::terrain::Fixture;
 use mftr_sim::time::tick_at;
+use mftr_sim::world::AimPiece;
 use mftr_sim::{
     ChampionId, Command, CommandKind, Order, PlayerId, QPoint, SUBTICKS, SimEvent, SimTime, TICK_DT_F64, Team, Tick,
     Unit, UnitId, UnitKind, UnitState, Vec2, World,
@@ -743,6 +744,37 @@ impl ClientSession {
         self.champion_name = name;
     }
 
+    /// The champion asked for, as this match numbers it: by its id, else by its name (the
+    /// server's file of the same name, whatever ours says). `None` when nothing was asked for or
+    /// the match doesn't offer it; a custom one has a number only once the roster is loaded.
+    fn offered_request(&self) -> Option<ChampionId> {
+        let on_wire = |&c: &ChampionId| mftr_net::champions::to_wire(c).is_some();
+        if let Some(c) = self.champion_request.filter(on_wire) {
+            return Some(c);
+        }
+        let name = self.asked_name()?;
+        let customs = mftr_net::champions::customs();
+        customs
+            .into_iter()
+            .chain(ChampionId::by_name(name))
+            .filter(on_wire)
+            .find(|c| c.def().name.eq_ignore_ascii_case(name))
+    }
+
+    fn asked_name(&self) -> Option<&str> {
+        self.champion_request.map(|c| c.def().name).or(self.champion_name.as_deref())
+    }
+
+    /// The champion asked for when the server doesn't offer it, once that's known (from champion
+    /// select or the match on): the server has picked another, which the player should be told.
+    pub fn champion_not_offered(&self) -> Option<&str> {
+        if self.spectate || matches!(self.phase, Phase::Connecting | Phase::Queues) || self.offered_request().is_some()
+        {
+            return None;
+        }
+        self.asked_name()
+    }
+
     pub fn champion(&self) -> ChampionId {
         self.champion
     }
@@ -820,19 +852,15 @@ impl ClientSession {
             let bytes = msg::encode_client(&h, &msg);
             return self.finish_packet(bytes);
         }
-        if self.champion_request.is_none()
-            && let Some(name) = &self.champion_name
-            && let Some(id) = ChampionId::by_name(name)
-        {
-            self.champion_request = Some(id);
-        }
         let h = self.header();
         let bytes = msg::encode_client(
             &h,
             &ClientMessage::Hello {
                 protocol: PROTOCOL_VERSION,
                 client_time_us: time_us(now),
-                champion: self.champion_request,
+                // A custom champion has a number only once the server has told its roster; the hello
+                // after that names it.
+                champion: self.offered_request(),
                 resume: self.resume,
                 spectate: self.spectate,
                 queue: self.queue,
@@ -905,6 +933,17 @@ impl ClientSession {
     /// areas, dashes, blinks and shields are predicted at once.
     pub fn cast(&mut self, slot: u8, target: Vec2, now: f64) -> Option<Command> {
         self.issue(CommandKind::Cast { slot, target: QPoint::from_vec2(target) }, now)
+    }
+
+    /// Whether the ability in `slot` is aimed with the cursor (25 §8).
+    pub fn aims(&self, slot: u8) -> bool {
+        self.world.aims(self.unit, slot)
+    }
+
+    /// What casting `slot` at `cursor` now would do, from where our champion is drawn. `None`:
+    /// it can't be cast now.
+    pub fn aim(&self, slot: u8, cursor: Vec2, now: f64) -> Option<Vec<AimPiece>> {
+        self.world.aim(self.unit, slot, cursor, self.own_render_position(now))
     }
 
     /// Spend an ability point on slot 0–3 (Q W E R).

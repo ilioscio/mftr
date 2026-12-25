@@ -37,6 +37,13 @@ editor returns to the Workshop; leaving a server returns to Join.
 asks first (`unsaved.gd`). *Save* puts a new map or champion with the player's others, where the play
 page finds it, and never over one that's there.
 
+**The first start.** The menu opens at once. The champions are built behind it, on all
+but two of the computer's threads (at least one), and the portraits fill in where their
+initials stood, moving nothing. Whoever is looked at, here, in the catalog or in champion select, or
+about to be played, goes to the head of the line (`MftrModel.forge_first`). Until a champion is built the
+stage is empty and says so over its name. What a match does about it is in
+[13 §4](13-server-instances.md).
+
 **The first match.** The loading screen shows the keys a match is played with, as they're bound. Over
 the ability bar, one line says how to move, and one how to find the champion again once they've been
 out of sight for two seconds. Each goes for good once its key has been used (`hints.gd`).

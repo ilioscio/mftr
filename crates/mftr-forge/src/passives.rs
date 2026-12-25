@@ -7,7 +7,7 @@
 use mftr_sim::items::Passive;
 
 /// (id, name, what it does, the passive at power 1).
-pub const PASSIVES: [(&str, &str, &str, Passive); 9] = [
+pub const PASSIVES: [(&str, &str, &str, Passive); 12] = [
     (
         "arcane_strikes",
         "Arcane strikes",
@@ -56,6 +56,24 @@ pub const PASSIVES: [(&str, &str, &str, Passive); 9] = [
         "Second wind",
         "Out of harm a while, regenerate health quickly.",
         Passive::Warmth { max_hp: 0.02, after_ms: 6000 },
+    ),
+    (
+        "furnace",
+        "Furnace",
+        "Three casts of Q, W and E stoke you, and the next is white-hot, if it has a white-hot version.",
+        Passive::Furnace { stacks: 3, ms: 10_000 },
+    ),
+    (
+        "resonance",
+        "Resonance",
+        "Abilities leave rings on champions, up to three. Your next basic attack spends them for extra damage each.",
+        Passive::Resonance { base: 12.0, bonus_ad: 0.15, stacks: 3, ms: 5000 },
+    ),
+    (
+        "from_the_dark",
+        "From the dark",
+        "For 2 s after you leave stealth or trade places, your first hit on a champion strikes harder.",
+        Passive::FromTheDark { base: 25.0, bonus_ad: 0.4, ms: 2000 },
     ),
 ];
 

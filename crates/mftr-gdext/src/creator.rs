@@ -467,6 +467,9 @@ impl MftrCreator {
         for (slot, a) in ["Q", "W", "E", "R"].iter().zip(&k.abilities) {
             out.push(&GString::from(&format!("{slot}  {}", a.name)));
         }
+        if self.recipe.stays_cold() {
+            out.push(&GString::from("A white-hot version needs the Furnace passive to heat it."));
+        }
         out
     }
 

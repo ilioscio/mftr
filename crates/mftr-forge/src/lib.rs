@@ -26,6 +26,7 @@ pub mod paint;
 pub mod passives;
 pub mod recipe;
 pub mod sculpt;
+pub mod threads;
 pub mod wardrobe;
 
 use std::path::Path;
@@ -61,6 +62,8 @@ pub struct Catalog {
     library: Loaded,
     /// The official champions' packs: the move library's clips, effects and sounds (CR6).
     packs: moves::Packs,
+    /// What's wrong with a champion's pack, by champion: its file and the first mistake.
+    problems: Vec<(mftr_sim::ChampionId, String)>,
     /// Each base's welds for sculpting (CR9), worked out when first needed.
     welds: Vec<std::sync::OnceLock<sculpt::Welds>>,
 }
@@ -126,7 +129,7 @@ impl Catalog {
     /// `load`, given up (`STOPPED`) before the next file once `stop` is set.
     pub fn load_unless(art: &Path, stop: &AtomicBool) -> Result<Catalog, String> {
         going(stop)?;
-        let library = mftr_pack::load_file(&art.join("library/biped/export/biped_library.glb"))?;
+        // The files first, all of them at once; then what each one is for.
         let mut bases = Vec::new();
         for (build, gendered) in looks::BUILDS {
             let keys: Vec<String> = if gendered {
@@ -137,11 +140,6 @@ impl Catalog {
             for key in keys {
                 let path = art.join(format!("creator/{build}/export/{key}.glb"));
                 if path.exists() {
-                    going(stop)?;
-                    let base = mftr_pack::load_file(&path)?;
-                    if base.kind != "base" {
-                        return Err(format!("{}: not a creator base", path.display()));
-                    }
                     let list = path.with_extension("parts.ron");
                     let parts = if list.exists() {
                         let text = std::fs::read_to_string(&list).map_err(|e| e.to_string())?;
@@ -154,7 +152,7 @@ impl Catalog {
                     } else {
                         Vec::new()
                     };
-                    bases.push((key, base, parts));
+                    bases.push((key, path, parts));
                 }
             }
         }
@@ -168,15 +166,72 @@ impl Catalog {
             // champions the game now forges from their recipes, in the champion's folder for Bastion.
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
-                going(stop)?;
-                packs.push((c, mftr_pack::load_file(&path)?));
+                packs.push((c, path));
             }
         }
+        // Each file with what it lost to mistakes in it: only a champion's pack may lose something.
+        type Read = Result<(Loaded, Vec<String>), String>;
+        let whole = bases.len() + 1;
+        let mut files: Vec<(std::path::PathBuf, bool, Read)> = bases
+            .iter()
+            .map(|b| b.1.clone())
+            .chain([art.join("library/biped/export/biped_library.glb")])
+            .chain(packs.iter().map(|p| p.1.clone()))
+            .enumerate()
+            .map(|(i, p)| (p, i < whole, Err(STOPPED.to_string())))
+            .collect();
+        threads::each(&mut files, |(path, whole, read)| {
+            if going(stop).is_ok() {
+                *read = match whole {
+                    true => mftr_pack::load_file(path).map(|pack| (pack, Vec::new())),
+                    false => mftr_pack::load_what_works(path),
+                };
+            }
+        });
+        // One left unread because we were told to stop isn't a champion's mistake.
+        going(stop)?;
+        let mut files = files.into_iter();
+        let mut next = || files.next().expect("one for each").2;
+        let bases = bases
+            .into_iter()
+            .map(|(key, path, parts)| match next()?.0 {
+                base if base.kind == "base" => Ok((key, base, parts)),
+                _ => Err(format!("{}: not a creator base", path.display())),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let library = next()?.0;
+        // One with a mistake costs only the champions who use its moves: their effects or sounds,
+        // or the forge itself when it's the model.
+        let (mut loaded, mut problems) = (Vec::new(), Vec::new());
+        for (c, _) in packs {
+            match next() {
+                Ok((pack, lost)) => {
+                    loaded.push((c, pack));
+                    problems.extend(lost.into_iter().map(|e| (c, e)));
+                }
+                Err(e) => problems.push((c, e)),
+            }
+        }
+        let packs = loaded;
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");
         let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
-        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), welds })
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), problems, welds })
+    }
+
+    /// The champion packs that loaded only in part or not at all, each with its file and why.
+    pub fn problems(&self) -> impl Iterator<Item = &str> {
+        self.problems.iter().map(|(_, e)| e.as_str())
+    }
+
+    /// Whether a model of these looks would lack something because of one of `problems`.
+    pub fn lacks_something(&self, looks: &Looks) -> bool {
+        let Some(m) = &looks.moves else { return false };
+        m.ids.iter().any(|id| {
+            let id = libmoves::get(id).map_or(id.as_str(), |l| l.sounds_like.as_str());
+            moves::parse(id).is_some_and(|(c, _)| self.problems.iter().any(|(p, _)| *p == c))
+        })
     }
 
     pub fn base(&self, key: &str) -> Option<&Loaded> {
@@ -1066,6 +1121,58 @@ mod tests {
         Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art")).unwrap()
     }
 
+    /// A mistake in one champion's effects, sounds or model costs nobody else theirs.
+    #[test]
+    fn one_bad_pack_costs_only_its_champion() {
+        use mftr_sim::ChampionId as C;
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let tmp = std::env::temp_dir().join(format!("mftr-bad-pack-{}", std::process::id()));
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for e in std::fs::read_dir(from).unwrap().flatten() {
+                let to = to.join(e.file_name());
+                if e.path().is_dir() { copy(&e.path(), &to) } else { std::fs::copy(e.path(), to).map(|_| ()).unwrap() }
+            }
+        }
+        for p in ["library/biped/export", "creator/spectre/export", "champions/bastion/export"] {
+            copy(&art.join(p), &tmp.join(p));
+        }
+        for c in C::ALL {
+            let p = format!("champions/old/{}/export", c.def().name.to_lowercase());
+            if art.join(&p).exists() {
+                copy(&art.join(&p), &tmp.join(&p));
+            }
+        }
+        let export = |id: &str, file: &str| tmp.join(format!("champions/old/{id}/export/{id}.{file}"));
+        // Ember: an effect longer than any may be. Quill: one sound too many. Rook: no model at all.
+        let vfx = std::fs::read_to_string(export("ember", "vfx.ron")).unwrap();
+        std::fs::write(export("ember", "vfx.ron"), vfx.replacen("lifetime: ", "lifetime: 90", 1)).unwrap();
+        let sfx = std::fs::read_to_string(export("quill", "sfx.ron")).unwrap();
+        let more: String = (0..49).map(|i| format!("(name: \"x{i}\", events: [\"q.cast\"], volume: 0.5),")).collect();
+        std::fs::write(export("quill", "sfx.ron"), sfx.replacen("sounds: [", &format!("sounds: [{more}"), 1)).unwrap();
+        std::fs::write(export("rook", "glb"), b"not a model").unwrap();
+        let cat = Catalog::load(&tmp);
+        std::fs::remove_dir_all(&tmp).unwrap();
+        let cat = cat.unwrap();
+        let told: Vec<&str> = cat.problems().collect();
+        assert_eq!(told.len(), 3, "{told:?}");
+        for file in ["ember.vfx.ron", "quill.sfx.ron", "rook.glb"] {
+            assert!(told.iter().any(|t| t.contains(file)), "{file} isn't named: {told:?}");
+        }
+        let ember = cat.packs.get(C::Ember).unwrap();
+        assert!(ember.vfx.is_none() && !ember.sounds.is_empty() && !ember.library.clips.is_empty());
+        let quill = cat.packs.get(C::Quill).unwrap();
+        assert!(quill.vfx.is_some() && quill.sounds.is_empty());
+        assert!(cat.packs.get(C::Rook).is_none());
+        for c in C::ALL.into_iter().filter(|c| ![C::Ember, C::Quill, C::Rook].contains(c)) {
+            let p = cat.packs.get(c).unwrap();
+            assert!(p.vfx.is_some() && !p.sounds.is_empty(), "{}", c.def().name);
+        }
+        let with = |c| Looks { moves: Some(moves::Moves::of(c)), ..Default::default() };
+        assert!(!cat.lacks_something(&with(C::Vesper)));
+        assert!(cat.lacks_something(&with(C::Ember)));
+    }
+
     fn head_top(m: &Model) -> f32 {
         m.meshes.iter().flatten().flat_map(|p| p.positions.iter().map(|v| v[1])).fold(f32::MIN, f32::max)
     }
@@ -1405,6 +1512,130 @@ mod tests {
         catalog().forge("Stormwarden", &r.looks).unwrap();
         let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples/stormwarden.champion.ron");
         std::fs::write(&art, r.to_text()).unwrap();
+    }
+
+    /// Wrote the examples made of the library's hooks (25 §5): three from the ground, from walls and
+    /// from flight, three from casts, bodies and units (`art/champions/examples/<name>.champion.ron`).
+    #[test]
+    #[ignore]
+    fn write_hook_examples() {
+        let c = catalog();
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples");
+        type Example =
+            (&'static str, &'static str, [&'static str; 5], &'static str, &'static [&'static str], u16, &'static str);
+        let examples: [Example; 6] = [
+            (
+                "Stonehand",
+                "humanoid_heavy",
+                ["rook.attack", "lib.runaway_boulder", "lib.rampart", "lib.wall_slam", "lib.ridgeback"],
+                "last_stand",
+                &[
+                    "weapon.hammer",
+                    "shoulders.boulders",
+                    "torso.tunic",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "beard.braided",
+                ],
+                30,
+                "A mason who builds the wall and then throws you into it.",
+            ),
+            (
+                "Flint",
+                "humanoid_slim",
+                ["wren.attack", "lib.skipping_disc", "lib.leaping_spark", "lib.springheel", "lib.skyborne"],
+                "third_blow",
+                &[
+                    "weapon.hand_crossbow",
+                    "torso.jerkin",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "face.goggles",
+                    "hair.locs",
+                ],
+                55,
+                "A street trickster: shots off walls and off people, hops off anybody.",
+            ),
+            (
+                "Fenwick",
+                "humanoid_slim",
+                ["vesper.attack", "lib.far_javelin", "lib.creeping_fog", "lib.undermine", "lib.skyborne"],
+                "arcane_strikes",
+                &["offhand.bow", "torso.linen_tunic", "legs.wool_trousers", "back.backpack", "feet.wraps", "head.hood"],
+                150,
+                "A poacher who is never where you look: fog, tunnels and a javelin over the wall.",
+            ),
+            (
+                "Tambour",
+                "humanoid_heavy",
+                ["rook.attack", "lib.drumbeat", "lib.turn_aside", "lib.second_breath", "lib.war_shape"],
+                "last_stand",
+                &[
+                    "weapon.maul",
+                    "torso.breastplate",
+                    "waist.tassets",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "hair.buzz",
+                    "beard.full",
+                ],
+                350,
+                "A war drummer: three blows to a beat, and a larger shape to strike them in.",
+            ),
+            (
+                "Jackstraw",
+                "humanoid_slim",
+                ["shade.attack", "lib.shot_and_step", "lib.straw_man", "lib.out_of_sight", "lib.last_cut"],
+                "from_the_dark",
+                &[
+                    "weapon.shadow_blade",
+                    "torso.wren_tunic",
+                    "legs.wool_trousers",
+                    "feet.wraps",
+                    "head.hood",
+                    "back.travel_cape",
+                ],
+                45,
+                "A scarecrow's apprentice: throws a straw man in, and is the straw man.",
+            ),
+            (
+                "Kilnwright",
+                "humanoid_heavy",
+                ["lumen.attack", "lib.arcane_bolt", "lib.kindle", "lib.cast_net", "lib.steel_rain"],
+                "furnace",
+                &[
+                    "weapon.staff",
+                    "torso.tunic",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "waist.tassets",
+                    "hair.buzz",
+                    "beard.full",
+                ],
+                15,
+                "A potter who saves the white heat for the ground you're netted to.",
+            ),
+        ];
+        for (name, build, moves, passive, outfit, hue, blurb) in examples {
+            let mut r = recipe::Recipe { name: name.into(), ..recipe::Recipe::default() };
+            r.looks.build = build.into();
+            for (slot, id) in moves::SLOTS.iter().zip(moves) {
+                assert!(r.set_move(slot, id), "{name}: {slot} {id}");
+            }
+            assert!(r.set_passive(passive) && r.set_resource("mana"));
+            r.kit.about.hook = blurb;
+            r.looks.outfit = outfit.iter().map(|s| s.to_string()).collect();
+            r.looks.signature = hue;
+            r.auto_fit();
+            assert!(r.problems().is_empty(), "{name}: {:?}", r.problems());
+            c.forge(name, &r.looks).unwrap();
+            let body = r.to_text().lines().filter(|l| !l.starts_with("//")).collect::<Vec<_>>().join("\n");
+            let text = format!(
+                "// {name}: an example of the library's hooks (25 §5), written by mftr-forge's\n\
+                 // write_hook_examples test. {blurb}\n{body}\n"
+            );
+            std::fs::write(art.join(format!("{}.champion.ron", name.to_lowercase())), text).unwrap();
+        }
     }
 
     /// Wrote the examples of the serpentoid, spectre and machine builds
@@ -1779,7 +2010,23 @@ mod tests {
             let own = |s: &mftr_pack::sfx::Sound| {
                 s.spec.events.iter().any(|e| e.starts_with(&format!("{}.", m.id.trim_start_matches("lib."))))
             };
-            assert!(c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
+            // (These borrow `sounds_like`'s until they have their own.)
+            const BORROWING: [&str; 12] = [
+                "turn_aside",
+                "shot_and_step",
+                "drumbeat",
+                "decoy",
+                "out_of_sight",
+                "war_shape",
+                "kindle",
+                "straw_man",
+                "second_breath",
+                "cast_net",
+                "last_cut",
+                "steel_rain",
+            ];
+            let borrows = BORROWING.contains(&m.id.trim_start_matches("lib."));
+            assert!(borrows || c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
         }
         // The recipe takes the move's numbers.
         let mut r =

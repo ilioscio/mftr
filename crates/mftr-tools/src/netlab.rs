@@ -1493,6 +1493,121 @@ mod tests {
         assert!(me.buffered.is_none(), "nothing left waiting");
     }
 
+    /// 25 §5: a double thrown ahead while walking, and trading places with it, are predicted
+    /// exactly over a jittery link: the walk goes on through the throw, and the caster is where the
+    /// double stood at once. (Jackstraw, a champion file made of library moves.)
+    #[test]
+    fn a_thrown_double_and_the_trade_are_predicted() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        use mftr_sim::Vec2;
+        let file = include_str!("../../../art/champions/examples/jackstraw.champion.ron").to_string();
+        let customs = mftr_server::customs::Customs::load(vec![file]).unwrap();
+        let cfg = ServerConfig { seed: 5, scenario: Scenario::Empty, customs, ..Default::default() };
+        let mut server = ServerCore::new(cfg, 0.0);
+        let mut session = ClientSession::new();
+        session.set_champion_name(Some("Jackstraw".into()));
+        let (mut up, mut down) = (SimLink::new(LinkProfile::MID, 31), SimLink::new(LinkProfile::MID, 32));
+        let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
+        let (mut before, mut trades) = (Vec2::ZERO, 0);
+        let mut done: std::collections::BTreeSet<u32> = Default::default();
+        while t < 60.0 {
+            while let Some(p) = up.recv(t) {
+                for (_, bytes) in server.handle_packet(1, &p, t) {
+                    down.send(bytes, t);
+                }
+            }
+            if t >= server.next_tick_due() {
+                for (_, bytes) in server.step(t) {
+                    down.send(bytes, t);
+                }
+            }
+            while let Some(p) = down.recv(t) {
+                session.handle_packet(&p, t);
+            }
+            session.update(t);
+            match session.phase() {
+                Phase::Connecting if t >= next_hello => {
+                    up.send(session.hello_packet(t), t);
+                    next_hello = t + 0.05;
+                }
+                Phase::Playing => {
+                    let t0 = *start.get_or_insert(t + 1.0);
+                    let own = session.own_render_position(t).unwrap();
+                    let cycle = ((t - t0) / 19.0).floor();
+                    let at = t - t0 - cycle * 19.0;
+                    let id = |step: u32| cycle.max(0.0) as u32 * 16 + step;
+                    let mut once = |step: u32, when: f64| t >= t0 && at >= when && done.insert(id(step));
+                    if once(0, 0.0) {
+                        session.move_to(own + Vec2::new(0.0, 700.0), t);
+                    }
+                    if once(1, 0.5) {
+                        session.cast(1, own + Vec2::new(500.0, 0.0), t); // the throw, on the way
+                    }
+                    if once(2, 1.5) {
+                        before = own;
+                        session.cast(1, own + Vec2::new(500.0, 0.0), t); // the trade
+                    }
+                    if once(3, 2.0) {
+                        // Half a second is well over the round trip: the server agrees.
+                        let me = server.world().unit(session.unit()).unwrap().state.pos;
+                        trades += (me.distance(before) > 300.0) as u32;
+                        session.move_to(own + Vec2::new(-500.0, -500.0), t);
+                    }
+                    if session.should_send(t) {
+                        up.send(session.input_packet(t), t);
+                    }
+                }
+                _ => {}
+            }
+            t += 0.002;
+        }
+        assert_eq!(session.champion().def().name, "Jackstraw");
+        assert!(trades >= 3, "{trades} trades");
+        assert_eq!(session.stats.hard_resets, 0);
+        assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
+    }
+
+    /// Asking for a champion the server doesn't offer (`--champion` with a file only the client
+    /// has): the server picks one, and the client can say which one was refused. One the server
+    /// offers in a file of its own is found by name.
+    #[test]
+    fn a_champion_the_server_lacks_is_said_so() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        let file = include_str!("../../../art/champions/examples/jackstraw.champion.ron").to_string();
+        let ours = mftr_sim::ChampionId::by_name("Jackstraw").or_else(|| {
+            mftr_server::customs::Customs::load(vec![file.clone()]).unwrap();
+            mftr_sim::ChampionId::by_name("Jackstraw")
+        });
+        assert!(ours.is_some());
+        for offered in [false, true] {
+            let customs =
+                mftr_server::customs::Customs::load(if offered { vec![file.clone()] } else { vec![] }).unwrap();
+            let mut server =
+                ServerCore::new(ServerConfig { scenario: Scenario::Empty, customs, ..Default::default() }, 0.0);
+            let mut session = ClientSession::new();
+            session.set_champion_request(ours);
+            let mut t = 0.0;
+            while session.phase() != Phase::Playing && t < 10.0 {
+                let packet = match session.phase() {
+                    Phase::Connecting => session.hello_packet(t),
+                    _ => session.input_packet(t),
+                };
+                let mut replies = server.handle_packet(1, &packet, t);
+                if t >= server.next_tick_due() {
+                    replies.extend(server.step(t));
+                }
+                for (_, bytes) in replies {
+                    session.handle_packet(&bytes, t);
+                }
+                session.update(t);
+                t += 0.02;
+            }
+            assert_eq!(session.phase(), Phase::Playing);
+            assert_eq!(session.champion() == ours.unwrap(), offered);
+            assert_eq!(session.champion_not_offered(), (!offered).then_some("Jackstraw"));
+        }
+    }
+
     /// Q13: over a lossy, jittery link with moving minions, every snapshot the client
     /// reconstructs from deltas equals, bit for bit, what the server recorded for it.
     #[test]

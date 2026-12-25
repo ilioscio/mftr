@@ -71,11 +71,14 @@ token, without a goodbye (which would give the seat up). After 25 s of that it g
 says why. Only time in which the client was listening counts, so a freeze of its own isn't mistaken for
 the server's.
 
-**Joining waits for the champions.** An update means that every champion is forged again, which takes
-several seconds. The forge screen covers that, and nothing is joined before it's done, however
-the join was started. In a match nothing waits for a forge: a champion somebody has just brought is drawn as the
-template until its own model is there. Before this, the first match after an update began with one frame
-of 6 to 11 s (measured, debug build), and past 10 s the server had let the player go.
+**A match waits for its champions, connected.** An update means that every champion is forged again,
+which happens behind the menu ([27 §2](27-front-end.md)). Joining doesn't wait for it: the waiting is done
+in champion select, where the server hears from us all along. Our own match against bots says
+it's ready once the champions in it are built, ours first, behind the forge screen; the player can start
+without the others. In a champion select with other players, Ready is held until then, and a line
+says who is still being built. If the server's minute runs out first, the loading screen waits on: up to
+45 s for our own champion and 12 s for the others. Whoever is later than that, or has just been brought by
+somebody, is drawn as the template until its own model is there: nothing in a match waits for a forge.
 
 `client/tests/connection_test.gd` plays all of it with real servers: a match on an empty forge cache, a
 champion not built yet, a freeze of 12 s and the way back to the same champion, and a server that stops.

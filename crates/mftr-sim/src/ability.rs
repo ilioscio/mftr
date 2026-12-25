@@ -508,11 +508,13 @@ impl FormSpec {
 }
 
 /// Effigies: `count` doubles of the caster. One walks on along the caster's own path from where
-/// it stands; more stand in a ring of `scatter` around the point aimed at, the caster in one of
-/// the places itself. They fall to little damage, or at `duration`, and burst when they go.
+/// it stands, or with a `range` stands still where it's thrown; more stand in a ring of
+/// `scatter` around the point aimed at, the caster in one of the places itself. They fall to
+/// little damage, or at `duration`, and burst when they go.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Effigy {
-    /// How far from the caster the ring may stand (0: where the caster is).
+    /// How far from the caster the ring, or a double thrown ahead, may stand (0: where the caster
+    /// is).
     pub range: f32,
     pub count: u8,
     pub scatter: f32,
