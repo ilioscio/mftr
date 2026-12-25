@@ -73,7 +73,7 @@ Godot has the same trap. Its native resources (`.tscn`, `.tres`, `.res`, `.scn`)
 ])
 ```
 
-- `name` is the file `sfx/<name>.ogg`: 1–32 characters from `a–z`, `0–9` and `_`, unique within the pack.
+- `name` is the file `sfx/<name>.ogg` (in a packaged game also `.oggshort`, [26 §4](26-audio.md#4-banks-and-packs)): 1–32 characters from `a–z`, `0–9` and `_`, unique within the pack.
 - `events` are any of:
   - `<action>.<phase>`, with the actions and phases of [26 §6](26-audio.md#6-events);
   - `unit.<foot|death|respawn|recall|emote>`;

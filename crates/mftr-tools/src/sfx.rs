@@ -10,6 +10,7 @@ use std::num::{NonZeroU8, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mftr_pack::oggshort;
 use mftr_pack::sfx::{SfxFile, decode_trusted, parse, source_hash};
 use mftr_synth::RATE;
 use mftr_synth::dsp::{Buf, db, limit, loudness};
@@ -240,7 +241,7 @@ pub fn decoded(ogg: &[u8]) -> Result<Buf, String> {
 /// A line for each built sound under `dir` whose `pack/name` contains `filter`.
 pub fn report(dir: &Path, filter: &str) -> Result<String, String> {
     let mut out = String::new();
-    let (mut n, mut whistles, mut beeps, mut bytes, mut seconds) = (0, 0, 0, 0, 0.0);
+    let (mut n, mut whistles, mut beeps, mut bytes, mut shipped, mut seconds) = (0, 0, 0, 0, 0, 0.0);
     for p in packs(dir)? {
         for (s, ogg) in &p.sounds {
             let name = format!("{}/{}", p.id, s.name);
@@ -253,13 +254,64 @@ pub fn report(dir: &Path, filter: &str) -> Result<String, String> {
             whistles += usize::from(m.whistles());
             beeps += usize::from(m.beeps());
             bytes += ogg.len();
+            shipped += oggshort::shorten(ogg).map_or(ogg.len(), |s| s.len());
             seconds += m.seconds;
             let level = m.loudness + 20.0 * s.volume.max(1e-4).log10();
             out += &format!("{name:32} plays {level:6.1}  {}\n", m.line());
         }
     }
-    out += &format!("{n} sounds, {seconds:.0} s, {:.2} MB, {whistles} whistle, {beeps} beep\n", bytes as f32 / 1e6);
+    out += &format!(
+        "{n} sounds, {seconds:.0} s, {:.2} MB ({:.2} MB shipped), {whistles} whistle, {beeps} beep\n",
+        bytes as f32 / 1e6,
+        shipped as f32 / 1e6
+    );
     Ok(out)
+}
+
+/// Every `.ogg` under `dir`, in name order.
+pub fn oggs(dir: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    paths.sort();
+    let of = |p: PathBuf| match p {
+        p if p.is_dir() => oggs(&p),
+        p if p.extension().is_some_and(|e| e == "ogg") => vec![p],
+        _ => Vec::new(),
+    };
+    paths.into_iter().flat_map(of).collect()
+}
+
+/// Shortens every sound under `dir`, a packaged copy of the packs (26 §4): `.ogg` files become
+/// `.oggshort`. Returns how many, and their bytes before and after. One it can't shorten is an
+/// error: the openings in `mftr-pack` are then out of date (`sfx openings`).
+pub fn shorten(dir: &Path) -> Result<(usize, usize, usize), String> {
+    let (mut n, mut before, mut after) = (0, 0, 0);
+    for p in oggs(dir) {
+        let at = |e: std::io::Error| format!("{}: {e}", p.display());
+        let ogg = std::fs::read(&p).map_err(at)?;
+        let short = oggshort::shorten(&ogg)
+            .ok_or_else(|| format!("{}: an opening we don't have; run `mftr-tools sfx openings`", p.display()))?;
+        std::fs::write(p.with_extension(oggshort::EXTENSION), &short).map_err(at)?;
+        std::fs::remove_file(&p).map_err(at)?;
+        (n, before, after) = (n + 1, before + ogg.len(), after + short.len());
+    }
+    Ok((n, before, after))
+}
+
+/// Writes the openings of the files [`encode`] makes into `out`, for `mftr-pack` to carry.
+pub fn openings(out: &Path) -> Result<(), String> {
+    let silence = Buf::silent(RATE as usize / 10);
+    for (name, stereo, quality) in [
+        ("mono", false, QUALITY),
+        ("stereo", true, QUALITY),
+        ("mono_loop", false, LOOP_QUALITY),
+        ("stereo_loop", true, LOOP_QUALITY),
+    ] {
+        let ogg = encode(&silence, stereo, quality, 1)?;
+        let bytes = oggshort::opening(&ogg).ok_or_else(|| format!("{name}: no opening"))?;
+        let p = out.join(format!("{name}.bin"));
+        std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    Ok(())
 }
 
 /// Every built sound as `<out>/<pack>/<name>.wav`, 16 bit.

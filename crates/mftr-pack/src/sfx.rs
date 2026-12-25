@@ -21,6 +21,8 @@ use std::sync::Arc;
 
 use nanoserde::DeRon;
 
+use crate::oggshort;
+
 /// The binding file itself.
 pub const MAX_SFX_BYTES: usize = 16 * 1024;
 pub const MAX_SOUNDS: usize = 48;
@@ -283,6 +285,9 @@ fn load_under(
             Err(e) => out.push(format!("sfx/{}.ogg: {e}", s.name)),
         }
     }
+    for p in present.iter().enumerate().filter(|(i, p)| present[..*i].contains(p)).map(|(_, p)| p) {
+        out.push(format!("sfx/{p}.ogg is there twice, once shortened"));
+    }
     for p in present {
         if !f.sounds.iter().any(|s| &s.name == p) {
             out.push(format!("sfx/{p}.ogg is not bound to any event"));
@@ -292,6 +297,30 @@ fn load_under(
         out.push(format!("sounds total {total} bytes, over the {} byte budget (10 §9, 26 §5)", caps.total));
     }
     (sounds, total, out)
+}
+
+/// The sound a file in `sfx/` holds: `<name>.ogg`, or `<name>.oggshort` in a packaged game.
+pub fn sound_name(file: &str) -> Option<&str> {
+    let (name, ext) = file.rsplit_once('.')?;
+    (ext == "ogg" || ext == oggshort::EXTENSION).then_some(name)
+}
+
+/// The Ogg Vorbis bytes of `<sfx>/<name>.ogg`, or of its shortened file given back its opening.
+pub fn read_file(sfx: &Path, name: &str, cap: usize) -> Result<Vec<u8>, String> {
+    let plain = sfx.join(format!("{name}.ogg"));
+    let short = sfx.join(format!("{name}.{}", oggshort::EXTENSION));
+    let shortened = !plain.exists() && short.exists();
+    let p = if shortened { short } else { plain };
+    let len = std::fs::metadata(&p).map_err(|e| e.to_string())?.len();
+    if len > cap as u64 {
+        return Err(format!("{len} bytes, over the {cap} byte cap"));
+    }
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    if shortened {
+        oggshort::restore(&bytes).map_err(|e| format!("{name}.{}: {e}", oggshort::EXTENSION))
+    } else {
+        Ok(bytes)
+    }
 }
 
 /// A bank of the game's own sounds: `<dir>/<id>.sfx.ron` and `<dir>/sfx/*.ogg`. Returns what
@@ -307,10 +336,10 @@ pub fn load_bank(dir: &Path, id: &str) -> (Vec<Sound>, usize, Vec<String>) {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".ogg").map(String::from))
+        .filter_map(|e| sound_name(&e.file_name().to_string_lossy()).map(String::from))
         .collect();
     present.sort();
-    let read = |name: &str| std::fs::read(sfx.join(format!("{name}.ogg"))).map_err(|e| e.to_string());
+    let read = |name: &str| read_file(&sfx, name, BANK.file);
     load_under(&file, read, &present, &BANK, check_under(&file, &BANK, &bank_event_ok))
 }
 

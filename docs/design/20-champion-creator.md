@@ -292,8 +292,7 @@ On a creature build it plays that build's clip for its shape. There are forty-on
 | Ultimate (25 §5), again | War Shape (a form), Last Cut (a lunge), Steel Rain (falls for a while) |
 
 Stonehand, Flint, Fenwick, Tambour, Jackstraw and Kilnwright in `art/champions/examples` are made
-of them. The last row's three and the classics borrow an official move's sounds until they have
-their own, as do the seven from casts, bodies and units.
+of them. Every move has sounds of its own ([26 §4](26-audio.md#4-banks-and-packs)).
 
 What a kit says of itself (its hook, its tips, its passive's text) belongs to the kit: a recipe
 that started from an official champion loses those words once its moves or passive aren't that
