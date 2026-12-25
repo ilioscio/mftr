@@ -707,6 +707,9 @@ impl Solver<'_> {
         let mut elbow = add(add(f.shoulder, mul(dir, a)), mul(pole, up));
         let mut clear = f32::MAX;
         for phi in SWIVELS {
+            if SWIVEL_COST * phi * phi >= clear {
+                continue;
+            }
             let e = add(add(f.shoulder, mul(dir, a)), mul(rotate(axis_angle(dir, phi), pole), up));
             let deep = self.trunk.arm_depth(&f.trunk, self.side, f.shoulder, e, reached, f.point);
             let c = SWIVEL_COST * phi * phi + DEEP * (deep - CONTACT).max(0.0).powi(2);
@@ -976,13 +979,33 @@ impl Mover<'_> {
     /// shoulder, the elbow, the wrist and the hand's middle.
     fn depth(&self, trunk: &Trunk, at: &[(V, Q)], i: usize, arm: (V, V, V, V)) -> f32 {
         let (s, e, w, hp) = arm;
-        let mut d = trunk.arm_depth(at, self.side, s, e, w, hp);
+        self.haft_depth(trunk, at, i, w, trunk.arm_depth(at, self.side, s, e, w, hp))
+    }
+
+    /// The deeper of `d` and what the hand holds, its wrist at `w`.
+    fn haft_depth(&self, trunk: &Trunk, at: &[(V, Q)], i: usize, w: V, mut d: f32) -> f32 {
         if let Some(points) = &self.haft {
             for o in &points[i] {
                 d = d.max(trunk.head_depth(at, add(w, *o), 0.0));
             }
         }
         d
+    }
+
+    /// What being `arm` costs at frame `i`: how deep it is, then the costs `rest` of having got
+    /// there. MAX once it's sure to be `limit` or more: most of the poses tried are, and how
+    /// deep they are is nearly all of a forge's work.
+    fn cost(&self, trunk: &Trunk, at: &[(V, Q)], i: usize, arm: (V, V, V, V), rest: &[f32], limit: f32) -> f32 {
+        let total = |deep: f32| rest.iter().fold(DEEP * (deep - CONTACT).max(0.0).powi(2), |c, r| c + r);
+        if total(0.0) >= limit {
+            return f32::MAX;
+        }
+        let (s, e, w, hp) = arm;
+        let deep = trunk.arm_depth(at, self.side, s, e, w, hp);
+        if total(deep) >= limit {
+            return f32::MAX;
+        }
+        total(self.haft_depth(trunk, at, i, w, deep))
     }
 }
 
@@ -1039,17 +1062,18 @@ fn clear_arms(
                 let mut cost = PUSH_COST * amount * amount;
                 let mut phis = vec![0.0; m];
                 for (a, (mv, &(s, e, w, hp))) in group.iter().zip(&arms).enumerate() {
+                    if cost >= best.0 {
+                        break;
+                    }
                     let follow = mul(push, mv.follow[i]);
                     let mut arm = f32::MAX;
                     for phi in SWINGS {
                         let (e2, w2) = elbow_for(mv.h, s, add(w, follow), sub(e, s), phi);
                         let moved = sub(w2, w);
-                        let deep = mv.depth(trunk, &at, i, (s, e2, w2, add(hp, moved)));
                         // Short of reach, the hand comes off what it holds.
                         let off = len(sub(moved, follow));
-                        let c = DEEP * (deep - CONTACT).max(0.0).powi(2)
-                            + SWIVEL_COST * phi * phi
-                            + PUSH_COST * 4.0 * off * off;
+                        let rest = [SWIVEL_COST * phi * phi, PUSH_COST * 4.0 * off * off];
+                        let c = mv.cost(trunk, &at, i, (s, e2, w2, add(hp, moved)), &rest, arm);
                         if c < arm {
                             (arm, phis[a]) = (c, phi);
                         }
@@ -1080,12 +1104,9 @@ fn clear_arms(
                     for phi in SWINGS {
                         let (e2, w2) = elbow_for(mv.h, s, add(w, goal), sub(e, s), phi);
                         let moved = sub(w2, w);
-                        let deep = mv.depth(trunk, &at, i, (s, e2, w2, add(hp, moved)));
                         let off = len(sub(moved, goal));
-                        let c = DEEP * (deep - CONTACT).max(0.0).powi(2)
-                            + SWIVEL_COST * phi * phi
-                            + PUSH_COST * amount * amount
-                            + PUSH_COST * 4.0 * off * off;
+                        let rest = [SWIVEL_COST * phi * phi, PUSH_COST * amount * amount, PUSH_COST * 4.0 * off * off];
+                        let c = mv.cost(trunk, &at, i, (s, e2, w2, add(hp, moved)), &rest, arm.0);
                         if c < arm.0 {
                             arm = (c, own, phi);
                         }
@@ -1205,7 +1226,21 @@ pub fn apply(
     model: &mut Model,
     held: &[&Grasp],
     worn: &[usize],
-    kind: &dyn Fn(&str) -> Kind,
+    kind: &(dyn Fn(&str) -> Kind + Sync),
+    stop: &std::sync::atomic::AtomicBool,
+) {
+    let mut animations = std::mem::take(&mut model.animations);
+    apply_to(model, &mut animations, held, worn, kind, stop);
+    model.animations = animations;
+}
+
+/// Each clip by itself, so several go at once.
+fn apply_to(
+    model: &Model,
+    animations: &mut [Animation],
+    held: &[&Grasp],
+    worn: &[usize],
+    kind: &(dyn Fn(&str) -> Kind + Sync),
     stop: &std::sync::atomic::AtomicBool,
 ) {
     let hands: Vec<Hand> = ["l", "r"].iter().filter_map(|s| Hand::read(model, s)).collect();
@@ -1241,12 +1276,11 @@ pub fn apply(
     }
     let empty: Vec<Fist> = hands.iter().map(|h| Fist::new(model, h, EMPTY)).collect();
     let held: Vec<Vec<V>> = hands.iter().map(|h| held_points(model, worn, h.prop)).collect();
-    let mut animations = std::mem::take(&mut model.animations);
-    for a in &mut animations {
+    crate::threads::each(animations, |a| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            break;
+            return;
         }
-        let Kind::Pose { looping } = kind(&a.name) else { continue };
+        let Kind::Pose { looping } = kind(&a.name) else { return };
         let arm: Vec<usize> = hands.iter().flat_map(|h| [h.upper, h.fore, h.hand]).collect();
         let ts = times(a, &arm);
         let source = a.clone();
@@ -1519,8 +1553,7 @@ pub fn apply(
                 put(a, b.strings[k], "scale", &ts, std::mem::take(&mut scls[k]));
             }
         }
-    }
-    model.animations = animations;
+    });
 }
 
 #[cfg(test)]

@@ -42,6 +42,7 @@ var _trail: Array[String] = []           # the pages behind this one
 var _groups := {}                        # name -> ButtonGroup
 var _faces := {}                         # champion -> [TextureRect]
 var _caption: Label                      # the champion on the stage, by name
+var _coming: Label                       # …and that it's still being built
 var _hook: Label
 var _first: Control                      # what the page focuses
 var _refresh := Callable()               # the page's own, after a choice
@@ -126,12 +127,18 @@ func _process(delta: float) -> void:
 		_random_in -= delta
 		if _random == "" or _random_in <= 0.0:
 			_random_in = RANDOM_S
-			var others := Array(host.roster).filter(func(n): return n != _random)
-			_random = others.pick_random() if not others.is_empty() else ""
+			# On a first start, those who are built already.
+			var others := Array(host.roster).filter(func(n): return n != _random and (_random == "" or host._model_ready(n)))
+			if others.is_empty():
+				return
+			_random = others.pick_random()
 			_show_on_stage(_random)
 	if _caption != null and is_instance_valid(_caption):
-		var who: String = stage.champion
+		var who: String = stage.wanted()
 		_caption.text = who.to_upper()
+	if _coming != null and is_instance_valid(_coming):
+		var who: String = stage.wanted()
+		_coming.modulate.a = 0.0 if who == "" or host._model_ready(who) else 1.0
 
 
 ## ---- Pages ------------------------------------------------------------------------------------------
@@ -180,6 +187,7 @@ func _open(to: String, way: float) -> void:
 	_groups = {}
 	_faces = {}
 	_caption = null
+	_coming = null
 	_hook = null
 	_first = null
 	_refresh = Callable()
@@ -212,13 +220,16 @@ func _open(to: String, way: float) -> void:
 				first.grab_focus()).call_deferred()
 
 
-## `who`: a champion's name, or a champion file.
+## `who`: a champion's name, or a champion file. One still being built goes first in line.
 func _show_on_stage(who: String) -> void:
-	if stage == null or who == "":
+	if who == "":
 		return
 	if Solo.is_file(who):
 		who = _name_of(who)
-	if who != "":
+	if who == "":
+		return
+	host._unbuilt(PackedStringArray([who]))
+	if stage != null:
 		stage.show_champion(who)
 
 
@@ -397,6 +408,9 @@ func _match_page(for_friends: bool) -> void:
 	_caption.add_theme_font_size_override("font_size", 30)
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(_caption)
+	_coming = _coming_label()
+	_coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plate.add_child(_coming)
 	plate.add_child(_caption)
 	_hook = _label("", "HintLabel")
 	_hook.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1013,6 +1027,9 @@ func _name_plate(with_choice: bool) -> void:
 	_caption.add_theme_font_size_override("font_size", 34)
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_outline(_caption)
+	_coming = _coming_label()
+	_coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(_coming)
 	v.add_child(_caption)
 	if with_choice:
 		var l := _label("Your champion" if solo.champion != "" else "Random: a different one every match")
@@ -1020,6 +1037,15 @@ func _name_plate(with_choice: bool) -> void:
 		l.add_theme_font_size_override("font_size", 14)
 		_outline(l)
 		v.add_child(l)
+
+
+## Over the name of a champion that isn't built yet. Its line is always there, seen or not.
+func _coming_label() -> Label:
+	var l := _label("Being built on this computer: here in a moment")
+	l.add_theme_font_size_override("font_size", 14)
+	l.modulate.a = 0.0
+	_outline(l)
+	return l
 
 
 func _foot(text: String) -> void:
@@ -1154,6 +1180,15 @@ func _portrait_in(b: Button, id: String, label: String) -> void:
 		face.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		face.texture = host.portraits.portrait(id, "bust")
+		if face.texture == null:
+			# Its initial, in its color, until it's built and drawn.
+			var initial := _label(id.left(1), "TitleLabel")
+			initial.add_theme_font_size_override("font_size", 34)
+			initial.add_theme_color_override("font_color", Color(host.CHAMPION_COLORS.get(id, UiTheme.DIM), 0.55))
+			initial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			face.add_child(initial)
 		v.add_child(face)
 		_faces[id] = face
 	var name := _label(label)
@@ -1167,6 +1202,8 @@ func _portrait_in(b: Button, id: String, label: String) -> void:
 func _on_portrait(champion: String) -> void:
 	if _faces.has(champion) and is_instance_valid(_faces[champion]):
 		_faces[champion].texture = host.portraits.portrait(champion, "bust")
+		for c in _faces[champion].get_children():
+			c.queue_free()
 	# The result's rows are drawn once: again when the last of their faces is there.
 	if page == "result" and host._last_match.rows.all(func(r): return host.portraits.is_done(r.champion)):
 		reload()

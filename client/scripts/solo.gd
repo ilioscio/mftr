@@ -213,12 +213,24 @@ func _process(delta: float) -> void:
 
 
 ## ---- Champion select -------------------------------------------------------------------------
+
+## Whether the server has given us the champion chosen, in champion select `l`.
+func settled(l: Dictionary) -> bool:
+	for slot in l.get("slots", []):
+		if slot.you and slot.champion != "":
+			return l.get("bring", {}).get("taken", false) if is_file(champion) else champion in ["", slot.champion]
+	return false
+
+
 ## The player has chosen already: take the champion and say ready, without showing it. Returns
 ## whether that's under way; if the server won't take the choice, champion select is shown.
+## With `hold`, ready isn't said yet.
 
-func choosing(client: MatchClient, delta: float) -> bool:
+func choosing(client: MatchClient, delta: float, hold := false) -> bool:
 	if not active() or _choosing >= CHOOSE_S:
 		return false
+	if hold:
+		return true
 	_choosing += delta
 	_asked -= delta
 	var l: Dictionary = client.lobby_state()
