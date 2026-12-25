@@ -21,6 +21,7 @@ const OUT_OF_US := 3.2            # and that who was inside us steps out to
 const BIG_GOLD := 150.0
 const ON_US := 1.6                # metres from us within which a stun is ours
 const COMING := ["cast", "start", "fire", "release"]   # an ultimate's phases with time left to move
+const STRIKING := ["area", "nova", "line", "beam", "strike", "wall"]   # shapes that can land on someone
 const LOW := 0.3                  # health under which we are told so, once
 const LOW_AGAIN := 0.45           # and how much we need back before we are told again
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
@@ -183,7 +184,8 @@ func _nearer_us(champion: String, pos: Vector3) -> bool:
 ## An enemy's ultimate that isn't for us as it starts may be yet: we walk into its circle, or are
 ## thrown there. Its sound goes on as a warning from then (`_frame_coming`).
 func follow(voice: AudioStreamPlayer3D, champion: String, key: String, pos: Vector3, how: Dictionary) -> void:
-	if voice != null and how.get("coming", false) and _coming.size() < 8:
+	if voice != null and how.get("coming", false) and _coming.size() < 8 \
+			and client.action_info(champion, key.get_slice(".", 0)).get("shape", "") in STRIKING:
 		_coming.append([voice, voice.get_meta("key", ""), champion, key, pos])
 
 
