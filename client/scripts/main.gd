@@ -321,6 +321,10 @@ func _ready() -> void:
 			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
 			_start_kit_lab.call_deferred()
 			i += 1
+		elif args[i] == "--tie-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # threads drawn over a fight (tie_lab.gd)
+			_start_kit_lab.call_deferred("tie_lab")
+			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
 			_practice_start = args[i + 1]
@@ -1025,8 +1029,8 @@ var _shot_season := ""                    # `--shot-season NAME`: switch to it 1
 var shopkeepers: Node3D                   # the shops beside the fountains (shopkeepers.gd)
 
 
-func _start_kit_lab() -> void:
-	var lab := preload("res://scripts/kit_lab.gd").new()
+func _start_kit_lab(which := "kit_lab") -> void:
+	var lab: Node = load("res://scripts/%s.gd" % which).new()
 	lab.setup(self, _kit_lab, _shot_path)
 	add_child(lab)
 

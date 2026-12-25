@@ -1,0 +1,175 @@
+extends Node
+## Threads drawn over a real fight, without anybody who makes them, to see whether they can be read
+## (docs/design/new-champion-troth.md): `--tie-lab MODE,FROM,SHOTS --spectate --shot OUT_DIR`. From
+## FROM seconds of the match on, whenever a fight suits MODE it ties people who are in it, plays the
+## thread's life (slack, the pull's warning, a snap) and saves six pictures and who was tied:
+##   two     two threads: enemies tied to each other, and a friend or a nail
+##   banns   one knot on the ground and everybody of one side near it
+##   snow    one of each kind beside somebody, for the ground they lie over
+##   clash   both sides have a Troth: four threads, one of them hauling
+
+const LIFE := 3.4
+const HAUL := 0.5
+const AT := [0.35, 1.2, 2.2, 3.1, 3.3, 3.52]   # when the pictures are taken
+
+var main
+var ties
+var mode := "two"
+var from := 60.0
+var left := 3
+var out := ""
+var _on := []                         # [{a, b (unit ids; b -1: a point), at, friend, hauls}]
+var _age := -1.0
+var _n := 0
+var _shot := 0
+var _pictures := []
+var _rest := 0.0
+
+
+func setup(m, arg: String, dir: String) -> void:
+	main = m
+	var p := arg.split(",")
+	mode = p[0]
+	if p.size() > 1:
+		from = float(p[1])
+	if p.size() > 2:
+		left = int(p[2])
+	out = dir
+	DirAccess.make_dir_recursive_absolute(out)
+	ties = preload("res://scripts/ties.gd").new()
+	add_child(ties)
+
+
+func _process(delta: float) -> void:
+	if main.client.phase() != "playing" or main.client.match_seconds() < from:
+		return
+	_rest -= delta
+	if _age < 0.0:
+		if _rest <= 0.0:
+			_pick()
+	else:
+		_age += delta
+		_play()
+	ties.tick(delta)
+
+
+func _alive() -> Array:
+	var out_ := []
+	for id in main.remote_info:
+		var u: Dictionary = main.remote_info[id]
+		if u.champion != "" and u.health > 0.0 and main.remote_bodies.has(id) and main.remote_bodies[id].visible:
+			out_.append([id, u])
+	return out_
+
+
+func _pick() -> void:
+	var all := _alive()
+	var best: Array = []
+	var score := 0
+	for c in all:
+		var near := all.filter(func(o): return o[1].pos.distance_to(c[1].pos) < 850.0)
+		var a := near.filter(func(o): return o[1].ally).size()
+		var b := near.size() - a
+		var s := near.size() * 2 + (3 if mini(a, b) >= 2 else 0)
+		if s > score and mini(a, b) >= 1:
+			score = s
+			best = near
+	var mine := best.filter(func(o): return o[1].ally)
+	var foes := best.filter(func(o): return not o[1].ally)
+	if mine.size() > foes.size():
+		var x := mine
+		mine = foes
+		foes = x
+	_on = []
+	match mode:
+		"two":
+			if foes.size() < 2 or mine.size() < 1:
+				return
+			_on.append({"a": foes[0][0], "b": foes[1][0], "hauls": true})
+			if mine.size() >= 2:
+				_on.append({"a": mine[0][0], "b": mine[1][0], "friend": true, "hauls": false})
+			else:
+				_on.append({"a": mine[0][0], "b": -1, "at": mine[0][1].pos + Vector2(320, 180), "hauls": false})
+		"clash":
+			if foes.size() < 3 or mine.size() < 2:
+				return
+			_on.append({"a": foes[0][0], "b": foes[1][0], "hauls": true})
+			_on.append({"a": mine[0][0], "b": mine[1][0], "friend": true, "hauls": false})
+			_on.append({"a": foes[0][0], "b": foes[2][0], "friend": true, "hauls": false})
+			_on.append({"a": mine[1][0], "b": -1, "at": mine[1][1].pos + Vector2(-280, 220), "hauls": false})
+		"snow":
+			_on.append({"a": all[0][0], "b": -1, "at": all[0][1].pos, "hauls": false})
+		"banns":
+			if foes.size() < 3:
+				return
+			var mid := Vector2.ZERO
+			for f in foes:
+				mid += f[1].pos / foes.size()
+			foes = foes.filter(func(f): return f[1].pos.distance_to(mid) < 500.0)
+			if foes.size() < 3:
+				return
+			for f in foes:
+				_on.append({"a": f[0], "b": -1, "at": mid, "hauls": true, "knot": true})
+	_age = 0.0
+	_shot = 0
+
+
+func _play() -> void:
+	var mid := Vector2.ZERO
+	if mode == "snow":
+		var at := Vector3(_on[0].at.x, 0, _on[0].at.y) * 0.01
+		ties.show_tie("slack", at + Vector3(1.5, 0, -1.5), at + Vector3(7.5, 0, 0.5))
+		ties.show_tie("haul", at + Vector3(1.5, 0, 0.5), at + Vector3(7.5, 0, 2.5), {"haul": 0.7})
+		ties.show_tie("friend", at + Vector3(1.5, 0, 2.5), at + Vector3(7.5, 0, 4.5), {"friend": true})
+		ties.show_tie("nail", at + Vector3(1.5, 0, 4.5), at + Vector3(6.5, 0, 5.5), {"nail": true})
+		main._shot_look = _on[0].at + Vector2(400, 150)
+		_picture()
+		return
+	if mode == "banns":
+		var people := []
+		for t in _on:
+			if main.remote_bodies.has(t.a) and main.remote_info.has(t.a):
+				people.append(main.remote_bodies[t.a].position)
+		if _age < LIFE:
+			ties.show_web("knot", Vector3(_on[0].at.x, 0, _on[0].at.y) * 0.01, 5.0, people)
+		main._shot_look = _on[0].at
+		_picture()
+		return
+	var snapped_: bool = _age >= LIFE
+	for i in _on.size():
+		var t: Dictionary = _on[i]
+		if not main.remote_info.has(t.a) or not main.remote_bodies.has(t.a) or (t.b >= 0 and not main.remote_bodies.has(t.b)):
+			continue
+		var a: Vector2 = main.remote_info[t.a].pos
+		var b: Vector2 = main.remote_info[t.b].pos if t.b >= 0 else t.at
+		mid += (a + b) / 2.0 / _on.size()
+		if snapped_ and (t.hauls or t.has("knot")):
+			ties.snap(i)
+			continue
+		var pull := clampf((_age - (LIFE - HAUL)) / HAUL, 0.0, 1.0) if t.hauls else 0.0
+		ties.show_tie(i, main.remote_bodies[t.a].position, main.remote_bodies[t.b].position if t.b >= 0 else Vector3(b.x, 0, b.y) * 0.01,
+			{"friend": t.get("friend", false), "nail": t.b < 0, "haul": pull})
+	if mid != Vector2.ZERO:
+		main._shot_look = mid
+	_picture()
+
+
+func _picture() -> void:
+	if _shot < AT.size() and _age >= AT[_shot]:
+		_pictures.append(["%d-%d" % [_n, _shot], main.get_viewport().get_texture().get_image()])
+		_shot += 1
+	if _age > LIFE + 0.6:
+		for t in _on:
+			print("MFTR tie lab %d: %s %s %s%s" % [_n, _name(t.a), "friend" if t.get("friend", false) else "tied", _name(t.b) if t.b >= 0 else "a point", " HAULS" if t.hauls else ""])
+		_age = -1.0
+		_rest = 3.0
+		_n += 1
+		if _n >= left:
+			for p in _pictures:
+				p[1].save_png("%s/%s.png" % [out, p[0]])
+			print("MFTR: tie lab done")
+			main.get_tree().quit()
+
+
+func _name(id: int) -> String:
+	return "%s(%s)" % [main.remote_info[id].champion, "blue" if main.remote_info[id].ally else "red"] if main.remote_info.has(id) else "gone"
