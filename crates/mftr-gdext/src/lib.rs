@@ -2973,7 +2973,7 @@ fn effect_text(e: &mftr_net::msg::InfoEffect) -> (&'static str, String, String, 
         K::ModeDealt => (
             "mode_dealt",
             "One lane".into(),
-            format!("In this mode this champion's attacks and abilities deal {v}% damage."),
+            format!("In this mode this champion's attacks and abilities deal {v}% damage, except to minions."),
             if v < 100 { "bad" } else { "good" },
         ),
         K::ModeTaken => (

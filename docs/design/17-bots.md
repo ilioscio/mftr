@@ -789,3 +789,11 @@ Twenty games swing a lot: one Nightmare run read 18–2 and another 12–8, henc
   dodge rates: with both sides dodging 70%, an earlier build won 29–19.
 - **Still quiet:** kills before 10:00 stay at 2–3 a match between equal bots. Lowering the bars for
   all-ins, trades and ganks barely moved it. The likely reason is that both sides disengage well.
+
+## 18. A mind outlives a wall (2026-12-25)
+
+What bots know about the map is built once per map, and a new map wipes their minds. A wall an
+ability raises makes a new terrain, so every one of Cairn's walls wiped both teams' memories twice:
+who is dead and until when, the captain's orders, each bot's own intent. Bots now go by the map as it
+was loaded (`World::ground`), and walls raised in play are only obstacles. What it did for unfinished
+ARAM games: doc 25 §7.2.

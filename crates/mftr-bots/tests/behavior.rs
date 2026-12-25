@@ -503,3 +503,41 @@ fn an_ember_steals_and_uses_what_he_stole() {
         assert!(r >= 2, "{}: {cast:?}", foe.def().name);
     }
 }
+
+/// A wall a kit raises makes the world's map another; the bots' minds outlive it (17 §2): who's
+/// dead, where enemies were seen, the coach's calls.
+#[test]
+fn a_raised_wall_wipes_no_minds() {
+    use mftr_sim::terrain::{Fixture, FixtureKind};
+    let (mut w, mut bots, _) = classic(Tier::Veteran);
+    let mut pings = Vec::new();
+    for _ in 0..90 {
+        step(&mut w, &mut bots, &mut pings);
+    }
+    let tasks = |bots: &Bots| (1..10).filter(|p| bots.describe(PlayerId(*p)).unwrap().contains("Some(Lane")).count();
+    let before = tasks(&bots);
+    assert!(before >= 6, "{before} lane");
+    let now = mftr_sim::SimTime::end_of(w.tick());
+    let mid = w.map().size * 0.5;
+    let base = w.map().clone();
+    w.set_fixtures(vec![Fixture {
+        id: 1,
+        owner: UnitId(1),
+        team: Team::Blue,
+        a: mid,
+        b: mid + Vec2::new(300.0, 0.0),
+        radius: 45.0,
+        from: now,
+        until: now.plus(mftr_sim::SimDuration::from_millis(500)),
+        slot: 1,
+        cast_seq: 1,
+        kind: FixtureKind::Wall { stops_shots: false },
+    }]);
+    let mut raised = false;
+    for _ in 0..30 {
+        step(&mut w, &mut bots, &mut pings);
+        raised |= !std::sync::Arc::ptr_eq(w.map(), &base);
+        assert_eq!(tasks(&bots), before, "they forgot what they were doing");
+    }
+    assert!(raised, "the wall stood");
+}
