@@ -4770,14 +4770,6 @@ func _draw_bottom_hud(font: Font) -> void:
 		var rcolor: Color = {"mana": Color(0.3, 0.55, 1.0), "energy": Color(1.0, 0.86, 0.3), "rage": Color(0.92, 0.25, 0.2)}[rkind]
 		var rb := Rect2(hb.position.x, hb.end.y + 2.0 * k, hb.size.x, 7.0 * k)
 		Hud.bar(overlay, rb, own_status.get("resource", 0.0), maxf(own_status.get("resource_max", 1.0), 1.0), rcolor, 0.0, Color.WHITE, 0.0, 0.0)
-	# Jungle buffs: their names and seconds left, just above the health bar.
-	var bx := hb.position.x
-	for buff in [["insight", "Insight", Color(0.45, 0.68, 1.0)], ["cinder", "Cinder", Color(1.0, 0.5, 0.25)]]:
-		var left: float = own_status.get(buff[0], 0.0)
-		if left > 0.0:
-			var label := "◆ %s %d:%02d" % [buff[1], int(left) / 60, int(left) % 60]
-			Hud.text(overlay, font, Vector2(bx, hb.position.y - 5.0 * k), label, roundi(12.0 * k), buff[2])
-			bx += font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(12.0 * k)).x + 12.0 * k
 	if recall > 0.0:
 		# Recalling: a channel bar above the panel, filling as home gets closer.
 		var total: float = own_status.get("recall_total", 8.0)

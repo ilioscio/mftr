@@ -91,7 +91,8 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 	for p in [["stealth", "Unseen", Color(0.62, 0.45, 0.95)], ["dark", String(status.get("passive_name", "Empowered")), Color(0.8, 0.5, 1.0)],
 			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["brace", "Braced", Color(0.55, 0.85, 1.0)], ["flying", "Flying", Color(0.4, 0.95, 0.85)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
 			["riding", "Carried: Stop to step out" if status.get("held", false) else "Riding", Color(1.0, 0.86, 0.45)], ["doomed", "Doomed", Color(0.7, 0.9, 0.6)], ["heat_left", "", Color(1.0, 0.55, 0.2)],
-			["loaded", String(status.get("stolen", "")), Color(1.0, 0.62, 0.25)]]:
+			["loaded", String(status.get("stolen", "")), Color(1.0, 0.62, 0.25)],
+			["insight", "Insight", Color(0.45, 0.68, 1.0)], ["cinder", "Cinder", Color(1.0, 0.5, 0.25)]]:
 		var left := float(status.get(p[0], 0.0))
 		if left <= 0.0:
 			_full.erase(p[0])
@@ -116,7 +117,11 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 	var y := at.y
 	var fs := roundi(13.0 * k)
 	for r in rows:
-		var text := "%s  %.1f" % [r[0], r[1]] if r[1] > 0.0 else String(r[0])
+		var text := String(r[0])
+		if r[1] >= 60.0:
+			text += "  %d:%02d" % [int(r[1]) / 60, int(r[1]) % 60]
+		elif r[1] > 0.0:
+			text += "  %.1f" % r[1]
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 * k
 		if x > at.x and x + w > right:
 			x = at.x
