@@ -531,6 +531,26 @@ def _sleeve_places(obj):
     return {i: d.value for i, d in enumerate(a.data) if d.value > 1e-3} if a else {}
 
 
+def _ease_armholes(obj, sleeve, rounds=4):
+    """The armholes and what's next to them eased toward their neighbours: the chest and the arm
+    each push the points between them their own way, and a facet there folds over."""
+    me = obj.data
+    near = {}
+    for e in me.edges:
+        a, b = e.vertices
+        near.setdefault(a, set()).add(b)
+        near.setdefault(b, set()).add(a)
+    ring = {i for i in near if i not in sleeve and any(j in sleeve for j in near[i])}
+    beside = {j for i in ring for j in near[i]}
+    cuff = max(sleeve.values()) * 0.8
+    for _ in range(rounds):
+        was = {i: me.vertices[i].co.copy() for i in range(len(me.vertices))}
+        for i in ring | beside:
+            if sleeve.get(i, 0.0) < cuff:
+                mean = sum((was[j] for j in near[i]), Vector()) / len(near[i])
+                me.vertices[i].co = was[i].lerp(mean, 0.5 if i in ring else 0.25)
+
+
 def _to_arm(obj, sleeve, arms):
     """The sleeves laid on the arms' skin while they take its weights and its shapes (beside the
     hip, a cuff's nearest skin is the hip's). Returns what undoes it."""
@@ -980,9 +1000,11 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             _clear_smoothly(obj, body, offset, rest, apart, radius, arms, above=0.16 if info["slot"] == "feet" else None)
             for i, co in (surfaces["sleeves"].carry({i: rest[i] for i in sleeve}) if sleeve else {}).items():
                 me.vertices[i].co = me.vertices[i].co.lerp(co, min(1.0, sleeve[i] / 0.2))
+            if sleeve:
+                _ease_armholes(obj, sleeve)
             # What the averaging still leaves in the skin (a cuff round a thin wrist), each on its own.
             _push_out(obj, body, offset * 0.6, arms=arms)
-            _clear_peaks(obj, body, offset * 0.6, rounds=4, arms=arms, above=0.16 if info["slot"] == "feet" else None)
+            _clear_peaks(obj, body, offset * 0.6, rounds=6 if sleeve else 4, arms=arms, above=0.16 if info["slot"] == "feet" else None)
             if info["slot"] in ("torso", "shoulders", "back"):
                 _clear_neck(obj, body, rest)
             if skirt:
