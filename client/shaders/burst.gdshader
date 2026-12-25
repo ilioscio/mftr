@@ -25,8 +25,8 @@ void fragment() {
 	float star = ray * (1.0 - smoothstep(0.1, 0.35 + 0.6 * sqrt(age), r)) * left;
 	float core = (1.0 - smoothstep(0.05, 0.3 * left + 0.06, r)) * left;
 	float at = 0.2 + 0.7 * sqrt(age);
-	float ring = (1.0 - smoothstep(0.0, 0.05 + 0.1 * left, abs(r - at))) * left * left;
-	float halo = pow(clamp(1.0 - r, 0.0, 1.0), 2.0) * 0.45 * left;
+	float ring = (1.0 - smoothstep(0.0, 0.03 + 0.05 * left, abs(r - at))) * left * left;
+	float halo = pow(clamp(1.0 - r, 0.0, 1.0), 3.0) * 0.40 * left;
 	ALBEDO = mix(color * 1.25, core_color * 1.8, clamp(core + star * 0.7, 0.0, 1.0));
 	ALPHA = clamp(core + star * 0.9 + ring * 0.75 + halo, 0.0, 1.0) * step(age, 1.0);
 }

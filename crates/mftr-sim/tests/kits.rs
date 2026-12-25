@@ -155,7 +155,7 @@ fn trading_places_looks_like_nothing_from_the_other_side() {
 
 /// Shade with a double he throws ahead on W, and trades places with.
 fn thrower() -> ChampionId {
-    let mut def = ChampionId::Shade.def().clone();
+    let mut def = *ChampionId::Shade.def();
     def.name = "Straw Thrower";
     let Effect::Effigy(e) = &mut def.abilities[1].effect else { panic!("Shade's W is his double") };
     e.range = 600.0;
