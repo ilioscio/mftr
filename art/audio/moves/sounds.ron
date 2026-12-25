@@ -7,7 +7,7 @@
     pack: "moves",
     sounds: [
         // ---- Steel, bodies and ground
-        (name: "whirl_in", events: ["whirlwind.cast"], level: -28, pitch: 0.05, layers: [
+        (name: "whirl_in", events: ["whirlwind.cast", "drumbeat.start", "drumbeat2.start"], level: -28, pitch: 0.05, layers: [
             (whoosh: (of: "heavy", over: 0.32, peak: 0.8, speed: 1.1)),
         ]),
         (name: "whirl", events: ["whirlwind.detonate"], level: -20, pitch: 0.04, takes: 2, layers: [
@@ -223,12 +223,12 @@
             (whoosh: (of: "body", over: 0.3, peak: 0.12, speed: 1.6)),
             (gain: -2, strike: (of: "earth", size: 1.8, hard: 0.6, rough: 0.8)),
         ]),
-        (name: "shove_hits", events: ["wall_slam.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.8, layers: [
+        (name: "shove_hits", events: ["wall_slam.impact", "drumbeat.impact", "drumbeat2.impact", "drumbeat3.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.8, layers: [
             (strike: (of: "flesh", size: 2.3, hard: 0.6)),
             (gain: 0, strike: (of: "leather", size: 1.8, hard: 0.8)),
             (gain: 1, thump: (from: 120, to: 45, fall: 0.04, t60: 0.25)),
         ]),
-        (name: "blade_out", events: ["homing_blade.cast"], level: -30, layers: [
+        (name: "blade_out", events: ["homing_blade.cast", "last_cut.cast"], level: -30, layers: [
             (scrape: (of: "blade", size: 1.0, rate: [(0, 280), (0.16, 800)], over: 0.17, rough: 0.9, ring: 0.12)),
             (at: 0.08, whoosh: (of: "cloth", over: 0.2, peak: 0.7)),
         ]),
@@ -259,7 +259,7 @@
             (strike: (of: "flesh", size: 1.5, hard: 0.8)),
             (gain: 0, strike: (of: "iron", size: 1.3, hard: 0.9, ring: 0.14, rough: 0.5)),
         ]),
-        (name: "javelin_drawn", events: ["far_javelin.cast"], level: -30, layers: [
+        (name: "javelin_drawn", events: ["far_javelin.cast", "shot_and_step.cast"], level: -30, layers: [
             (whoosh: (of: "cloth", over: 0.32, peak: 0.6)),
             (gain: -3, scrape: (of: "wood", size: 1.2, rate: [(0, 24), (0.3, 70)], over: 0.3, rough: 0.6)),
         ]),
@@ -271,11 +271,11 @@
             (strike: (of: "wood", size: 1.4, hard: 0.9, ring: 0.3)),
             (gain: 1, strike: (of: "flesh", size: 1.4, hard: 0.85)),
         ]),
-        (name: "springs", events: ["springheel.start"], level: -26, pitch: 0.06, takes: 2, layers: [
+        (name: "springs", events: ["springheel.start", "shot_and_step2.start"], level: -26, pitch: 0.06, takes: 2, layers: [
             (strike: (of: "earth", size: 1.2, hard: 0.6, rough: 0.7)),
             (gain: 0, whoosh: (of: "cloth", over: 0.28, peak: 0.3, speed: 1.5)),
         ]),
-        (name: "lands_light", events: ["springheel.land"], level: -29, pitch: 0.07, takes: 2, layers: [
+        (name: "lands_light", events: ["springheel.land", "shot_and_step2.land", "turn_aside2.fire"], level: -29, pitch: 0.07, takes: 2, layers: [
             (strike: (of: "leather", size: 0.9, hard: 0.5)),
             (gain: 0, strike: (of: "earth", size: 0.8, hard: 0.5)),
         ]),
@@ -337,6 +337,196 @@
         ]),
         (name: "ridge_sinks", events: ["ridgeback.expire"], level: -30, pitch: 0.06, layers: [
             (swell: [(0, -2), (0.6, -10)], scrape: (of: "stone", size: 6, rate: [(0, 90), (0.6, 20)], over: 0.65, rough: 1.0, grit: 0.8)),
+        ]),
+
+        // ---- The kits' own hooks (25 §9): guards, recasts, rhythms, doubles, forms, lasting ground.
+        // Turn Aside: an arm comes up and the air goes tight; what it stops is thrown back out.
+        (name: "arm_up", events: ["turn_aside.fire"], level: -25, pitch: 0.04, takes: 1, layers: [
+            (whoosh: (of: "body", over: 0.16, peak: 0.7, speed: 1.4)),
+            (at: 0.1, gain: 2, strike: (of: "leather", size: 1.8, hard: 0.7)),
+            (at: 0.1, gain: 0, thump: (from: 170, to: 80, fall: 0.04, t60: 0.2)),
+            (at: 0.1, gain: -3, swell: [(0, 0), (0.7, -10)], env: (0.05, 0.4, 0.3), noise: (band: [(0, 340), (0.7, 230)], q: 1.2, color: "pink", gust: (0.4, 9))),
+        ]),
+        (name: "turned_aside", events: ["turn_aside.detonate"], level: -17, pitch: 0.04, room: (of: "field", wet: -13), glue: 0.85, warm: 5, layers: [
+            (strike: (of: "iron", size: 2.8, hard: 0.9, ring: 0.25, rough: 0.6)),
+            (gain: 2, boom: (size: 0.7, crack: 0.7, bright: 0.45, rumble: 0.35)),
+            (at: 0.02, gain: 1, whoosh: (of: "heavy", over: 0.4, peak: 0.1, speed: 1.6, size: 1.5)),
+        ]),
+
+        // Shot and Step: whatever they shoot, one flat crack of it; the step is Springheel's.
+        (name: "shot_flat", events: ["shot_and_step.release"], level: -22, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "wood", size: 1.1, hard: 1.0, ring: 0.2, rough: 0.4)),
+            (gain: 2, thump: (from: 230, to: 80, fall: 0.02, t60: 0.13)),
+            (at: 0.01, gain: 1, whoosh: (of: "arrow", over: 0.24, peak: 0.1, speed: 1.6, size: 1.3)),
+        ]),
+        (name: "shot_tells", events: ["shot_and_step.impact"], level: -22, pitch: 0.07, takes: 1, glue: 0.85, warm: 5, layers: [
+            (strike: (of: "flesh", size: 1.2, hard: 0.9)),
+            (gain: -1, strike: (of: "wood", size: 0.9, hard: 0.9, ring: 0.2, rough: 0.6)),
+            (gain: 0, thump: (from: 180, to: 70, fall: 0.02, t60: 0.12)),
+        ]),
+
+        // Drumbeat: three blows on one drum, low, higher, and the whole skin of it; on the beat it answers.
+        (name: "drum_one", events: ["drumbeat.fire"], level: -20, pitch: 0.03, takes: 1, room: (of: "field", wet: -15), glue: 0.85, warm: 5, layers: [
+            (thump: (from: 150, to: 74, fall: 0.03, t60: 0.34)),
+            (gain: 0, strike: (of: "drum", size: 1.3, hard: 0.7, ring: 0.7)),
+            (gain: -2, strike: (of: "leather", size: 2.6, hard: 0.8)),
+            (gain: 0, whoosh: (of: "heavy", over: 0.32, peak: 0.12, speed: 1.6, size: 1.4)),
+        ]),
+        (name: "drum_two", events: ["drumbeat2.fire"], level: -20, pitch: 0.03, takes: 1, room: (of: "field", wet: -15), glue: 0.85, warm: 5, layers: [
+            (thump: (from: 210, to: 104, fall: 0.025, t60: 0.28)),
+            (gain: 0, strike: (of: "drum", size: 0.9, hard: 0.85, ring: 0.7)),
+            (gain: -2, strike: (of: "leather", size: 1.9, hard: 0.95)),
+            (gain: 0, whoosh: (of: "staff", over: 0.26, peak: 0.12, speed: 1.8, size: 1.4)),
+        ]),
+        (name: "drum_heaved", events: ["drumbeat3.start"], level: -26, layers: [
+            (whoosh: (of: "heavy", over: 0.5, peak: 0.88, speed: 1.2, size: 1.4)),
+            (gain: -3, strike: (of: "leather", size: 1.6, hard: 0.4)),
+        ]),
+        (name: "drum_three", events: ["drumbeat3.fire"], level: -16, room: (of: "field", wet: -12), glue: 0.85, warm: 5, cut: 1.0, layers: [
+            (gain: 2, thump: (from: 135, to: 50, fall: 0.05, t60: 0.5)),
+            (gain: 1, strike: (of: "earth", size: 4, hard: 0.8, rough: 0.9)),
+            (gain: 1, strike: (of: "drum", size: 1.8, hard: 0.9, ring: 0.9)),
+            (at: 0.03, gain: -4, grains: (of: "stone", count: 30, size: (0.2, 1.0), over: 0.55, bounce: 0.35, ring: 0.4, wide: 0.9)),
+        ]),
+        (name: "drum_answers", events: ["drumbeat.beat"], level: -21, pitch: 0.02, room: (of: "hall", wet: -12), cut: 0.7, layers: [
+            (strike: (of: "drum", size: 1.6, hard: 0.6, ring: 1.3)),
+            (gain: 0, thump: (from: 120, to: 62, fall: 0.05, t60: 0.5)),
+            (at: 0.09, gain: -3, thump: (from: 130, to: 70, fall: 0.04, t60: 0.35)),
+            (gain: -1, env: (0.004, 0.05, 0.35), noise: (band: [(0, 900), (0.35, 260)], q: 0.8, color: "pink")),
+        ]),
+
+        // Decoy and Straw Man: a likeness of cloth and dry stuff. Both burst and fade alike.
+        (name: "shoulder_dropped", events: ["decoy.fire"], level: -26, pitch: 0.05, cut: 0.55, layers: [
+            (reverse: true, env: (0.01, 0.03, 0.2), noise: (band: [(0, 2000), (0.2, 600)], q: 0.8, color: "pink")),
+            (at: 0.17, gain: 1, whoosh: (of: "cloth", over: 0.3, peak: 0.2, speed: 1.4, size: 1.2)),
+            (at: 0.17, gain: 0, strike: (of: "earth", size: 1.4, hard: 0.6, rough: 0.8)),
+        ]),
+        (name: "likeness_slung", events: ["straw_man.fire"], level: -24, pitch: 0.05, layers: [
+            (whoosh: (of: "body", over: 0.4, peak: 0.25, speed: 1.4, size: 1.2)),
+            (gain: -1, grains: (of: "hollow", count: 40, size: (0.2, 0.45), over: 0.35, hard: 0.8, ring: 0.2)),
+        ]),
+        (name: "likeness_stands", events: ["straw_man.rise"], level: -25, pitch: 0.05, layers: [
+            (strike: (of: "earth", size: 1.8, hard: 0.5, rough: 0.8)),
+            (gain: 0, grains: (of: "hollow", count: 34, size: (0.2, 0.45), over: 0.22, hard: 0.8, ring: 0.2)),
+            (gain: 0, whoosh: (of: "cloth", over: 0.25, peak: 0.15)),
+        ]),
+        (name: "likeness_bursts", events: ["decoy.detonate", "straw_man.detonate"], level: -19, pitch: 0.05, takes: 2, room: (of: "field", wet: -14), glue: 0.85, warm: 4, layers: [
+            (gain: 1, boom: (size: 0.6, crack: 0.6, bright: 0.45, rumble: 0.25)),
+            (gain: 1, env: (0.003, 0.04, 0.4), noise: (band: [(0, 2800), (0.15, 1100), (0.5, 380)], q: 0.6, color: "pink", gust: (0.5, 28))),
+            (gain: -1, grains: (of: "hollow", count: 70, size: (0.2, 0.5), over: 0.35, hard: 0.9, ring: 0.2)),
+        ]),
+        (name: "likeness_fades", events: ["decoy.rise", "decoy.expire", "straw_man.expire"], level: -31, layers: [
+            (env: (0.03, 0.05, 0.35), noise: (band: [(0, 1400), (0.4, 400)], q: 0.8, color: "pink", gust: (0.6, 22))),
+            (gain: -5, grains: (of: "hollow", count: 22, size: (0.2, 0.35), over: 0.35, hard: 0.7, ring: 0.2)),
+        ]),
+        (name: "places_traded", events: ["straw_man2.swap"], level: -22, pitch: 0.04, room: (of: "field", wet: -14), cut: 0.55, layers: [
+            (reverse: true, gain: 0, env: (0.01, 0.02, 0.13), noise: (band: [(0, 2600), (0.14, 700)], q: 0.8, color: "pink")),
+            (at: 0.13, gain: 2, thump: (from: 210, to: 66, fall: 0.03, t60: 0.2)),
+            (at: 0.13, gain: 1, strike: (of: "leather", size: 1.7, hard: 0.9)),
+            (at: 0.14, gain: 0, whoosh: (of: "body", over: 0.3, peak: 0.12, speed: 1.6)),
+        ]),
+
+        // Out of Sight: the air shuts over them, and there's nothing to hear.
+        (name: "shut_from_sight", events: ["out_of_sight.fire"], level: -24, room: (of: "ether", wet: -12), cut: 0.8, layers: [
+            (whoosh: (of: "cloth", over: 0.26, peak: 0.6, speed: 1.3, size: 1.2)),
+            (gain: 1, env: (0.12, 0.06, 0.5), noise: (band: [(0, 1700), (0.25, 480), (0.7, 150)], q: 0.9, color: "pink", gust: (0.3, 8), wide: true)),
+            (at: 0.2, gain: 2, thump: (from: 100, to: 46, fall: 0.06, t60: 0.26)),
+        ]),
+
+        // War Shape: hide and sinew stretch, and something larger stands up. No voice: it's anybody.
+        (name: "doubles_over", events: ["war_shape.fire"], level: -22, layers: [
+            (swell: [(0, -10), (0.4, 0)], scrape: (of: "leather", size: 3.2, rate: [(0, 18), (0.42, 75)], over: 0.44, rough: 0.9, grit: 0.5)),
+            (gain: 1, swell: [(0, -12), (0.42, 0)], env: (0.3, 0.12, 0.08), noise: (band: [(0, 110), (0.45, 480)], q: 0.8, color: "brown", gust: (0.5, 14))),
+        ]),
+        (name: "stands_larger", events: ["war_shape.empower"], level: -16, stereo: true, room: (of: "canyon", wet: -12), glue: 0.85, warm: 5, cut: 1.1, layers: [
+            (gain: 2, boom: (size: 1.4, crack: 0.6, bright: 0.4, rumble: 0.7)),
+            (gain: 1, strike: (of: "leather", size: 4, hard: 0.8)),
+            (gain: 0, strike: (of: "earth", size: 4, hard: 0.7, rough: 0.9)),
+            (at: 0.03, gain: 0, env: (0.05, 0.25, 0.6), noise: (band: [(0, 620), (0.3, 300), (0.9, 140)], q: 0.8, color: "brown", gust: (0.6, 24), wide: true)),
+        ]),
+        (name: "shape_let_go", events: ["war_shape.expire"], level: -28, layers: [
+            (swell: [(0, 0), (0.45, -10)], scrape: (of: "leather", size: 2.6, rate: [(0, 65), (0.45, 16)], over: 0.46, rough: 0.9, grit: 0.4)),
+            (gain: 1, env: (0.05, 0.1, 0.4), noise: (band: [(0, 520), (0.5, 170)], q: 0.8, color: "pink")),
+        ]),
+
+        // Kindle: a coal lobbed, the ground drawing breath under it, and up it goes. White-hot, it stays.
+        (name: "coal_lobbed", events: ["kindle.fire", "kindle4.fire"], level: -26, pitch: 0.05, layers: [
+            (whoosh: (of: "body", over: 0.26, peak: 0.25, speed: 1.4)),
+            (gain: 0, env: (0.01, 0.06, 0.25), fire: (size: 0.6, roar: 1.0, hiss: 0.5, crackle: 0, flicker: 1.4)),
+        ]),
+        (name: "ground_kindles", events: ["kindle.start", "kindle4.start"], level: -25, layers: [
+            (gain: 1, swell: [(0, -8), (0.84, 0)], env: (0.04, 0.78, 0.03), noise: (band: [(0, 260), (0.84, 1500)], q: 0.8, color: "pink", gust: (0.4, 13))),
+            (gain: 0, swell: [(0, -8), (0.84, 0)], env: (0.04, 0.78, 0.03), fire: (size: 1.2, roar: 1.1, hiss: 0.2, crackle: 14, flicker: 1.6)),
+        ]),
+        (name: "kindled", events: ["kindle.detonate"], level: -18, pitch: 0.05, glue: 0.85, warm: 4, cut: 0.8, layers: [
+            (gain: 2, boom: (size: 0.8, crack: 0.5, bright: 0.5, rumble: 0.25)),
+            (gain: 2, env: (0.005, 0.1, 0.4), fire: (size: 1.0, roar: 1.2, hiss: 0.6, crackle: 40, flicker: 1.5)),
+        ]),
+        (name: "kindled_white", events: ["kindle4.detonate"], level: -15, glue: 0.85, warm: 4, cut: 1.3, layers: [
+            (gain: 3, boom: (size: 1.6, crack: 0.6, bright: 0.5, rumble: 0.4)),
+            (gain: 3, env: (0.01, 0.2, 0.7), fire: (size: 1.6, roar: 1.4, hiss: 0.6, crackle: 36, flicker: 1.4)),
+        ]),
+        (name: "burns_on", events: ["kindle4.beat"], level: -26, pitch: 0.07, takes: 2, layers: [
+            (env: (0.06, 0.14, 0.5), fire: (size: 1.2, roar: 1.1, hiss: 0.6, crackle: 30, flicker: 1.2)),
+        ]),
+
+        // Second Breath: in, held, and out, with some warmth under it.
+        (name: "second_breath", events: ["second_breath.fire"], level: -24, room: (of: "hall", wet: -14), cut: 1.7, sings: "a soft low fifth under the breath out, for being mended", layers: [
+            (env: (0.34, 0.08, 0.1), noise: (band: [(0, 700), (0.45, 1500)], q: 0.9, color: "pink", gust: (0.25, 9))),
+            (at: 0.56, gain: 1, env: (0.12, 0.2, 0.7), noise: (band: [(0, 1000), (0.9, 380)], q: 0.8, color: "pink", gust: (0.25, 7), wide: true)),
+            (at: 0.52, gain: -2, env: (0.15, 0.2, 0.7), tone: (of: "breath", notes: [110, 164.8])),
+        ]),
+
+        // Cast Net: rope swung round, thrown open, and weights thudding down all about them.
+        (name: "net_swung", events: ["cast_net.cast"], level: -27, layers: [
+            (whoosh: (of: "heavy", over: 0.3, peak: 0.8, speed: 1.0, size: 1.3)),
+            (gain: 0, whoosh: (of: "cloth", over: 0.3, peak: 0.75, speed: 1.2)),
+        ]),
+        (name: "net_opens", events: ["cast_net.release"], level: -22, pitch: 0.05, layers: [
+            (whoosh: (of: "cloth", over: 0.45, peak: 0.25, speed: 1.6, size: 1.5)),
+            (gain: 0, whoosh: (of: "body", over: 0.35, peak: 0.15, speed: 1.4)),
+            (gain: -2, grains: (of: "leather", count: 22, size: (0.5, 1.0), over: 0.4, shape: "even")),
+        ]),
+        (name: "net_closes", events: ["cast_net.impact"], level: -20, pitch: 0.05, glue: 0.85, warm: 5, layers: [
+            (strike: (of: "leather", size: 2.2, hard: 0.8)),
+            (gain: 1, strike: (of: "flesh", size: 1.8, hard: 0.6)),
+            (at: 0.02, gain: 0, grains: (of: "earth", count: 14, size: (0.7, 1.4), over: 0.26, bounce: 0.2)),
+            (at: 0.1, gain: -1, scrape: (of: "leather", size: 1.6, rate: [(0, 60), (0.25, 20)], over: 0.28, rough: 0.9, grit: 0.4)),
+        ]),
+
+        // Last Cut: one push off, one long edge through them, and what's cut open after.
+        (name: "crosses", events: ["last_cut.start"], level: -21, layers: [
+            (strike: (of: "earth", size: 2.0, hard: 0.7, rough: 0.8)),
+            (gain: 1, whoosh: (of: "body", over: 0.34, peak: 0.5, speed: 1.8, size: 1.2)),
+            (gain: -1, whoosh: (of: "blade", over: 0.34, peak: 0.7, speed: 1.4, size: 1.8)),
+        ]),
+        (name: "drawn_through", events: ["last_cut.land"], level: -15, pitch: 0.02, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 5, cut: 1.2, layers: [
+            (strike: (of: "blade", size: 2.4, hard: 0.95, ring: 0.2, rough: 0.7)),
+            (gain: 2, strike: (of: "flesh", size: 2.4, hard: 0.9)),
+            (gain: 2, boom: (size: 0.9, crack: 0.8, bright: 0.5, rumble: 0.4)),
+            (at: 0.02, gain: 1, whoosh: (of: "blade", over: 0.45, peak: 0.12, speed: 1.8, size: 2.0)),
+            (at: 0.04, gain: -1, env: (0.01, 0.08, 0.5), noise: (band: [(0, 1700), (0.5, 330)], q: 0.7, color: "pink", gust: (0.6, 32), wide: true)),
+        ]),
+
+        // Steel Rain: an arm to the sky; air parted by many edges, nearer and nearer; then points in earth.
+        (name: "sky_pointed", events: ["steel_rain.cast"], level: -26, layers: [
+            (whoosh: (of: "body", over: 0.4, peak: 0.8, speed: 1.2)),
+            (at: 0.08, gain: -4, scrape: (of: "blade", size: 1.6, rate: [(0, 120), (0.28, 420)], over: 0.3, rough: 1.0, ring: 0.1)),
+        ]),
+        (name: "steel_comes", events: ["steel_rain.start"], level: -23, layers: [
+            (swell: [(0, -14), (1.05, 0)], env: (0.3, 0.74, 0.04), noise: (band: [(0, 2100), (1.05, 620)], q: 0.8, color: "pink", gust: (0.6, 30), wide: true)),
+            (at: 0.3, gain: -5, whoosh: (of: "blade", over: 0.26, peak: 0.6, speed: 1.4, size: 1.6), again: (4, 0.14, -2)),
+        ]),
+        (name: "steel_lands", events: ["steel_rain.detonate"], level: -15, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 5, cut: 1.1, layers: [
+            (gain: 2, boom: (size: 1.2, crack: 0.8, bright: 0.5, rumble: 0.6)),
+            (gain: 0, strike: (of: "blade", size: 2.6, hard: 0.95, ring: 0.2, rough: 0.8)),
+            (gain: 1, strike: (of: "earth", size: 3.4, hard: 0.9, rough: 1.0)),
+            (gain: 0, grains: (of: "blade", count: 24, size: (1.2, 2.4), over: 0.45, ring: 0.14, wide: 1.0)),
+        ]),
+        (name: "steel_falls", events: ["steel_rain.beat"], level: -22, pitch: 0.06, takes: 2, layers: [
+            (grains: (of: "blade", count: 9, size: (1.2, 2.4), over: 0.36, shape: "even", ring: 0.14)),
+            (gain: 2, grains: (of: "earth", count: 9, size: (1.2, 2.4), over: 0.36, shape: "even")),
+            (gain: -1, whoosh: (of: "blade", over: 0.2, peak: 0.6, speed: 1.6, size: 1.4), again: (2, 0.15, 0)),
         ]),
     ],
 )

@@ -1979,23 +1979,7 @@ mod tests {
             let own = |s: &mftr_pack::sfx::Sound| {
                 s.spec.events.iter().any(|e| e.starts_with(&format!("{}.", m.id.trim_start_matches("lib."))))
             };
-            // (These borrow `sounds_like`'s until they have their own.)
-            const BORROWING: [&str; 12] = [
-                "turn_aside",
-                "shot_and_step",
-                "drumbeat",
-                "decoy",
-                "out_of_sight",
-                "war_shape",
-                "kindle",
-                "straw_man",
-                "second_breath",
-                "cast_net",
-                "last_cut",
-                "steel_rain",
-            ];
-            let borrows = BORROWING.contains(&m.id.trim_start_matches("lib."));
-            assert!(borrows || c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
+            assert!(c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
         }
         // The recipe takes the move's numbers.
         let mut r =
