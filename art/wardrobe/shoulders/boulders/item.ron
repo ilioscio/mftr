@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "shoulders.boulders",
+    slot: "shoulders",
+    name: "Stone shoulders",
+    layer: "armor",
+    accent: false,
+    rigid: true,
+)

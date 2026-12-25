@@ -270,10 +270,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 		life.name = "Life"
 		add_child(life)
 		if pace != null:
-			await pace.rest()
-		life.build(geo, control, season, materials_for)
+			await pace.rest("dressing")
+		await life.build(geo, control, season, materials_for, pace)
 		if pace != null:
-			await pace.rest()
+			await pace.rest("life")
+			pace.reach(0.7)
 	Seasons.apply_palette(season, "ground", gm)
 	if control is Image and not fountains.is_empty():
 		# A lane map (Horde's have only blue's fountain): the ground's materials come from its
@@ -346,7 +347,7 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 	var cliffs: Dictionary = geo.get("cliffs", {})
 	for tris in cliffs.get("groups", []):
 		if pace != null:
-			await pace.rest()
+			await pace.rest("cliff meshes")
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = tris
@@ -363,10 +364,15 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 			var b := extrude(poly, BRUSH_M, brush_mat)
 			b.layers = LAYERS
 			add_child(b)
+	if pace != null:
+		pace.reach(0.8)
 	if _shade_job != 0:
 		while pace != null and _shade_job != 0 and not MftrPaint.shade_done(_shade_job):
 			await pace.wait()
 		_shade_finish()  # baked while the rest was built
+		if pace != null:
+			await pace.rest("shade")
+			pace.reach(0.85)
 
 
 ## The cliffs' material, for stone a champion raises (25 §4.1); null before the map is built.

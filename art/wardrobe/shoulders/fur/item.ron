@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "shoulders.fur",
+    slot: "shoulders",
+    name: "Fur collar",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+)

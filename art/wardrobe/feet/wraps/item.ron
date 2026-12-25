@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "feet.wraps",
+    slot: "feet",
+    name: "Foot wraps",
+    layer: "over",
+    accent: false,
+    rigid: false,
+)

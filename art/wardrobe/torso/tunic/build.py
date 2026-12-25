@@ -34,5 +34,5 @@ seams = [
     (("front", "hem_r", "under_r"), ("back", "hem_r", "under_r")),
     (("front", "under_l", "hem_l"), ("back", "under_l", "hem_l")),
 ]
-garment = sewing.Garment([front, back], seams, budget=900, cloth=(0.55, 0.50, 0.40))
-sewing.build(garment, os.path.join(HERE, "item.blend"))
+garment = sewing.Garment([front, back], seams, budget=sewing.WHOLE, spacing=0.040, trim=0.022, lining=0.03, cloth=(0.55, 0.50, 0.40))
+sewing.build_ironed(garment, os.path.join(HERE, "item.blend"), 560)

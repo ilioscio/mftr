@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "waist.tassets",
+    slot: "waist",
+    name: "Plate tassets",
+    layer: "armor",
+    accent: true,
+    rigid: false,
+)

@@ -133,11 +133,13 @@ const WARM := ["mist", "guard", "strike", "hollow", "kit_ghost", "burst", "area"
 
 
 ## Draws a speck with each of them for a moment, while the match is still loading.
-func _warm() -> void:
+func warm(pace = null) -> void:
 	var specks := Node3D.new()
 	specks.position.y = -50.0
 	var meshes: Array[Mesh] = BellToll.meshes()
 	for file in WARM:
+		if pace != null:
+			await pace.rest("effects' shaders")
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE * 0.01
 		var m := ShaderMaterial.new()
@@ -158,7 +160,6 @@ func _warm() -> void:
 func _ready() -> void:
 	_rng.seed = 7
 	add_child(_erupt)
-	_warm()
 	var shader: Shader = load("res://shaders/vfx_particle.gdshader")
 	_mm_cover = _layer(shader, 0)
 	_mm_glow = _layer(shader, 1)
@@ -223,6 +224,14 @@ func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorAr
 		o.get("stretch", d.stretch)]))
 
 
+## A ring that marks an area is a shape on the ground before it's an effect: it takes the color of
+## the side it belongs to, once the caller has said which (`side`; the glimmers off it stay the champion's).
+var side := Color(0, 0, 0, 0)
+
+func _edge(ramp: PackedColorArray) -> PackedColorArray:
+	return ramp if side.a == 0.0 else PackedColorArray([side.lightened(0.45), side, side.darkened(0.3)])
+
+
 ## A flat ring in the air opening from `r0` to `r1` m across the middle in `life` s: a sound's wave.
 func ripple(at: Vector3, r0: float, r1: float, life: float, ramp: Array) -> void:
 	_emit(at, Vector3.ZERO, life, r0 * 2.0, PackedColorArray(ramp), RING, {"grow": r1 / r0 - 1.0, "rot": 0.0})
@@ -276,7 +285,7 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			# A ring of light on the area's edge (its gameplay radius), drifting out a touch, and
 			# glimmers rising off it.
 			var r := maxf(radius, 0.2)
-			_emit(Vector3(pos.x, 0.06, pos.z), Vector3.ZERO, life * 1.3, r * 2.0, ramp, RING, {"grow": 0.06 * speed})
+			_emit(Vector3(pos.x, 0.06, pos.z), Vector3.ZERO, life * 1.3, r * 2.0, _edge(ramp), RING, {"grow": 0.06 * speed})
 			var count := n if n > 0 else clampi(int(r * 6.0), 8, 28)
 			for i in count:
 				var a := TAU * (float(i) + _rng.randf()) / float(count)
@@ -379,7 +388,7 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			# A shock front racing out from the center to `radius` (the gameplay radius) over its
 			# life, easing as it goes, a flash of light where it started.
 			var r := radius if radius > 0.0 else 1.2 * m
-			_emit(Vector3(pos.x, 0.07, pos.z), Vector3.ZERO, life, r * 0.3, ramp, RING, {"grow": 2.0 / 0.3 - 1.0, "rot": _rng.randf() * TAU})
+			_emit(Vector3(pos.x, 0.07, pos.z), Vector3.ZERO, life, r * 0.3, _edge(ramp) if radius > 0.0 else ramp, RING, {"grow": 2.0 / 0.3 - 1.0, "rot": _rng.randf() * TAU})
 			_emit(Vector3(pos.x, 0.05, pos.z), Vector3.ZERO, life * 0.8, r * 1.2, ramp, DISC, {"grow": 0.4, "heat": 1.2})
 		"fire":
 			# Burns across the area for `lifetime` seconds (`_spells`), starting with a roar.
@@ -613,6 +622,7 @@ func _lump(parent: Node3D, size: Vector3, at: Vector3, rot: Vector3, mat: Materi
 ## ramp's middle color with chipped links of the hand's stone strung along it, every `GAP` m.
 ## Made once (`grab_arm`), restrung each frame (`string_arm`) between two world points.
 const ARM_GAP := 0.19
+const BONE := Color(0.80, 0.75, 0.62)
 
 func grab_arm(spec: Dictionary, s: float) -> Node3D:
 	var ramp: PackedColorArray = spec.ramp
@@ -634,8 +644,11 @@ func grab_arm(spec: Dictionary, s: float) -> Node3D:
 	core.material_override = core_mat
 	arm.add_child(core)
 	var stone := StandardMaterial3D.new()
-	stone.albedo_color = ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
+	# A colored one (Marrow's) is thread, not rock: bones are strung on it, and the thread shows.
+	var strung: bool = ramp.size() > 2 and ramp[2].s > 0.6
+	stone.albedo_color = BONE if strung else ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
 	stone.roughness = 0.95
+	arm.set_meta("thin", 0.6 if strung else 1.0)
 	arm.set_meta("stone", stone)
 	arm.set_meta("s", s)
 	return arm
@@ -668,7 +681,7 @@ func string_arm(arm: Node3D, a: Vector3, b: Vector3, t: float) -> void:
 		var base: Material = arm.get_meta("stone")
 		var mat: StandardMaterial3D = base.duplicate()
 		mat.albedo_color = base.albedo_color.darkened(0.25 * g) if k % 2 == 0 else base.albedo_color.lightened(0.12 * g)
-		var m := _lump(arm, Vector3(s * (0.36 + 0.18 * h), s * (0.30 + 0.14 * (1.0 - h)), s * (0.34 + 0.14 * g)),
+		var m := _lump(arm, Vector3(s * (0.36 + 0.18 * h), s * (0.30 + 0.14 * (1.0 - h)) * float(arm.get_meta("thin")), s * (0.34 + 0.14 * g)) * lerpf(1.0, float(arm.get_meta("thin")), 0.5),
 			Vector3.ZERO, Vector3.ZERO, mat)
 		var chip := _lump(m, Vector3(s * 0.22, s * 0.18, s * 0.20), Vector3(s * (0.16 - 0.3 * g), s * 0.10, s * (0.12 - 0.24 * h)),
 			Vector3(0.5 + h, 0.7 * g, 0.4), mat)
@@ -708,7 +721,7 @@ func decorate(node: Node3D, spec: Dictionary, radius: float, lift := 0.35) -> vo
 			hand.position = Vector3(0, lift, 0)
 			var s := grab_size(radius)
 			var stone := StandardMaterial3D.new()
-			stone.albedo_color = ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
+			stone.albedo_color = BONE if ramp.size() > 2 and ramp[2].s > 0.6 else ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
 			stone.roughness = 0.95
 			var core := StandardMaterial3D.new()
 			core.albedo_color = ramp[1] if ramp.size() > 1 else ramp[0]

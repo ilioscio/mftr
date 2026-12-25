@@ -112,6 +112,7 @@ func ready_effects() -> void:
 		fx = Vfx.new()
 		fx.light = LIGHT
 		screen._viewport.add_child(fx)      # its particles are the world's
+		fx.warm()
 
 
 func _add_beat(e: Dictionary, stage: int) -> void:

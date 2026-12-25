@@ -45,7 +45,7 @@ POINTS = 8                  # petals across the span
 PETAL = 0.05                # how far each petal's point rises over the notches beside it
 STAND = 0.025              # how far out from the band's top the first row above it stands (clear
                            # of the back of the skull over the nape)
-LINING = 0.006              # the red lining just inside the black
+LINING = 0.010              # the red lining just inside the black
 # The lapels, the right one (the left mirrors it): from the band at the throat down to the waist.
 LAPEL = [(0.060, 1.385), (0.085, 1.30), (0.075, 1.20), (0.035, 1.075)]
 LAPEL_WIDTH = 0.042
