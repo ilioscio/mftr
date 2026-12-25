@@ -72,7 +72,8 @@ pub type Turn = Option<(SimTime, Option<Missile>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MissileRender {
-    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own missile not yet confirmed.
+    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own missile we predicted, which keeps
+    /// it once confirmed.
     pub key: u32,
     pub side: Side,
     pub pos: Vec2,
@@ -95,6 +96,8 @@ pub struct MissileRender {
     pub leg: u8,
     /// It broke on a wall (with `impact`).
     pub wall: bool,
+    /// Whether the server has told us of it (always, but for ours).
+    pub confirmed: bool,
 }
 
 /// An enemy missile as the player sees it, for scripted dodgers (dodge rig bot).
@@ -433,6 +436,7 @@ impl MissileBook {
                         variant: m.variant,
                         leg: m.leg,
                         wall,
+                        confirmed: true,
                     });
                 }
                 return;
@@ -455,6 +459,7 @@ impl MissileBook {
                 variant,
                 leg: m.leg,
                 wall: false,
+                confirmed: true,
             });
         };
         let hits = self.self_hits(own_radius, history, last, interceptions);
@@ -494,6 +499,10 @@ impl MissileBook {
                     }
                 }
             }
+        }
+        for &(seq, shot) in self.predicted_own.keys() {
+            let key = predicted_key(seq, shot);
+            out.iter_mut().filter(|r| r.side == Side::Own && r.key == key).for_each(|r| r.confirmed = false);
         }
         out
     }
@@ -667,11 +676,11 @@ mod tests {
         book.predict_own(ours, &map);
         let keys = |book: &MissileBook, t: f64| {
             let drawn = book.render(t, t - 6.0, 10.0, 65.0, &history, Tick(60), &none);
-            drawn.iter().map(|r| r.key).collect::<Vec<_>>()
+            drawn.iter().map(|r| (r.key, r.confirmed)).collect::<Vec<_>>()
         };
         let before = keys(&book, 4.0);
         book.on_spawn(ours, me, Team::Blue, 10.0, &map);
-        assert_eq!(before.len(), 1);
-        assert_eq!(keys(&book, 5.0), before);
+        assert_eq!((before.len(), before[0].1), (1, false));
+        assert_eq!(keys(&book, 5.0), [(before[0].0, true)]);
     }
 }
