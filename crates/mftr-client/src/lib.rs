@@ -22,7 +22,7 @@ use mftr_net::delta;
 use mftr_net::msg::{self, ClientMessage, CommandReport, RemoteUnit, ServerMessage, Snapshot};
 use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
-use mftr_sim::terrain::Fixture;
+use mftr_sim::terrain::{Fixture, FixtureKind};
 use mftr_sim::time::tick_at;
 use mftr_sim::world::AimPiece;
 use mftr_sim::{
@@ -198,6 +198,8 @@ pub struct CombatText {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FixtureRender {
     pub fixture: Fixture,
+    /// A tide that was turned: the one that runs the other way is on its way.
+    pub slack: bool,
     /// The same for our prediction of it and for the server's.
     pub key: u32,
     pub ours: bool,
@@ -264,6 +266,13 @@ pub enum Notice {
     /// A guard took an ability whole.
     Blocked {
         unit: UnitId,
+    },
+    /// Held ground kept somebody where they stand: a dash or blink of their `own` that didn't
+    /// start (ours from prediction, at the press), or a push or pull. `by`: whose ground.
+    Held {
+        unit: UnitId,
+        by: UnitId,
+        own: bool,
     },
     /// Somebody was knocked into a wall.
     Slammed {
@@ -522,6 +531,7 @@ pub struct ClientSession {
     standing: usize,
     /// Latest own blink already announced (re-simulation replays it).
     last_own_blink: SimTime,
+    last_own_held: SimTime,
 }
 
 impl Default for ClientSession {
@@ -607,6 +617,7 @@ impl ClientSession {
             fixtures_since: None,
             standing: 0,
             last_own_blink: SimTime(0),
+            last_own_held: SimTime(0),
         }
     }
 
@@ -1169,6 +1180,11 @@ impl ClientSession {
                     self.last_own_blink = at;
                     self.notices.push(Notice::Blinked { unit, from, to });
                 }
+                // Refused: said at the press, once however often it's simulated again.
+                SimEvent::Held { unit, by, at, own: true } if unit == self.unit && at > self.last_own_held => {
+                    self.last_own_held = at;
+                    self.notices.push(Notice::Held { unit, by, own: true });
+                }
                 _ => {}
             }
         }
@@ -1541,6 +1557,8 @@ impl ClientSession {
                         o.f.until = at;
                     }
                 }
+                SimEvent::Held { unit, own: true, .. } if unit == self.unit => {} // we knew first
+                SimEvent::Held { unit, by, own, .. } => self.notices.push(Notice::Held { unit, by, own }),
                 SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
                     if source == self.unit {
@@ -2120,8 +2138,17 @@ impl ClientSession {
             _ => None,
         };
         let (Some(t_input), Some(t_interp)) = (self.input_time(now), self.interp_time(now)) else { return out };
+        // One from a planted anchor falls round the anchor, whoever swings it.
+        let anchor = |unit: UnitId| {
+            let own = (unit == self.unit).then(|| self.own_state_now()?.kit.planted()).flatten();
+            let seen = self.fixtures.iter().rev().find(|k| k.f.kind == FixtureKind::Anchor && k.f.owner == unit);
+            own.map(|(at, _)| at).or(seen.map(|k| k.f.a))
+        };
         let mut push = |unit, side, c: ChampionId, (slot, variant), pos: Vec2, dir: Vec2, t: f64, fire: SimTime| {
             let Some(s) = strike(c, slot, variant) else { return };
+            let planted = mftr_sim::ability::variant::effect(variant) == mftr_sim::ability::variant::EMPOWERED
+                && matches!(c.def().passive, mftr_sim::items::Passive::DeadWeight { .. });
+            let pos = if planted { anchor(unit).unwrap_or(pos) } else { pos };
             let (fire, whole) = (fire.as_ticks(), (s.windup.0 as f64 / SUBTICKS as f64).max(1e-3));
             let progress = (1.0 - (fire - t) / whole) as f32;
             if !(0.0..1.0).contains(&progress) {
@@ -2162,13 +2189,23 @@ impl ClientSession {
     /// in its time (0 to 1). On the input timeline: that's where they stop our own champion.
     pub fn fixtures_render(&self, now: f64) -> Vec<FixtureRender> {
         let Some(t) = self.input_time(now) else { return Vec::new() };
+        // Our own anchor is in our hands as soon as we pick it up.
+        let planted = self.own_state_now().and_then(|s| s.kit.planted());
+        let stowed = |f: &Fixture| {
+            f.kind == FixtureKind::Anchor
+                && f.owner == self.unit
+                && planted.is_none_or(|(at, _)| at.distance(f.a) > 1.0)
+        };
+        let all: Vec<Fixture> = self.fixtures.iter().map(|k| k.f).collect();
+        let at = SimTime((t.max(0.0) * SUBTICKS as f64) as u64);
         self.fixtures
             .iter()
-            .filter(|o| t < o.f.until.as_ticks())
+            .filter(|o| t < o.f.until.as_ticks() && !stowed(&o.f))
             .map(|&Known { f, key, .. }| {
                 let from = f.from.as_ticks();
                 FixtureRender {
                     fixture: f,
+                    slack: mftr_sim::anchor::slack(&all, &f, at),
                     key,
                     ours: f.team == self.team,
                     own: f.owner == self.unit,

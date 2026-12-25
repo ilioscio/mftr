@@ -180,6 +180,7 @@ impl Masks {
                 SimEvent::Veiled { unit: id(unit), team: t, center, radius, from, until }
             }
             SimEvent::Slammed { unit, by, pos, at } => SimEvent::Slammed { unit: id(unit), by: id(by), pos, at },
+            SimEvent::Held { unit, by, at, own } => SimEvent::Held { unit: id(unit), by: id(by), at, own },
             SimEvent::FixturePlaced(mut f) => {
                 f.owner = id(f.owner);
                 return Some(self.blur(team, SimEvent::FixturePlaced(f)));

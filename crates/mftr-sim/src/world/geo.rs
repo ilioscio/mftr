@@ -30,15 +30,17 @@ pub enum DashMode {
     Ride,
     /// Through them, slowly, while firing: hard crowd control ends it.
     Recoil,
+    /// Over them, hand over hand to one's own anchor: a root or hard crowd control ends it.
+    Haul,
 }
 
 impl DashMode {
-    pub const ALL: [DashMode; 5] =
-        [DashMode::Slide, DashMode::Through, DashMode::Skim, DashMode::Ride, DashMode::Recoil];
+    pub const ALL: [DashMode; 6] =
+        [DashMode::Slide, DashMode::Through, DashMode::Skim, DashMode::Ride, DashMode::Recoil, DashMode::Haul];
 
     /// Whether the unit may be inside a wall on the way.
     pub fn passes_walls(self) -> bool {
-        matches!(self, DashMode::Through | DashMode::Ride | DashMode::Recoil)
+        matches!(self, DashMode::Through | DashMode::Ride | DashMode::Recoil | DashMode::Haul)
     }
 
     /// For a unit dragged from `pos`: through the wall if it's inside one.
@@ -144,8 +146,16 @@ impl World {
     }
 }
 
-/// A champion that ordered itself into a tunnel's mouth and stands in it is carried through.
-pub(super) fn enter_tunnels(unit: &mut Unit, fixtures: &[Fixture], t: SimTime, map: &Map, events: &mut Vec<SimEvent>) {
+/// A champion that ordered itself into a tunnel's mouth and stands in it is carried through
+/// (not off held ground: told so once, at the order, `ordered`).
+pub(super) fn enter_tunnels(
+    unit: &mut Unit,
+    fixtures: &[Fixture],
+    t: SimTime,
+    ordered: bool,
+    map: &Map,
+    events: &mut Vec<SimEvent>,
+) {
     if unit.kind != UnitKind::Champion || fixtures.is_empty() {
         return;
     }
@@ -163,6 +173,12 @@ pub(super) fn enter_tunnels(unit: &mut Unit, fixtures: &[Fixture], t: SimTime, m
     }) else {
         return;
     };
+    if crate::anchor::held(fixtures, st.pos, t).is_some() {
+        if ordered {
+            mooring::refuses(fixtures, id, st.pos, t, events);
+        }
+        return;
+    }
     let to = nearest_open(map, f.b, radius);
     let dir = (to - st.pos).normalize_or_zero();
     let end_at = t.plus(travel(st.pos.distance(to), speed));
@@ -270,6 +286,7 @@ pub(super) fn after_fire(
     dir: Vec2,
     t: SimTime,
     map: &Map,
+    fixtures: &[Fixture],
     events: &mut Vec<SimEvent>,
 ) {
     let (id, radius) = (unit.id, unit.collision_radius);
@@ -289,6 +306,9 @@ pub(super) fn after_fire(
         }
         _ => return,
     };
+    if mooring::refuses(fixtures, id, st.pos, t, events) {
+        return; // the blow falls, the caster stays
+    }
     st.dash = Some(dash);
     st.detour = None;
     events.push(SimEvent::Dashed { unit: id, from: st.pos, to: dash.to, at: t, end_at: dash.end_at });
@@ -307,7 +327,7 @@ pub(super) fn deliver_geo(
     map: &Map,
     fired: &mut Vec<Fired>,
 ) {
-    let (id, team, stats, here) = (unit.id, unit.team, unit.stats, unit.state.pos);
+    let (id, team, stats, here) = (unit.id, unit.team, unit.stats, unit.cast_from(c.variant));
     let raw = |d: &crate::ability::Damage| (d.raw(stats.attack_damage, stats.ability_power) + bonus) * scale;
     let fixture = |a: Vec2, b: Vec2, radius: f32, from: SimTime, duration: SimDuration, kind: FixtureKind| Fixture {
         id: 0,
@@ -389,6 +409,7 @@ pub(super) fn deliver_geo(
             let kind = FixtureKind::Mirror { reach: m.reach, amp: m.amp, uses: m.uses };
             fired.push(Fired::Fixture(fixture(c.point, c.point, m.radius, t.plus(m.delay), m.duration, kind)));
         }
+        Effect::Moor(m) => mooring::moor(unit, &m, c, raw(&m.damage), t, map, fired),
         _ => {}
     }
 }
@@ -731,6 +752,10 @@ pub(super) fn unbrace(unit: &mut Unit, t: SimTime, fired: &mut Vec<Fired>) {
 
 /// A grapple that met a wall pulls its owner there.
 fn pull_to_wall(o: &mut Unit, to: Vec2, at: SimTime, s1: SimTime, map: &Map, events: &mut Vec<SimEvent>) {
+    if let Some(by) = o.held_by {
+        events.push(SimEvent::Held { unit: o.id, by, at, own: false });
+        return;
+    }
     let st = &mut o.state;
     if st.dash.is_some() || st.stunned_until > at || st.rooted_until > at {
         return;
@@ -827,14 +852,14 @@ pub(super) fn resolve_sweeps(
             if apply_cc(u, cc, s.owner, s.at, s.origin, s1, map, events) {
                 held.push((s.owner, s.at));
             }
-            let trip = u.state.dash;
+            let (trip, stuck) = (u.state.dash, u.held_by.is_some());
             let dealt = deal_damage(u, &by, DamageOrigin::Ability(s.slot), power * amp, s.kind, s.at, events);
             after_ability_hit(units, s.owner, id, dealt, s.at, events);
             // Along with whoever it sent flying, to stop in front of them.
             if s.follow
                 && matches!(cc, Cc::Push { .. })
-                && let Some(d) = trip
-                && let Some(o) = units.iter_mut().find(|u| u.id == s.owner && u.state.alive())
+                && let Some(d) = trip.filter(|_| !stuck)
+                && let Some(o) = units.iter_mut().find(|u| u.id == s.owner && u.state.alive() && u.held_by.is_none())
             {
                 let to = nearest_open(map, d.to - d.dir * 130.0, o.collision_radius);
                 let way = to - o.state.pos;

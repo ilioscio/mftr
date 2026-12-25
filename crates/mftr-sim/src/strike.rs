@@ -14,6 +14,8 @@ pub enum Shape {
     Rect { from: f32, to: f32, half_width: f32 },
     /// From the striker out to `radius`, `angle` degrees wide (at most 180).
     Cone { radius: f32, angle: f32 },
+    /// The outer part of a cone, from `from` on.
+    Arc { from: f32, radius: f32, angle: f32 },
     /// A circle `ahead` units in front.
     Circle { ahead: f32, radius: f32 },
 }
@@ -86,6 +88,10 @@ impl Shape {
                 let (dx, reach) = (x - ahead, r + radius);
                 dx * dx + y * y <= reach * reach
             }
+            Shape::Arc { from, radius: r, angle } => {
+                x * x + y * y >= (from - radius).max(0.0) * (from - radius).max(0.0)
+                    && Shape::Cone { radius: r, angle }.touches(origin, dir, p, radius)
+            }
             Shape::Cone { radius: r, angle } => {
                 let reach = r + radius;
                 if x * x + y * y > reach * reach {
@@ -104,6 +110,7 @@ impl Shape {
         match self {
             Shape::Rect { from, to, half_width } => Shape::Rect { from, to: to * k, half_width: half_width * k },
             Shape::Cone { radius, angle } => Shape::Cone { radius: radius * k, angle },
+            Shape::Arc { from, radius, angle } => Shape::Arc { from: from * k, radius: radius * k, angle },
             Shape::Circle { ahead, radius } => Shape::Circle { ahead: ahead * k, radius: radius * k },
         }
     }
@@ -111,7 +118,7 @@ impl Shape {
     pub fn reach(&self) -> f32 {
         match *self {
             Shape::Rect { to, .. } => to,
-            Shape::Cone { radius, .. } => radius,
+            Shape::Cone { radius, .. } | Shape::Arc { radius, .. } => radius,
             Shape::Circle { ahead, radius } => ahead + radius,
         }
     }
@@ -121,6 +128,7 @@ impl Shape {
         match *self {
             Shape::Rect { from, to, half_width } => half_width.min((to - from) * 0.5),
             Shape::Circle { radius, .. } => radius,
+            Shape::Arc { from, radius, .. } => (radius - from) * 0.5,
             Shape::Cone { radius, angle } => {
                 let (_, s) = cos_sin(angle * 0.5);
                 (radius * 0.6 * s).min(radius * 0.5)

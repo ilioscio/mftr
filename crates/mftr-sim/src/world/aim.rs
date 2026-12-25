@@ -81,6 +81,7 @@ pub fn aims(e: &Effect) -> bool {
         Effect::Area(a) => a.range > 0.0,
         Effect::Support(s) => s.range > 0.0,
         Effect::Shield(_) | Effect::Brace(_) | Effect::Guard(_) | Effect::Form(_) => false,
+        Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => false,
         _ => true,
     }
 }
@@ -97,6 +98,8 @@ fn reach(e: &Effect) -> Option<f32> {
         Effect::Raise(r) if !r.along => r.range,
         Effect::Passage(p) => p.range,
         Effect::Mirror(m) => m.range,
+        Effect::Moor(m) => m.range,
+        Effect::HaulIn(h) => h.range,
         Effect::Mist(m) => m.range,
         Effect::Effigy(e) => e.range,
         Effect::Trade(t) => t.range,
@@ -131,6 +134,18 @@ fn outline(s: &Shape, origin: Vec2, dir: Vec2) -> AimShape {
             }
             AimShape::Area { corners }
         }
+        Shape::Arc { from, radius, angle } => {
+            let (mut far, mut near) = (Vec::new(), Vec::new());
+            for i in 0..=2 * ARC {
+                let turn = i as f32 / ARC as f32 - 1.0;
+                let (c, s) = crate::strike::cos_sin(angle * 0.5 * turn.abs());
+                let ray = dir * c + side * (s * turn.signum());
+                far.push(origin + ray * radius);
+                near.push(origin + ray * from);
+            }
+            far.extend(near.into_iter().rev());
+            AimShape::Area { corners: far }
+        }
         Shape::Circle { ahead, radius } => AimShape::Circle { center: origin + dir * ahead, radius },
     }
 }
@@ -144,6 +159,8 @@ impl World {
         match a.effect {
             // Stepping out of a friend goes somewhere; letting a star or a brace go doesn't.
             Effect::Release => matches!(u.ability(slot).map(|a| a.effect), Some(Effect::Ride(_))),
+            // Round the anchor there's nothing to aim.
+            Effect::Strike(crate::strike::Strike { shape: Shape::Circle { ahead: 0.0, .. }, .. }) => false,
             e => aims(&e),
         }
     }
@@ -179,13 +196,13 @@ impl World {
             if unit.state.dash.is_some_and(|d| d.end_at < c.fire_at) {
                 unit.state.dash = None;
             }
-            fire_due(&mut unit, c.fire_at, &roster, &mut fired, map, &mut events);
+            fire_due(&mut unit, c.fire_at, &roster, &self.fixtures, &mut fired, map, &mut events);
             run(&mut unit, c.fire_at, map, &mut way);
         } else {
             run(&mut unit, t, map, &mut way);
         }
         if let Some(d) = unit.state.dash {
-            fire_due(&mut unit, d.end_at, &roster, &mut fired, map, &mut events); // it lands
+            fire_due(&mut unit, d.end_at, &roster, &self.fixtures, &mut fired, map, &mut events); // it lands
             way.push(unit.state.pos);
         }
         let mut moved = way.iter().any(|p| p.distance(from) > 1.0);
@@ -242,7 +259,9 @@ impl World {
                         put(AimRole::Place, AimShape::Circle { center: x.a, radius: x.radius });
                         put(AimRole::Place, AimShape::Circle { center: x.b, radius: x.radius });
                     }
-                    FixtureKind::Mirror { .. } => {
+                    // The blow around it says where the anchor comes down.
+                    FixtureKind::Anchor => {}
+                    FixtureKind::Mirror { .. } | FixtureKind::Hold | FixtureKind::Tide { .. } => {
                         put(AimRole::Place, AimShape::Circle { center: x.a, radius: x.radius });
                     }
                 },

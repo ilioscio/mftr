@@ -1583,6 +1583,7 @@ impl ServerCore {
                     | SimEvent::Shielded { unit, .. }
                     | SimEvent::Healed { unit, .. }
                     | SimEvent::Slammed { unit, .. }
+                    | SimEvent::Held { unit, .. }
                     | SimEvent::Blinked { unit, .. } => knows(i, unit),
                     SimEvent::MatchEnded { .. } | SimEvent::HordeWon { .. } => true,
                     _ => false,
@@ -1678,7 +1679,9 @@ impl ServerCore {
             // one is in vision. From the world and not from the events, so whoever joins or walks
             // up later learns of those that stand.
             for f in self.game.world.fixtures() {
-                if !conn.revealed.contains(&f.id) && (at_spawn(f.team) || sees_fixture(f, |p| sees(ti, p))) {
+                if !conn.revealed.contains(&f.id)
+                    && (at_spawn(f.team) || known_to_all(f) || sees_fixture(f, |p| sees(ti, p)))
+                {
                     conn.revealed.insert(f.id);
                     push(conn, tell(SimEvent::FixturePlaced(*f)));
                 }
@@ -2502,6 +2505,11 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
         pings,
         spacing: spacing.map(|(s, _)| s),
     }
+}
+
+/// A planted anchor is everybody's to see, wherever it stands: what its owner can do depends on it.
+fn known_to_all(f: &mftr_sim::terrain::Fixture) -> bool {
+    matches!(f.kind, mftr_sim::terrain::FixtureKind::Anchor)
 }
 
 /// Whether any part of a fixture is in sight. A standing wall hides its own middle, so it's

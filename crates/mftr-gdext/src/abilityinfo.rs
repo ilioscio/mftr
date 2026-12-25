@@ -306,6 +306,38 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("amp", x.amp);
             d.set("uses", x.uses as i64);
         }
+        Effect::Moor(m) => {
+            d.set("kind", "moor");
+            d.set("range", m.range);
+            d.set("radius", m.radius);
+            d.set("windup", secs(m.windup));
+            d.set("delay", secs(m.delay));
+            d.set("damage", &damage(m.damage));
+            set_cc(d, m.cc);
+        }
+        Effect::HaulIn(h) => {
+            d.set("kind", "haul_in");
+            d.set("range", h.range);
+            d.set("speed", h.speed);
+        }
+        Effect::Hold(h) => {
+            d.set("kind", "hold");
+            d.set("radius", h.radius);
+            d.set("delay", secs(h.delay));
+            d.set("duration", secs(h.duration));
+        }
+        Effect::Tide(t) => {
+            d.set("kind", "tide");
+            d.set("radius", t.radius);
+            d.set("delay", secs(t.delay));
+            d.set("duration", secs(t.duration));
+            d.set("with_pct", t.with_pct as i64);
+            d.set("against_pct", t.against_pct as i64);
+        }
+        Effect::Turn(t) => {
+            d.set("kind", "turn");
+            d.set("delay", secs(t.delay));
+        }
         Effect::Mist(m) => {
             d.set("kind", "mist");
             d.set("range", m.range);

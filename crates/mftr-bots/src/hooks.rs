@@ -50,12 +50,13 @@ pub fn guarded(a: &Agent, c: &Ctx, t: &Unit) -> bool {
 /// What anyone can see `u` would cast from `slot`: burning hands say that the next one is
 /// white-hot, the flame over a thief's head whose ultimate it holds.
 pub fn apparent(u: &Unit, slot: u8, now: SimTime) -> Option<Ability> {
-    let hot = u.champion.is_some_and(|c| u.state.kit.white_hot(c.def().passive, now));
-    if hot && slot < 3 { u.ability_at(slot, variant::EMPOWERED) } else { u.ability(slot) }
+    let hot = u.champion.is_some_and(|c| u.state.kit.empowers(c.def().passive, now));
+    let slots = if u.anchored() { 4 } else { 3 };
+    if hot && slot < slots { u.ability_at(slot, variant::EMPOWERED) } else { u.ability(slot) }
 }
 
 fn hot(c: &Ctx) -> bool {
-    c.me.champion.is_some_and(|ch| c.me.state.kit.white_hot(ch.def().passive, c.now))
+    c.me.champion.is_some_and(|ch| c.me.state.kit.empowers(ch.def().passive, c.now))
 }
 
 /// White-hot, with time left to use it: not for minions.

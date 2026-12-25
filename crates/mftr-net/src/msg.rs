@@ -295,7 +295,7 @@ impl KitView {
             flying: k.flying(now),
             riding: k.riding(now),
             bracing: k.bracing(now),
-            hot: k.white_hot(passive, now),
+            hot: k.empowers(passive, now),
             doomed: k.doom_until > now,
             rings: if k.rings_until > now { k.rings.min(7) } else { 0 },
             loot: k.stolen,
@@ -980,19 +980,28 @@ fn write_fixture(w: &mut BitWriter, f: &Fixture) {
     w.write_u32(f.cast_seq);
     match f.kind {
         FixtureKind::Wall { stops_shots } => {
-            w.write(0, 2);
+            w.write(0, 3);
             w.write_bool(stops_shots);
         }
         FixtureKind::Tunnel { speed, shield } => {
-            w.write(1, 2);
+            w.write(1, 3);
             w.write_f32(speed);
             w.write_f32(shield);
         }
         FixtureKind::Mirror { reach, amp, uses } => {
-            w.write(2, 2);
+            w.write(2, 3);
             w.write_f32(reach);
             w.write_f32(amp);
             w.write_u8(uses);
+        }
+        FixtureKind::Anchor => w.write(3, 3),
+        FixtureKind::Hold => w.write(4, 3),
+        FixtureKind::Tide { with_pct, against_pct, out, turned } => {
+            w.write(5, 3);
+            w.write(with_pct as u64, 7);
+            w.write(against_pct as u64, 7);
+            w.write_bool(out);
+            write_time0(w, turned);
         }
     }
 }
@@ -1009,10 +1018,16 @@ fn read_fixture(r: &mut BitReader) -> Result<Fixture, DecodeError> {
         until: read_time(r)?,
         slot: r.read(3)? as u8,
         cast_seq: r.read_u32()?,
-        kind: match r.read(2)? {
+        kind: match r.read(3)? {
             0 => FixtureKind::Wall { stops_shots: r.read_bool()? },
             1 => FixtureKind::Tunnel { speed: read_finite(r)?, shield: read_finite(r)? },
             2 => FixtureKind::Mirror { reach: read_finite(r)?, amp: read_finite(r)?, uses: r.read_u8()? },
+            3 => FixtureKind::Anchor,
+            4 => FixtureKind::Hold,
+            5 => {
+                let (with_pct, against_pct) = (r.read(7)?.min(100) as u8, r.read(7)?.min(100) as u8);
+                FixtureKind::Tide { with_pct, against_pct, out: r.read_bool()?, turned: read_time0(r)? }
+            }
             _ => return Err(DecodeError::Invalid("fixture kind")),
         },
     })
@@ -1425,6 +1440,13 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             w.write_u32(*id);
             write_time(w, *at);
         }
+        SimEvent::Held { unit, by, at, own } => {
+            w.write(30, EVENT_BITS);
+            w.write_u32(unit.0);
+            w.write_u32(by.0);
+            write_time(w, *at);
+            w.write_bool(*own);
+        }
         SimEvent::Slammed { unit, by, pos, at } => {
             w.write(27, EVENT_BITS);
             w.write_u32(unit.0);
@@ -1544,6 +1566,7 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
         25 => SimEvent::FixturePlaced(read_fixture(r)?),
         26 => SimEvent::FixtureGone { id: r.read_u32()?, at: read_time(r)? },
         27 => SimEvent::Slammed { unit: unit(r)?, by: unit(r)?, pos: read_vec2(r)?, at: read_time(r)? },
+        30 => SimEvent::Held { unit: unit(r)?, by: unit(r)?, at: read_time(r)?, own: r.read_bool()? },
         _ => return Err(DecodeError::Invalid("event kind")),
     })
 }
@@ -1804,6 +1827,11 @@ fn write_kit(w: &mut BitWriter, k: &Kit) {
     write_time0(w, k.rings_until);
     write_id0(w, k.doom_by);
     write_time0(w, k.doom_until);
+    write_time0(w, k.anchor_from);
+    if k.anchor_from.0 != 0 {
+        write_vec2(w, k.anchor);
+    }
+    write_time0(w, k.anchor_shield);
 }
 
 fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
@@ -1862,6 +1890,11 @@ fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
     k.rings_until = read_time0(r)?;
     k.doom_by = read_id0(r)?;
     k.doom_until = read_time0(r)?;
+    k.anchor_from = read_time0(r)?;
+    if k.anchor_from.0 != 0 {
+        k.anchor = read_vec2(r)?;
+    }
+    k.anchor_shield = read_time0(r)?;
     Ok(k)
 }
 
@@ -3720,6 +3753,13 @@ mod tests {
             SimEvent::FixturePlaced(fixture(2, FixtureKind::Tunnel { speed: 1100.0, shield: 60.0 })),
             SimEvent::FixturePlaced(fixture(3, FixtureKind::Mirror { reach: 800.0, amp: 1.25, uses: 3 })),
             SimEvent::FixtureGone { id: 3, at: SimTime(10_000) },
+            SimEvent::FixturePlaced(Fixture { until: mftr_sim::anchor::NEVER, ..fixture(4, FixtureKind::Anchor) }),
+            SimEvent::FixturePlaced(fixture(5, FixtureKind::Hold)),
+            SimEvent::FixturePlaced(fixture(
+                6,
+                FixtureKind::Tide { with_pct: 25, against_pct: 35, out: true, turned: SimTime(9_000) },
+            )),
+            SimEvent::Held { unit: UnitId(3), by: UnitId(4), at: SimTime(10_002), own: true },
             SimEvent::Slammed { unit: UnitId(3), by: UnitId(4), pos: Vec2::new(1.5, 2.0), at: SimTime(10_001) },
             SimEvent::BeamStarted(beam),
             SimEvent::BeamInterrupted { id: 13, at: SimTime(9_000) },

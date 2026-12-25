@@ -167,6 +167,11 @@ fn shape(c: &mut Check, s: Shape) {
             c.range("shape.radius", radius, 80.0, 700.0);
             c.range("shape.angle", angle, 10.0, 180.0);
         }
+        Shape::Arc { from, radius, angle } => {
+            c.range("shape.from", from, 40.0, radius - 20.0);
+            c.range("shape.radius", radius, 80.0, 700.0);
+            c.range("shape.angle", angle, 10.0, 180.0);
+        }
         Shape::Circle { ahead, radius } => {
             c.range("shape.ahead", ahead, 0.0, 600.0);
             c.range("shape.radius", radius, 40.0, 400.0);
@@ -475,6 +480,45 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
             c.cc(e.cc);
         }
         Effect::Trade(t) => c.range("range", t.range, 200.0, 1500.0),
+        Effect::Moor(m) => {
+            c.time("windup", m.windup, 0.0, 1500.0);
+            c.range("range", m.range, 200.0, 1200.0);
+            c.range("radius", m.radius, 60.0, 300.0);
+            c.time("delay", m.delay, 250.0, 2000.0);
+            c.damage(&m.damage);
+            c.cc(m.cc);
+            if slot > 2 || !matches!(a.empowered, Some(Effect::HaulIn(_))) {
+                c.fail("Moor: a Q, W or E whose planted self (`empowered`) hauls to the anchor");
+            }
+        }
+        Effect::HaulIn(h) => {
+            c.range("range", h.range, 300.0, 1500.0);
+            c.range("speed", h.speed, 400.0, 2000.0);
+            if !matches!(a.effect, Effect::Moor(_)) {
+                c.fail("HaulIn: only to an anchor the same ability threw");
+            }
+        }
+        Effect::Hold(h) => {
+            c.range("radius", h.radius, 150.0, 500.0);
+            c.time("delay", h.delay, 250.0, 1500.0);
+            c.time("duration", h.duration, 500.0, 4000.0);
+        }
+        Effect::Tide(t) => {
+            c.range("radius", t.radius, 300.0, 1000.0);
+            c.time("delay", t.delay, 250.0, 1500.0);
+            c.time("duration", t.duration, 2000.0, 10_000.0);
+            c.range("with %", t.with_pct as f32, 0.0, 50.0);
+            c.range("against %", t.against_pct as f32, 0.0, 50.0);
+            if slot != 3 {
+                c.fail("a tide is an ultimate's");
+            }
+        }
+        Effect::Turn(t) => {
+            c.time("delay", t.delay, 250.0, 1500.0);
+            if !matches!(a.effect, Effect::Tide(_)) {
+                c.fail("Turn: only a tide turns");
+            }
+        }
         Effect::Release => {}
         Effect::Claim(_) => c.fail("Claim is a utility spell, not a champion ability"),
     }
@@ -494,6 +538,7 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
         // Marked on the ground while they're in the air.
         Effect::Strings(s) => (s.cc, true),
         Effect::Throw(t) => (t.cc, true),
+        Effect::Moor(m) => (m.cc, true),
         Effect::Blink(b) => (b.left.cc, b.left.delay.0 > 0),
         _ => (Cc::None, false),
     };
@@ -523,6 +568,7 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
             Effect::Strike(s) => (s.reaction_time() + 0.35, s.reaction_needed()),
             Effect::Raise(r) => (secs(r.windup) + secs(r.delay), crate::ability::reaction_needed(r.radius)),
             Effect::Strings(s) => (secs(s.delay), crate::ability::reaction_needed(s.radius)),
+            Effect::Moor(m) => (secs(m.windup) + secs(m.delay), crate::ability::reaction_needed(m.radius)),
             _ if several => return,
             _ => {
                 c.fail("reaction: only skillshots and areas are dodge-intended");
@@ -671,6 +717,15 @@ fn passive(c: &mut Check, p: &crate::items::Passive) {
             c.range("heal", heal, 0.0, 80.0);
             c.range("ability_power", ability_power, 0.0, 3.0);
             c.range("most", most as f32, 0.0, 100.0);
+        }
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, shield_ms, every_ms } => {
+            c.range("max_hp", max_hp, 0.0, 0.05);
+            c.range("attack_speed", attack_speed, 0.0, 1.0);
+            c.range("speed", speed, 0.0, 60.0);
+            c.range("frail", frail, 0.0, 0.5);
+            c.range("shield", shield, 0.0, 0.15);
+            c.range("shield_ms", ms(shield_ms), 500.0, 5000.0);
+            c.range("every_ms", ms(every_ms), 4000.0, 60_000.0);
         }
         Passive::Furnace { stacks, ms: d } => {
             c.range("stacks", stacks as f32, 2.0, 5.0);
