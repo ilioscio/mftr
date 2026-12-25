@@ -65,9 +65,16 @@ func _run() -> void:
 	check(await _until(func(): return main._model_ready("Shade"), 120.0) >= 0, "the champion looked at is built")
 	check(Array(main.roster).any(func(n): return not main._model_ready(n)), "before the rest")
 	main._start_solo()
-	check(await _until(func(): return main._forge_wait != null and main._forge_wait.get_child(0).visible, 40.0) >= 0, "a match waits for its champions")
-	var screen = main._forge_wait.get_child(0)
-	check(_phase() == "lobby" and screen._names[0] == "Rook" and "Still to come" in screen._left.text, "connected, ours first, saying who is left (%s)" % screen._left.text)
+	# (On a slow start of the server they may all be built by then: nothing is left to wait for.)
+	var waits := func(): return main._forge_wait != null and main._forge_wait.get_child(0).visible
+	var built := func(): return Array(main.roster).all(func(n): return main._model_ready(n))
+	await _until(func(): return waits.call() or _phase() in ["joining", "playing"], 60.0)
+	if waits.call():
+		var screen = main._forge_wait.get_child(0)
+		check(_phase() == "lobby" and screen._names[0] == "Rook" and "Still to come" in screen._left.text, "connected, ours first, saying who is left (%s)" % screen._left.text)
+	else:
+		check(built.call(), "a match waits for its champions")
+		print("all were built before the match was there: the wait wasn't seen")
 	var ours := -1
 	var silent := 0.0
 	var began := Time.get_ticks_msec()
