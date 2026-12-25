@@ -29,12 +29,12 @@ JET = ((0.012, 0.011, 0.014), "cloth")
 CHALK = ((0.86, 0.83, 0.75), "cloth")
 TEAM = ((1.0, 1.0, 1.0), "accent")
 
-PLEATS = 17
+PLEATS = 14
 TOP, BOTTOM = 1.035, 0.135
 LIFT = 0.022
 # How far out it is, as a share of the hips' ring, at each row down: close, then wide.
-ROWS = [(1.035, 1.00), (0.90, 1.15), (0.68, 1.36), (0.42, 1.64), (0.195, 1.93), (0.165, 1.97),
-        (0.135, 2.01)]
+ROWS = [(1.035, 1.00), (0.91, 1.22), (0.79, 1.44), (0.66, 1.62), (0.52, 1.76), (0.36, 1.90), (0.195, 2.02), (0.165, 2.05),
+        (0.135, 2.08)]
 DEEP = 0.036                     # how deep the pleats are at the hem (m); less further up
 THICKNESS = 0.005
 
@@ -56,7 +56,7 @@ def build():
     ring = []
     for c in range(n):
         a = 2 * math.pi * c / n
-        ring.append(max((skin(z, a) + LIFT) / k for z, k in ROWS[:3]))
+        ring.append(max((skin(z, a) + LIFT) / k for z, k in ROWS[:4]))
     for _ in range(4):
         ring = [max(ring[c], (ring[c - 1] + 2 * ring[c] + ring[(c + 1) % n]) / 4) for c in range(n)]
 

@@ -1,5 +1,8 @@
-// Troth, the Handfaster: her kit's numbers (docs/design/new-champion-troth.md). It moves to her own
-// folder in art/champions with her model.
+// Troth as a recipe (20 §12): the official kit, looks on the slim humanoid build.
+// A tall old spinner in black and raw linen: a crown of her own braids stuck through with bone pins,
+// coils of cord over one shoulder, a pleated apron, a drop spindle, and a forked distaff of black wool.
+// The kit is a copy of crates/mftr-sim/champions/troth.ron (a test checks they match); her moves
+// are in art/champions/old/troth.
 Champion(
     format: 0,
     looks: (
@@ -8,11 +11,11 @@ Champion(
         shape: (cheeks_hollow: 0.5, cheekbones: 0.4, chin_length: 0.2, nose_length: 0.4, nose_hook: 0.3, eyes_size: -0.2),
         proportions: (height: 0.35, legs: 0.2),
         skin: 5,
-        outfit: ["hair.swept", "head.braid_crown", "torso.marrow_robe", "shoulders.cord_coil", "waist.pleated_apron",
-                 "feet.shadow_boots", "weapon.spindle", "offhand.distaff"],
-        paint: [("hair.swept", 0, 3), ("torso.marrow_robe", 0, 13), ("torso.marrow_robe", 1, 7), ("feet.shadow_boots", 0, 15)],
+        outfit: ["hair.buzz", "head.braid_crown", "torso.marrow_robe", "shoulders.cord_coil", "waist.pleated_apron",
+                 "legs.shadow_leggings", "feet.shadow_boots", "weapon.spindle", "offhand.distaff"],
+        paint: [("hair.buzz", 0, 3), ("legs.shadow_leggings", 0, 0), ("legs.shadow_leggings", 1, 0), ("torso.marrow_robe", 0, 5), ("torso.marrow_robe", 1, 6), ("feet.shadow_boots", 0, 15)],
         signature: 40,
-        moves: (attack: "shade.attack", q: "lib.homing_blade", w: "lumen.w", e: "lib.chain_hook", r: "lib.steel_rain"),
+        moves: (attack: "troth.attack", q: "troth.q", w: "troth.w", e: "troth.e", r: "troth.r"),
     ),
     name: "Troth",
     class: Enchanter,
@@ -21,16 +24,16 @@ Champion(
     attack: (range: 500, attack_speed: 0.65, windup_fraction: 0.22, bolt_speed: 1600),
     abilities: [
         (name: "Spindle", cooldown_ms: 12000,
-         effect: Line(windup_ms: 250, speed: 1450, radius: 60, range: 1000, damage: (kind: Magic, base: 60, ap_ratio: 0.4), cc: Slow(pct: 25, ms: 1000), flight: (walls: Stop)),
-         reaction: Burst, per_rank: (damage: 25, cooldown_ms: 750),
-         riders: [Thread(duration_ms: 4000, nail_ms: 2000, reach: 900, share_pct: 25)],
-         recast: (window_ms: 4000, gap_ms: 400, steps: [Line(windup_ms: 250, speed: 1450, radius: 60, range: 1000, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 25, ms: 1000), flight: (walls: Stop))]),
+         effect: Line(windup_ms: 250, speed: 1450, radius: 80, range: 1000, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 25, ms: 1000), flight: (walls: Stop)),
+         reaction: Burst, per_rank: (damage: 18, cooldown_ms: 750),
+         riders: [Thread(duration_ms: 4000, nail_ms: 2000, reach: 900, share_pct: 25, feed_pct: 25)],
+         recast: (window_ms: 4000, gap_ms: 400, steps: [Line(windup_ms: 250, speed: 1450, radius: 80, range: 1000, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 25, ms: 1000), flight: (walls: Stop))]),
          blurb: "Throws her spindle; its thread stays in the first enemy hit, or in the ground where it ends. Again: ties the next enemy hit to that end. Two tied enemies share the hurt; one tied to a wall or to the spindle can't get away from it."),
         (name: "Handfast", cooldown_ms: 14000,
-         effect: Support(range: 800, shield: 75, shield_ap: 0.4, duration_ms: 3000),
+         effect: Support(range: 800, shield: 110, shield_ap: 0.5, duration_ms: 3000),
          reaction: None, per_rank: (damage: 22, cooldown_ms: 750),
          riders: [Bind(duration_ms: 4000, reach: 1000, share_pct: 30)],
-         recast: (window_ms: 4000, gap_ms: 300, steps: [Support(range: 800, shield: 45, shield_ap: 0.25, duration_ms: 3000)]),
+         recast: (window_ms: 4000, gap_ms: 300, steps: [Support(range: 800, shield: 65, shield_ap: 0.3, duration_ms: 3000)]),
          blurb: "Ties a friend to her and shields both. Of what one suffers, the other takes a part. Again: gives her own end to another friend."),
         (name: "Haul", cooldown_ms: 13000,
          effect: Haul(windup_ms: 500, distance: 250, friend: 400, damage: (kind: Magic, base: 50, ap_ratio: 0.35), stun_ms: 750, speed: 1500, radius: 70),
@@ -39,7 +42,7 @@ Champion(
         (name: "The Banns", cooldown_ms: 110000,
          effect: Line(windup_ms: 300, speed: 1300, radius: 100, range: 1000, damage: (kind: Magic, base: 150, ap_ratio: 0.5)),
          reaction: Burst, per_rank: (damage: 100, cooldown_ms: 15000),
-         riders: [Knot(delay_ms: 500, duration_ms: 4000, radius: 500, share_pct: 15)],
+         riders: [Knot(delay_ms: 500, duration_ms: 4000, radius: 500, share_pct: 15, feed_pct: 15)],
          blurb: "The spindle flies on to the first champion and drops its knot there. Then threads run out to every enemy champion near it: they share the hurt, and can't walk out of the ring."),
     ],
     about: (

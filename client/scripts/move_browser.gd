@@ -37,7 +37,7 @@ const USE_TIPS := {
 	"movement": "Gets you, or somebody else, somewhere.", "protection": "Shields, heals, blocks or hides.",
 	"summons": "Puts something on the ground that fights or fools for you.", "ultimate": "The big ones. They go on R.",
 }
-const WEAPONS := {"bow": "Bow", "heavy": "Maul", "blades": "Twin blades", "staff": "Staff", "crossbow": "Crossbow", "unarmed": "Fists"}
+const WEAPONS := {"bow": "Bow", "heavy": "Maul", "blades": "Twin blades", "staff": "Staff", "crossbow": "Crossbow", "spindle": "Spindle and distaff", "unarmed": "Fists"}
 const HOT := Color(1.0, 0.62, 0.25)
 const OFF := Color(0.95, 0.52, 0.42)
 const ROW := 78.0

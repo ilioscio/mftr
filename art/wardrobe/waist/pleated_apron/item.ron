@@ -11,5 +11,6 @@
     // Spring-bone chains round the hips (22 §4.5).
     chains: 4,
     chain_turn: 45,
-    swing: 0.7,
+    // The thighs carry more of it than another skirt's: she lunges and leans back.
+    swing: 0.52,
 )

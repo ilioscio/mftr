@@ -623,6 +623,10 @@ func _start_lineup() -> void:
 	var center := Vector3(20.0, 0.0, 20.0)
 	var entries := _lineup.split(",")
 	for e in entries:
+		var who: String = names.get(e.strip_edges().get_slice("@", 0).get_slice(":", 0).to_lower(), "")
+		while who != "" and not _model_ready(who):
+			await get_tree().process_frame
+	for e in entries:
 		var spec := e.strip_edges()
 		if spec == "none":
 			continue
