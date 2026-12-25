@@ -292,29 +292,6 @@ def cinch(obj, tree, z, reach, lift, sag=0.0):
             v.co += d * (want - r) * k
 
 
-SHOULDER, WRIST = (0.215, 1.296), (0.345, 0.965)     # the reference arm's line, seen from the front
-
-
-def sleeves(length, radius, pit=1.16, color=None, line=(SHOULDER, WRIST)):
-    """Two sleeves' panels and their seams to a body whose armholes run `shoulder_*` to `under_*`."""
-    (sx, sz), (wx, wz) = line
-    n = math.hypot(wx - sx, wz - sz)
-    d = ((wx - sx) / n, (wz - sz) / n)
-    up = (-d[1], d[0])
-    c = (sx + d[0] * length, sz + d[1] * length)
-    pts = [("top", 0.20, 1.405), ("cuff_top", c[0] + up[0] * radius, c[1] + up[1] * radius),
-           ("cuff_under", c[0] - up[0] * radius, c[1] - up[1] * radius), ("pit", 0.22 if pit < 1.17 else 0.205, pit)]
-    panels, seams = [], []
-    for side, s in (("l", -1), ("r", 1)):
-        out = [(name, s * x, z) for name, x, z in pts]
-        out = list(reversed(out)) if s > 0 else out
-        for end, y in (("f", -0.06), ("b", 0.08)):
-            panels.append(sewing.Panel(f"sleeve_{side}_{end}", out, y=y, front=end == "f", color=color))
-        seams += [((f"sleeve_{side}_f", "top", "cuff_top"), (f"sleeve_{side}_b", "top", "cuff_top")),
-                  ((f"sleeve_{side}_f", "pit", "cuff_under"), (f"sleeve_{side}_b", "pit", "cuff_under"))]
-        for end, whole in (("f", "front"), ("b", "back")):
-            seams.append(((f"sleeve_{side}_{end}", "top", "pit"), (whole, f"shoulder_{side}", f"under_{side}")))
-    return panels, seams
 
 
 def shirt(neck, hem, hip=0.24):
@@ -351,14 +328,14 @@ def knot(hard, tree, a, z, lift, color, tails):
 
 def torso_tunic():
     """A belted tunic to the thigh, short sleeves, a slit neck, a sash in the team's color."""
-    sl, seams = sleeves(0.20, 0.080)
     g = sewing.Garment([sewing.Panel("front", shirt(1.33, (0.31, 0.60)), y=-0.17),
-                        sewing.Panel("back", shirt(1.44, (0.31, 0.60)), y=0.15, front=False)] + sl,
-                       BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH[0], trim_color=CLOTH_SHADE[0], trim_slot="cloth",
+                        sewing.Panel("back", shirt(1.44, (0.31, 0.60)), y=0.15, front=False)],
+                       BODY_SEAMS, spacing=0.043, budget=WHOLE, cloth=CLOTH[0], trim_color=CLOTH_SHADE[0], trim_slot="cloth",
                        trim=0.020, lining=0.03)
-    obj = sewing.sew(g, 520)
+    obj = sewing.sew(g, 440)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
+    sewing.loft_sleeves(obj, skin, 0.50, 0.088, rings=3)
     sewing.finish(obj, g)
     tree = body_tree(obj)
     objs = [obj, belt(outside(obj), [0.955, 0.985, 1.015], lambda r: 0.016 if r == 1 else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
@@ -369,14 +346,14 @@ def torso_tunic():
 
 def torso_robe():
     """A robe to the ankle, wide-sleeved, its collar and cuffs dark, a sash in the team's color."""
-    sl, seams = sleeves(0.50, 0.125)
     g = sewing.Garment([sewing.Panel("front", shirt(1.31, (0.37, 0.09)), y=-0.19),
-                        sewing.Panel("back", shirt(1.45, (0.37, 0.09)), y=0.17, front=False)] + sl,
-                       BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_BLUE[0], trim_color=BLUE_DARK[0],
+                        sewing.Panel("back", shirt(1.45, (0.37, 0.09)), y=0.17, front=False)],
+                       BODY_SEAMS, spacing=0.043, budget=WHOLE, cloth=CLOTH_BLUE[0], trim_color=BLUE_DARK[0],
                        trim_slot="cloth", trim=0.032, lining=0.035)
-    obj = sewing.sew(g, 760)
+    obj = sewing.sew(g, 640)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.15, 0.016)
+    sewing.loft_sleeves(obj, skin, 0.86, 0.105, rings=5, sag=0.030)
     sewing.finish(obj, g)
     tree = body_tree(obj)
     objs = [obj, belt(outside(obj), [0.945, 0.975, 1.005, 1.03], lambda r: 0.016 if r in (1, 2) else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
@@ -392,23 +369,19 @@ def torso_coat():
             ("waist_r", 0.010, 0.95)]
     right = half
     left = [(n[:-1] + "l", -x, z) for n, x, z in reversed(half)]
-    sl, seams = sleeves(0.53, 0.095)
-    for i, (a, b) in enumerate(seams):
-        # The fronts are two: each sleeve is sewn to its own.
-        if b[0] == "front":
-            seams[i] = (a, ("front_" + b[1][-1], b[1], b[2]))
-    seams += [(("front_r", "shoulder_r", "neck_r"), ("back", "shoulder_r", "neck_r")),
+    seams = [(("front_r", "shoulder_r", "neck_r"), ("back", "shoulder_r", "neck_r")),
               (("front_l", "neck_l", "shoulder_l"), ("back", "neck_l", "shoulder_l")),
               (("front_r", "hem_r", "under_r"), ("back", "hem_r", "under_r")),
               (("front_l", "under_l", "hem_l"), ("back", "under_l", "hem_l")),
               (("front_r", "waist_r", "lapel_r"), ("front_l", "waist_l", "lapel_l"))]
     g = sewing.Garment([sewing.Panel("front_r", right, y=-0.17), sewing.Panel("front_l", left, y=-0.17),
-                        sewing.Panel("back", shirt(1.45, (0.36, 0.40)), y=0.15, front=False)] + sl,
+                        sewing.Panel("back", shirt(1.45, (0.36, 0.40)), y=0.15, front=False)],
                        seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_DARK[0], trim_color=CLOTH_BLACK[0], trim_slot="cloth",
                        trim=0.026, lining=0.03)
-    obj = sewing.sew(g, 780)
+    obj = sewing.sew(g, 640)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
+    sewing.loft_sleeves(obj, skin, 0.93, 0.064, rings=5)
     sewing.finish(obj, g)
     tree = body_tree(obj)
     objs = [obj, belt(outside(obj), [0.960, 0.985, 1.010], lambda r: 0.015 if r == 1 else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
@@ -479,7 +452,7 @@ def torso_jerkin():
 def shoulders_mantle():
     """A short mantle over both shoulders, clasped at the throat."""
     def panel(neck, low):
-        half = [("hem_r", 0.35, 1.12), ("arm_r", 0.33, 1.25), ("shoulder_r", 0.215, 1.41), ("neck_r", 0.090, 1.45)]
+        half = [("hem_r", 0.35, 1.12), ("arm_r", 0.33, 1.25), ("shoulder_r", 0.215, 1.41), ("neck_r", 0.104, 1.45)]
         return ([("hem_c", 0.0, low), ("hem_r", 0.35, 1.12)] + half[1:] + [("neck_c", 0.0, neck)]
                 + [(n[:-1] + "l", -x, z) for n, x, z in reversed(half)])
     seams = [(("front", f"neck_{s}", f"hem_{s}"), ("back", f"neck_{s}", f"hem_{s}")) for s in ("r", "l")]

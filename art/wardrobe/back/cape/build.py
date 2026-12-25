@@ -18,7 +18,7 @@ from mftr_blender import sewing  # noqa: E402
 # at the hem, its top along the shoulders to the neck.
 BACK = [
     ("hem_l", -0.40, 0.42), ("hem_r", 0.40, 0.42), ("side_r", 0.27, 1.05), ("shoulder_r", 0.16, 1.415),
-    ("neck_r", 0.095, 1.43), ("neck_l", -0.095, 1.43), ("shoulder_l", -0.16, 1.415), ("side_l", -0.27, 1.05),
+    ("neck_r", 0.106, 1.43), ("neck_l", -0.106, 1.43), ("shoulder_l", -0.16, 1.415), ("side_l", -0.27, 1.05),
 ]
 
 
@@ -26,7 +26,7 @@ BACK = [
 # the cape hangs from a ring round the neck (two yokes alone let the cape's weight pull it off).
 COLLAR = [
     ("low_l", -0.15, 1.32), ("low_c", 0.0, 1.30), ("low_r", 0.15, 1.32), ("shoulder_r", 0.16, 1.415),
-    ("neck_r", 0.095, 1.43), ("throat", 0.0, 1.37), ("neck_l", -0.095, 1.43), ("shoulder_l", -0.16, 1.415),
+    ("neck_r", 0.106, 1.43), ("throat", 0.0, 1.37), ("neck_l", -0.106, 1.43), ("shoulder_l", -0.16, 1.415),
 ]
 
 panels = [sewing.Panel("back", BACK, y=0.19, front=False), sewing.Panel("collar", COLLAR, y=-0.17, front=True)]

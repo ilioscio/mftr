@@ -478,11 +478,14 @@ def _line(obj, depth, thickness, openings=None):
     near = [f for f in bm.faces if kd.find(f.calc_center_median())[2] < depth]
     col = bm.verts.layers.float_color.get("Col")
     which = bm.faces.layers.int.get("panel")
+    down = bm.verts.layers.float.get("sleeve")
     inner = {}
     for f in near:
         for v in f.verts:
             if v not in inner:
                 nv = bm.verts.new(v.co - v.normal * thickness)
+                if down is not None:
+                    nv[down] = v[down]
                 if col is not None:
                     # The inside darker (the occlusion alpha), which also marks it as the lining
                     # (`mftr_forge::wardrobe::LINING`).
@@ -564,6 +567,10 @@ def sew(garment, sheet=None, ironed=4):
     obj = simulate(garment, body)
     tree = BVHTree.FromPolygons([v.co.copy() for v in body.data.vertices], [tuple(p.vertices) for p in body.data.polygons])
     bpy.data.objects.remove(body)
+    # Its outside out: sewn open, a mantle's sheet can come out either way round.
+    out = sum((p.normal.dot(p.center - tree.find_nearest(p.center)[0]) * p.area for p in obj.data.polygons), 0.0)
+    if out < 0.0:
+        obj.data.flip_normals()
     press(obj, tree, ironed)
     if sheet:
         thin(obj, sheet)
@@ -623,6 +630,100 @@ def thin(obj, triangles):
     m.ratio = triangles / tris
     _apply(obj, m)
     obj.vertex_groups.clear()
+
+
+# The reference body's arm, shoulder to wrist (its cross-sections' middles) and how thick it is.
+ARM = [((0.205, 0.004, 1.300), 0.078), ((0.232, 0.006, 1.190), 0.074), ((0.266, 0.006, 1.144), 0.058),
+       ((0.294, 0.002, 1.090), 0.054), ((0.322, -0.018, 1.024), 0.056), ((0.348, -0.034, 0.963), 0.044),
+       ((0.362, -0.047, 0.918), 0.034)]
+
+
+def _along_arm(t):
+    """The arm `t` of the way from shoulder to wrist: its middle and its thickness."""
+    run = [0.0]
+    for (p, _), (q, _) in zip(ARM, ARM[1:]):
+        run.append(run[-1] + (Vector(q) - Vector(p)).length)
+    d = t * run[-1]
+    for k in range(len(ARM) - 1):
+        if d <= run[k + 1] or k == len(ARM) - 2:
+            f = (d - run[k]) / (run[k + 1] - run[k])
+            return Vector(ARM[k][0]).lerp(Vector(ARM[k + 1][0]), f), ARM[k][1] + (ARM[k + 1][1] - ARM[k][1]) * f
+
+
+def loft_sleeves(obj, tree, end, width, ease=0.016, rings=5, sag=0.0):
+    """Sleeves grown from `obj`'s open armholes along the reference arm: even rings to `end` (0 the
+    shoulder, 1 the wrist), `ease` off the arm and opening to `width` at the cuff, hanging `sag`
+    below the arm there. Sewn flat and simulated, a sleeve this coarse tears at the armhole and ends
+    in points. `tree`: the body they clear."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    # How far down its sleeve each point is, for the fitting (`wardrobe._sleeve_places`).
+    down = bm.verts.layers.float.new("sleeve")
+    left = {v for v in bm.verts if v.is_boundary}
+    holes = []
+    while left:
+        loop = [left.pop()]
+        while True:
+            on = next((e.other_vert(loop[-1]) for e in loop[-1].link_edges
+                       if e.is_boundary and e.other_vert(loop[-1]) in left), None)
+            if on is None:
+                break
+            left.discard(on)
+            loop.append(on)
+        xs = [v.co.x for v in loop]
+        if len(loop) >= 7 and (min(xs) > 0.10 or max(xs) < -0.10) and abs(sum(xs) / len(xs)) < 0.27:
+            holes.append(loop)
+    assert len(holes) == 2, f"{len(holes)} armholes"
+    for loop in holes:
+        side = 1.0 if loop[0].co.x > 0.0 else -1.0
+
+        def arm(t, side=side):
+            c, r = _along_arm(t)
+            return Vector((side * c.x, c.y, c.z)), r
+
+        n = len(loop)
+        # Evenly round the armhole first, so its own quads aren't slivers.
+        mid = sum((v.co for v in loop), Vector()) / n
+        first = [v.co.copy() for v in loop]
+        prev = loop
+        made = []
+        for k in range(1, rings + 1):
+            f = k / rings
+            t = 0.22 + (end - 0.22) * f
+            c, r = arm(t)
+            axis = (arm(min(1.0, t + 0.08))[0] - arm(t - 0.08)[0]).normalized()
+            r = max(r + ease, (r + ease) * (1 - f) + width * f)
+            c = c + Vector((0.0, 0.0, -sag * f * f))
+            # Each ring's points stand where the armhole's do, spread evenly.
+            u = first[0] - mid
+            u = (u - axis * u.dot(axis)).normalized()
+            w = axis.cross(u)
+            turn = sum((a - mid).cross(b - mid).dot(axis) for a, b in zip(first, first[1:] + first[:1]))
+            ring = []
+            for i in range(n):
+                th = 2 * math.pi * i / n * (1.0 if turn > 0 else -1.0)
+                even = c + (u * math.cos(th) + w * math.sin(th)) * r
+                ring.append(bm.verts.new(even))
+                ring[-1][down] = f
+            for i in range(n):
+                j = (i + 1) % n
+                made.append(bm.faces.new((prev[i], prev[j], ring[j], ring[i])))
+            prev = ring
+        # No facet cuts across the shoulder between its corners.
+        for _ in range(8):
+            for f in made:
+                vs = [v.co.copy() for v in f.verts]
+                mid = sum(vs, Vector()) / 4
+                off = mid - min((arm(k / 20)[0] for k in range(21)), key=lambda c: (c - mid).length)
+                for at in [mid] + [(p + q) / 2 for p, q in zip(vs, vs[1:] + vs[:1])]:
+                    q, out, _i, d = tree.find_nearest(at)
+                    gap = (at - q).dot(out)
+                    if d < 0.05 and gap < 0.009 and out.dot(off) > 0.0:    # (not the ribs beside it)
+                        for v in f.verts:
+                            v.co += out * (0.009 - gap) * 0.6
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
 
 
 def drop_hem(obj, flare=0.006, rounds=2):

@@ -311,7 +311,7 @@ def _clear_peaks(obj, body, offset, rounds=8, arms=True, above=None):
     return len(push)
 
 
-def _clear_neck(obj, body, rest, offset=0.004):
+def _clear_neck(obj, body, rest, offset=0.010):
     """A collar clear of the neck as it is: the neck is drawn to the authored head after the fit's
     surfaces were taken (`cc0_body.marry_neck`), and the collar of a cape ended up inside it."""
     names = {g.index: g.name for g in body.vertex_groups}
@@ -468,7 +468,92 @@ def _skirt(info, rest):
     return {i for i, p in enumerate(rest) if p.z < 0.84 or (p.z < 1.0 and abs(p.x) < 0.25)}
 
 
-def _on_cloth(obj, rest, pieces):
+class Arms:
+    """The reference body's arms and where a base has them, for its sleeves (`sewing.loft_sleeves`)."""
+
+    def __init__(self, sex, body):
+        from . import cc0_body, sewing
+        male = cc0_body.load("male")
+        co = [v.co.copy() for v in male.data.vertices]
+        bpy.data.objects.remove(male)
+        to_sex, to_base = _source_surfaces(sex, True), _base_surface(body, True)
+        self.line = [Vector(c) for c, _r in sewing.ARM]
+        self.at = {}
+        for side in (1.0, -1.0):
+            here = []
+            for p in co:
+                t, off = self.place(p, side)
+                if side * p.x > 0.19 and off < 0.10 and -0.02 < t < 0.60:
+                    here.append((t, p, to_base.carry(p if sex == "male" else to_sex.carry(p))))
+            self.at[side] = here
+        keep = _arm_bones(body)
+        self.skin = BVHTree.FromPolygons([v.co.copy() for v in body.data.vertices], _tris(body.data, keep))
+
+    def place(self, p, side):
+        """How far down the arm `p` is (m) and how far from its middle."""
+        # Along the straight line: along the arm's own bend, the points inside the elbow jump.
+        p = Vector((side * p.x, p.y, p.z)) - self.line[0]
+        d = (self.line[-1] - self.line[0]).normalized()
+        t = p.dot(d)
+        return t, (p - d * t).length
+
+    def carry(self, points, near=0.05, stations=13):
+        """`points` on the base: the one stretch of the arm's length beside each, so a ring round
+        the arm stays one."""
+        import numpy as np
+        out = {}
+        for side in (1.0, -1.0):
+            mine = {i: self.place(p, side)[0] for i, p in points.items() if side * p.x > 0.0}
+            if not mine:
+                continue
+            lo, hi = min(mine.values()), max(mine.values()) + 1e-6
+            t = np.array([h[0] for h in self.at[side]])
+            p = np.array([tuple(h[1]) for h in self.at[side]])
+            m = np.array([tuple(h[2] - h[1]) for h in self.at[side]])
+            fits = []
+            for k in range(stations):
+                w = np.exp(-((t - (lo + (hi - lo) * k / (stations - 1))) / near) ** 2)[:, None]
+                c, mid = (p * w).sum(0) / w.sum(), (m * w).sum(0) / w.sum()
+                a = p - c
+                fits.append((c, mid, np.linalg.solve((a * w).T @ a + np.eye(3) * w.sum() * 0.012 ** 2, (a * w).T @ (m - mid))))
+            for i, d in mine.items():
+                x = (d - lo) / (hi - lo) * (stations - 1)
+                k = min(stations - 2, int(x))
+                q = np.array(tuple(points[i]))
+                u, v = (q + (q - c) @ f + mid for c, mid, f in fits[k:k + 2])
+                out[i] = Vector(u + (v - u) * (x - k))
+        return out
+
+
+def _sleeve_places(obj):
+    """How far down its sleeve each vertex is (0 on the body, 1 at the cuff), by index."""
+    a = obj.data.attributes.get("sleeve")
+    return {i: d.value for i, d in enumerate(a.data) if d.value > 1e-3} if a else {}
+
+
+def _to_arm(obj, sleeve, arms):
+    """The sleeves laid on the arms' skin while they take its weights and its shapes (beside the
+    hip, a cuff's nearest skin is the hip's). Returns what undoes it."""
+    was = {}
+    for i, s in sleeve.items():
+        v = obj.data.vertices[i]
+        was[i] = v.co.copy()
+        q = arms.skin.find_nearest(v.co)[0]
+        v.co = v.co.lerp(q, min(1.0, s / 0.2))
+    return was
+
+
+def _off_arm(obj, was):
+    """`_to_arm` undone, its shape keys brought along."""
+    me = obj.data
+    for i, co in was.items():
+        d = co - me.vertices[i].co
+        for k in (me.shape_keys.key_blocks if me.shape_keys else ()):
+            k.data[i].co += d
+        me.vertices[i].co = co
+
+
+def _on_cloth(obj, rest, pieces, sleeve=()):
     """What's worn on the garment (a belt, a buckle, buttons: every piece but the biggest) put back
     on it as it lay at rest, after the garment was fitted. Fitted to the body on their own, a belt and
     the cloth under it part, and the cloth comes through."""
@@ -478,7 +563,7 @@ def _on_cloth(obj, rest, pieces):
         k = pieces[p.vertices[0]]
         size[k] = size.get(k, 0.0) + p.area
     main = max(size, key=size.get)
-    tris = [t for t in _tris(me) if pieces[t[0]] == main]
+    tris = [t for t in _tris(me) if pieces[t[0]] == main and not any(i in sleeve for i in t)]
     now = [v.co.copy() for v in me.vertices]
     cloth = Surface(rest, now, tris)
     members = {}
@@ -504,7 +589,7 @@ def _on_cloth(obj, rest, pieces):
     pos = [v.co.copy() for v in me.vertices]
     tree = BVHTree.FromPolygons(pos, [t for t in _tris(me) if pieces[t[0]] in bands])
     for v, k in zip(me.vertices, pieces):
-        if k != main:
+        if k != main or v.index in sleeve:
             continue
         q, n, _i, d = tree.find_nearest(v.co, 0.03)
         if q is None:
@@ -516,7 +601,7 @@ def _on_cloth(obj, rest, pieces):
             v.co -= out * over
 
 
-def _follow_cloth(obj, rest, pieces):
+def _follow_cloth(obj, rest, pieces, sleeve=()):
     """What's on the garment (`_on_cloth`) moves as the cloth under it does: with its bones, its
     helpers and its sliders. On weights of their own, buttons sank into a coat on a thin build.
     A small piece goes as the cloth at its middle, whole."""
@@ -526,7 +611,7 @@ def _follow_cloth(obj, rest, pieces):
         k = pieces[p.vertices[0]]
         size[k] = size.get(k, 0.0) + p.area
     main = max(size, key=size.get)
-    tris = [t for t in _tris(me) if pieces[t[0]] == main]
+    tris = [t for t in _tris(me) if pieces[t[0]] == main and not any(i in sleeve for i in t)]
     tree = BVHTree.FromPolygons(rest, tris)
     members = {}
     for i, k in enumerate(pieces):
@@ -864,7 +949,10 @@ def fit_items(armature, body, gender, room=1.0, only=None):
         for v in me.vertices:
             p = v.co if sex == "male" else to_sex.carry(v.co)
             v.co = to_base.carry(p)
-        skirt = _skirt(info, rest)
+        sleeve = _sleeve_places(obj)
+        if sleeve and "sleeves" not in surfaces:
+            surfaces["sleeves"] = Arms(sex, body)
+        skirt = {i for i in _skirt(info, rest) if i not in sleeve}
         if skirt:
             if False not in surfaces:
                 surfaces[False] = (_source_surfaces(sex, False), _base_surface(body, False))
@@ -881,7 +969,7 @@ def fit_items(armature, body, gender, room=1.0, only=None):
                 t = min(1.0, max(0.0, (HIPS - p.z) / 0.10)) if spans and not (skirt and p.z > 0.84 and abs(p.x) >= 0.25) else 0.0
                 return radius + (max(radius, SPAN) - radius) * t
             # A cuff hangs beside the skirt, and mustn't draw it along.
-            apart = [-1 - k if skirt and p.z < 1.0 and i not in skirt else k for i, (p, k) in enumerate(zip(rest, pieces))]
+            apart = [-1 - k if (skirt and p.z < 1.0 and i not in skirt) or sleeve.get(i, 0.0) > 0.15 else k for i, (p, k) in enumerate(zip(rest, pieces))]
             moves = _spread(rest, [v.co - r for v, r in zip(me.vertices, rest)], apart, reach)
             for v, r, m in zip(me.vertices, rest, moves):
                 v.co = r + m
@@ -890,6 +978,8 @@ def fit_items(armature, body, gender, room=1.0, only=None):
                 _clear_smoothly(obj, body, offset, rest, apart, radius, False)
                 hung = {i: me.vertices[i].co.copy() for i in skirt}
             _clear_smoothly(obj, body, offset, rest, apart, radius, arms, above=0.16 if info["slot"] == "feet" else None)
+            for i, co in (surfaces["sleeves"].carry({i: rest[i] for i in sleeve}) if sleeve else {}).items():
+                me.vertices[i].co = me.vertices[i].co.lerp(co, min(1.0, sleeve[i] / 0.2))
             # What the averaging still leaves in the skin (a cuff round a thin wrist), each on its own.
             _push_out(obj, body, offset * 0.6, arms=arms)
             _clear_peaks(obj, body, offset * 0.6, rounds=4, arms=arms, above=0.16 if info["slot"] == "feet" else None)
@@ -899,7 +989,7 @@ def fit_items(armature, body, gender, room=1.0, only=None):
                 for i, co in hung.items():
                     me.vertices[i].co = co
             if info.get("on_cloth", False):
-                _on_cloth(obj, rest, pieces)
+                _on_cloth(obj, rest, pieces, sleeve)
         else:
             _push_out(obj, body, offset, arms=arms)
             _clear_peaks(obj, body, offset, arms=arms)
@@ -915,6 +1005,7 @@ def fit_items(armature, body, gender, room=1.0, only=None):
         if "Col" in me.color_attributes:
             me.color_attributes.active_color = me.color_attributes["Col"]
             me.color_attributes.render_color_index = me.color_attributes.active_color_index
+        was = _to_arm(obj, sleeve, surfaces["sleeves"]) if sleeve else {}
         _weights(obj, body, set(body_rig.NAMES),
                  HANDS if arms == "upper" or info["slot"] in ("torso", "back", "waist", "legs") else (), arms)
         # What it has on the hands closes with the fingers, joint by joint.
@@ -926,6 +1017,7 @@ def fit_items(armature, body, gender, room=1.0, only=None):
         # The helpers' weights too: the item follows the body sliders and the sculpting.
         body_rig.transfer(body, obj)
         # A sim's mesh is irregular: smooth its helper weights longer, under the step limit.
+        _off_arm(obj, was)
         body_rig.limit_steps(obj, max_step=0.28, rounds=240)
         if radius > 0.0 and info["slot"] not in ("torso", "legs"):
             _stiffen(obj, rest, pieces)
@@ -941,9 +1033,13 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             # stay on its neighbour (a long skirt's, below the hip): smoothed again around them.
             body_rig.limit_steps(obj, max_step=0.28, rounds=240)
         body_rig.clamp_steps(obj)
+        was = _to_arm(obj, sleeve, surfaces["sleeves"]) if sleeve else {}
         parts.transfer_shape_keys(body, obj)
+        _off_arm(obj, was)
+        if sleeve:
+            me.attributes.remove(me.attributes["sleeve"])
         if info.get("on_cloth", False):
-            _follow_cloth(obj, rest, pieces)
+            _follow_cloth(obj, rest, pieces, sleeve)
             body_rig.clamp_steps(obj)
         made.append((info["id"], info["slot"], info["name"], hides, bool(info["accent"]), mesh.triangle_count(obj), 0,
                      {"covers": True, "rigid": bool(info["rigid"]), "layer": info["layer"]}))
