@@ -130,6 +130,18 @@ impl Recipe {
         true
     }
 
+    /// What the kit would cost with move `id` on `slot`, and what the move itself is of it (against
+    /// a kit with nothing there; an attack's own share isn't told apart from the body's: 0).
+    pub fn cost_with(&self, slot: &str, id: &str) -> (f32, f32) {
+        use mftr_sim::ability::Ability;
+        let mut r = self.clone();
+        r.set_move(slot, id);
+        let total = mftr_sim::balance::price(&r.kit).total();
+        let Some(i) = ["q", "w", "e", "r"].iter().position(|s| *s == slot) else { return (total, 0.0) };
+        r.kit.abilities[i] = Ability { cooldown: r.kit.abilities[i].cooldown, ..Ability::PLAIN };
+        (total, (total - mftr_sim::balance::price(&r.kit).total()).max(0.0))
+    }
+
     /// What's told of the kit (its hook, its tips, its passive's text) goes with a kit: once the
     /// abilities or the passive aren't the official champion's it was written for, it would tell
     /// of moves this champion hasn't got. Without them, the passive has the catalog's words, or

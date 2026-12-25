@@ -372,7 +372,10 @@ func _describe(info: Dictionary, now: int) -> void:
 			_flight(f)
 		"area", "nova":
 			var where := "around you" if info.kind == "nova" else "at the target point"
-			t.append_text("Marks a circle %s that erupts after [color=#%s]%s s[/color], dealing " % [where, C_NUM, _num(info.delay, 2)])
+			if info.delay > 0.0:
+				t.append_text("Marks a circle %s that erupts after [color=#%s]%s s[/color], dealing " % [where, C_NUM, _num(info.delay, 2)])
+			else:
+				t.append_text("Strikes everywhere in a circle %s at once, dealing " % where)
 			_damage(info.damage, now)
 			t.append_text(" to every enemy inside")
 			_cc(info, "them", true)

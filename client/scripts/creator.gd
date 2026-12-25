@@ -1,10 +1,10 @@
 extends Control
 ## The champion creator (20, CR3): make a champion step by step, see it in the middle, save it as
 ## a champion file. The champion being made lives in `MftrCreator` (Rust); this screen only shows
-## it and moves its knobs. Steps not built yet (clothes, paint, moves, balance) say so.
+## it and moves its knobs.
 ##
-## The preview turns with a drag (or Q/E); the wheel zooms. Face steps frame the head, the rest
-## the whole body.
+## The preview turns with a drag (or Q/E, but in the Moveset step, where Q W E R are the moves);
+## the wheel zooms. Face steps frame the head, the rest the whole body.
 
 signal closed
 ## A champion was saved (its file's path), for the start menu's champion list.
@@ -17,19 +17,22 @@ const UI := preload("res://scripts/ui_theme.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const Springs := preload("res://scripts/springs.gd")
+const MoveBrowser := preload("res://scripts/move_browser.gd")
+const MoveLook := preload("res://scripts/move_look.gd")
+const Tooltip := preload("res://scripts/ability_tooltip.gd")
 const SLOTS := ["skin", "cloth", "metal", "emissive", "accent", "accent_glow"]
 const TEAM := Color(0.3, 0.85, 0.8)
-## (id, title, what it's for, built yet)
+## (id, title, what it's for)
 const STEPS := [
-	["build", "1  Build", "The body plan: its skeleton, base meshes, sliders and moves.", true],
-	["gender", "2  Gender", "The base shape: every slider stays available after the choice.", true],
-	["face", "3  Face", "Shape the head: each slider moves the face's bones. Sculpt for anything they can't reach.", true],
-	["body", "4  Body", "Proportions scale the skeleton; shape sliders reshape the body.", true],
-	["clothes", "5  Clothes", "Clothes, armor, accessories and weapons: one part per slot. They follow your sliders.", true],
-	["paint", "6  Paint", "Fill each part's colors from the palette; the signature hue lights what glows. Brush, decals and the eraser paint right on the model.", true],
-	["moves", "7  Moveset", "A move for the attack and each of Q W E R: its animation, effects and sounds, and its numbers (tuned in Balance).", true],
-	["balance", "8  Balance", "Every number has a price; every champion spends the same budget. Turn power and cooldowns, then fit.", true],
-	["name", "9  Name", "Name the champion and save it.", true],
+	["build", "Build", "What kind of body it is. You can change your mind later: only what doesn't fit the new body comes off."],
+	["gender", "Gender and skin", "The body to start from. Everything about it can still be changed after."],
+	["face", "Face", "Pick a face to start from, then drag any part of it right on the model."],
+	["body", "Body", "Drag any part of the body on the model, or use the sliders."],
+	["clothes", "Clothes", "One thing for each place. It all fits itself to the body."],
+	["paint", "Paint", "Click one of a thing's colors, then the color it should have. Or draw right on the model."],
+	["moves", "Moveset", "Choose a place, then what goes there. Point at a move to see it."],
+	["balance", "Balance", "Every champion gets 100 points. Stronger costs more; a longer wait costs less."],
+	["name", "Name and finish", "Give it a name, save it, and take it for a fight."],
 ]
 const FACE_PREFIXES := ["head", "face", "jaw", "chin", "cheek", "brow", "nose", "mouth", "lips", "eyes", "lids", "ears"]
 ## The Face step, feature by feature (20 §5.2): each slider as [id, name, its -1 end, its +1 end].
@@ -62,6 +65,17 @@ const PROPORTION_NAMES := {"height": "Height", "legs": "Leg length", "arms": "Ar
 var creator := MftrCreator.create()
 var art_root := ""
 var step := "build"
+# The Moveset step's: the browser, what plays the move pointed at, and its numbers on the stage.
+var _pinned: VBoxContainer           # what stays above the side panel's scroll
+var _browser: MoveBrowser = null
+var _look: MoveLook
+var _card: PanelContainer
+var _turned_for_moves := false
+var _back_button: Button
+var _next_button: Button
+var _tools: Array[Button] = []       # Randomize and Reset, where there's a shape to shake
+var _side: Control
+var _meter_box: Control
 const BUILD_NAMES := {"humanoid_slim": "Slim humanoid", "humanoid_heavy": "Heavy humanoid", "beast": "Four-legged beast",
 	"serpent": "Serpentoid", "spectre": "Floating spectre", "machine": "Rolling machine"}
 const BUILD_INFO := {
@@ -103,6 +117,7 @@ var _face_drag := ""
 var _mats: Array[ShaderMaterial] = []
 var _how: Label
 const HOW := "Drag to turn   ·   Wheel to zoom   ·   Q / E"
+const HOW_MOVES := "Drag to turn   ·   Wheel to zoom   ·   Q W E R choose a place"
 var _camera: Camera3D
 var _pivot: Node3D
 var _model_node: Node3D = null
@@ -155,6 +170,9 @@ func _ready() -> void:
 	root.add_child(_build_steps())
 	root.add_child(_build_stage())
 	root.add_child(_build_side())
+	_look = MoveLook.new()
+	_look.screen = self
+	add_child(_look)
 	_show_step("build")
 	_rebuild()
 
@@ -200,9 +218,10 @@ func _build_steps() -> Control:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 14)
 	v.add_child(gap)
-	for s in STEPS:
+	for i in STEPS.size():
+		var s: Array = STEPS[i]
 		var b := Button.new()
-		b.text = "%s     %s" % [s[1].substr(0, 1), s[1].substr(3)]
+		b.text = "%d     %s" % [i + 1, s[1]]
 		b.toggle_mode = true
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.tooltip_text = s[2]
@@ -278,7 +297,6 @@ func _build_stage() -> Control:
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	area.add_child(bg)
 	var c := SubViewportContainer.new()
 	c.stretch = true
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -286,12 +304,17 @@ func _build_stage() -> Control:
 	area.add_child(c)
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
-	_viewport.transparent_bg = true
 	_viewport.msaa_3d = Viewport.MSAA_4X
 	c.add_child(_viewport)
+	# The backdrop is drawn inside, behind the world: light added over nothing wouldn't show.
+	var behind := CanvasLayer.new()
+	behind.layer = -1
+	behind.add_child(bg)
+	_viewport.add_child(behind)
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
-	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.background_mode = Environment.BG_CANVAS
+	e.background_canvas_max_layer = -1
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.55, 0.58, 0.65)
 	e.ambient_light_energy = 0.55
@@ -369,6 +392,7 @@ func _build_overlay() -> Control:
 		b.tooltip_text = item[2]
 		b.pressed.connect(item[1])
 		top.add_child(b)
+		_tools.append(b)
 	over.add_child(_pad_ignore(top))
 	var mid := Control.new()
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -379,7 +403,9 @@ func _build_overlay() -> Control:
 	bottom.add_theme_constant_override("separation", 12)
 	# The triangle budget (20 §7.2): a slim meter, gold to the target, orange past it.
 	var meter_box := PanelContainer.new()
-	meter_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_meter_box = meter_box
+	meter_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	meter_box.tooltip_text = "How much detail the model has. Clothes add to it: past the target\nthe game still plays it, but asks more of everyone's graphics card."
 	meter_box.size_flags_vertical = Control.SIZE_SHRINK_END
 	meter_box.add_theme_stylebox_override("panel", UI._box(Color(0.035, 0.045, 0.06, 0.82), Color(UI.RIM, 0.6), 1, 6, Vector4(12, 8, 12, 10)))
 	var meter := VBoxContainer.new()
@@ -409,6 +435,13 @@ func _build_overlay() -> Control:
 	_toast_label.custom_minimum_size = Vector2(420, 0)
 	_toast.add_child(_toast_label)
 	bottom.add_child(_toast)
+	# The move pointed at, in numbers, under the champion's feet.
+	_card = PanelContainer.new()
+	_card.visible = false
+	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_card.add_theme_stylebox_override("panel", UI._box(Color(0.035, 0.045, 0.06, 0.9), UI.RIM, 1, 6, Vector4(16, 10, 16, 10)))
+	over.add_child(_card)
 	over.add_child(_pad_ignore(bottom))
 	return over
 
@@ -439,6 +472,7 @@ func _toast_show(text: String, kind := "note") -> void:
 func _build_side() -> Control:
 	var box := PanelContainer.new()
 	box.custom_minimum_size = Vector2(404, 0)
+	_side = box
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 4)
 	box.add_child(_pad(outer, 18))
@@ -454,6 +488,9 @@ func _build_side() -> Control:
 	_hint_label.custom_minimum_size = Vector2(360, 0)
 	outer.add_child(_hint_label)
 	outer.add_child(HSeparator.new())
+	_pinned = VBoxContainer.new()
+	_pinned.visible = false
+	outer.add_child(_pinned)
 	var scroll := ScrollContainer.new()
 	_scroll = scroll
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -468,7 +505,39 @@ func _build_side() -> Control:
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.add_child(_panel)
 	scroll.add_child(inner)
+	# On to the next step, or back: the rail is for jumping about.
+	var ways := HBoxContainer.new()
+	ways.add_theme_constant_override("separation", 8)
+	_back_button = Button.new()
+	_back_button.text = "Back"
+	_back_button.custom_minimum_size = Vector2(96, 42)
+	_back_button.pressed.connect(func(): _go(-1))
+	ways.add_child(_back_button)
+	_next_button = Button.new()
+	_next_button.theme_type_variation = "PrimaryButton"
+	_next_button.custom_minimum_size = Vector2(0, 42)
+	_next_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_next_button.pressed.connect(func(): _go(1))
+	ways.add_child(_next_button)
+	outer.add_child(HSeparator.new())
+	outer.add_child(ways)
 	return box
+
+
+## The next step (1) or the last one (-1); past the end, a duel with it.
+func _go(by: int) -> void:
+	var at := _step_index() + by
+	if at >= STEPS.size():
+		_test()
+	elif at >= 0:
+		_show_step(STEPS[at][0])
+
+
+func _step_index() -> int:
+	for i in STEPS.size():
+		if STEPS[i][0] == step:
+			return i
+	return 0
 
 
 func _fit() -> void:
@@ -479,16 +548,39 @@ func _fit() -> void:
 # --- Steps -------------------------------------------------------------------------------------
 
 func _show_step(id: String) -> void:
+	if id == "moves" and step == id and _browser != null:
+		_browser.refresh()               # the same rows, where they're scrolled to
+		_update_status()
+		return
+	var fresh := id != step
 	step = id
+	if fresh and _scroll != null:
+		_scroll.scroll_vertical = 0
 	for k in _step_buttons:
 		_step_buttons[k].set_pressed_no_signal(k == id)
-	for c in _panel.get_children():
+	for c in _panel.get_children() + _pinned.get_children():
+		c.get_parent().remove_child(c)
 		c.queue_free()
-	var info: Array = STEPS.filter(func(s): return s[0] == id)[0]
-	var at: int = STEPS.find(info) + 1
-	_step_label.text = "STEP %d OF %d" % [at, STEPS.size()]
-	_title.text = info[1].substr(3)
-	_hint_label.text = info[2]
+	_browser = null
+	_pinned.visible = id == "moves"
+	_side.custom_minimum_size.x = 540 if id == "moves" else 404
+	_look.point("", "")
+	_card.visible = false
+	var at := _step_index()
+	_step_label.text = "STEP %d OF %d" % [at + 1, STEPS.size()]
+	_title.text = STEPS[at][1]
+	_hint_label.text = STEPS[at][2]
+	_back_button.disabled = at == 0
+	_next_button.text = "Next: %s" % STEPS[at + 1][1] if at + 1 < STEPS.size() else "Try it in a practice duel"
+	for b in _tools:
+		b.visible = id == "face" or id == "body"
+	_meter_box.visible = id == "clothes"
+	_how.text = HOW_MOVES if id == "moves" else HOW
+	# From the side, a step back: what a move does ahead of the champion is on the stage then.
+	if (id == "moves") != _turned_for_moves:
+		_turned_for_moves = id == "moves"
+		_yaw = 1.2 if _turned_for_moves else -0.35
+		_pivot.rotation.y = _yaw
 	_update_header()
 	match id:
 		"build":
@@ -668,164 +760,14 @@ func _show_step(id: String) -> void:
 				_show_step("paint"))
 			_panel.add_child(clear)
 		"moves":
-			_section("Moves")
-			var grid := GridContainer.new()
-			grid.columns = 2
-			grid.add_theme_constant_override("h_separation", 10)
-			grid.add_theme_constant_override("v_separation", 6)
-			_panel.add_child(grid)
-			for slot in ["attack", "q", "w", "e", "r"]:
-				var l := Label.new()
-				l.text = "Attack" if slot == "attack" else slot.to_upper()
-				l.custom_minimum_size = Vector2(64, 0)
-				l.add_theme_color_override("font_color", UI.GOLD)
-				grid.add_child(l)
-				var mpick := OptionButton.new()
-				mpick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mpick.fit_to_longest_item = false
-				mpick.clip_text = true
-				var options: Array = creator.move_library(slot)
-				var on: String = creator.move_on(slot)
-				for i in options.size():
-					mpick.add_item(options[i].label)
-					if options[i].id == on:
-						mpick.select(i)
-				mpick.item_selected.connect(func(i):
-					creator.set_move(slot, options[i].id)
-					_changed(true)
-					_show_step("moves"))
-				grid.add_child(mpick)
-			# The passive (20 §8.1): one from the shared catalog, or none.
-			_section("Passive")
-			var ppick := OptionButton.new()
-			ppick.fit_to_longest_item = false
-			var passives: Array = creator.passives()
-			var held: String = creator.passive()
-			ppick.add_item("None")
-			for i in passives.size():
-				ppick.add_item(passives[i].label)
-				ppick.set_item_tooltip(i + 1, passives[i].hint)
-				if passives[i].id == held:
-					ppick.select(i + 1)
-			ppick.item_selected.connect(func(i):
-				creator.set_passive("" if i == 0 else passives[i - 1].id)
-				_changed(true)
-				_show_step("moves"))
-			_panel.add_child(ppick)
-			for p in passives:
-				if p.id == held:
-					_hint(p.hint)
-			# The resource (01 §9): costless, or what Q W E R spend.
-			_section("Resource")
-			var rpick := OptionButton.new()
-			rpick.fit_to_longest_item = false
-			var resources: Array = creator.resources()
-			var on_res: String = creator.resource()
-			rpick.add_item("None (costless)")
-			for i in resources.size():
-				rpick.add_item(resources[i].label)
-				if resources[i].id == on_res:
-					rpick.select(i + 1)
-			rpick.item_selected.connect(func(i):
-				creator.set_resource("" if i == 0 else resources[i - 1].id)
-				_changed(true)
-				_show_step("moves"))
-			_panel.add_child(rpick)
-			for r in resources:
-				if r.id == on_res:
-					_hint(r.hint)
-			_section("Or take a whole kit")
-			var pick := OptionButton.new()
-			pick.fit_to_longest_item = false
-			var kits: PackedStringArray = creator.kits()
-			pick.add_item("—")
-			for i in kits.size():
-				pick.add_item(kits[i])
-				if kits[i] == creator.kit():
-					pick.select(i + 1)
-			pick.item_selected.connect(func(i):
-				if i == 0:
-					return
-				creator.set_kit(kits[i - 1])
-				_changed(true)
-				_show_step("moves"))
-			_panel.add_child(pick)
-			var summary := creator.kit_summary()
-			for i in summary.size():
-				var l := Label.new()
-				l.text = summary[i]
-				l.theme_type_variation = "HintLabel" if i == 0 else ""
-				_panel.add_child(l)
+			_browser = MoveBrowser.new()
+			_pinned.add_child(_browser)
+			_browser.pointed.connect(_point_at_move)
+			_browser.taken.connect(func(): _changed(true))
+			_browser.setup(creator, _panel)
+			_look.ready_effects()
 		"balance":
-			var price: Dictionary = creator.price()
-			var total: float = price.total
-			var over: bool = total > price.cap
-			var past: bool = total > price.budget + 0.5
-			var amber := Color(0.95, 0.7, 0.3)
-			var head := HBoxContainer.new()
-			var big := Label.new()
-			big.text = "%.0f" % total
-			big.theme_type_variation = "TitleLabel"
-			big.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4) if over else (amber if past else UI.CREAM))
-			head.add_child(big)
-			var of := Label.new()
-			of.text = "  of %.0f points%s" % [price.budget, "  ·  over the cap: tune it down" if over else ("  ·  over budget, under the cap" if past else "")]
-			of.size_flags_vertical = Control.SIZE_SHRINK_END
-			of.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4) if over else UI.DIM)
-			head.add_child(of)
-			_panel.add_child(head)
-			var bar := ProgressBar.new()
-			bar.max_value = price.cap
-			bar.value = minf(total, price.cap)
-			bar.show_percentage = false
-			bar.custom_minimum_size = Vector2(0, 10)
-			bar.add_theme_stylebox_override("background", UI._box(Color(0.02, 0.025, 0.035), Color(0.24, 0.26, 0.3), 1, 4, Vector4(0, 0, 0, 0)))
-			bar.add_theme_stylebox_override("fill", UI._box(Color(0.86, 0.36, 0.3) if over else (amber if past else UI.GOLD), Color(0, 0, 0, 0), 0, 4, Vector4(0, 0, 0, 0)))
-			_panel.add_child(bar)
-			var parts := GridContainer.new()
-			parts.columns = 2
-			parts.add_theme_constant_override("v_separation", 2)
-			for part in price.parts:
-				var pl := Label.new()
-				pl.text = String(part[0]).capitalize()
-				pl.theme_type_variation = "HintLabel"
-				pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				parts.add_child(pl)
-				var pv := Label.new()
-				pv.text = "%.1f" % part[1]
-				pv.theme_type_variation = "HintLabel"
-				pv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				parts.add_child(pv)
-			_panel.add_child(parts)
-			var fit := Button.new()
-			fit.text = "Auto-fit to the budget"
-			fit.pressed.connect(func():
-				creator.auto_fit()
-				_changed(false)
-				_show_step("balance"))
-			_panel.add_child(fit)
-			for slot in ["attack", "q", "w", "e", "r"]:
-				var t: PackedFloat32Array = creator.tuning(slot)
-				_section("Attack" if slot == "attack" else slot.to_upper())
-				_tune_slider("Damage" if slot == "attack" else "Power", t[0], 0.5, 1.6, func(v):
-					var now: PackedFloat32Array = creator.tuning(slot)
-					creator.tune(slot, v, now[1])
-					_changed(false))
-				_tune_slider("Time between" if slot == "attack" else "Cooldown", t[1], 0.6, 2.0, func(v):
-					var now: PackedFloat32Array = creator.tuning(slot)
-					creator.tune(slot, now[0], v)
-					_changed(false))
-			_section("Stats")
-			var stats: PackedFloat32Array = creator.stat_tuning()
-			var stat_names := ["Health", "Armor", "Magic resist", "Move speed"]
-			for i in 4:
-				var lo := 0.94 if i == 3 else 0.8
-				var hi := 1.06 if i == 3 else 1.2
-				_tune_slider(stat_names[i], stats[i], lo, hi, func(v):
-					var now: PackedFloat32Array = creator.stat_tuning()
-					now[i] = v
-					creator.tune_stats(now)
-					_changed(false))
+			_balance_panel()
 		"name":
 			var edit := LineEdit.new()
 			edit.text = creator.name()
@@ -837,18 +779,174 @@ func _show_step(id: String) -> void:
 				_update_header()
 				_changed(false))
 			_panel.add_child(edit)
-			_hint("It shows over the champion in game, and names its file.")
+			_hint("It shows over the champion in the game.")
 			_gap(8)
 			var save := Button.new()
 			save.text = "Save champion"
-			save.theme_type_variation = "PrimaryButton"
 			save.custom_minimum_size = Vector2(0, 44)
 			save.pressed.connect(_save)
 			_panel.add_child(save)
-		_:
-			_hint("Not built yet.")
+			_hint("Saved champions are on the play page beside the others, and in the Workshop. On somebody else's server, the host decides whether they can be brought.")
+			_section("What you made")
+			var moves := {"attack": "Attack", "q": "Q", "w": "W", "e": "E", "r": "R"}
+			for slot in moves:
+				_fact(moves[slot], _move_name(slot))
+			for p in creator.passives():
+				if p.id == creator.passive():
+					_fact("Passive", p.label)
+			_fact("Points", "%d of %d" % [roundi(creator.price().total), creator.price().budget])
 	_place_camera()
 	_update_status()
+
+
+## A line of what's so: `what` dim on the left, `is_so` after it.
+func _fact(what: String, is_so: String) -> void:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = what
+	l.custom_minimum_size = Vector2(96, 0)
+	l.add_theme_color_override("font_color", UI.DIM)
+	row.add_child(l)
+	var v := Label.new()
+	v.text = is_so
+	row.add_child(v)
+	_panel.add_child(row)
+
+
+func _move_name(slot: String) -> String:
+	for m in creator.move_library(slot):
+		if m.id == creator.move_on(slot):
+			return MoveBrowser._name(m)
+	return "none"
+
+
+## A row of the browser is pointed at: the champion plays it, its numbers under them.
+func _point_at_move(slot: String, id: String, row: Dictionary) -> void:
+	_look.point(slot, id)
+	for c in _card.get_children():
+		_card.remove_child(c)
+		c.queue_free()
+	var info: Dictionary = creator.move_info(slot, id) if id != "" else {}
+	_card.visible = not info.is_empty() and not row.is_empty()
+	if _card.visible:
+		_card.custom_minimum_size.x = minf(_viewport.size.x - 24.0, 620.0)
+		var tip := Tooltip.new()
+		_card.add_child(tip)
+		tip.page(info, slot.to_upper())
+	_place_camera()
+
+
+## The Balance step: what the kit is worth of what every champion gets, and the knobs, each with
+## what it comes to.
+func _balance_panel() -> void:
+	var head := HBoxContainer.new()
+	var big := Label.new()
+	big.theme_type_variation = "TitleLabel"
+	head.add_child(big)
+	var of := Label.new()
+	of.size_flags_vertical = Control.SIZE_SHRINK_END
+	head.add_child(of)
+	_panel.add_child(head)
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 10)
+	bar.add_theme_stylebox_override("background", UI._box(Color(0.02, 0.025, 0.035), Color(0.24, 0.26, 0.3), 1, 4, Vector4(0, 0, 0, 0)))
+	_panel.add_child(bar)
+	var say := Label.new()
+	say.theme_type_variation = "HintLabel"
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	say.custom_minimum_size = Vector2(300, 0)
+	_panel.add_child(say)
+	var fit := Button.new()
+	fit.text = "Bring it down to 100 for me"
+	fit.tooltip_text = "Scales everything down a little, evenly, until it fits"
+	fit.pressed.connect(func():
+		creator.auto_fit()
+		_changed(false)
+		_show_step("balance"))
+	_panel.add_child(fit)
+	_section("Where the points go")
+	var parts := GridContainer.new()
+	parts.columns = 2
+	parts.add_theme_constant_override("v_separation", 2)
+	var points := {}
+	for part in creator.price().parts:
+		var pl := Label.new()
+		pl.text = {"durability": "Staying alive", "attack": "Basic attacks", "speed": "Moving about", "damage": "Ability damage",
+			"control": "Holding enemies", "mobility": "Dashes and blinks", "protection": "Shields and heals"}.get(String(part[0]), String(part[0]).capitalize())
+		pl.theme_type_variation = "HintLabel"
+		pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		parts.add_child(pl)
+		var pv := Label.new()
+		pv.theme_type_variation = "HintLabel"
+		pv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		parts.add_child(pv)
+		points[part[0]] = pv
+	_panel.add_child(parts)
+	# As a knob turns, the sum follows it.
+	var tell := func():
+		var price: Dictionary = creator.price()
+		var total := roundi(price.total)
+		var over: bool = price.total > price.cap
+		var past: bool = price.total > price.budget + 0.5
+		var c := Color(1.0, 0.5, 0.4) if over else (Color(0.95, 0.7, 0.3) if past else UI.CREAM)
+		big.text = str(total)
+		big.add_theme_color_override("font_color", c)
+		of.text = "  of %d points" % price.budget
+		of.add_theme_color_override("font_color", UI.DIM)
+		bar.max_value = price.cap
+		bar.value = minf(price.total, price.cap)
+		bar.add_theme_stylebox_override("fill", UI._box(c if past or over else UI.GOLD, Color(0, 0, 0, 0), 0, 4, Vector4(0, 0, 0, 0)))
+		say.text = "Too strong to save: bring it to %d or less." % price.cap if over else ("A little over. That's allowed, up to %d." % price.cap if past \
+			else ("Room to spare: turn something up." if price.total < price.budget - 4.0 else "Just right."))
+		fit.visible = past
+		for part in price.parts:
+			points[part[0]].text = "%.1f" % part[1]
+	tell.call()
+	for slot in ["attack", "q", "w", "e", "r"]:
+		var t: PackedFloat32Array = creator.tuning(slot)
+		_section("Attack" if slot == "attack" else "%s   %s" % [slot.to_upper(), _move_name(slot)])
+		_tune_slider("Damage" if slot == "attack" else "Power", t[0], 0.5, 1.6, func(v):
+			var now: PackedFloat32Array = creator.tuning(slot)
+			creator.tune(slot, v, now[1])
+			_changed(false)
+			tell.call(), func(): return _worth(slot, true))
+		_tune_slider("Time between" if slot == "attack" else "Cooldown", t[1], 0.6, 2.0, func(v):
+			var now: PackedFloat32Array = creator.tuning(slot)
+			creator.tune(slot, now[0], v)
+			_changed(false)
+			tell.call(), func(): return _worth(slot, false))
+	_section("Body")
+	var stats: PackedFloat32Array = creator.stat_tuning()
+	var stat_names := ["Health", "Armor", "Magic resist", "Move speed"]
+	for i in 4:
+		var lo := 0.94 if i == 3 else 0.8
+		var hi := 1.06 if i == 3 else 1.2
+		_tune_slider(stat_names[i], stats[i], lo, hi, func(v):
+			var now: PackedFloat32Array = creator.stat_tuning()
+			now[i] = v
+			creator.tune_stats(now)
+			_changed(false)
+			tell.call(), func(): return "%d" % roundi(creator.stats()[i]))
+
+
+## What `slot`'s power, or its wait, comes to: "85 damage", "2.5 s".
+func _worth(slot: String, power: bool) -> String:
+	if slot == "attack":
+		return "%d" % roundi(creator.stats()[4]) if power else "%.2f s" % creator.stats()[5]
+	var info: Dictionary = creator.move_info(slot, creator.move_on(slot))
+	if not power:
+		return "%s s" % String.num(info.cooldowns[0], 1).trim_suffix(".0")
+	for of in ["damage", "shield", "heal"]:
+		if info.has(of):
+			var v = info[of].get("total", null)
+			if v != null and v > 0.0:
+				return "%d %s" % [roundi(v), of if of != "heal" else "healing"]
+	if info.kind in ["dash", "blink", "trade"]:
+		return "%d far" % roundi(info.range)
+	if info.kind == "form":
+		return "%.1f s" % info.duration
+	return ""
 
 
 func _is_face(id: String) -> bool:
@@ -1194,12 +1292,12 @@ func _tool_row(tools: Array, current: String, pick: Callable) -> void:
 	_panel.add_child(row)
 
 
-func _tune_slider(text: String, value: float, lo: float, hi: float, set_value: Callable) -> void:
+func _tune_slider(text: String, value: float, lo: float, hi: float, set_value: Callable, worth := Callable()) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var l := Label.new()
 	l.text = text
-	l.custom_minimum_size = Vector2(150, 0)
+	l.custom_minimum_size = Vector2(112, 0)
 	row.add_child(l)
 	var s := HSlider.new()
 	s.min_value = lo
@@ -1209,16 +1307,16 @@ func _tune_slider(text: String, value: float, lo: float, hi: float, set_value: C
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var v := Label.new()
-	v.custom_minimum_size = Vector2(52, 0)
+	v.custom_minimum_size = Vector2(92 if worth.is_valid() else 52, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var show := func(x: float):
-		v.text = "×%.2f" % x
+		var said: String = worth.call() if worth.is_valid() else ""
+		v.text = said if said != "" else "×%.2f" % x
 		v.add_theme_color_override("font_color", UI.DIM if absf(x - 1.0) < 0.005 else UI.GOLD)
 	show.call(value)
 	s.value_changed.connect(func(x):
-		show.call(x)
-		set_value.call(x))
-	s.drag_ended.connect(func(_changed_value): _show_step(step))
+		set_value.call(x)
+		show.call(x))
 	row.add_child(s)
 	row.add_child(v)
 	_panel.add_child(row)
@@ -1284,7 +1382,9 @@ func _process(delta: float) -> void:
 		_rebuild_in -= delta
 		if _rebuild_in < 0.0:
 			_rebuild()
-	if _animator != null and _skeleton != null and not _brushing():
+	if _look.tick(delta):
+		pass
+	elif _animator != null and _skeleton != null and not _brushing():
 		_animator.drive(_skeleton, {}, 0.0, delta)
 	if _life != null and _skeleton != null and _camera != null and _model_node != null:
 		# The eyes find the camera: the creator's champion looks at the player.
@@ -1385,7 +1485,9 @@ func _sculpt_tools() -> void:
 		return
 	if _tool_now() == "":
 		return
-	_hint("Sculpt past the sliders: left-drag on the model, right-drag turns it. Parts on it follow.")
+	_hint(({"push": "Presses the surface in.", "pull": "Draws the surface out.", "grab": "Takes hold and moves what's under the cursor.",
+		"inflate": "Swells what's under the cursor.", "smooth": "Evens out bumps.", "flatten": "Planes it flat."}.get(_tool_now(), "")
+		+ " Left-drag on the model; right-drag turns it.").strip_edges())
 	_slider_raw("Size", _sculpt_size, 0.015, 0.25, func(v): _sculpt_size = v)
 	_slider_raw("Strength", _sculpt_strength, 0.001, 0.015, func(v): _sculpt_strength = v)
 	var row := HBoxContainer.new()
@@ -1486,13 +1588,23 @@ func _rebuild() -> void:
 		# The old model stays up; the status says why this one can't be made.
 		_update_status()
 		return
+	_look.reset()
 	if _model_node != null:
 		_model_node.queue_free()
 	_model = m
-	_model_node = m.instantiate()
 	_mats.clear()
 	_hover_region = -1
-	var mesh: MeshInstance3D = _model_node.get_node("Skeleton/Mesh")
+	_model_node = dress(m, _mats)
+	_pivot.add_child(_model_node)
+	Springs.attach(_model_node, m)
+	_update_status()
+	_stand_up(m)
+
+
+## A figure of `m`, painted, its materials added to `mats`.
+func dress(m: MftrModel, mats: Array[ShaderMaterial] = []) -> Node3D:
+	var node: Node3D = m.instantiate()
+	var mesh: MeshInstance3D = node.get_node("Skeleton/Mesh")
 	var slots: PackedStringArray = m.surface_slots()
 	for i in slots.size():
 		var mat := ShaderMaterial.new()
@@ -1505,10 +1617,12 @@ func _rebuild() -> void:
 			mat.set_shader_parameter("paint", paint)
 			mat.set_shader_parameter("has_paint", true)
 		mesh.set_surface_override_material(i, mat)
-		_mats.append(mat)
-	_pivot.add_child(_model_node)
-	Springs.attach(_model_node, m)
-	_update_status()
+		mats.append(mat)
+	return node
+
+
+## The preview's bones, animator and eyes, and the camera to its height.
+func _stand_up(m: MftrModel) -> void:
 	_skeleton = _model_node.get_node("Skeleton")
 	_animator = m.new_animator()
 	_life = FaceLife.new()
@@ -1535,6 +1649,11 @@ func _place_camera() -> void:
 	var face := step == "face" or (step == "gender" and creator.gender() != "")
 	var target := Vector3(0, _head_y - 0.04, 0) if face else Vector3(0, _top_y * 0.52, 0)
 	var dist := (2.4 if face else _top_y * 2.3) / _zoom
+	if step == "moves":
+		# A step back, for what goes on around them; a move's numbers cover the feet's place.
+		dist *= 1.3 if _viewport.size.x > _viewport.size.y * 0.8 else 1.5
+		if _card != null and _card.visible:
+			target.y -= _top_y * 0.24
 	_camera.look_at_from_position(target + Vector3(0, 0.12 if face else 0.4, dist), target)
 
 
@@ -1704,6 +1823,9 @@ func feature_at_fraction(mode: String, from: Vector2, to: Vector2, steps := 8, h
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed):
+		return
+	if step == "moves" and _browser != null and not event.ctrl_pressed and event.keycode in [KEY_Q, KEY_W, KEY_E, KEY_R]:
+		_browser.show_slot(OS.get_keycode_string(event.keycode).to_lower())
 		return
 	if event.keycode == KEY_Q:
 		_yaw -= 0.3

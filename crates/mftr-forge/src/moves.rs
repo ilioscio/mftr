@@ -123,6 +123,133 @@ impl Moves {
     }
 }
 
+/// What a move is for: the filters of the creator's move browser (20 §8.2), each move's main use
+/// first (`uses`).
+pub const USES: [&str; 6] = ["damage", "control", "movement", "protection", "summons", "ultimate"];
+
+/// What an ability is for, out of [`USES`], its main use first: what it does in any stage, its
+/// white-hot version aside. Small extras of a move that's for something else (the burst of a
+/// guard) don't count as damage.
+pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str> {
+    use mftr_sim::ability::{Cc, Damage, Effect, Rider};
+    let mut out: Vec<&'static str> = Vec::new();
+    let add = |out: &mut Vec<&'static str>, u: &'static str| {
+        if !out.contains(&u) {
+            out.push(u);
+        }
+    };
+    let hurts = |d: &Damage| d.base > 0.0 || d.ad_ratio > 0.0 || d.ap_ratio > 0.0;
+    let holds = |c: Cc| c != Cc::None;
+    let stages = || std::iter::once(a.effect).chain(a.recast.steps.into_iter().flatten());
+    // Bones that get up are what a move is about, whatever else it does.
+    if a.has(|r| matches!(r, Rider::Wake { .. } | Rider::Doom { .. })) {
+        add(&mut out, "summons");
+    }
+    for e in stages() {
+        let (main, cc): (&[&'static str], Cc) = match &e {
+            Effect::Line(l) => (if hurts(&l.damage) { &["damage"] } else { &["control"] }, l.cc),
+            Effect::Area(r) => {
+                let cc = if r.cc == Cc::None { r.pulses.cc } else { r.cc };
+                (if hurts(&r.damage) { &["damage"] } else { &["control"] }, cc)
+            }
+            Effect::Beam(b) => (&["damage"], b.cc),
+            Effect::Strike(s) => (if s.kick > 0.0 { &["damage", "movement"] } else { &["damage"] }, s.cc),
+            Effect::Lunge(l) => (&["movement", "damage"], l.cc),
+            Effect::Throw(t) => (&["damage"], t.cc),
+            Effect::Strings(s) => (&["summons", "damage"], s.cc),
+            Effect::Steal(_) | Effect::Claim(_) | Effect::Mirror(_) => (&["damage"], Cc::None),
+            Effect::Dash(d) if d.veil.radius > 0.0 => (&["movement", "protection"], Cc::None),
+            Effect::Dash(_) | Effect::Blink(_) | Effect::Trade(_) | Effect::Passage(_) => (&["movement"], Cc::None),
+            Effect::Call(_) => (&["movement", "protection"], Cc::None),
+            Effect::Shield(_) | Effect::Support(_) | Effect::Ride(_) | Effect::Mist(_) => (&["protection"], Cc::None),
+            Effect::Guard(g) => (&["protection"], g.cc),
+            Effect::Brace(b) => (&["protection"], b.cc),
+            Effect::Effigy(e) => (&["summons"], e.cc),
+            Effect::Raise(r) if hurts(&r.damage) => (&["control", "damage"], r.cc),
+            Effect::Raise(_) => (&["control"], Cc::None),
+            Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
+            Effect::Form(_) => (&["damage"], Cc::None),
+            Effect::Release => (&[], Cc::None),
+        };
+        // A hook, a net or a stun is for holding, whatever it also deals.
+        if cc.is_hard() && out.is_empty() && main[0] == "damage" {
+            add(&mut out, "control");
+        }
+        for u in main {
+            add(&mut out, u);
+        }
+        if holds(cc) {
+            add(&mut out, "control");
+        }
+        if let Effect::Line(l) = &e
+            && holds(l.flight.burst.cc)
+        {
+            add(&mut out, "control");
+        }
+    }
+    for r in &a.riders {
+        match r {
+            Rider::Stealth { .. } | Rider::Mend { .. } => add(&mut out, "protection"),
+            Rider::Haste { .. } => add(&mut out, "movement"),
+            Rider::Soul { .. } => add(&mut out, "control"),
+            _ => {}
+        }
+    }
+    if ultimate {
+        out.push("ultimate");
+    }
+    out
+}
+
+/// What a move that only works with another needs of the kit, if it needs anything: "puppets"
+/// (something in the kit has to raise them) or "effigies" (doubles to trade places with).
+pub fn needs(a: &mftr_sim::ability::Ability) -> Option<&'static str> {
+    use mftr_sim::ability::Effect;
+    match a.effect {
+        Effect::Strings(_) => Some("puppets"),
+        Effect::Trade(_) => Some("effigies"),
+        _ => None,
+    }
+}
+
+/// Whether a kit's abilities bring what [`needs`] names.
+pub fn brings(abilities: &[mftr_sim::ability::Ability], what: &str) -> bool {
+    use mftr_sim::ability::{Effect, Rider};
+    abilities.iter().any(|a| match what {
+        "puppets" => a.has(|r| matches!(r, Rider::Wake { .. })),
+        "effigies" => a.effects().any(|(_, e)| matches!(e, Effect::Effigy(_))),
+        _ => false,
+    })
+}
+
+/// What a move does, in a sentence or two, for the browser: a library move's own line, else what
+/// its ability says of itself, else what its shape does.
+pub fn about(id: &str) -> String {
+    use mftr_sim::ability::Effect;
+    if let Some(m) = crate::libmoves::get(id) {
+        return m.about.clone();
+    }
+    let Some(a) = ability_of(id) else { return String::new() };
+    if !a.blurb.is_empty() {
+        return a.blurb.to_string();
+    }
+    match a.effect {
+        Effect::Lunge(_) => "Rushes the enemy nearest the cursor and lands a blow on it.",
+        Effect::Dash(d) if d.veil.radius > 0.0 => "A quick dash that leaves a cloud to hide in where it lands.",
+        Effect::Dash(_) => "A quick dash.",
+        Effect::Blink(_) => "Gone from here, and there at once.",
+        Effect::Shield(_) => "A shield that soaks up damage for a while.",
+        Effect::Support(s) if s.shield > 0.0 => "Shields an ally, or yourself.",
+        Effect::Support(_) => "Heals an ally, or yourself.",
+        Effect::Area(r) if r.range > 0.0 => "Strikes a spot on the ground, a moment after you point at it.",
+        Effect::Area(_) => "Strikes everyone close by.",
+        Effect::Beam(_) => "A beam held along your aim.",
+        Effect::Line(_) => "A shot straight along your aim.",
+        _ => "",
+    }
+    .to_string()
+}
+
 /// Whether a move may go in `slot`: the attack's moves are attacks; abilities go in any of
 /// Q W E R, but ultimates only in R and R only takes ultimates (their numbers are an ultimate's).
 /// Library moves (`lib.*`, `libmoves`) are abilities, ultimates or not.
@@ -272,6 +399,12 @@ fn of_slot<'a>(name: &'a str, slot: &str) -> Option<&'a str> {
     let rest = name.strip_prefix(slot)?;
     let part = rest.strip_prefix(['2', '3', '4']).unwrap_or(rest);
     (part.is_empty() || part.starts_with('_')).then_some(rest)
+}
+
+/// Whether clip `name` is one a look at the move on `slot` needs: the idle it stands in, and the
+/// slot's own.
+pub fn shows(slot: &str, name: &str) -> bool {
+    name == "idle" || if slot == "attack" { name.starts_with("attack") } else { of_slot(name, slot).is_some() }
 }
 
 /// The clip names (and their sidecar entries) that `moves` gives the model: the stance from the
@@ -499,5 +632,30 @@ mod tests {
         for name in ["gearback", "hollow_warden", "stormwarden", "thornmaw", "venomcoil"] {
             println!("{name}: {:?}", read(name).moves().ids);
         }
+    }
+
+    /// Every ability in the library can be found by what it's for, and says what it does.
+    #[test]
+    fn every_move_has_a_use_and_a_line() {
+        let mut found = std::collections::HashMap::new();
+        for (id, label) in library() {
+            let Some(a) = ability_of(&id) else {
+                assert!(fits(&id, "attack"), "{id}");
+                continue;
+            };
+            let u = uses(&a, fits(&id, "r"));
+            println!("{label}: {u:?}");
+            assert!(u.iter().any(|u| *u != "ultimate"), "{id} is for nothing");
+            assert!(u.iter().all(|u| USES.contains(u)), "{id}: {u:?}");
+            assert_eq!(u.contains(&"ultimate"), fits(&id, "r"), "{id}");
+            assert!(!about(&id).is_empty(), "{id} says nothing");
+            for u in u {
+                *found.entry(u).or_insert(0) += 1;
+            }
+        }
+        for u in USES {
+            assert!(found.get(u).is_some_and(|n| *n >= 3), "{u}: {found:?}");
+        }
+        println!("{found:?}");
     }
 }
