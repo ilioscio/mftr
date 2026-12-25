@@ -632,7 +632,7 @@ fn the_tide_mends_friends_and_hurts_enemies() {
     let Some(Rider::Mend { heal, heal_ap }) = tide.riders.iter().find(|r| matches!(r, Rider::Mend { .. })) else {
         panic!("the Tide mends")
     };
-    assert!((healed[0].1 - (heal + heal_ap * 60.0)).abs() < 0.1, "{healed:?}");
+    assert!((healed[0].1 - (heal + heal_ap * ChampionId::Lumen.def().stats.ability_power)).abs() < 0.1, "{healed:?}");
     assert_eq!(a.damage_to(foe).len(), 1, "it goes on through him");
     assert!(a.damage_to(pal).is_empty());
 }

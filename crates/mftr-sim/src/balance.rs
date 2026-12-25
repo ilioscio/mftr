@@ -738,7 +738,7 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
     if p.attack * 1.5 > p.damage {
         return Class::Marksman;
     }
-    if p.mobility / skills > 0.07 { Class::Skirmisher } else { Class::Mage }
+    if p.mobility / skills > 0.08 { Class::Skirmisher } else { Class::Mage }
 }
 
 #[cfg(test)]
