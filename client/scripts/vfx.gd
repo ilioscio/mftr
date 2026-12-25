@@ -133,12 +133,13 @@ const WARM := ["mist", "guard", "strike", "hollow", "kit_ghost", "burst", "area"
 
 
 ## Draws a speck with each of them for a moment, while the match is still loading.
-func warm(pace) -> void:
+func warm(pace = null) -> void:
 	var specks := Node3D.new()
 	specks.position.y = -50.0
 	var meshes: Array[Mesh] = BellToll.meshes()
 	for file in WARM:
-		await pace.rest("effects' shaders")
+		if pace != null:
+			await pace.rest("effects' shaders")
 		var quad := QuadMesh.new()
 		quad.size = Vector2.ONE * 0.01
 		var m := ShaderMaterial.new()

@@ -1508,6 +1508,7 @@ func _ready_demo() -> void:
 	minion_models = demo_of.minion_models
 	_build_world()
 	_build_effects()
+	vfx.warm()
 	sfx.share(demo_of.sfx)
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -7209,6 +7210,11 @@ func _show_loading(l: Dictionary) -> void:
 	_loading_bar.show_percentage = false
 	_loading_bar.custom_minimum_size = Vector2(420, 6)
 	_loading_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for look in [["background", Color(1, 1, 1, 0.13)], ["fill", Color(0.78, 0.65, 0.38)]]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = look[1]
+		sb.set_corner_radius_all(3)
+		_loading_bar.add_theme_stylebox_override(look[0], sb)
 	v.add_child(_loading_bar)
 	v.add_child(hints.keys_row(settings))
 	overlay.get_parent().add_child(loading_panel)
@@ -7271,7 +7277,7 @@ func _update_loading(delta: float) -> void:
 	elif not left.is_empty():
 		_loading_tip.text = "Building %s…" % _and_list(left)
 	else:
-		_loading_tip.text = "Bringing everyone onto it…" if not _settled else "Ready"
+		_loading_tip.text = "Bringing everyone in…" if not _settled else "Ready"
 	if done:
 		loading_panel.modulate.a -= delta / 0.4
 		if loading_panel.modulate.a <= 0.0:
