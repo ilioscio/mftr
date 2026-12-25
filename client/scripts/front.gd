@@ -902,6 +902,13 @@ func _page_result() -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if r.won else Color(0.95, 0.5, 0.42))
 	_outline(title)
 	v.add_child(title)
+	var horde: Dictionary = r.get("horde", {})
+	if not horde.is_empty():
+		var wave := _label(_horde_words(horde), "HeaderLabel")
+		wave.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wave.add_theme_font_size_override("font_size", 28)
+		_outline(wave)
+		v.add_child(wave)
 	var sub := _label("%s  ·  %d:%02d" % [r.what, int(r.seconds) / 60, int(r.seconds) % 60])
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub)
@@ -922,14 +929,14 @@ func _page_result() -> void:
 		side.add_theme_constant_override("separation", 4)
 		var kills := 0
 		for x in rows:
-			kills += int(x.kills)
-		var h := _label("%s  ·  %d KILLS" % ["YOUR TEAM" if ally else "ENEMY TEAM", kills], "HeaderLabel")
+			kills += int(x.kills if horde.is_empty() else x.cs)
+		var h := _label("%s  ·  %d %s" % ["YOUR TEAM" if ally else "ENEMY TEAM", kills, "KILLS" if horde.is_empty() else "MINIONS"], "HeaderLabel")
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if ally else HORIZONTAL_ALIGNMENT_RIGHT
 		side.add_child(h)
 		for x in rows:
 			side.add_child(host._score_row(x, not ally, most))
 		board.add_child(side)
-	var key := _label("Gold: minions killed   ·   Orange: damage dealt to champions", "HintLabel")
+	var key := _label("Gold: minions killed   ·   Orange: damage dealt" + (" to champions" if horde.is_empty() else ""), "HintLabel")
 	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(key)
 	v.add_child(key)
@@ -947,6 +954,12 @@ func _page_result() -> void:
 		b.custom_minimum_size = Vector2(190, 64)
 		foot.add_child(b)
 	_show_on_stage(r.champion)
+
+
+## How far a Horde match got.
+static func _horde_words(h: Dictionary) -> String:
+	var cleared := "%d wave%s cleared" % [h.cleared, "" if h.cleared == 1 else "s"]
+	return "You fell on wave %d  ·  %s" % [h.wave, cleared] if not h.won or h.wave > h.goal else cleared
 
 
 ## ---- Parts ----------------------------------------------------------------------------------------------------------------
