@@ -31,6 +31,7 @@ var always := ""                  # the weather heard whatever the settings say 
 var _own_at := Vector3.INF        # where we stand, while we do
 var _remotes := {}
 var unit_pos: Callable            # id -> world position or null
+var ties                          # scripts/tie_sounds.gd, in a match
 
 var _t := 0.0
 var _phase := ""
@@ -362,6 +363,13 @@ func combat(c: Dictionary, me: int) -> void:
 	if _hits.size() > 400:
 		_hits.clear()
 	_hits[tag] = _t
+	if c.get("tied", false):
+		# It came along a thread: nothing struck here, but both ends sound of it.
+		if ties != null:
+			ties.passed(c, unit_pos)
+		if c.target == me:
+			_hurts(total / most, pos)
+		return
 	var from: Dictionary = {"kind": "champion"} if c.source == me else _units.get(int(c.source), {})
 	match from.get("kind", ""):
 		"minion":

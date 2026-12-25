@@ -1311,6 +1311,8 @@ impl MatchClient {
             d.set("slot", slot);
             // A champion's own passive spent on a blow (25: From the Dark, Resonance).
             d.set("passive", c.origin == mftr_sim::world::DamageOrigin::Passive);
+            // It came along a thread, from whoever is at the other end.
+            d.set("tied", c.origin == mftr_sim::world::DamageOrigin::Tie);
             d.set("absorbed", c.absorbed);
             d.set("heal", c.heal);
             d.set("crit", c.crit);
