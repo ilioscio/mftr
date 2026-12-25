@@ -5461,7 +5461,10 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
         return 1.0;
     }
     // Structures take more from champions late in a match (D55).
-    let mut amp = t.champion_damage_taken * o.mode_amp.0 * t.mode_amp.1;
+    // A mode's factor on the damage dealt spares minions: whoever has one would clear waves faster
+    // too, and one defender would hold a push for good (25 §7).
+    let dealt = if t.kind == UnitKind::Minion { 1.0 } else { o.mode_amp.0 };
+    let mut amp = t.champion_damage_taken * dealt * t.mode_amp.1;
     if ability {
         amp *= geo::distance_amp(o, t);
     }
