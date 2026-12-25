@@ -169,6 +169,7 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
             Effect::Raise(_) => (&["control"], Cc::None),
             Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
             Effect::Form(_) => (&["damage"], Cc::None),
+            Effect::Haul(h) => (if hurts(&h.damage) { &["control", "damage"] } else { &["control"] }, Cc::None),
             Effect::Release => (&[], Cc::None),
         };
         // A hook, a net or a stun is for holding, whatever it also deals.
@@ -189,9 +190,9 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
     }
     for r in &a.riders {
         match r {
-            Rider::Stealth { .. } | Rider::Mend { .. } => add(&mut out, "protection"),
+            Rider::Stealth { .. } | Rider::Mend { .. } | Rider::Bind { .. } => add(&mut out, "protection"),
             Rider::Haste { .. } => add(&mut out, "movement"),
-            Rider::Soul { .. } => add(&mut out, "control"),
+            Rider::Soul { .. } | Rider::Thread { .. } | Rider::Knot { .. } => add(&mut out, "control"),
             _ => {}
         }
     }
