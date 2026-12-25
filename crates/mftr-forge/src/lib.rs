@@ -374,6 +374,8 @@ impl Catalog {
             model.animations.retain(|a| moves::shows(slot, &a.name));
             clips.retain(|c| moves::shows(slot, &c.name));
         }
+        // Before the arms are cleared: they keep out of the body and the clothes as they'll be seen.
+        self.settle(&mut model, looks);
         if base.library.clips.is_empty() {
             // Hands close on what they hold, in every clip; free hands relax (22 §4.7).
             let held: Vec<&grip::Grasp> = self
@@ -394,7 +396,6 @@ impl Catalog {
             grip::apply(&mut model, &held, &worn, &kind, stop);
             going(stop)?;
         }
-        self.settle(&mut model, looks);
         if only.is_none_or(|slot| slot == "attack") {
             finish::apply(&mut model);
         }
