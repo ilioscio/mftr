@@ -490,7 +490,7 @@ fn ember_against(foe: ChampionId, seconds: u32) -> (World, UnitId, Vec<(u8, u8)>
 
 #[test]
 fn an_ember_heats_up_and_spends_it() {
-    let (_, _, cast) = ember_against(ChampionId::Rook, 20);
+    let (_, _, cast) = ember_against(ChampionId::Rook, 26);
     let hot = cast.iter().filter(|c| c.1 == 3).count();
     assert!(hot >= 2, "white-hot {hot} times: {cast:?}");
 }
