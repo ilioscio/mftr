@@ -3100,8 +3100,9 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 ## (it gives a silent player up after 10 s) and the screen shows how far it is (27 §3).
 var _map_started := false
 var _map_built := false
+var _spots_job := -1                      # …and its search for the shops' places, on a thread
 var _pace: Pace                           # the building under way, null without one
-const BUILD_MS := 25.0                    # of each frame, for the building
+const BUILD_MS := 16.0                    # of each frame, for the building
 ## Then everybody who is on it, a few a frame too: `_settled` once they've all been given bodies.
 var _settled := false
 var _settled_s := 0.0                     # for how long, up to the loading screen's end
@@ -3130,6 +3131,8 @@ var _season_check := 0.0
 func _exit_tree() -> void:
 	if _pace != null:
 		_pace.drop()  # left while the map was going up
+	if _spots_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
 
 
 ## The season the settings ask for: the calendar's (the default), the map's own, or one picked.
@@ -3155,9 +3158,21 @@ func _build_map() -> void:
 	# The shops' spots first: their alcoves are cut out of the cliffs (19 §4). Outcrops stay as
 	# the uncut map has them (an alcove never reaches a boulder in the field).
 	var shops_script := preload("res://scripts/shopkeepers.gd")
-	geo["shop_spots"] = shops_script.spots(geo)
+	if pace == null:
+		geo["shop_spots"] = shops_script.spots(geo)
+	else:
+		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
+		var found := []
+		_spots_job = WorkerThreadPool.add_task(func(): found.append(shops_script.spots(geo)))
+		await _read_match(pace)
+		while not WorkerThreadPool.is_task_completed(_spots_job):
+			await pace.wait()
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
+		_spots_job = -1
+		geo["shop_spots"] = found[0]
 	if geo.shop_spots.any(func(s): return s.get("notch", false)):
-		var cut: Array = await shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots, pace)
+		var cut: Array = shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots)
+		if pace != null: await pace.rest("alcoves")
 		geo.cliffs["groups"] = client.map_cliffs_from(cut).groups
 		if pace != null: await pace.rest("cut cliffs")
 	_map_season = str(geo.get("season", "summer"))
@@ -3187,11 +3202,21 @@ func _build_map() -> void:
 		var a: Vector2 = geo.fountains[0].center
 		var b: Vector2 = geo.fountains[1].center
 		_lane_axis = [a, (b - a).normalized()]
-	# The champions' models, and what they cast looks and sounds like: read now, not at the first
-	# cast.
-	await pace.rest("the shops' places")
+	await pace.wait()
+	_render_minimap_terrain()
+	await pace.wait()
+	_map_built = true
+	_pace = null
+	print("MFTR: map built over %d frames, %d ms at most at a time (%s)" % [pace.frames, pace.worst_ms, pace.worst_at])
+
+
+## The champions' models, what they cast looks and sounds like, and the shaders all of it is drawn
+## with: read now, not as they're met or at the first cast.
+func _read_match(pace: Pace) -> void:
 	var rows: Array = client.scoreboard()
-	await pace.rest("scoreboard")
+	while rows.is_empty() and pace.frames < 30:
+		await pace.wait()  # the first update is still on its way
+		rows = client.scoreboard()
 	for i in rows.size():
 		var who: String = rows[i].champion
 		if _model_ready(who):
@@ -3200,12 +3225,14 @@ func _build_map() -> void:
 			_vfx_table(who)
 			_sfx_table(who)
 			await pace.rest("effects of " + who)
-		pace.reach(0.85 + 0.1 * (i + 1) / rows.size())
+		pace.reach(0.1 * (i + 1) / rows.size())
+	for file in ["champion", "outline", "champion_model", "prop", "wall", "ground"]:
+		_drawn_with.append(load("res://shaders/%s.gdshader" % file))
+		await pace.rest("shader " + file)
 	await vfx.warm(pace)
-	_map_built = true
-	_pace = null
-	print("MFTR: map built over %d frames, %d ms at most at a time (%s)" % [pace.frames, pace.worst_ms, pace.worst_at])
-	_render_minimap_terrain()
+
+
+var _drawn_with: Array[Shader] = []
 
 
 ## The season's look: the light, the motes in the air, and the world (ground, cliffs, scenery,

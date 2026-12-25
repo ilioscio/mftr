@@ -279,7 +279,7 @@ static func alcove(spot: Dictionary) -> PackedVector2Array:
 ## side apart; the result takes the first one's place and the others are left empty, so the
 ## walls keep their indices (for the boulders). A piece the cut would leave with a hole (it
 ## can't: a nook opens onto the ground) is kept whole.
-static func cut_pieces(pieces: Array, spots: Array, pace = null) -> Array:
+static func cut_pieces(pieces: Array, spots: Array) -> Array:
 	var out: Array = pieces.duplicate()
 	for s in spots:
 		if not s.get("notch", false):
@@ -288,8 +288,6 @@ static func cut_pieces(pieces: Array, spots: Array, pace = null) -> Array:
 		var ur := _rect(u)
 		var touched: Array = []
 		for i in out.size():
-			if pace != null and i % 32 == 0:
-				await pace.rest("finding what an alcove cuts")
 			var piece: PackedVector2Array = out[i]
 			if piece.size() >= 3 and _rect(piece).intersects(ur) and not Geometry2D.intersect_polygons(piece, u).is_empty():
 				touched.append(i)
@@ -298,8 +296,6 @@ static func cut_pieces(pieces: Array, spots: Array, pace = null) -> Array:
 		var merged: PackedVector2Array = out[touched[0]]
 		var parts: Array = []
 		for j in range(1, touched.size()):
-			if pace != null:
-				await pace.rest("joining an alcove's rock")
 			var m: Array = Geometry2D.merge_polygons(merged, out[touched[j]])
 			if m.size() == 1:
 				merged = m[0]
@@ -308,8 +304,6 @@ static func cut_pieces(pieces: Array, spots: Array, pace = null) -> Array:
 		parts.push_front(merged)
 		var cut: Array = []
 		for part in parts:
-			if pace != null:
-				await pace.rest("cutting an alcove")
 			var res: Array = Geometry2D.clip_polygons(part, u)
 			var sides := {}
 			for r in res:
@@ -385,7 +379,7 @@ static func stall_node(key: String, spot: Dictionary, season: String, team: Colo
 ## `season`. They appear once the pair is known (`update` asks the scoreboard).
 func place(geo: Dictionary, season: String, ally: Color, enemy: Color) -> void:
 	_rng.randomize()
-	var at: Array = geo.get("shop_spots", spots(geo))
+	var at: Array = geo.shop_spots if geo.has("shop_spots") else spots(geo)
 	_placed = {"fountains": geo.get("fountains", []), "spots": at, "season": season, "ally": ally, "enemy": enemy}
 	_pending = _placed.duplicate()
 
