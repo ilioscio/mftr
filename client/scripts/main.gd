@@ -6801,10 +6801,17 @@ var _ready_held := false                  # Ready pressed, and said once the cha
 var _lobby_left: Label                    # which aren't
 
 
+## Our team's by name; the others' champions are hidden until the match.
 func _lobby_left_text(left: PackedStringArray) -> String:
 	if left.is_empty():
 		return ""
-	return ("Ready as soon as this computer has built %s" if _ready_held else "This computer is building %s") % _and_list(left)
+	var ours := PackedStringArray()
+	for slot in _last_lobby.get("slots", []):
+		if slot.ally and left.has(slot.champion) and not ours.has(slot.champion):
+			ours.append(slot.champion)
+	if ours.size() < left.size():
+		ours.append("the other team's champions")
+	return ("Ready as soon as this computer has built %s" if _ready_held else "This computer is building %s") % _and_list(ours)
 
 
 var _forge_wait: CanvasLayer              # forge_screen.gd over a match against bots being set up
@@ -6829,6 +6836,7 @@ func _wait_for_forge() -> bool:
 		var screen = ForgeScreen.new()
 		screen.add_to_group("forge_screen")
 		screen.art_root = _art_root()
+		screen.ready_for = _model_ready
 		screen.portraits = portraits
 		screen.colors = CHAMPION_COLORS
 		screen.skipped.connect(func():

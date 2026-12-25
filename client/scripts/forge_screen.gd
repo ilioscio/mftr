@@ -18,6 +18,7 @@ const FADE := 0.35
 const TILE := Vector2(76, 96)
 
 var art_root := ""
+var ready_for: Callable                  # champion -> whether its model is there
 var portraits: Node                      # portraits.gd: busts appear as each one is done
 var colors := {}                         # champion -> identity color
 var _names: Array = []
@@ -199,7 +200,8 @@ func _process(delta: float) -> void:
 	var done := 0
 	var left := PackedStringArray()
 	for n in _names:
-		var s: int = MftrModel.forge_state(art_root, n)
+		# One with a model of its own has nothing to forge.
+		var s: int = 3 if ready_for.call(n) else MftrModel.forge_state(art_root, n)
 		if s == 0 or s == 3:
 			done += 1
 		else:
