@@ -273,8 +273,8 @@ def _cuts(j, sex):
     return out
 
 
-def _garment(c, j, sex):
-    """What a face centred at `c` (source) is: "trim", "under" or None (skin)."""
+def _garment(c, j, sex, n=None):
+    """What a face centred at `c` (source), looking along `n`, is: "trim", "under" or None (skin)."""
     hip = j["hip_l"]
     waist, crotch = hip.z + 0.085, hip.z - 0.075
     s = 1 if c.x >= 0 else -1
@@ -284,7 +284,9 @@ def _garment(c, j, sex):
         return "trim" if c.z > waist - BAND else "under"
     if sex == "female":
         lo, hi = j["chest"].z + 0.015, j["chest"].z + 0.135
-        if lo < c.z < hi and abs(c.x) < j["shoulder_l"].x + BAND_SIDE:
+        # (Not the inside of the arm, which looks back at the ribs.)
+        inner = n is not None and abs(c.x) > 0.7 * j["shoulder_l"].x and n.x * s < -0.1
+        if lo < c.z < hi and abs(c.x) < j["shoulder_l"].x + BAND_SIDE and not inner:
             return "trim" if c.z < lo + BAND else "under"
     return None
 
@@ -321,16 +323,17 @@ def make(armature, gender, build, girth=None):
         faces = [f for f in bm.faces if all(abs(v.co.x) < half and z0 < v.co.z < z1 for v in f.verts)]
         geom = list({v for f in faces for v in f.verts}) + list({e for f in faces for e in f.edges}) + faces
         bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=co, plane_no=no)
+    bm.normal_update()
     kind = {}
     for f in bm.faces:
         f.smooth = False
-        kind[f] = _garment(f.calc_center_median(), j, sex)
+        kind[f] = _garment(f.calc_center_median(), j, sex, f.normal)
         f.material_index = cloth_i if kind[f] else skin_i
     # Split where the colors change (skin, cloth, trim), so each stays crisp.
     edge = [e for e in bm.edges if len(e.link_faces) == 2 and kind[e.link_faces[0]] != kind[e.link_faces[1]]]
     bmesh.ops.split_edges(bm, edges=edge)
     for f in bm.faces:
-        k = _garment(f.calc_center_median(), j, sex)
+        k = _garment(f.calc_center_median(), j, sex, f.normal)
         if k:
             for v in f.verts:
                 v[col] = (*(TRIM if k == "trim" else UNDER), 1.0)
@@ -519,7 +522,7 @@ def marry_neck(obj, n_body, joint, neck, rise=0.008):
         places[k] = places.get(k, 0) + 1
     edge = {v for e in bm.edges if e.is_boundary for v in e.verts
             if v in body and v.is_valid and places[tuple(round(c, 5) for c in v.co)] == 1}
-    top = [v for v in edge if v.co.z > joint.z - 0.15]
+    top = _round_neck([v for v in edge if v.co.z > joint.z - 0.15])
     if not top:
         bm.to_mesh(me)
         bm.free()
@@ -586,6 +589,28 @@ def marry_neck(obj, n_body, joint, neck, rise=0.008):
         f.smooth = False
     bm.to_mesh(me)
     bm.free()
+
+
+def _round_neck(verts):
+    """Those of the open edge's `verts` whose edge goes round the neck. A tear elsewhere (one the
+    reduction left on a heavy build's shoulder) stays where it is: moved with the neck's edge, it
+    drew a flap of skin from the shoulder to the ear."""
+    left, out = set(verts), []
+    while left:
+        stack = [left.pop()]
+        loop = list(stack)
+        while stack:
+            for e in stack.pop().link_edges:
+                if not e.is_boundary:
+                    continue
+                for w in e.verts:
+                    if w in left:
+                        left.discard(w)
+                        loop.append(w)
+                        stack.append(w)
+        if min(v.co.x for v in loop) < 0.0 < max(v.co.x for v in loop):
+            out += loop
+    return out
 
 
 def _keep_neck(bm, body, above):

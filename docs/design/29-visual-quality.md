@@ -222,6 +222,25 @@ What every effect says first, in this order: whose it is (the edge, in the side'
 - **Shots and hits** go from the champion's color to white only at the very middle. Smoke is ragged and
   breaks up; a soul keeps its folds and face.
 
+### 4.13 Crowded fights
+
+Judged on films of the same ARAM fights taken from both sides at once, in every season, at High and Low:
+
+- An area's edge and a strike's are nearly the pure side's color, broader on snow. Gold (it holds whoever it
+  catches) runs inside the side's color, so an area never stops saying whose it is. Blast rings with a true
+  radius take the side's color too.
+- Motifs are fainter than edges. Flames are running tongues; their noise is hashed in whole numbers, since
+  the old one tore into blocks as the match clock grew.
+- On snow an area's fill covers more: light added to snow is only white.
+- Lumen's motes are a small cut star over a ring in the side's color; Rook's hoops are bell metal, which
+  can't be taken for the gold of hard control. Damage numbers step aside for his bell.
+- Shields are clearest in the middle, where the champion is. Vesper's mist keeps a little of her green.
+
+### 4.14 The clothes a new champion starts from
+
+The creator's 28 plain items were block-outs beside the official champions' clothes. They are sewn,
+plated and trimmed like those now: [22, "The plain clothes"](22-body-and-wardrobe.md#the-plain-clothes-2026-12-25-the-creators-own-wardrobe-at-the-champions-level).
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)
@@ -286,6 +305,14 @@ summer and from 19.5 to **10.4** in winter. The ARAM middle, before and after §
 Rook's bell costs about 5 µs of script a frame while it hangs and two draw calls; an eruption 20 to 80 µs once
 and one draw call for each kind standing. The first one of a match took 24 ms, for its shader: what a kit may
 draw is now drawn once while the match loads (`vfx.gd` `_warm`).
+
+### 5.5 The plain clothes
+
+At Low on integrated graphics, ten bots in the ARAM, both builds at once: level. 32.8 and 32.6 fps before, 33.1 and
+32.6 after; GPU 14.03 and 14.08 ms before, 13.86 and 14.00 after. (Two copies of one build differ by up to 0.4%. With other
+work on the machine a pair can differ by 10% either way, so measure a build against itself first.) Those bots play the
+official champions, which wear little of the plain set. The eight example champions, which wear most of it, went from 72,331
+triangles together to 75,962 (5% more), each under 10,000.
 
 ## 6. Rules from here
 

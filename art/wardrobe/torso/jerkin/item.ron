@@ -1,0 +1,11 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "torso.jerkin",
+    slot: "torso",
+    name: "Leather jerkin",
+    layer: "over",
+    accent: false,
+    rigid: false,
+    // Belt and buttons lie on the cloth.
+    on_cloth: true,
+)

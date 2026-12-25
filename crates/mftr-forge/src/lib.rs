@@ -374,6 +374,8 @@ impl Catalog {
             model.animations.retain(|a| moves::shows(slot, &a.name));
             clips.retain(|c| moves::shows(slot, &c.name));
         }
+        // Before the arms are cleared: they keep out of the body and the clothes as they'll be seen.
+        self.settle(&mut model, looks);
         if base.library.clips.is_empty() {
             // Hands close on what they hold, in every clip; free hands relax (22 §4.7).
             let held: Vec<&grip::Grasp> = self
@@ -394,7 +396,6 @@ impl Catalog {
             grip::apply(&mut model, &held, &worn, &kind, stop);
             going(stop)?;
         }
-        self.settle(&mut model, looks);
         if only.is_none_or(|slot| slot == "attack") {
             finish::apply(&mut model);
         }
@@ -531,7 +532,8 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         return Err("the outfit covers the team accent: wear a part that shows it (20 §7.2)".into());
     }
     let joints = model.skins.first().cloned().unwrap_or_default();
-    // A body helper (21 §9) hides with its parent: it's that bone's mass.
+    // A body helper (21 §9) hides with its parent: it's that bone's mass. The face hides with the
+    // head it's on, and the fingers with their hand.
     let hide_joint: Vec<bool> = joints
         .iter()
         .map(|&n| {
@@ -540,6 +542,14 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
                 Some(p) if mftr_pack::body::is_body_bone(&node.name) => &model.nodes[p].name,
                 _ => &node.name,
             };
+            let mut up = Some(n);
+            while let Some(b) = up {
+                let name = &model.nodes[b].name;
+                if name == "head" || name.starts_with("hand_") {
+                    return hidden.contains(&name.as_str()) || hidden.contains(&owner.as_str());
+                }
+                up = model.nodes[b].parent;
+            }
             hidden.contains(&owner.as_str())
         })
         .collect();
@@ -2354,9 +2364,10 @@ mod tests {
         let c = catalog();
         let rows = wardrobe::check_bodies(&c, false);
         assert!(rows.len() >= 12, "{}", rows.len());
-        for r in &rows {
-            assert!(r.fit.poke <= wardrobe::POKE_MAX, "{} {:?}: {:?}", r.base, r.outfit, r.fit);
-        }
+        // Every one that fails, not just the first: a refit moves them all.
+        let bad = rows.iter().filter(|r| r.fit.poke > wardrobe::POKE_MAX);
+        let bad: Vec<String> = bad.map(|r| format!("{} {:?}: {:?}", r.base, r.outfit, r.fit)).collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]
@@ -2657,19 +2668,39 @@ mod tests {
     #[test]
     fn parts_follow_the_sliders() {
         let c = catalog();
-        let mut l = Looks { outfit: vec!["head.helmet".into()], ..Looks::default() };
-        let narrow = c.forge("A", &l).unwrap();
-        l.set_slider("head_width", 1.0);
-        let wide = c.forge("B", &l).unwrap();
-        // The helmet is weighted to the face bones under it (FR2), so it widens with them; a
-        // little, as the face widens more than the skull it covers.
-        let width = |m: &Model| {
-            let node = m.nodes.iter().find(|n| n.name == "part.head.helmet").unwrap();
-            let xs: Vec<f32> = face::skinned(m)[node.mesh.unwrap()].iter().flatten().map(|v| v[0]).collect();
-            xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min)
+        // How wide a part is, and the body beside it (between its lowest point and its highest).
+        let widths = |m: &Model, part: &str| {
+            let skinned = face::skinned(m);
+            let id = format!("part.{part}");
+            let of = |keep: &dyn Fn(&str) -> bool| -> Vec<[f32; 3]> {
+                let nodes = m.nodes.iter().filter(|n| keep(&n.name));
+                nodes.filter_map(|n| n.mesh).flat_map(|i| skinned[i].iter().flatten().copied()).collect()
+            };
+            let wide = |v: &[[f32; 3]]| {
+                v.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - v.iter().map(|p| p[0]).fold(f32::MAX, f32::min)
+            };
+            let worn = of(&|n| n == id);
+            let (lo, hi) = worn.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            let mut body = of(&|n| !n.starts_with("part."));
+            body.retain(|p| p[1] > lo && p[1] < hi);
+            (wide(&worn), wide(&body))
         };
-        let gain = width(&wide.model) / width(&narrow.model);
-        assert!(gain > 1.008, "{gain}");
+        let forged = |part: &str, width: f32| {
+            let mut l = Looks { outfit: vec![part.into()], ..Looks::default() };
+            l.set_slider("head_width", width);
+            widths(&c.forge("A", &l).unwrap().model, part)
+        };
+        // A beard grows on the jaw and goggles sit round the eyes: both are weighted to the face
+        // bones under them (FR2), and widen with the head.
+        for (part, least) in [("beard.full", 1.04), ("face.goggles", 1.008)] {
+            let gain = forged(part, 1.0).0 / forged(part, 0.0).0;
+            assert!(gain > least, "{part}: {gain}");
+        }
+        // A helmet is iron: it keeps its shape, with room for the widest head.
+        for width in [-1.0, 0.0, 1.0] {
+            let (helmet, head) = forged("head.helmet", width);
+            assert!(helmet > head, "at {width}: the helmet is {helmet} m across, the head {head}");
+        }
     }
 
     #[test]

@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "arms.bracers",
+    slot: "arms",
+    name: "Bracers",
+    layer: "armor",
+    accent: true,
+    rigid: false,
+)

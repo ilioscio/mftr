@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "torso.breastplate",
+    slot: "torso",
+    name: "Breastplate",
+    layer: "armor",
+    accent: false,
+    rigid: true,
+)
