@@ -330,6 +330,7 @@ def finish(obj, garment):
     # Trims: a band along the open edges (the hems, the neckline, the armholes).
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+    _even_edges(bm)
     trim = _cut_trims(bm, garment.trim)
     # The real openings, before the trims are split off (their line isn't one).
     openings = {_edge_key(e) for e in bm.edges if e.is_boundary}
@@ -359,6 +360,22 @@ def finish(obj, garment):
     for p in me.polygons:
         p.use_smooth = False
     return sum(len(p.vertices) - 2 for p in me.polygons)
+
+
+def _even_edges(bm, rounds=6):
+    """The open edges (a hem, a neckline, an armhole) eased along themselves: the sim's facets left
+    them ragged, and a cut edge is a clean line. A corner sharper than about 50 degrees stays."""
+    runs = {}
+    for v in bm.verts:
+        on = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+        if len(on) == 2:
+            a, b = v.co - on[0].co, on[1].co - v.co
+            if a.length > 1e-6 and b.length > 1e-6 and a.angle(b) < 0.9:
+                runs[v] = on
+    for _ in range(rounds):
+        moved = {v: (a.co + b.co + 2 * v.co) / 4 for v, (a, b) in runs.items()}
+        for v, c in moved.items():
+            v.co = c
 
 
 def _cut_trims(bm, width):

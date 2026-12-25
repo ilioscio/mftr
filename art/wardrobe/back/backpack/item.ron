@@ -1,0 +1,11 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "back.backpack",
+    slot: "back",
+    name: "Traveler's pack",
+    layer: "armor",
+    accent: false,
+    rigid: true,
+    // What stands off the body rides the chest whole; the straps on the body follow the body.
+    hold: "chest",
+)

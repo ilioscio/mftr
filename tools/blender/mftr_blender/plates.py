@@ -269,11 +269,13 @@ def strip(bm, faces, d, phis, t0, t1, rows, color, k=1.0):
     return grid
 
 
-def finish(bm, faces, inside, thickness, name="plates"):
+def finish(bm, faces, inside, thickness, name="plates", inner="all"):
     """The faces as a mesh object: each turned out from `inside(centre)` (a point under it),
     split where colors meet (vertex colors are per vertex), on its slot, given `thickness`
     inward with rims. `thickness` None: the faces are closed pieces already (a kunai, a spike),
-    turned out each on its own and not thickened. Frees `bm`."""
+    turned out each on its own and not thickened. `inner`: how much of a thickened piece's inside
+    is kept, "all", the faces at its "edge", or "none" but the rim, for a piece the body fills (a
+    belt, a boot's shaft): half its triangles, never seen. Frees `bm`."""
     from . import mesh
     # Points no face was made on (a sandal's left-out faces').
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
@@ -312,7 +314,17 @@ def finish(bm, faces, inside, thickness, name="plates"):
         o.select_set(False)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
+    n = len(me.polygons)
     bpy.ops.object.modifier_apply(modifier=sol.name)
+    if inner != "all":
+        # The modifier's faces: the piece's own, their copies inside, then the rims.
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bm.faces.ensure_lookup_table()
+        rim = {v for f in bm.faces[2 * n:] for v in f.verts} if inner == "edge" else set()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces[n:2 * n] if not any(v in rim for v in f.verts)], context="FACES")
+        bm.to_mesh(obj.data)
+        bm.free()
     return obj
 
 

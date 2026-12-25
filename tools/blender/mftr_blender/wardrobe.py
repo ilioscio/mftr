@@ -700,6 +700,8 @@ def fit_items(armature, body, gender, room=1.0):
     for folder, info in found:
         obj = load(folder)
         me = obj.data
+        # The body bones whose skin it replaces outright (a helm's head, a stone fist's hand).
+        hides = info.get("hides", "").split()
         if info.get("grip"):
             # Held, not worn: on the hand, rigid; it covers nothing.
             _place_grip(obj, armature, info)
@@ -721,7 +723,7 @@ def fit_items(armature, body, gender, room=1.0):
                     "on_hand": bool(info.get("grasp_on_hand", False)), "upright": bool(info.get("grasp_upright", False)),
                     "strap": bool(info.get("grasp_strap", False)),
                 }
-            made.append((info["id"], info["slot"], info["name"], [], bool(info["accent"]), mesh.triangle_count(obj), 0,
+            made.append((info["id"], info["slot"], info["name"], hides, bool(info["accent"]), mesh.triangle_count(obj), 0,
                          flags))
             continue
         arms = _arms(info)
@@ -787,7 +789,7 @@ def fit_items(armature, body, gender, room=1.0):
             # stay on its neighbour (a long skirt's, below the hip): smoothed again around them.
             body_rig.limit_steps(obj, max_step=0.28, rounds=240)
         parts.transfer_shape_keys(body, obj)
-        made.append((info["id"], info["slot"], info["name"], [], bool(info["accent"]), mesh.triangle_count(obj), 0,
+        made.append((info["id"], info["slot"], info["name"], hides, bool(info["accent"]), mesh.triangle_count(obj), 0,
                      {"covers": True, "rigid": bool(info["rigid"]), "layer": info["layer"]}))
     return made
 
