@@ -61,6 +61,8 @@ pub struct Catalog {
     library: Loaded,
     /// The official champions' packs: the move library's clips, effects and sounds (CR6).
     packs: moves::Packs,
+    /// What's wrong with a champion's pack, by champion: its file and the first mistake.
+    problems: Vec<(mftr_sim::ChampionId, String)>,
     /// Each base's welds for sculpting (CR9), worked out when first needed.
     welds: Vec<std::sync::OnceLock<sculpt::Welds>>,
 }
@@ -161,7 +163,9 @@ impl Catalog {
         if bases.is_empty() {
             return Err(format!("no creator bases under {}", art.join("creator").display()));
         }
-        let mut packs = Vec::new();
+        // One with a mistake costs only the champions who use its moves: their effects or sounds,
+        // or the forge itself when it's the model.
+        let (mut packs, mut problems) = (Vec::new(), Vec::new());
         for c in mftr_sim::ChampionId::ALL {
             let id = c.def().name.to_lowercase();
             // The hand-made packs bring the moves' clips, effects and sounds: in `old/` for the
@@ -169,14 +173,34 @@ impl Catalog {
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
                 going(stop)?;
-                packs.push((c, mftr_pack::load_file(&path)?));
+                match mftr_pack::load_what_works(&path) {
+                    Ok((pack, lost)) => {
+                        packs.push((c, pack));
+                        problems.extend(lost.into_iter().map(|e| (c, e)));
+                    }
+                    Err(e) => problems.push((c, e)),
+                }
             }
         }
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");
         let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
-        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), welds })
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), problems, welds })
+    }
+
+    /// The champion packs that loaded only in part or not at all, each with its file and why.
+    pub fn problems(&self) -> impl Iterator<Item = &str> {
+        self.problems.iter().map(|(_, e)| e.as_str())
+    }
+
+    /// Whether a model of these looks would lack something because of one of `problems`.
+    pub fn lacks_something(&self, looks: &Looks) -> bool {
+        let Some(m) = &looks.moves else { return false };
+        m.ids.iter().any(|id| {
+            let id = libmoves::get(id).map_or(id.as_str(), |l| l.sounds_like.as_str());
+            moves::parse(id).is_some_and(|(c, _)| self.problems.iter().any(|(p, _)| *p == c))
+        })
     }
 
     pub fn base(&self, key: &str) -> Option<&Loaded> {
@@ -1064,6 +1088,58 @@ mod tests {
 
     fn catalog() -> Catalog {
         Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art")).unwrap()
+    }
+
+    /// A mistake in one champion's effects, sounds or model costs nobody else theirs.
+    #[test]
+    fn one_bad_pack_costs_only_its_champion() {
+        use mftr_sim::ChampionId as C;
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let tmp = std::env::temp_dir().join(format!("mftr-bad-pack-{}", std::process::id()));
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for e in std::fs::read_dir(from).unwrap().flatten() {
+                let to = to.join(e.file_name());
+                if e.path().is_dir() { copy(&e.path(), &to) } else { std::fs::copy(e.path(), to).map(|_| ()).unwrap() }
+            }
+        }
+        for p in ["library/biped/export", "creator/spectre/export", "champions/bastion/export"] {
+            copy(&art.join(p), &tmp.join(p));
+        }
+        for c in C::ALL {
+            let p = format!("champions/old/{}/export", c.def().name.to_lowercase());
+            if art.join(&p).exists() {
+                copy(&art.join(&p), &tmp.join(&p));
+            }
+        }
+        let export = |id: &str, file: &str| tmp.join(format!("champions/old/{id}/export/{id}.{file}"));
+        // Ember: an effect longer than any may be. Quill: one sound too many. Rook: no model at all.
+        let vfx = std::fs::read_to_string(export("ember", "vfx.ron")).unwrap();
+        std::fs::write(export("ember", "vfx.ron"), vfx.replacen("lifetime: ", "lifetime: 90", 1)).unwrap();
+        let sfx = std::fs::read_to_string(export("quill", "sfx.ron")).unwrap();
+        let more: String = (0..49).map(|i| format!("(name: \"x{i}\", events: [\"q.cast\"], volume: 0.5),")).collect();
+        std::fs::write(export("quill", "sfx.ron"), sfx.replacen("sounds: [", &format!("sounds: [{more}"), 1)).unwrap();
+        std::fs::write(export("rook", "glb"), b"not a model").unwrap();
+        let cat = Catalog::load(&tmp);
+        std::fs::remove_dir_all(&tmp).unwrap();
+        let cat = cat.unwrap();
+        let told: Vec<&str> = cat.problems().collect();
+        assert_eq!(told.len(), 3, "{told:?}");
+        for file in ["ember.vfx.ron", "quill.sfx.ron", "rook.glb"] {
+            assert!(told.iter().any(|t| t.contains(file)), "{file} isn't named: {told:?}");
+        }
+        let ember = cat.packs.get(C::Ember).unwrap();
+        assert!(ember.vfx.is_none() && !ember.sounds.is_empty() && !ember.library.clips.is_empty());
+        let quill = cat.packs.get(C::Quill).unwrap();
+        assert!(quill.vfx.is_some() && quill.sounds.is_empty());
+        assert!(cat.packs.get(C::Rook).is_none());
+        for c in C::ALL.into_iter().filter(|c| ![C::Ember, C::Quill, C::Rook].contains(c)) {
+            let p = cat.packs.get(c).unwrap();
+            assert!(p.vfx.is_some() && !p.sounds.is_empty(), "{}", c.def().name);
+        }
+        let with = |c| Looks { moves: Some(moves::Moves::of(c)), ..Default::default() };
+        assert!(!cat.lacks_something(&with(C::Vesper)));
+        assert!(cat.lacks_something(&with(C::Ember)));
     }
 
     fn head_top(m: &Model) -> f32 {

@@ -284,7 +284,8 @@ pub fn clips(
         }
     };
     let (stance, _) = parse(moves.get("attack")).ok_or(format!("`{}` isn't an attack move", moves.get("attack")))?;
-    let stance_pack = packs.get(stance).ok_or(format!("{}'s pack isn't in the catalog", stance.def().name))?;
+    let stance_pack =
+        packs.get(stance).ok_or(format!("{}'s pack isn't in the catalog, or has errors", stance.def().name))?;
     for a in &stance_pack.model.animations {
         if !is_ability_clip(&a.name) {
             take(stance_pack, &a.name, &a.name);
@@ -311,7 +312,7 @@ pub fn clips(
             continue;
         }
         let (c, from) = parse(id).ok_or(format!("`{id}` isn't a move"))?;
-        let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog", c.def().name))?;
+        let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog, or has errors", c.def().name))?;
         for a in &pack.model.animations {
             if let Some(rest) = of_slot(&a.name, from) {
                 take(pack, &a.name.clone(), &format!("{slot}{rest}"));
