@@ -346,7 +346,7 @@ func _move_rows() -> void:
 				_mark(marks, "has doubles" if has else "needs doubles", UI.DIM if has else OFF, "Trades places with a double: something has to make one.")
 			if m.has("cooldown"):
 				_mark(marks, "%s s" % String.num(m.cooldown, 1).trim_suffix(".0"), UI.DIM, "Cooldown at rank 1.", "cooldown")
-				_mark(marks, "%d pts" % roundi(m.points), UI.DIM, "What it takes of the champion's 100 points.")
+				_mark(marks, ("1 pt" if roundi(m.points) == 1 else "%d pts" % roundi(m.points)), UI.DIM, "What it takes of the champion's 100 points.")
 		row.button.pressed.connect(func():
 			creator.set_move(slot, m.id)
 			_taken())

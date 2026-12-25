@@ -26,7 +26,7 @@ Champion(
         hook: "He throws people at walls, and one of them through.",
         difficulty: 2,
         passive: "Shatter",
-        passive_text: "Enemy champions he drives into a wall take magic damage, and its cold hardens into a shield for him.",
+        passive_text: "Enemy champions you drive into a wall take magic damage, and its cold hardens into a shield for you.",
         playing: ["Get on the far side of somebody, then punch them toward a wall.", "No enemy to hook? The chain pulls you to a wall instead.", "Brace just before the big hit, and give it back.", "Breakthrough takes one enemy away from their whole team."],
         against: ["Fight him in the open, away from walls.", "Keep a minion between you and the chain.", "Do not feed his brace: wait two seconds.", "Unbound he has a third less armor: turn on him."],
     ),

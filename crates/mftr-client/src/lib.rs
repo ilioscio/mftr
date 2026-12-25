@@ -1115,7 +1115,7 @@ impl ClientSession {
             self.book.retrace(self.world.map());
         }
         if let Some(t_interp) = self.interp_time(now) {
-            self.effects.forget_before(t_interp);
+            self.effects.forget_before(self.input_time(now).unwrap_or(t_interp), t_interp, now);
         }
     }
 
@@ -1521,9 +1521,9 @@ impl ClientSession {
                     }
                 }
                 SimEvent::MissileSpawned(m) => self.book.on_spawn(m, self.unit, self.team, now, self.world.map()),
-                SimEvent::MissileHit { id, target, at } => self.book.on_end(id, at, Some(target)),
-                SimEvent::MissileExpired { id, at } => self.book.on_end(id, at, None),
-                SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team),
+                SimEvent::MissileHit { id, target, at } => self.book.on_end(id, at, Some(target), now),
+                SimEvent::MissileExpired { id, at } => self.book.on_end(id, at, None, now),
+                SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team, now),
                 SimEvent::BeamStarted(c) => self.effects.on_beam(c, self.unit, self.team),
                 SimEvent::BeamInterrupted { id, at } => self.effects.on_beam_interrupted(id, at),
                 SimEvent::AttackLaunched(b) => self.effects.on_bolt(b, self.unit, self.team),
@@ -1995,7 +1995,7 @@ impl ClientSession {
             return Vec::new();
         };
         let icpt = self.interceptions();
-        self.book.render(t_input, t_interp, self.own_radius(), &|k| self.history_at(k), self.world.tick(), &icpt)
+        self.book.render(t_input, t_interp, now, self.own_radius(), &|k| self.history_at(k), self.world.tick(), &icpt)
     }
 
     /// Delayed ground areas to draw this frame, each on its display timeline (03a §7).
@@ -2003,7 +2003,7 @@ impl ClientSession {
         let (Some(t_input), Some(t_interp)) = (self.input_time(now), self.interp_time(now)) else {
             return Vec::new();
         };
-        self.effects.areas(t_input, t_interp)
+        self.effects.areas(t_input, t_interp, now)
     }
 
     /// Channeled beams, each stopping where the first enemy on it is drawn.

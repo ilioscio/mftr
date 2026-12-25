@@ -33,7 +33,7 @@ Champion(
     about: (
         hook: "She turns people into light: rides inside a friend, or calls one home and throws them on.",
         passive: "Motes",
-        passive_text: "Every 10 s a mote of light appears near Lumen. An ally who takes it heals 14 and hurries on, and she keeps 1 ability power for good, 50 at most.",
+        passive_text: "Every 10 s a mote of light appears near you. An ally who takes it heals 14 and hurries on, and you keep 1 ability power for good, 50 at most.",
         difficulty: 3,
         playing: [
             "Ride whoever is going in. High Water bursts from them while you're inside.",
@@ -65,7 +65,7 @@ Champion(
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1250),
             recast: (window_ms: 4000, gap_ms: 500, steps: [Release()]),
-            blurb: "Lumen becomes light inside a friend, where nothing can touch her. Again: step out.",
+            blurb: "You become light inside a friend, where nothing can touch you. Again: step out.",
         ),
         (
             name: "High Water",
@@ -74,7 +74,7 @@ Champion(
             reaction: None,
             per_rank: (damage: 27, cooldown_ms: 750),
             transforms: [Echo, Wide],
-            blurb: "Light bursts out around Lumen, or around the friend she's riding in.",
+            blurb: "Light bursts out around you, or around the friend you're riding in.",
         ),
         (
             name: "Homecoming",
@@ -83,7 +83,7 @@ Champion(
             reaction: HardCc,
             per_rank: (damage: 60, cooldown_ms: 15000),
             recast: (window_ms: 3000, gap_ms: 500, steps: [Throw(range: 700, speed: 1000, radius: 175, damage: (kind: Magic, base: 100, ap_ratio: 0.4), cc: Knockup(ms: 900))]),
-            blurb: "A friend turns to light and flies to Lumen. Again: throw them on, to land on whoever is there.",
+            blurb: "A friend turns to light and flies to you. Again: throw them on, to land on whoever is there.",
         ),
     ],
 )

@@ -18,6 +18,9 @@ const SHOT_REACH := 1500.0        # how far ahead a missile is ours to worry abo
 const HIT_US := 1.3               # metres from us that a hit is on us
 const OUT_OF_US := 3.2            # and that who was inside us steps out to
 const BIG_GOLD := 150.0
+const ON_US := 1.6                # metres from us within which a stun is ours
+const LOW := 0.3                  # health under which we are told so, once
+const LOW_AGAIN := 0.45           # and how much we need back before we are told again
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
 var sfx                           # scripts/sfx.gd
@@ -38,6 +41,10 @@ var _recalls := {}                # id (-1 us) -> [voice, key]
 var _hits := {}                   # source and target -> when
 var _warned := {}                 # turret -> when it last shot at us
 var _last_kill := -100.0
+var _low := false
+var _fire := 0.0                  # how much we have been hit lately, in hits
+var _hurt := -10.0                # when we last heard one
+var _held := INF                  # when something took hold of us that hasn't been heard yet
 var _begun := false
 var _lobby_t := 0.0
 var _count := -1
@@ -79,22 +86,28 @@ func beam_over(champion: String, action: String, pos: Vector3) -> void:
 func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dictionary:
 	ours = ours and _nearer_us(champion, pos)
 	var how := {"bus": "Own" if ours else "Abilities", "rank": Sfx.ABILITY}
+	var act := key.get_slice(".", 0)
+	var ult: bool = act == "r" or (act.length() == 2 and act[0] == "r" and act[1].is_valid_int())
 	if key.begins_with("unit.foot"):
 		how = {"bus": "World", "rank": Sfx.STEP, "gain": 0.0 if ours else -3.0}
 	elif key.begins_with("attack."):
 		how = {"bus": "Own" if ours else "Attacks", "rank": Sfx.ATTACK, "gain": 0.0 if ours else -2.0}
-	elif key.begins_with("r."):
+	elif ult:
 		# Ultimates carry: hearing one start off screen is part of the game, as seeing it is.
 		how.rank = Sfx.ULTIMATE
 		how.reach = 1.35
+		how.gain = 0.0 if ours else 1.5
 	elif key == "cc.hard":
-		how = {"bus": "Own", "rank": Sfx.VITAL}
+		# On us it's a warning; one that lands elsewhere is news.
+		var on_us := _own_at != Vector3.INF and Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() < ON_US
+		how = {"bus": "Warning" if on_us else "Own", "rank": Sfx.VITAL}
 	if ours:
 		how.rank += 1
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _is_enemy(champion) \
 			and aimed(champion, key, pos, client.missiles(), client.areas(), client.strikes(), client.beams()):
 		# What's coming at us is ours to hear: over the others' fights, and never without a voice.
-		how.bus = "Own"
+		# An ultimate on its way is a warning, while there's still time to move.
+		how.bus = "Warning" if ult and key.get_slice(".", 1) in ["start", "fire", "release"] else "Own"
 		how.rank = Sfx.VITAL
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _carries_us(champion, key, pos):
 		how.bus = "Own"
@@ -212,6 +225,21 @@ func _us(own: Dictionary, pos: Vector3) -> void:
 	if now_cd.size() > 3 and was_cd.size() > 3 and float(was_cd[3]) > 0.0 and float(now_cd[3]) <= 0.0 and not own.get("dead", false):
 		sfx.play_flat("ability.ult")
 	_shield(was, own, pos, true)
+	var held: bool = own.get("stunned", false) or own.get("rooted", false)
+	if held and not (was.get("stunned", false) or was.get("rooted", false)) and not own.get("encased", false):
+		_held = _t
+	if _t - _held > 0.1:
+		# Whatever holds us says so, not only what is drawn as a shot or an area (05 §7). Those have
+		# said it themselves, at the hit: up to a round trip before the server told us we're held.
+		_held = INF
+		if not sfx.lately("cc.hard", 0.7, pos, 2.5):
+			_at("cc.hard", pos, "Warning", Sfx.VITAL)
+	var share := float(own.get("health", 1.0)) / maxf(1.0, float(own.get("max_health", 1.0)))
+	if own.get("dead", false) or share > LOW_AGAIN:
+		_low = false
+	elif share < LOW and not _low:
+		_low = true
+		sfx.play_flat("unit.low", "Warning")
 	_recall(-1, float(was.get("recall", 0.0)) > 0.0, float(own.get("recall", 0.0)) > 0.0, pos, true, moved > 12.0)
 	# Trades show as gold and items changing together (a coin or two is only income).
 	if own.get("items", []) != was.get("items", []):
@@ -351,7 +379,20 @@ func combat(c: Dictionary, me: int) -> void:
 			if c.get("crit", false):
 				_at("hit.crit", pos, "Own" if ours else "Attacks", Sfx.ABILITY)
 	if c.target == me:
-		_at("hit.own", pos, "Own", Sfx.ABILITY, clampf(total / most * 30.0, 0.0, 7.0) - 2.0)
+		_hurts(total / most, pos)
+
+
+## What hits us is felt at once; under steady fire it thins out and steps back, so it tells of the
+## first blow and the big ones and doesn't drum along with every shot.
+func _hurts(share: float, pos: Vector3) -> void:
+	var gap := _t - _hurt
+	var fire := _fire * exp(-gap / 1.6)
+	var big := share >= 0.1
+	if gap < (0.15 if big else minf(0.15 + 0.25 * fire, 1.1)):
+		return
+	_at("hit.own", pos, "Own", Sfx.ABILITY, clampf(share * 30.0, 0.0, 5.0) - 2.0 - minf(fire * (1.0 if big else 2.5), 7.0))
+	_fire = fire + 1.0
+	_hurt = _t
 
 
 func _made_of(u: Dictionary) -> String:
@@ -380,7 +421,7 @@ func bolt(b: Dictionary, pos: Vector3) -> void:
 			if to.length() < 12.0 and to.normalized().dot(Vector2(b.dir.x, b.dir.y)) > 0.985:
 				# Aimed at us: said once, not with every shot.
 				if _t - float(_warned.get(int(b.owner), -10.0)) > 4.0:
-					sfx.play_flat("turret.warn", "Own")
+					sfx.play_flat("turret.warn", "Warning")
 				_warned[int(b.owner)] = _t
 
 
@@ -400,7 +441,7 @@ func notice(n: Dictionary, me: int) -> void:
 			sfx.play_flat("match.victory" if n.won else "match.defeat")
 		"died":
 			if n.unit == me:
-				sfx.play_flat("death.own", "Own")
+				sfx.play_flat("death.own", "Warning")
 				return
 			var victim: Dictionary = _units.get(int(n.unit), {})
 			match victim.get("kind", ""):

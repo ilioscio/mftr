@@ -18,7 +18,9 @@ use mftr_sim::world::wall_turn;
 use mftr_sim::{Missile, SUBTICKS, SimTime, Tick, UnitId, UnitState, Vec2};
 use std::collections::BTreeMap;
 
-/// How far past the resolution an impact flash stays visible (seconds).
+/// How far past the resolution an impact flash stays visible (seconds): from when it's drawn to
+/// happen, or from when the server told us of it, if that's later. On `T_input` a hit is half a
+/// round trip and a tick old when we hear of it, which may be longer than the flash.
 const IMPACT_SECONDS: f64 = 0.15;
 /// Option B: own missiles stay on `T_input` for this distance, then blend toward `T_interp`.
 const OWN_BLEND_START: f32 = 300.0;
@@ -48,6 +50,8 @@ pub struct Tracked {
     pub end: Option<(SimTime, Option<UnitId>)>,
     /// Local clock time when we first learned of it.
     pub seen_local: f64,
+    /// And of its end.
+    pub end_local: f64,
     /// Enemy missiles only: what the client displayed, frozen at resolution.
     pub shown: Option<Outcome>,
     pub near_miss: bool,
@@ -191,6 +195,7 @@ impl MissileBook {
                 side,
                 end: None,
                 seen_local: now,
+                end_local: f64::NEG_INFINITY,
                 shown: None,
                 near_miss: false,
                 counted: false,
@@ -219,8 +224,9 @@ impl MissileBook {
         from.filter(|(d, _)| *d < 200.0).map_or((m.owner, m.spawn_at, m.slot, m.item, echo), |(_, v)| v)
     }
 
-    pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>) {
+    pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>, now: f64) {
         if let Some(t) = self.tracked.get_mut(&id) {
+            t.end_local = now;
             t.end = Some((at, target));
         }
     }
@@ -365,6 +371,7 @@ impl MissileBook {
         &self,
         t_input: f64,
         t_interp: f64,
+        now: f64,
         own_radius: f32,
         history: &dyn Fn(Tick) -> Option<UnitState>,
         last: Tick,
@@ -378,6 +385,7 @@ impl MissileBook {
                         side: Side,
                         at: f64,
                         end: Option<(SimTime, bool)>,
+                        just_told: bool,
                         unconfirmed: bool| {
             // Past the wall it met: broken there, or on its next leg until the server's own
             // missile takes over.
@@ -398,7 +406,7 @@ impl MissileBook {
             }
             let (end_at, is_hit) = end.unwrap_or((m.end_at(), false));
             if at >= end_at.0 as f64 {
-                if is_hit && at < end_at.0 as f64 + impact_st {
+                if is_hit && (at < end_at.0 as f64 + impact_st || (just_told && !wall)) {
                     out.push(MissileRender {
                         key,
                         side,
@@ -449,25 +457,37 @@ impl MissileBook {
             st(t_input - w * (t_input - t_interp))
         };
         for (&(cast_seq, shot), (m, turn)) in &self.predicted_own {
-            push(u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32), m, turn, Side::Own, own_display(m), None, false);
+            push(
+                u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32),
+                m,
+                turn,
+                Side::Own,
+                own_display(m),
+                None,
+                false,
+                false,
+            );
         }
         for (id, t) in &self.tracked {
             let server_end = t.end.map(|(e, tg)| (e, tg.is_some()));
+            let told = now - t.end_local < IMPACT_SECONDS;
             match t.side {
-                Side::Own => push(*id, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, false),
-                Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, false),
+                Side::Own => push(*id, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, told, false),
+                Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, told, false),
                 Side::Enemy => {
                     let at = st(t_input);
                     let predicted = hits.get(id).copied();
                     let icpt = interceptions.get(id).copied().filter(|i| predicted.is_none_or(|h| *i < h));
+                    // A hit on us that we foresaw has been shown.
+                    let told = told && predicted.is_none() && t.shown != Some(Outcome::Hit);
                     match icpt {
                         // Predicted to hit someone else first: never hide the threat on a guess.
                         // Keep it moving, dimmed, until the server says what happened.
-                        Some(i) => push(*id, &t.m, &t.turn, Side::Enemy, at, server_end, at >= i.0 as f64),
+                        Some(i) => push(*id, &t.m, &t.turn, Side::Enemy, at, server_end, told, at >= i.0 as f64),
                         // Predicted hit on us ends it on our timeline; otherwise the server's end.
                         None => {
                             let end = predicted.filter(|_| !t.m.spec.flight.pierce).map(|p| (p, true)).or(server_end);
-                            push(*id, &t.m, &t.turn, Side::Enemy, at, end, false)
+                            push(*id, &t.m, &t.turn, Side::Enemy, at, end, told, false)
                         }
                     }
                 }
@@ -575,5 +595,69 @@ mod tests {
         }
         let hits = book.self_hits(65.0, &history, Tick(60), &BTreeMap::new());
         assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![20, 23]);
+    }
+
+    /// On a slow connection a hit is older than its flash when we hear of it, and it is still shown.
+    /// One on us that we foresaw was shown when it happened, and isn't again.
+    #[test]
+    fn a_hit_told_late_is_shown_once() {
+        let me = UnitId(1);
+        let spec = LineSkillshot {
+            windup: mftr_sim::SimDuration(0),
+            speed: 1500.0,
+            radius: 40.0,
+            range: 1500.0,
+            damage: Damage { kind: DamageKind::Magic, base: 50.0, ad_ratio: 0.0, ap_ratio: 0.0 },
+            cc: Cc::None,
+            flight: flight::Flight::NONE,
+        };
+        let m = Missile {
+            variant: 0,
+            id: 5,
+            owner: UnitId(9),
+            team: Team::Red,
+            origin: Vec2::new(0.0, 0.0),
+            dir: Vec2::new(1.0, 0.0),
+            spec,
+            spawn_at: SimTime(SUBTICKS as u64),
+            cast_seq: 0,
+            power: 50.0,
+            shot: 0,
+            slot: 0,
+            item: 0,
+            lean: 0.0,
+            bend: 0.0,
+            leg: 0,
+            pass: 0,
+        };
+        // It strikes at tick 4; we hear of it at tick 13 of our timeline, at local time 10.
+        let hit = SimTime(4 * SUBTICKS as u64);
+        let map = mftr_sim::map::MapId::Open.shared();
+        let impacts = |own_at: Vec2, target: UnitId, local: f64, t_input: f64| {
+            let mut book = MissileBook::default();
+            book.on_spawn(m, me, Team::Blue, 10.0, &map);
+            book.on_end(5, hit, Some(target), 10.0);
+            let history = move |_: Tick| Some(UnitState::new(own_at, 325.0));
+            book.render(t_input, t_input - 6.0, local, 65.0, &history, Tick(60), &BTreeMap::new())
+                .iter()
+                .filter(|r| r.impact)
+                .count()
+        };
+        let away = Vec2::new(0.0, 5000.0);
+        assert_eq!(impacts(away, UnitId(2), 10.0, 13.0), 1, "on a friend, just told");
+        assert_eq!(impacts(away, UnitId(2), 10.14, 17.0), 1);
+        assert_eq!(impacts(away, UnitId(2), 10.16, 18.0), 0, "for its moment");
+        assert_eq!(impacts(Vec2::new(150.0, 0.0), me, 10.0, 13.0), 0, "foreseen, and long shown");
+        // Foreseen on us and shown; then the server says it struck a friend, and by now we think so
+        // too. It has been seen to hit once, and that's enough.
+        let mut book = MissileBook::default();
+        book.on_spawn(m, me, Team::Blue, 9.8, &map);
+        let history = |_: Tick| Some(UnitState::new(Vec2::new(150.0, 0.0), 325.0));
+        let none = BTreeMap::new();
+        book.update_outcomes(5.0, me, 65.0, &history, Tick(60), &none);
+        assert_eq!(book.tracked[&5].shown, Some(Outcome::Hit));
+        book.on_end(5, hit, Some(UnitId(2)), 10.0);
+        let friend = BTreeMap::from([(5, SimTime(SUBTICKS as u64))]);
+        assert!(book.render(13.0, 7.0, 10.0, 65.0, &history, Tick(60), &friend).is_empty());
     }
 }

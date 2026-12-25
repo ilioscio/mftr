@@ -33,7 +33,7 @@ Champion(
         hook: "Nothing she fires goes straight, and her biggest gun throws her backwards over walls.",
         difficulty: 3,
         passive: "Trajectory",
-        passive_text: "Her abilities deal more the farther away their target is, up to 30%.",
+        passive_text: "Your abilities deal more the farther away their target is, up to 30%.",
         playing: ["Split the star level with somebody hiding behind their minions.", "Crescent swings out to your left: aim it around things.", "Recoil is your damage up close and your only escape.", "Put a wall behind you before you fire the Lance."],
         against: ["Crescent always comes from the same side: dodge forward.", "Hiding behind minions does not save you from the split.", "Once she has used Recoil, get on her.", "A stun ends the Lance and drops her where she is."],
     ),

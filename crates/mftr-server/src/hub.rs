@@ -770,6 +770,26 @@ mod tests {
         assert!(world.game().horde.is_some());
     }
 
+    /// In Horde nobody fights champions: the damage column counts what's dealt to the waves.
+    #[test]
+    fn hordes_damage_is_what_the_waves_took() {
+        let mut hub = hub(8);
+        let horde = queue_index(&hub, Scenario::Horde, true);
+        hub.handle_packet(1, &hello(Some(horde), 0, false), 0.0);
+        let ready = encode_client(&PacketHeader::default(), &ClientMessage::Lobby(msg::LobbyAction::Ready(true)));
+        hub.handle_packet(1, &ready, 0.0);
+        let mut k = 0;
+        let dealt = |hub: &Hub| {
+            let core = &hub.instances()[0].core;
+            core.scoreboard(mftr_sim::SimTime(0)).rows.iter().filter(|r| r.damage > 0).count()
+        };
+        while k < 90 * 30 && dealt(&hub) < 3 {
+            k += 1;
+            hub.step(k as f64 * TICK_DT_F64);
+        }
+        assert!(dealt(&hub) >= 3, "after {} s", k / 30);
+    }
+
     /// 13 §2: in co-op, five humans fill blue and the sixth opens another instance; in
     /// Versus, the newcomer goes to the team with fewer humans.
     #[test]

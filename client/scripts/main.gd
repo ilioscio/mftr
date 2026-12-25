@@ -539,6 +539,11 @@ func _ready() -> void:
 			pass  # sfx.gd reads these two
 		elif args[i] == "--sound-record" and i + 1 < args.size():
 			i += 1
+		elif args[i] == "--link" and i + 1 < args.size():
+			# Play as if over such a connection (03 §14): `typical`, `mid`, `rough`…
+			if not client.simulate_link(args[i + 1]):
+				push_error("MFTR: unknown link %s" % args[i + 1])
+			i += 1
 		elif args[i] == "--champion" and i + 1 < args.size():
 			if not client.set_champion(args[i + 1]):
 				push_error("MFTR: unknown champion %s" % args[i + 1])
@@ -995,6 +1000,7 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
+static var _practice_step := ""         # the creator's step it was started from
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -1814,8 +1820,10 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_root_indicator())
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
+		# Asked before it's drawn: a forge done meanwhile must still take the stand-in's place.
+		var ready := _model_ready(champion)
 		_attach_model(body, color, champion)
-		if not _model_ready(champion):
+		if not ready:
 			MftrModel.forge_first(PackedStringArray([champion]))
 			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
@@ -3675,6 +3683,7 @@ func _side_color(side: String) -> Color:
 ## hitbox width, so what you see is what can hit you. Hard CC adds a ring accent (05 §1).
 const HideBones := preload("res://scripts/hide_bones.gd")
 var missile_nodes := {}                 # key -> Node3D
+var _flown := {}                        # key -> [when a shot was last drawn, whether it has hit]
 
 # The champion's style for a projectile's body and an area's inside (14 §4.4): the first
 # `<action>.projectile` / `<action>.telegraph` effect that names one. The edges stay the team's.
@@ -3744,10 +3753,14 @@ func _update_missiles() -> void:
 			var node := _make_missile(m.side, m.radius, m.hard_cc, m.get("champion", ""), m.get("action", ""), monster)
 			add_child(node)
 			missile_nodes[key] = node
+			if _flown.has(key) and _flown[key][1]:
+				# Whatever we're told later, one shot hits once.
+				node.set_meta("impacted", true)
+				node.remove_meta("flash")
 			# Spawn streak (03a §7): enemy missiles are on T_input, their caster on T_interp; a
 			# brief smear from the caster's hand (its projectile socket, 10 §4.4) to the missile
 			# ties the two together. Our own leave from our socket the same way.
-			if flying_on:
+			if flying_on or _flown.has(key):
 				pass
 			elif m.side == "enemy" and remote_bodies.has(m.owner):
 				_spawn_streak(_socket_world(remote_bodies[m.owner], "socket_projectile"), world + Vector3(0, 0.3, 0), ENEMY_COLOR)
@@ -3759,7 +3772,8 @@ func _update_missiles() -> void:
 				var owner = _body_of(m.owner)
 				var src: Vector3 = _socket_world(owner, "socket_projectile") if owner != null else world
 				var dir3 := Vector3(m.dir.x, 0, m.dir.y)
-				if not flying_on:
+				# (One that ran out of sight before we were told it hit has left the hand already.)
+				if not flying_on and not _flown.has(key):
 					_vfx_play(champ, action, "release", src, dir3, 0.0, "rel%d_%s" % [m.owner, action])
 				for e in _effects(champ, action, "projectile"):
 					vfx.decorate(node, e, float(m.radius) * UNITS_TO_METERS)
@@ -3813,6 +3827,10 @@ func _update_missiles() -> void:
 					_hold_hand(gone.get_meta("chain_owner"), false)
 			gone.queue_free()
 			missile_nodes.erase(key)
+			_flown[key] = [Time.get_ticks_msec(), gone.has_meta("impacted")]
+	for key in _flown.keys():
+		if Time.get_ticks_msec() - int(_flown[key][0]) > 2000:
+			_flown.erase(key)
 	_update_reels()
 
 
@@ -5343,6 +5361,10 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	kda.custom_minimum_size = Vector2.ZERO
 	kda.add_theme_font_size_override("font_size", 14)
 	kda.tooltip_text = "Kills / deaths / assists"
+	if not _last_match.get("horde", {}).is_empty():
+		# Nobody to kill there but minions, which have a column.
+		kda.text = "%d death%s" % [r.deaths, "" if r.deaths == 1 else "s"]
+		kda.tooltip_text = ""
 	kda.mouse_filter = Control.MOUSE_FILTER_PASS
 	for l: Label in [name, kda]:
 		l.horizontal_alignment = side
@@ -5350,12 +5372,12 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	return v
 
 
-## The damage it dealt to champions, and how that compares to the most anyone did.
+## The damage it dealt to champions (in Horde to anything), and how that compares to the most anyone did.
 func _result_damage(r: Dictionary, most: int, mirrored: bool) -> Control:
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(76, 0)
 	v.add_theme_constant_override("separation", 2)
-	v.tooltip_text = "Damage dealt to champions"
+	v.tooltip_text = "Damage dealt to champions" if _last_match.get("horde", {}).is_empty() else "Damage dealt"
 	var n := _tab_label(_thousands(r.damage), 16, Color(1.0, 0.62, 0.3))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
 	v.add_child(n)
@@ -7265,6 +7287,7 @@ func _show_menu(error: String, page := "") -> void:
 	if practice != null and practice.running():
 		practice.stop()
 		_creator_load = _practice_file
+		_creator_step = _practice_step
 		_open_creator.call_deferred()
 		return
 	solo.stop()
@@ -7408,6 +7431,7 @@ func _open_creator(file := "") -> void:
 		screen.call_deferred("load_file", file)
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
+	_creator_step = ""
 	if _creator_brush != "":
 		await get_tree().create_timer(1.0).timeout
 		var parts := _creator_brush.split(":")
@@ -7442,7 +7466,9 @@ func _open_creator(file := "") -> void:
 			var bb := bp[2].split(",")
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
-	screen.test.connect(_start_practice)
+	screen.test.connect(func(path: String, champion: String):
+		_practice_step = screen.step
+		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
 		await get_tree().create_timer(maxf(_shot_at, 1.5)).timeout
@@ -7485,7 +7511,8 @@ var _match_s := 0.0                     # how long we've been playing it
 ## The menu shows it after this scene is gone, items and all.
 func _keep_last_match(won: bool) -> void:
 	_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "items": _catalog.duplicate(),
-		"what": solo.summary(), "seconds": _match_s, "champion": own_champion}
+		"what": solo.summary(), "seconds": _match_s, "champion": own_champion,
+		"horde": horde_status.duplicate()}
 static var roster := PackedStringArray()  # the game's own champions (files add to the client's)
 static var splash := Splashes.roll()    # what MFTR stands for today
 static var _menu_notice := ""           # what the menu says when we're back in it
@@ -7656,7 +7683,9 @@ func _update_connecting(phase: String) -> void:
 			+ "•  They have to be hosting right now, and the address has to be the one their game shows.\n" \
 			+ "•  You both have to be on the same home network; guest Wi-Fi is often kept apart.\n" \
 			+ "•  Their Windows may be blocking it: MFTR's server has to be allowed on private networks in the firewall, and their network set to Private."
-	connecting_label.text = (head % _server_address) + (("\n\n" + err) if err != "" else "")
+	if practice != null and practice.running() and not client.version_mismatch():
+		head = "Setting up the practice duel…%s"
+	connecting_label.text = (head % ("" if head.begins_with("Setting") else _server_address)) + (("\n\n" + err) if err != "" else "")
 	if _update_status != "":
 		connecting_label.text += "\n\n" + _update_status
 	connecting_trust.visible = not client.key_conflict().is_empty()
