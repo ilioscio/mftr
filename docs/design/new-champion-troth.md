@@ -1,0 +1,92 @@
+# New Champion: Troth, the Handfaster
+
+*Design only; nothing is built. For the owner to approve, change or drop. Lives on
+`claude/new-champion-2`. Numbers are (start) values at rank 1.*
+
+**The hook: she ties two together, and what happens to one happens to the other.**
+
+**Role.** Enchanter who catches: a support with range who decides *who is near whom*. The ten have
+nobody who works with the space between two people, and no support who starts a fight. Strong in
+crowds and beside one brave friend; weak alone, and against a team that spreads out. Difficulty 3.
+
+**Who she is.** For forty years she tied the cord round the hands of brides, of kings making peace,
+of thieves swearing to share. A knot of hers holds until it's cut, and lately people have been cutting them.
+She is about sixty, dry, unhurried, and has never raised her voice at a wedding or a war.
+
+## The kit
+
+One rule for every thread: it runs between two ends, everyone sees it, it lasts 4 s, and it
+**snaps** when the ends are more than 900 u apart or either end dashes, blinks or is thrown. She has
+at most two at once. What passes along a thread doesn't pass on again and never sets off on-hit effects.
+
+| | What it does | Numbers |
+|---|---|---|
+| **Passive: One Flesh** | Two enemies tied to each other share pain: a part of the damage either takes from champions reaches the other | 25%, magic damage |
+| **Q Spindle** | Throws her spindle; the first enemy hit has the **loose end** in them. Again, thrown from her: the next enemy hit is **tied** to them. If it hits a wall instead, they're **nailed**: they can come nearer to the nail or go round it, but not get farther off than they were | 1,000 u, 60 wide, 60 (+40% AP), slow 25% for 1 s; again within 4 s, 40 (+30% AP); nailed 2 s; cooldown 12 s |
+| **W Handfast** | Ties a friend to her, or (again) to another friend. A shield on both, and 30% of the damage one takes goes to the other. Heals and shields cast on one reach the other at half | range 800, shield 75 (+45% AP) for 3 s, cooldown 13 s |
+| **E Haul** | Pulls every thread she has tight. Two enemies are dragged toward each other and stunned if they meet; a nailed one is dragged to the wall; a friend comes to her, or she to them if she's the one who's hurt less. With no thread, it can't be cast | 0.5 s of warning, 250 u each, 50 (+35% AP), stun 0.75 s on meeting; cooldown 13 s |
+| **R The Banns** | A slow, heavy spindle. Where it strikes its first champion the knot drops **to the ground**, and threads run out from it to every enemy champion within 500 u. For 4 s they all share pain and none can walk farther than 500 u from the knot | 1,000 u, 100 wide, speed 1,300, 150 (+50% AP); threads arrive after 0.5 s; cooldown 110 s |
+
+**The decision.** Haul spends the threads: pull now, or leave them on and let the damage run along?
+**The skill test.** The second throw: a man nailed to the right wall, or tied to the friend he's hiding
+behind. **Rule by rule** ([25 §1](25-champion-kits.md#1-the-rules)): Q is worth something else at a wall,
+in a crowd and in the open; the ultimate changes what standing together costs.
+
+**Inside the limits.** By hand against `limits.rs`: Q reaches a centered target at full range after 0.94 s, R
+after 1.07 s (at the 90% the rule checks, 0.87 and 0.99 s; needed 0.79 and 0.91 s). Haul's stun is hard crowd
+control that can't be dodged at that moment, so it only works on people two dodgeable throws have tied, and any
+dash in its half second snaps the thread. A **stand-in** made of today's parts (lines, a shield, a pull)
+prices at 91 points of 100; sharing and Haul's mobility have no price yet, and I guess 8 to 12 for them.
+
+## Counterplay
+
+Spread out: a thread needs two. Keep your dash for the thread, not for the spindle. The loose
+end is a warning of up to 4 s: walk away from your friends *and* from walls. When a thread turns white, Haul is
+coming. Kill the friend she's tied to and she's hurt too. After a Q that missed she has only a shield.
+
+## How a bot plays her
+
+Q at whoever has a friend or a wall within reach behind them; second throw at the nearest
+valid end, hurt champions first. Haul when the two would meet, a nailed one would reach the wall, or a
+tied friend is in trouble; else let the thread run while her team hits either end. Handfast on
+whoever is about to be hit, never when she's below 35% health. The Banns at two or more within 500 u.
+**Against her**, bots need one new habit: a tied one steps away from the other end, and dashes when
+the thread goes white. All of it from the parts, not her name, as `hooks.rs` does.
+
+## Look
+
+**Silhouette.** Slim build, tall and upright. A forked distaff a head taller than she is, with a fat bundle
+of thread between its tines; coils of cord over one shoulder only; a long pleated apron, narrow at the
+hip and wide at the hem. Grey hair in one braid pinned up like a crown. From above: a fork, a ring, a fan.
+**Colors.** Every hue near red and bone is taken (Rook, Marrow), so her signature is none at all: **jet
+black thread with a chalk-white edge**, on undyed linen, dark walnut and warm brown skin. A slack thread is black; the
+tighter it's pulled the whiter it burns. The white edge must read on dark stone and the black on snow;
+that is the first thing to test, before any model. Team colors stay on edges and rings as for everyone.
+**Fighting style ([24](24-combat-styles-and-body-mechanics.md)): the rope dart.** The spindle flies on its thread, comes
+back, and is never stopped: it wraps round an elbow, the neck, a knee, and the unwinding is the next throw. Her
+feet hardly move; the circle does the work. Four throws: from the hand, off the elbow, off the foot, from
+behind the back. Haul is her one ugly movement: both hands, the heel dug in, all her weight.
+
+## Sound
+
+Synthesized: a gut string (`pluck`) and cord creaking (`scrape`). Each end that's tied plays the same
+note, so a pair is heard as a pair. The creak rises as a thread tightens; a snap is dry, with nothing
+after it. Haul is the string drawn up to its limit, then the thud of two people. The Banns adds a note for everyone
+it ties: one is a note, five is a chord. Her voice is only breath: she isn't one to shout.
+
+## What it would take
+
+- **A new engine part, the thread:** two ends (units or a point), a time, what passes along it, when it snaps.
+  Sharing goes in where damage is dealt; "no farther than" is a circle round a fixed point, which the
+  nailed player's own client can predict exactly. That's why the ultimate's knot lies on the ground and isn't tied
+  to a moving person. Hauls of enemies arrive as today's pulls do.
+- The thread's drawing (a rope that sags and tightens), limits and prices for all of it, bots, tooltips,
+  tests; a new wire version. A champion pack: model, distaff, about 20 clips, effects, sounds, icons, a
+  demonstration script.
+- A plain "tie two enemies" move for the creator's library comes nearly free, and would fit `claude/triple-a`
+  even if Troth is dropped.
+
+**Risks.** Threads in a ten-player fight may be hard to read: two at most, and the slack ones thin. Shared
+damage may be too good with area damage (it doesn't pass on, and I'd lower 25% first). Playing alone against
+bots she is dull, like every support. **Names:** "Troth" is an old word for a pledge and "the banns" the
+announcement of a wedding; I know of no MOBA champion called Troth, but haven't searched.
