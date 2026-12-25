@@ -27,7 +27,8 @@ READY = merge(STANCE, arms((0.3, 0.12, -1), (0.2, 0.45, -0.8)))
 # Arms raised in front: the way through for a swing from the hips to over the head (an arm
 # swung 180° in one key would go the short way, out to the side).
 FRONT = arms((0.2, 1, 0.1), (0.1, 1, 0.3))
-WIDE = merge({"thigh_l": (-8, 12, 0), "thigh_r": (-8, -12, 0), "calf_l": (24, 0, 0), "calf_r": (24, 0, 0), "foot_l": (-14, -10, 0),
+# (On a thigh the second angle is a twist and the third swings the leg out.)
+WIDE = merge({"thigh_l": (-8, 0, 12), "thigh_r": (-8, 0, -12), "calf_l": (24, 0, 0), "calf_r": (24, 0, 0), "foot_l": (-14, -10, 0),
               "foot_r": (-14, 10, 0)})
 
 
@@ -49,7 +50,7 @@ def whirlwind(arm):
                  {"spine_01": (10, 0, -24), "spine_02": (6, 0, -18), "chest": (4, 0, -12), "head": (-6, 0, 30)})
     # In the spin the weapon arm reaches out and leads, the off arm stays bent in close for
     # balance, the body leans into the turn and the knees sink; the head looks ahead of it.
-    spin = merge(WIDE, {"calf_l": (34, 0, 0), "calf_r": (34, 0, 0), "thigh_l": (-16, 12, 0), "thigh_r": (-16, -12, 0)},
+    spin = merge(WIDE, {"calf_l": (34, 0, 0), "calf_r": (34, 0, 0), "thigh_l": (-16, 0, 12), "thigh_r": (-16, 0, -12)},
                  arms((0.5, -0.2, -0.8), (0.1, 0.7, -0.2), (1, 0.45, -0.3), (0.9, 0.7, -0.15)),
                  {"spine_01": (12, -6, 10), "spine_02": (6, -4, 8), "chest": (2, 0, 4), "head": (-6, 0, 20)})
     keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"),
@@ -286,14 +287,14 @@ def turn_aside(arm):
     # the off hand braced behind the wrist, the weight on the back leg; it breathes against the
     # wait and sinks a little lower. The answer (`2`, instant): the whole body uncoils from the
     # back foot, both hands thrown open at chest height, and holds there.
-    guard = merge({"thigh_l": (-26, 8, 0), "calf_l": (30, 0, 0), "foot_l": (-4, 0, 0), "thigh_r": (16, -8, 0), "calf_r": (36, 0, 0), "foot_r": (-22, 0, 0)},
+    guard = merge({"thigh_l": (-26, 0, 8), "calf_l": (30, 0, 0), "foot_l": (-4, 0, 0), "thigh_r": (16, 0, -8), "calf_r": (36, 0, 0), "foot_r": (-22, 0, 0)},
                   arms((-0.2, 0.8, 0.0), (-0.7, 0.5, 0.5), (0.1, 0.8, 0.25), (-0.5, 0.5, 0.75)),
                   {"spine_01": (6, 0, -20), "spine_02": (2, 0, -14), "chest": (0, 0, -10), "neck": (0, 0, 16), "head": (6, 0, 24)})
-    sunk = merge(guard, {"calf_l": (38, 0, 0), "calf_r": (46, 0, 0), "thigh_l": (-32, 8, 0), "spine_01": (10, 0, -24)})
+    sunk = merge(guard, {"calf_l": (38, 0, 0), "calf_r": (46, 0, 0), "thigh_l": (-32, 0, 8), "spine_01": (10, 0, -24)})
     a = _clip(arm, "move_turn_aside", 38, [(0, READY, {"pelvis": (0, 0, -0.03)}, "snap"), (2, merge(guard, {"spine_01": (12, 0, -26)}), {"pelvis": (0, 0.06, -0.13)}, "settle"),
                                           (6, guard, {"pelvis": (0, 0.06, -0.09)}, "ease"), (17, sunk, {"pelvis": (0, 0.07, -0.13)}, "ease"),
                                           (28, guard, {"pelvis": (0, 0.06, -0.1)}, "ease"), (38, READY, {"pelvis": (0, 0, -0.03)})], markers={"fire": 2})
-    open_ = merge({"thigh_l": (-38, 6, 0), "calf_l": (34, 0, 0), "foot_l": (0, 0, 0), "thigh_r": (24, -6, 0), "calf_r": (12, 0, 0), "foot_r": (-30, 0, 0)},
+    open_ = merge({"thigh_l": (-38, 0, 6), "calf_l": (34, 0, 0), "foot_l": (0, 0, 0), "thigh_r": (24, 0, -6), "calf_r": (12, 0, 0), "foot_r": (-30, 0, 0)},
                   arms((0.75, 0.65, 0.05), (0.7, 0.75, 0.1), (0.75, 0.65, 0.05), (0.7, 0.75, 0.1)), sym("hand", -34, 0, 0),
                   {"spine_01": (12, 0, 12), "spine_02": (6, 0, 8), "chest": (-4, 0, 4), "head": (-10, 0, -10)})
     b = _clip(arm, "move_turn_aside2", 28, [(0, sunk, {"pelvis": (0, 0.08, -0.14)}, "whip"), (2, open_, {"pelvis": (0, -0.08, -0.1)}, "hold"),
@@ -319,7 +320,7 @@ def shot_step(arm):
                  arms((0.4, 0.7, -0.5), (0.0, 0.9, 0.2), (0.6, -0.8, -0.3), (0.5, -0.9, 0.0)),
                  {"spine_01": (28, 0, -10), "spine_02": (10, 0, -8), "neck": (-10, 0, 4), "head": (-16, 0, 10)})
     glide = merge(push, {"thigh_l": (-70, 0, 0), "calf_l": (84, 0, 0), "thigh_r": (36, 0, 0), "calf_r": (34, 0, 0), "spine_01": (32, 0, -14)})
-    stop = merge({"thigh_l": (-52, 10, 0), "calf_l": (60, 0, 0), "foot_l": (-8, -8, 0), "thigh_r": (8, -14, 0), "calf_r": (46, 0, 0), "foot_r": (-26, 8, 0)},
+    stop = merge({"thigh_l": (-52, 0, 10), "calf_l": (60, 0, 0), "foot_l": (-8, -8, 0), "thigh_r": (8, 0, -14), "calf_r": (46, 0, 0), "foot_r": (-26, 8, 0)},
                  arms((0.6, 0.3, -0.6), (0.2, 0.8, -0.2), (0.7, 0.1, -0.5), (0.4, 0.7, 0.0)), {"spine_01": (10, 0, 14), "head": (-6, 0, -12)})
     b = _clip(arm, "move_shot_step2_start", 6, [(0, READY, {"pelvis": (0, 0, -0.08)}, "ease"), (2, merge(push, {"spine_01": (18, 0, 0)}), {"pelvis": (0, 0, -0.2)}, "snap"),
                                                (6, push, {"pelvis": (0, 0, -0.14)})], markers={"fire": 2})
@@ -335,7 +336,7 @@ def drumbeat(arm):
     # fire 15): up on the toes, both arms over the head, and down round themselves on one knee.
     cock = merge(STANCE, arms((0.3, 0.5, -0.6), (-0.2, 0.8, 0.1), (0.8, -0.5, -0.2), (0.5, -0.8, 0.2)),
                  {"spine_01": (6, 0, -34), "spine_02": (4, 0, -24), "chest": (0, 0, -14), "head": (-2, 0, 58)})
-    sweep = merge({"thigh_l": (-30, 6, 0), "calf_l": (32, 0, 0), "thigh_r": (18, -6, 0), "calf_r": (22, 0, 0), "foot_r": (-26, 0, 0)},
+    sweep = merge({"thigh_l": (-30, 0, 6), "calf_l": (32, 0, 0), "thigh_r": (18, 0, -6), "calf_r": (22, 0, 0), "foot_r": (-26, 0, 0)},
                   arms((0.8, -0.3, -0.4), (0.7, 0.2, -0.5), (-0.3, 0.95, -0.1), (-0.8, 0.6, 0.0)),
                   {"spine_01": (12, 0, 26), "spine_02": (6, 0, 22), "chest": (2, 0, 14), "head": (-8, 0, -46)})
     a = _clip(arm, "move_drumbeat", 28, [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (6, cock, {"pelvis": (0, 0.05, -0.08)}, "whip"),
@@ -350,7 +351,7 @@ def drumbeat(arm):
                                          (28, READY, {"pelvis": (0, 0, -0.03)})], markers={"fire": 7})
     up = merge(sym("thigh", -4, 0, 0), sym("calf", 6, 0, 0), sym("foot", 24, 0, 0), arms((0.35, -0.1, 1), (0.05, -0.4, 0.9)),
                {"spine_01": (-14, 0, 0), "spine_02": (-10, 0, 0), "chest": (-8, 0, 0), "head": (-8, 0, 0)})
-    down = merge({"thigh_l": (-84, 10, 0), "calf_l": (88, 0, 0), "foot_l": (-6, 0, 0), "thigh_r": (4, -10, 0), "calf_r": (112, 0, 0), "foot_r": (40, 0, 0)},
+    down = merge({"thigh_l": (-84, 0, 10), "calf_l": (88, 0, 0), "foot_l": (-6, 0, 0), "thigh_r": (4, 0, -10), "calf_r": (112, 0, 0), "foot_r": (40, 0, 0)},
                  arms((0.45, 0.6, -0.65), (0.25, 0.6, -0.75)), {"spine_01": (36, 0, 0), "spine_02": (16, 0, 0), "head": (-30, 0, 0)})
     c = _clip(arm, "move_drumbeat3", 44, [(0, back, {"pelvis": (0, 0, -0.1)}, "ease"), (5, merge(READY, FRONT, {"spine_01": (10, 0, 0)}), {"pelvis": (0, 0, -0.08)}, "ease"),
                                          (11, up, {"pelvis": (0, 0.03, 0.05)}, "hold"), (13, up, {"pelvis": (0, 0.03, 0.06)}, "whip"),
@@ -362,10 +363,10 @@ def drumbeat(arm):
 def decoy(arm):
     # Effigy (instant, fire 2): a shoulder drops as if to go one way and the body slips out the
     # other, low, a hand left hanging in the air where the likeness stands.
-    feint = merge({"thigh_l": (-40, 14, 0), "calf_l": (56, 0, 0), "foot_l": (-16, -10, 0), "thigh_r": (2, -20, 0), "calf_r": (20, 0, 0), "foot_r": (-10, 14, 0)},
+    feint = merge({"thigh_l": (-40, 0, 14), "calf_l": (56, 0, 0), "foot_l": (-16, -10, 0), "thigh_r": (2, 0, -20), "calf_r": (20, 0, 0), "foot_r": (-10, 14, 0)},
                   arms((0.6, 0.2, -0.7), (0.2, 0.7, -0.5), (0.7, 0.3, 0.1), (0.6, 0.6, 0.4)),
                   {"spine_01": (16, 16, 24), "spine_02": (6, 8, 14), "head": (-6, -14, -20)})
-    slip = merge({"thigh_l": (0, 20, 0), "calf_l": (26, 0, 0), "foot_l": (-14, -14, 0), "thigh_r": (-52, -14, 0), "calf_r": (66, 0, 0), "foot_r": (-14, 10, 0)},
+    slip = merge({"thigh_l": (0, 0, 20), "calf_l": (26, 0, 0), "foot_l": (-14, -14, 0), "thigh_r": (-52, 0, -14), "calf_r": (66, 0, 0), "foot_r": (-14, 10, 0)},
                  arms((0.9, 0.2, 0.3), (0.8, 0.2, 0.7), (0.5, -0.3, -0.8), (0.2, 0.4, -0.7)),
                  {"spine_01": (22, -18, -26), "spine_02": (8, -10, -16), "head": (-10, 12, 34)})
     return _clip(arm, "move_decoy", 26, [(0, READY, {"pelvis": (0, 0, -0.03)}, "snap"), (2, feint, {"pelvis": (0.05, 0, -0.16)}, "whip"),
@@ -390,12 +391,12 @@ def war_shape(arm):
     # Form (instant, fire 2): doubles over as if struck, fists on the thighs, two heaves of the
     # back; then the spine straightens from the hips up, the shoulders go wide and the head
     # comes last. It stands there a beat, larger, before the hands close.
-    over = merge(WIDE, sym("calf", 40, 0, 0), sym("thigh", -34, 10, 0), arms((0.5, 0.3, -0.9), (-0.2, 0.7, -0.6)),
+    over = merge(WIDE, sym("calf", 40, 0, 0), sym("thigh", -34, 0, 10), arms((0.5, 0.3, -0.9), (-0.2, 0.7, -0.6)),
                  {"spine_01": (40, 0, 0), "spine_02": (24, 0, 0), "chest": (12, 0, 0), "neck": (14, 0, 0), "head": (20, 0, 0)})
     heave = merge(over, {"spine_02": (12, 0, 0), "chest": (2, 0, 0), "spine_01": (36, 0, 0)}, sym("clavicle", 0, -10, 0))
     rise = merge(WIDE, arms((0.8, -0.25, -0.5), (0.7, 0.2, -0.6)), sym("clavicle", 0, -12, 0),
-                 {"spine_01": (-8, 0, 0), "spine_02": (-12, 0, 0), "chest": (-12, 0, 0), "neck": (4, 0, 0), "head": (16, 0, 0)})
-    stand = merge(rise, arms((0.9, -0.1, -0.35), (0.65, 0.35, 0.3)), {"neck": (-6, 0, 0), "head": (-10, 0, 0)})
+                 {"spine_01": (0, 0, 0), "spine_02": (-6, 0, 0), "chest": (-8, 0, 0), "neck": (4, 0, 0), "head": (16, 0, 0)})
+    stand = merge(rise, arms((0.9, -0.1, -0.35), (0.65, 0.35, 0.3)), {"neck": (0, 0, 0), "head": (-2, 0, 0)})
     return _clip(arm, "move_war_shape", 46, [(0, READY, {"pelvis": (0, 0, -0.03)}, "snap"), (2, over, {"pelvis": (0, 0.02, -0.2)}, "settle"),
                                             (7, heave, {"pelvis": (0, 0.02, -0.17)}, "ease"), (11, over, {"pelvis": (0, 0.02, -0.21)}, "whip"),
                                             (17, rise, {"pelvis": (0, 0, -0.05)}, "ease"), (23, stand, {"pelvis": (0, 0, -0.02)}, "hold"),
@@ -441,7 +442,7 @@ def straw_man(arm):
     a = _clip(arm, "move_straw_man", 28, [(0, READY, {"pelvis": (0, 0, -0.03)}, "snap"), (2, heft, {"pelvis": (0, 0.06, -0.18)}, "whip"),
                                          (6, sling, {"pelvis": (0, -0.09, -0.08)}, "hold"), (12, sling, {"pelvis": (0, -0.09, -0.08)}, "settle"),
                                          (28, READY, {"pelvis": (0, 0, -0.03)})], markers={"fire": 2})
-    arrive = merge(sym("thigh", -48, 10, 0), sym("calf", 74, 0, 0), sym("foot", -26, -8, 0), arms((0.8, 0.4, 0.0), (0.6, 0.6, 0.4)),
+    arrive = merge(sym("thigh", -48, 0, 10), sym("calf", 74, 0, 0), sym("foot", -26, -8, 0), arms((0.8, 0.4, 0.0), (0.6, 0.6, 0.4)),
                    {"spine_01": (20, 0, 40), "spine_02": (8, 0, 24), "chest": (2, 0, 10), "head": (-4, 0, 10)})
     look = merge(STANCE, arms((0.5, 0.3, -0.7), (0.2, 0.7, -0.3)), {"spine_01": (10, 0, -10), "spine_02": (4, 0, -6), "head": (-6, 0, 14)})
     b = _clip(arm, "move_straw_man2", 24, [(0, arrive, {"pelvis": (0, 0, -0.3)}, "hold"), (2, arrive, {"pelvis": (0, 0, -0.31)}, "settle"),
@@ -452,7 +453,7 @@ def straw_man(arm):
 def second_breath(arm):
     # Support on themself (instant, fire 2): hands to the knees, spent; one long breath fills the
     # back and lifts them by the shoulders; a fist knocks twice on the breastbone.
-    spent = merge(sym("thigh", -34, 4, 0), sym("calf", 40, 0, 0), sym("foot", -8, 0, 0), arms((0.25, 0.45, -0.9), (0.05, 0.35, -0.95)),
+    spent = merge(sym("thigh", -34, 0, 4), sym("calf", 40, 0, 0), sym("foot", -8, 0, 0), arms((0.25, 0.45, -0.9), (0.05, 0.35, -0.95)),
                   {"spine_01": (38, 0, 0), "spine_02": (18, 0, 0), "chest": (8, 0, 0), "head": (10, 0, 0)})
     full = merge(STANCE, arms((0.5, -0.3, -0.8), (0.4, 0.0, -0.9)), sym("clavicle", 0, -10, 0),
                  {"spine_01": (-6, 0, 0), "spine_02": (-8, 0, 0), "chest": (-10, 0, 0), "head": (-16, 0, 0)})

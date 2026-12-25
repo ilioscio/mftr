@@ -47,7 +47,20 @@ func start(host: Node, entries: PackedStringArray, out: String, step: int, game_
 	# Every champion forged first (the forging screen covers the view meanwhile).
 	while not get_tree().get_nodes_in_group("forge_screen").is_empty():
 		await get_tree().process_frame
+	# A champion file's forge may still be running: its stand-in has the wrong clips.
+	for entry in _entries:
+		var name := _name_of(entry.strip_edges().get_slice(":", 0))
+		while not MftrModel.forge_ready(_host._art_root(), name):
+			await get_tree().process_frame
 	_run()
+
+
+## The champion `id` names, whatever its case.
+func _name_of(id: String) -> String:
+	for n in _host.client.champion_names():
+		if String(n).to_lower() == id.to_lower():
+			return n
+	return id
 
 
 func _place_camera() -> void:
@@ -65,10 +78,7 @@ func _place_camera() -> void:
 func _champion(id: String) -> Array:
 	if _bodies.has(id):
 		return _bodies[id]
-	var name := id
-	for n in _host.client.champion_names():
-		if String(n).to_lower() == id.to_lower():
-			name = n
+	var name := _name_of(id)
 	var made := []
 	for i in YAWS.size():
 		var body: Node3D = _host._make_champion(_host.ALLY_COLOR, name)
