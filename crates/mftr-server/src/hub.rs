@@ -781,7 +781,7 @@ mod tests {
         let mut k = 0;
         let dealt = |hub: &Hub| {
             let core = &hub.instances()[0].core;
-            core.scoreboard(mftr_sim::SimTime::ZERO).rows.iter().filter(|r| r.damage > 0).count()
+            core.scoreboard(mftr_sim::SimTime(0)).rows.iter().filter(|r| r.damage > 0).count()
         };
         while k < 90 * 30 && dealt(&hub) < 3 {
             k += 1;
