@@ -26,8 +26,8 @@ Champion(
     ),
     name: "Marrow",
     class: Battlemage,
-    stats: (max_health: 595, health_regen: 1.6, armor: 26, magic_resist: 32, attack_damage: 52, ability_power: 60, move_speed: 335),
-    growth: (max_health: 95, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 2.8),
+    stats: (max_health: 595, health_regen: 1.6, armor: 26, magic_resist: 32, attack_damage: 52, ability_power: 52, move_speed: 335),
+    growth: (max_health: 91, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 2.8),
     attack: (range: 475, attack_speed: 0.65, windup_fraction: 0.22, bolt_speed: 1500),
     passive: Remains(radius: 900, most: 6, ms: 20000),
     about: (
@@ -51,9 +51,9 @@ Champion(
         (
             name: "Raise",
             cooldown_ms: 6500,
-            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 52, ap_ratio: 0.4)),
+            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 48, ap_ratio: 0.4)),
             reaction: Burst,
-            per_rank: (damage: 28, cooldown_ms: 450),
+            per_rank: (damage: 25, cooldown_ms: 450),
             transforms: [Echo, Wide],
             riders: [Wake(duration_ms: 8000, share_pct: 10)],
             blurb: "Bones break out of the ground, and any remains among them get up and fight for her.",

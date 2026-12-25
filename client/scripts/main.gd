@@ -1955,6 +1955,8 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		var champ: String = info.get("champion", "")
 		var slot := int(body.get_meta("dash_slot", -1))
 		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
+		if body.get_meta("dash_says", "") != "":
+			action = body.get_meta("dash_says")
 		# Thrown back by a blow of their own: its start was told with the press.
 		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
 		if kicked != "":
@@ -2033,11 +2035,20 @@ func _flash(id: int) -> void:
 
 ## Which of a kit's dashes a body is doing (A10): the animator picks that slot's clips, and the
 ## dash effects that slot's. True if `slot` is a dash or lunge.
-func _note_dash(body: Node3D, champion: String, slot: int) -> bool:
+func _note_dash(body: Node3D, champion: String, slot: int, variant := 0) -> bool:
 	if body == null or champion == "" or slot >= SLOT_ACTIONS.size():
 		return false
-	if client.action_info(champion, ["q", "w", "e", "r", "d", "f"][slot]).get("shape", "") != "dash":
+	var action: String = ["q", "w", "e", "r", "d", "f"][slot]
+	if variant > 0 and client.action_info(champion, "%s%d" % [action, variant + 1]).get("shape", "") == "dash":
+		# A dash as a later stage (a shot, then a step): it has that stage's effects and sounds,
+		# not those of the kit's other dash.
+		body.set_meta("dash_says", "%s%d" % [action, variant + 1])
+	if client.action_info(champion, action).get("shape", "") != "dash":
+		if not body.get_meta("was_dashing", false):
+			body.set_meta("dash_slot", -1)   # moved by this one, they play its clip, not the last dash's
 		return false
+	if variant == 0:
+		body.set_meta("dash_says", "")
 	body.set_meta("dash_slot", slot)
 	return true
 
@@ -2614,7 +2625,7 @@ func _process_world(delta: float) -> void:
 			# A stolen ultimate: its owner's effects, the thief's own clip for it.
 			caster.set_meta("borrowed", int(c.variant))
 			caster.get_meta("rig").animator.pulse(3, 3)
-		elif not _note_dash(caster, who, int(c.slot)):
+		elif not _note_dash(caster, who, int(c.slot), int(c.variant) & 3):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)

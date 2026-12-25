@@ -8,8 +8,8 @@ Champion(
     format: 0,
     name: "Rook",
     class: Bruiser,
-    stats: (max_health: 650, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
-    growth: (max_health: 102, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
+    stats: (max_health: 665, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
+    growth: (max_health: 104, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
     attack: (range: 175, attack_speed: 0.7, windup_fraction: 0.28),
     passive: Resonance(base: 12, bonus_ad: 0.15, stacks: 3, ms: 5000),
     about: (
@@ -33,9 +33,9 @@ Champion(
         (
             name: "Three Tolls",
             cooldown_ms: 11000,
-            effect: Strike(windup_ms: 230, shape: Cone(radius: 280, angle: 150), damage: (kind: Physical, base: 25, ad_ratio: 0.4)),
+            effect: Strike(windup_ms: 230, shape: Cone(radius: 280, angle: 150), damage: (kind: Physical, base: 30, ad_ratio: 0.45)),
             reaction: HardCc,
-            per_rank: (damage: 14, cooldown_ms: 800),
+            per_rank: (damage: 18, cooldown_ms: 800),
             recast: (
                 window_ms: 4000,
                 gap_ms: 300,
@@ -50,7 +50,7 @@ Champion(
         ),
         (
             name: "Counter-Toll",
-            cooldown_ms: 20000,
+            cooldown_ms: 19000,
             effect: Guard(duration_ms: 900, radius: 325, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Stun(ms: 1000)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1500),
@@ -59,7 +59,7 @@ Champion(
         (
             name: "Follow the Weight",
             cooldown_ms: 13000,
-            effect: Lunge(range: 500, speed: 1500, damage: (kind: Physical, base: 45, ad_ratio: 0.5), cc: Slow(pct: 25, ms: 750)),
+            effect: Lunge(range: 500, speed: 1500, damage: (kind: Physical, base: 55, ad_ratio: 0.55), cc: Slow(pct: 25, ms: 750)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1000),
         ),

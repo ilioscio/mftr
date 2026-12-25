@@ -109,12 +109,22 @@ The measures catch what is wrong. They don't say that something is good.
   marker most moves pass while something else already sounds).
 - **The creator's library moves** ([20 §8.2](20-champion-creator.md)) have a bank too, `art/audio/moves`, with events
   `<move>.<phase>` that the forge renames for the slot a move is put on. They sound of what a move does (steel,
-  frost, thunder, smoke), never of a champion. A move with no sounds there borrows an official one's; an
-  official champion's move brings that champion's sounds.
+  frost, thunder, smoke), never of a champion. Every library move has its own; one without would borrow an
+  official one's (`sounds_like`). An official champion's move brings that champion's sounds.
+  Moves share takes where the same thing happens: a step is a step, and a double bursts and fades the same way
+  whoever left it. A guard's answer binds `detonate` (its burst), a lunge's hit `land`.
 - `looped` sounds have their end faded into their beginning by the build.
 
-**Size:** the banks are 2.8 MB, and a finished champion 0.4 to 0.55. At that rate ten champions come to about 7 MB in
-all, under the 8 MB this may take.
+**Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.7 and
+8.2 MB: a champion is 0.3 to 0.55, the game's bank 1.5, the library moves' 1.4 and the ambience 1.0.
+
+The two differ because every Ogg Vorbis file opens with the same 3 to 4 KB of decoder tables, a third of all the
+bytes in sounds as short as ours. In the repository every sound is an ordinary `.ogg` that any program opens.
+Packaging (`scripts/package-client.sh`, with `mftr-tools sfx shorten`) turns the copies it ships into `.oggshort`
+files without those tables; `mftr-pack` carries them once and puts them back when it loads a pack, byte for byte, so
+nothing about the sound changes. It takes both kinds, and checks a shortened file like any other: an opening it
+doesn't have is an error that names the file. With a new Vorbis encoder the openings are written anew by
+`mftr-tools sfx openings`; until then a test and the packaging both fail.
 
 ## 5. Identities
 
