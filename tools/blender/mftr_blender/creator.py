@@ -622,7 +622,8 @@ def build(gender, name, build="humanoid_slim"):
 
 def replace_parts(saved, ids, made):
     """Open the base saved at `saved` and put the catalog parts `ids` just built into it, in place
-    of its own; everything else stays as it was saved. Returns those parts' entries of `made`."""
+    of its own, or as new ones with the chains they swing on; everything else stays as it was
+    saved. Returns those parts' entries of `made`."""
     import os
     import tempfile
     names = [f"part.{i}" for i in ids]
@@ -643,6 +644,17 @@ def replace_parts(saved, ids, made):
         had = {m.name for m in bpy.data.materials}
         with bpy.data.libraries.load(fresh) as (_, out):
             out.objects = list(names)
+        chains = {}
+        for o in out.objects:
+            bones = armature.data.bones
+            for g in o.vertex_groups:
+                if g.name.startswith("extra_") and g.name not in bones:
+                    chains.setdefault(g.name.rsplit("_", 1)[0], o.parent.data)
+        for chain, of in chains.items():
+            links = [b for b in of.bones if b.name.rsplit("_", 1)[0] == chain]
+            links.sort(key=lambda b: int(b.name.rsplit("_", 1)[1]))
+            rig.add_chain(armature, chain.removeprefix("extra_"), links[0].parent.name,
+                          [b.head_local.copy() for b in links] + [links[-1].tail_local.copy()])
         for o in out.objects:
             bpy.context.scene.collection.objects.link(o)
             o.parent = armature
@@ -652,6 +664,7 @@ def replace_parts(saved, ids, made):
             for i, m in enumerate(o.data.materials):
                 if m.name not in had:
                     o.data.materials[i] = bpy.data.materials[m.name.split(".")[0]]
+        order += [n for n in names if n not in order]
         assert sorted(order) == sorted(o.name for o in bpy.context.scene.objects if not (o.type == "ARMATURE" and o != armature))
         for a in [o for o in bpy.data.objects if o.type == "ARMATURE" and o != armature]:
             bpy.data.objects.remove(a)

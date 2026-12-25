@@ -6,7 +6,7 @@ shape keys (`mftr_blender.creator`).
                                                                [--only face.goggles,head.crown]
 
 Without `--gender`, builds both. Each lands in `humanoid_heavy_<gender>.blend` next to this file;
-`--only` keeps the saved base as it is and replaces just those catalog parts in it: hair and cloth
+`--only` keeps the saved base as it is and replaces just those catalog parts in it (or adds them): hair and cloth
 are settled by physics that never comes out twice the same, so a rebuild moves every one of them.
 `--export` also writes `export/humanoid_heavy_<gender>.glb` and its `.anims.ron` (kind `base`), and
 `<base>.parts.ron`, its catalog parts (CR4).

@@ -129,5 +129,10 @@
         (id: "weapon.staff", slot: "weapon", name: "Staff", hides: [], accent: false, triangles: 246, rigid: true, grasp: (hand: "r", radius: 0.0240, at: 0.0000, up: (0.0000, 1.0000, 0.0000), back: (0.0000, 0.0000, 1.0000), span: (-0.5000, 0.8500), edge: false, on_hand: false, upright: false, strap: false)),
         (id: "weapon.sword", slot: "weapon", name: "Sword", hides: [], accent: false, triangles: 148, rigid: true, grasp: (hand: "r", radius: 0.0170, at: -0.0500, up: (0.0000, 1.0000, 0.0000), back: (0.0000, 0.0000, 1.0000), span: (-0.1150, 0.0150), edge: true, on_hand: false, upright: false, strap: false)),
         (id: "weapon.warden_staff", slot: "weapon", name: "Warden's staff", hides: [], accent: false, triangles: 628, rigid: true, grasp: (hand: "r", radius: 0.0220, at: 0.0000, up: (0.0000, 1.0000, 0.0000), back: (0.0000, 0.0000, 1.0000), span: (-0.5000, 0.8500), edge: false, on_hand: false, upright: false, strap: false)),
+        (id: "head.braid_crown", slot: "head", name: "Braid crown", hides: [], accent: false, triangles: 1452, rigid: true),
+        (id: "offhand.distaff", slot: "offhand", name: "Distaff", hides: [], accent: false, triangles: 888, rigid: true, grasp: (hand: "l", radius: 0.0210, at: 0.0000, up: (-0.6730, -0.7360, 0.0680), back: (0.0000, -0.0920, -0.9960), span: (-0.0900, 0.0900), edge: false, on_hand: false, upright: true, strap: false)),
+        (id: "shoulders.cord_coil", slot: "shoulders", name: "Coils of cord", hides: [], accent: false, triangles: 1296, covers: true, layer: "armor"),
+        (id: "waist.pleated_apron", slot: "waist", name: "Pleated apron", hides: [], accent: true, triangles: 2312, covers: true, layer: "armor"),
+        (id: "weapon.spindle", slot: "weapon", name: "Drop spindle", hides: [], accent: false, triangles: 652, rigid: true, grasp: (hand: "r", radius: 0.0140, at: -0.0500, up: (0.0000, 1.0000, 0.0000), back: (0.0000, 0.0000, 1.0000), span: (-0.1200, 0.0200), edge: false, on_hand: false, upright: false, strap: false)),
     ],
 )

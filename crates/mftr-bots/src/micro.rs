@@ -239,6 +239,7 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
         if a.focus().is_some_and(|f| f == mftr_sim::kit::worn_id(t)) {
             score *= 1.35;
         }
+        score *= crate::threads::worth(c, t);
         if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, t));
         }

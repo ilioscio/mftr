@@ -33,6 +33,24 @@ fn mine<'a, 'w>(c: &'a Ctx<'a, 'w>) -> impl Iterator<Item = &'w Tie> + 'a {
     c.b.world.ties().iter().filter(move |t| t.owner == me)
 }
 
+/// How much more a blow on `t` is worth to our side for the threads it hangs on: what reaches the
+/// others on them, and what comes back to whoever strikes it.
+pub fn worth(c: &Ctx, t: &Unit) -> f32 {
+    if crate::tier::off("hooks") {
+        return 1.0;
+    }
+    let ties = c.b.world.ties();
+    let more = ties.iter().filter(|x| x.team == c.me.team && x.kind != TieKind::Friend && x.has(t.id)).map(|x| {
+        let others = match x.kind {
+            TieKind::Spoke => ties.iter().filter(|o| o.kind == TieKind::Spoke && o.knot == x.knot).count() - 1,
+            _ => x.other(t.id).is_some_and(|id| c.b.world.unit(id).is_some_and(|u| u.seeming() == UnitKind::Champion))
+                as usize,
+        };
+        x.share_pct as f32 * others.min(4) as f32 + x.feed_pct as f32
+    });
+    1.0 + more.fold(0.0, f32::max) / 100.0
+}
+
 /// Every think: the second throw, a haul that would tell, a knot among several of them.
 pub fn play(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     if crate::tier::off("hooks") || acting(c) {
