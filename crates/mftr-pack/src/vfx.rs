@@ -44,6 +44,9 @@ pub const PARTICLE_KITS: &[&str] = &[
     "motes",
     "fire",
     "lightning",
+    "ice",
+    "fangs",
+    "slabs",
 ];
 /// Projectile styles (the `projectile` phase): they decorate and color the gameplay-sized body;
 /// its sheath keeps the team's color (14 §4.4).

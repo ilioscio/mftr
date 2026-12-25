@@ -17,6 +17,11 @@ uniform vec3 sweet_dims = vec3(0.0);
 uniform float progress = 0.0;
 uniform float hard_cc = 0.0;
 uniform float strength = 1.0;
+uniform float snowy = 0.0;            // 1 on snow: the edge is drawn broader and darker, or it drowns
+uniform vec3 core : source_color = vec3(1.0, 0.95, 0.85);
+uniform int motif = 0;                // the champion's, as areas have (`motifs.gdshaderinc`)
+
+#include "motifs.gdshaderinc"
 
 const vec3 GOLD = vec3(1.0, 0.78, 0.22);
 
@@ -58,12 +63,20 @@ void fragment() {
 	if (d > 0.0) {
 		discard;
 	}
-	float line = 1.0 - smoothstep(3.0, 3.0 + px, -d);
+	float wide = 3.0 + 2.5 * snowy;
+	float line = 1.0 - smoothstep(wide, wide + px, -d);
 	float t = along(p);
 	float fill = 1.0 - smoothstep(progress - 0.03, progress, t);
 	float front = fill * smoothstep(progress - 0.14, progress, t);
 	float a = 0.12 + 0.20 * fill + 0.45 * front;
 	vec3 c = color;
+	if (motif > 0) {
+		// 1.6 m to the motif's unit, laid from the middle of a circle, else from who strikes.
+		vec2 q = (shape == 2 ? p - vec2(dims.x, 0.0) : p) / 160.0;
+		float m = mark(motif, progress, q, length(q), atan(q.y, q.x)) * (0.35 + 0.65 * fill);
+		c = mix(c, core, m * 0.8);
+		a = max(a, 0.62 * m);
+	}
 	if (sweet >= 0) {
 		float sd = edge(sweet, sweet_dims, p);
 		float inside = 1.0 - smoothstep(-px, 0.0, sd);
@@ -73,7 +86,7 @@ void fragment() {
 		a = max(a + inside * hatch * 0.18, rim * 0.7);
 		c = mix(c, GOLD, rim);
 	}
-	vec3 rim_color = mix(mix(edge_color, vec3(1.0), 0.3), GOLD, hard_cc * 0.9);
+	vec3 rim_color = mix(mix(edge_color, vec3(1.0), 0.3 - 0.3 * snowy), GOLD, hard_cc * 0.9) * (1.0 - 0.25 * snowy);
 	ALBEDO = mix(c, rim_color, line);
 	ALPHA = clamp(max(a, 0.9 * line), 0.0, 1.0) * strength;
 }
