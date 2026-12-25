@@ -1,94 +1,116 @@
 extends Node3D
-## Rook's rings spent at once (29 §4.11): a bell of bronze light around whoever was struck, swinging
-## from the blow and ringing on, and each ring that was spent rolling out as a wave of sound,
-## gone before it could pass for an area. It holds for half a second, as its sound does, then
-## fades. It frees itself.
+## Rook's rings spent at once (29 §4.11): a small bronze bell over the head of whoever was struck.
+## It swings from the blow, its clapper a beat behind, and throws off a wave for each ring spent;
+## then it's drawn up and is gone. Everything stays above the head: nothing on the ground, which
+## belongs to areas. The bell is solid metal in two shared meshes, so any number may ring at once.
 
-const HOLD := 0.5                        # how long the bell stands at full strength (s)
-const FADE := 0.4
-const WAVE := 0.5                        # how long one wave takes to roll out (s)
-const APART := 0.13                      # from one wave to the next (s)
-const REACH := 1.6                       # how far a wave rolls (m)
-const BRONZE := Color(0.92, 0.46, 0.17)
-const DEEP := Color(0.78, 0.47, 0.03)
+const HOLD := 0.62                       # how long it hangs there (s)
+const GO := 0.16                         # and how long it takes to go
+const APART := 0.11                      # from one wave to the next (s)
+const HEIGHT := 3.55                     # its crown over the ground (m): clear of the health bar
+const BRONZE := Color(0.56, 0.29, 0.09)
+const LIGHT := Color(0.86, 0.55, 0.22)
+const DARK := Color(0.15, 0.07, 0.03)
+const SIZE := 0.62
+const TILT := 0.85                       # its mouth is turned this far to the camera (rad)
+const WAVE := [Color(1.0, 0.86, 0.56), Color(0.92, 0.52, 0.18), Color(0.55, 0.24, 0.06)]
+## The bell from crown to lip and in again: [radius, height under the crown, color].
+const PROFILE := [[0.0, 0.0, BRONZE], [0.15, 0.015, BRONZE], [0.25, 0.09, LIGHT], [0.285, 0.22, BRONZE], [0.295, 0.25, DARK],
+	[0.295, 0.29, DARK], [0.31, 0.32, BRONZE], [0.36, 0.55, BRONZE], [0.44, 0.70, LIGHT], [0.46, 0.72, DARK], [0.54, 0.84, DARK],
+	[0.55, 0.88, DARK], [0.46, 0.88, DARK], [0.34, 0.60, DARK], [0.0, 0.40, DARK]]
 
 var _age := 0.0
-var _full := 1.0                       # more on snow, where it covers instead of glowing
-var _away := Vector3.RIGHT               # where the blow drove it
-var _bell: MeshInstance3D
-var _waves: Array[MeshInstance3D] = []
+var _axis := Vector3.BACK                # what it swings about, across the blow
 var _follow: Node3D
-static var _hoop: TorusMesh
+var _vfx: Node3D
+var _waves := 0
+var _bell: MeshInstance3D
+var _clapper: MeshInstance3D
+static var _meshes: Array[Mesh] = []
+static var _mat: StandardMaterial3D
 
 
-## Strike it around `body`, for `rings` rings, from `from`; `mesh` is the bell's shape. On snow it
-## covers instead of adding light, in a deeper bronze.
-func strike(body: Node3D, rings: int, from: Vector3, mesh: Mesh, snowy: bool) -> void:
+## Ring over `body` for `rings` rings; the blow came from `from`. `vfx` draws the waves.
+func strike(body: Node3D, rings: int, from: Vector3, vfx: Node3D) -> void:
 	_follow = body
-	_full = 1.9 if snowy else 1.0
-	_away = body.global_position - from
-	_away.y = 0.0
-	_away = _away.normalized() if _away.length() > 0.05 else Vector3.RIGHT
-	_bell = MeshInstance3D.new()
-	_bell.mesh = mesh
-	_bell.material_override = _mat(DEEP if snowy else BRONZE, snowy)
-	_bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_bell)
-	if _hoop == null:
-		_hoop = TorusMesh.new()
-		_hoop.inner_radius = 0.965
-		_hoop.outer_radius = 1.0
-		_hoop.rings = 48
-		_hoop.ring_segments = 5
-	for i in clampi(rings, 1, 3):
-		var w := MeshInstance3D.new()
-		w.mesh = _hoop
-		w.material_override = _mat(DEEP if snowy else BRONZE, true)
-		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		w.visible = false
-		add_child(w)
-		_waves.append(w)
+	_vfx = vfx
+	_waves = clampi(rings, 1, 3)
+	var away := body.global_position - from
+	away.y = 0.0
+	# Swung across the screen as much as it can be, or the swing is lost in depth.
+	_axis = Vector3(0.0, 0.0, -1.0 if away.x >= 0.0 else 1.0)
+	if _meshes.is_empty():
+		_build()
+	_bell = _piece(_meshes[0])
+	_clapper = _piece(_meshes[1])
 	_process(0.0)
 
 
-static func _mat(color: Color, covers: bool) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if covers else BaseMaterial3D.BLEND_MODE_ADD
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.vertex_color_use_as_albedo = true
-	m.albedo_color = color
-	return m
+func _piece(mesh: Mesh) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
+
+
+static func meshes() -> Array[Mesh]:
+	if _meshes.is_empty():
+		_build()
+	return _meshes.duplicate()
+
+
+static func material() -> Material:
+	meshes()
+	return _mat
+
+
+static func _build() -> void:
+	_mat = StandardMaterial3D.new()
+	_mat.vertex_color_use_as_albedo = true
+	_mat.vertex_color_is_srgb = true
+	_mat.metallic = 0.35
+	_mat.roughness = 0.38
+	_mat.emission_enabled = true          # (it reads in a wall's shade and at night)
+	_mat.emission = Color(0.12, 0.055, 0.015)
+	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_meshes.append(_lathe(PROFILE, 20))
+	_meshes.append(_lathe([[0.0, 0.3, DARK], [0.035, 0.31, DARK], [0.035, 0.86, DARK], [0.11, 0.92, LIGHT], [0.12, 1.0, LIGHT], [0.07, 1.07, BRONZE], [0.0, 1.09, BRONZE]], 10))
+
+
+static func _lathe(profile: Array, sides: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in profile.size() - 1:
+		for s in sides:
+			var q := []
+			for c in [[i, s], [i + 1, s], [i + 1, s + 1], [i, s + 1]]:
+				var row: Array = profile[c[0]]
+				var a: float = TAU * c[1] / sides
+				q.append([Vector3(cos(a) * row[0], -row[1], sin(a) * row[0]), row[2]])
+			for j in [0, 2, 1, 0, 3, 2]:
+				st.set_color(q[j][1])
+				st.add_vertex(q[j][0])
+	st.index()
+	st.generate_normals()
+	return st.commit()
 
 
 func _process(delta: float) -> void:
+	var was := _age
 	_age += delta
-	if _age > maxf(HOLD + FADE, WAVE + APART * _waves.size()):
+	if _age > HOLD + GO or not is_instance_valid(_follow) or not _follow.is_inside_tree() or not _follow.visible:
 		queue_free()
 		return
-	if is_instance_valid(_follow) and _follow.is_inside_tree() and _follow.visible:
-		global_position = Vector3(_follow.global_position.x, 0.0, _follow.global_position.z)
-	# It swings from the crown, wide at first, and shivers as struck metal does.
-	var left := exp(-_age * 4.0)
-	var swing := 0.34 * left * cos(_age * 15.0)
-	var shiver := 1.0 + 0.05 * left * sin(_age * 70.0)
-	var axis := Vector3.UP.cross(_away).normalized()
-	var turn := Basis(axis, swing)
-	var crown := Vector3(0.0, 2.5, 0.0)
-	_bell.transform = Transform3D(turn.scaled_local(Vector3(shiver, 1.0, 2.0 - shiver)), crown - turn * crown)
-	# Brightest as it's struck.
-	var a := clampf(1.0 - (_age - HOLD) / FADE, 0.0, 1.0) * _full
-	var m: StandardMaterial3D = _bell.material_override
-	m.albedo_color.a = a * (0.8 + 0.5 * exp(-_age * 12.0))
-	for i in _waves.size():
-		var t := (_age - APART * i) / WAVE
-		var w := _waves[i]
-		w.visible = t >= 0.0 and t < 1.0
-		if not w.visible:
-			continue
-		var out := 1.0 - pow(1.0 - t, 2.2)
-		var r := lerpf(0.7, REACH, out)
-		w.position = Vector3(0.0, lerpf(0.45 + 0.42 * i, 0.25, out), 0.0)
-		w.scale = Vector3(r, 0.8, r)
-		(w.material_override as StandardMaterial3D).albedo_color.a = 0.85 * pow(1.0 - t, 1.6)
+	global_position = Vector3(_follow.global_position.x, HEIGHT, _follow.global_position.z)
+	# In with a snap, away by shrinking up to its crown.
+	var size := minf(_age / 0.06, 1.0) * (1.0 + 0.25 * exp(-_age * 16.0)) * (1.0 - smoothstep(HOLD, HOLD + GO, _age))
+	basis = Basis(Vector3.RIGHT, -TILT).scaled(Vector3.ONE * maxf(size * SIZE, 0.001))
+	var left := exp(-_age * 2.6)
+	_bell.basis = Basis(_axis, 0.62 * left * sin(_age * 17.0 + 0.9))
+	_clapper.basis = Basis(_axis, 0.72 * left * sin(_age * 17.0 - 0.5))
+	for i in _waves:
+		var at := 0.02 + APART * i
+		if was <= at and _age > at:
+			_vfx.ripple(global_position - Vector3(0.0, 0.35, 0.0), 0.36, 0.9, 0.28, WAVE)
