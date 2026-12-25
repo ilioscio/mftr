@@ -1005,7 +1005,9 @@ func _page_result() -> void:
 ## How far a Horde match got.
 static func _horde_words(h: Dictionary) -> String:
 	var cleared := "%d wave%s cleared" % [h.cleared, "" if h.cleared == 1 else "s"]
-	return "You fell on wave %d  ·  %s" % [h.wave, cleared] if not h.won or h.wave > h.goal else cleared
+	if h.won:
+		return cleared if h.wave <= h.goal else "%s  ·  held out to wave %d" % [cleared, h.wave]
+	return "You fell on wave %d  ·  %s" % [h.wave, cleared]
 
 
 ## ---- Parts ----------------------------------------------------------------------------------------------------------------
