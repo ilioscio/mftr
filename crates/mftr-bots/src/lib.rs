@@ -28,6 +28,7 @@ pub mod micro;
 pub mod persona;
 pub mod play;
 pub mod shop;
+pub mod threads;
 pub mod tier;
 
 use agent::{Agent, AgentStats, Ctx};

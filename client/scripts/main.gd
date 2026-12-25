@@ -80,6 +80,7 @@ var hints := preload("res://scripts/hints.gd").new()  # what a first match has t
 var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var aim_preview                           # what a held ability would do (aim_preview.gd)
+var tie_fx                                # threads between people (tie_fx.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
 const KitUnits := preload("res://scripts/kit_units.gd")
@@ -1337,6 +1338,9 @@ func _build_effects() -> void:
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
+	tie_fx = preload("res://scripts/tie_fx.gd").new()
+	tie_fx.main = self
+	add_child(tie_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -2616,6 +2620,7 @@ func _process_world(delta: float) -> void:
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
+	tie_fx.tick(delta)
 	kit_light.tick(delta)
 	kit_fire.tick(delta)
 	_update_life()
@@ -4334,7 +4339,7 @@ func _update_combat_text(delta: float) -> void:
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
 	for n in client.take_notices():
 		sounds.notice(n, me)
-		if kit_fx.notice(n) or terrain_fx.notice(n):
+		if kit_fx.notice(n) or terrain_fx.notice(n) or tie_fx.notice(n):
 			continue
 		var text := ""
 		if n.kind == "died":

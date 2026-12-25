@@ -97,6 +97,26 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("slow_pct", slow_pct as i64);
                 m.set("slow", secs(slow));
             }
+            Rider::Thread { duration, nail, reach, share_pct } => {
+                m.set("kind", "thread");
+                m.set("seconds", secs(duration));
+                m.set("nail", secs(nail));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Bind { duration, reach, share_pct } => {
+                m.set("kind", "bind");
+                m.set("seconds", secs(duration));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Knot { delay, duration, radius, share_pct } => {
+                m.set("kind", "knot");
+                m.set("delay", secs(delay));
+                m.set("seconds", secs(duration));
+                m.set("reach", radius as i64);
+                m.set("share_pct", share_pct as i64);
+            }
             Rider::Mend { heal, heal_ap } => {
                 m.set("kind", "mend");
                 let raw = |r: u8| heal + a.bonus_damage_at(r) * 0.6;
@@ -420,6 +440,14 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("radius", t.radius);
             d.set("damage", &damage(t.damage));
             set_cc(d, t.cc);
+        }
+        Effect::Haul(h) => {
+            d.set("kind", "haul");
+            d.set("delay", secs(h.windup));
+            d.set("distance", h.distance);
+            d.set("friend", h.friend);
+            d.set("damage", &damage(h.damage));
+            d.set("stun", secs(h.stun));
         }
         Effect::Steal(s) => {
             d.set("kind", "steal");

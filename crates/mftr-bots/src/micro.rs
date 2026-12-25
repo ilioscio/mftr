@@ -320,7 +320,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = use_of(&ab);
-        if !u.damage || matches!(ab.effect, Effect::Claim(_)) {
+        if !u.damage || matches!(ab.effect, Effect::Claim(_)) || crate::threads::aims(c, slot, &ab) {
             continue;
         }
         if a.rng_f32() > a.p.ability_use {
@@ -632,6 +632,12 @@ pub fn support(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             Effect::Shield(_) => (0.0, false, true),
             _ => continue,
         };
+        if ab.has(|r| matches!(r, mftr_sim::ability::Rider::Bind { .. })) {
+            if let Some(cmd) = crate::threads::bind(c, slot, &ab, range) {
+                return Some(cmd);
+            }
+            continue;
+        }
         let mut best: Option<(f32, Vec2)> = None;
         for ally in c.b.allies.iter().filter(|x| x.state.alive()) {
             let d = ally.state.pos.distance(me.state.pos);

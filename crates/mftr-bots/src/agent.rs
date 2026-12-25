@@ -93,6 +93,8 @@ pub struct Agent {
     mode_since: SimTime,
     dodging_until: SimTime,
     decided: Vec<(ThreatKey, SimTime, bool)>,
+    /// The pull on our thread we last saw coming: when, when we react, and whether we do.
+    pub(crate) haul_seen: Option<(SimTime, SimTime, bool)>,
     focus: Option<(UnitId, SimTime)>,
     /// This think's read of the local fight (17 §5), for laning's spacing.
     pub local: f32,
@@ -133,6 +135,7 @@ impl Agent {
             mode_since: SimTime(0),
             dodging_until: SimTime(0),
             decided: Vec::new(),
+            haul_seen: None,
             focus: None,
             local: 0.0,
             skew: 0.0,
@@ -384,6 +387,16 @@ impl Agent {
         if now < self.dodging_until {
             return None;
         }
+        match crate::threads::slip(self, c) {
+            Some(crate::threads::Slip::Now(away)) => {
+                let to = st.pos + away * 300.0;
+                self.dodging_until = now.plus(SimDuration::from_millis(350));
+                self.stats.dodges += 1;
+                return self.dash_out(c, to).or(Some(CommandKind::MoveTo(QPoint::from_vec2(to))));
+            }
+            Some(crate::threads::Slip::Walk(cmd)) => return Some(cmd),
+            None => {}
+        }
         if let Some(cmd) = self.emergency(c) {
             return Some(cmd);
         }
@@ -506,6 +519,9 @@ impl Agent {
             return Some(cmd);
         }
         if let Some(cmd) = crate::hooks::slip(c, false).or_else(|| micro::veil(c)) {
+            return Some(cmd);
+        }
+        if let Some(cmd) = crate::threads::play(self, c) {
             return Some(cmd);
         }
         micro::support(self, c).or_else(|| crate::hooks::light(self, c)).or_else(|| crate::hooks::tread(self, c))

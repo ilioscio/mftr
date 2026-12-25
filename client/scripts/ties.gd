@@ -20,7 +20,7 @@ static var _shaders := {}
 
 
 ## `a` and `b` on the ground. `about`: {friend, nail (b is a point, not a body), haul (0..1, the
-## pull's warning), left (s)}.
+## pull's warning), left (s), cut (`b` is only the way it goes: nobody's seen there)}.
 func show_tie(key, a: Vector3, b: Vector3, about := {}) -> void:
 	if not _ties.has(key):
 		_ties[key] = {"age": 0.0, "rope": _ribbon(), "loops": [_loop(), _loop()], "fade": 1.0, "spindle": _spindle(about.get("nail", false))}
@@ -58,12 +58,16 @@ func _draw_web(w: Dictionary) -> void:
 	w.ring.material_override.set_shader_parameter("turns", out)
 	for m in [w.knot, w.ring]:
 		m.material_override.set_shader_parameter("strength", w.fade)
+	for i in w.ropes:                     # (one who got away)
+		w.ropes[i].visible = i < w.people.size()
+		w.feet[i].visible = false
+	var taut := smoothstep(0.0, 0.25, w.haul)
 	for i in w.people.size():
 		if not w.ropes.has(i):
 			w.ropes[i] = _ribbon()
 			w.feet[i] = _loop()
 		var p := Vector3(w.people[i].x, 0.05, w.people[i].z)
-		_place(w.ropes[i], w.at, p, {"sag": 0.0, "lying": 1.0, "width": WIDE, "shown": Vector2(0.0, maxf(out, 0.02)), "strength": w.fade})
+		_place(w.ropes[i], w.at, p, {"sag": 0.0, "lying": 1.0, "taut": taut, "run": w.haul * 3.2, "width": WIDE, "shown": Vector2(0.0, maxf(out, 0.02)), "strength": w.fade})
 		var m: ShaderMaterial = w.feet[i].material_override
 		w.feet[i].position = p
 		w.feet[i].visible = out >= 1.0
@@ -77,13 +81,18 @@ func snap(key) -> void:
 	if not _ties.has(key):
 		return
 	var t: Dictionary = _ties[key]
-	for i in 2:
-		var half := _ribbon()
-		var foot := _loop()
-		foot.position = t.loops[i].position
-		_snaps.append({"mesh": half, "foot": foot, "side": i, "age": 0.0, "a": _hold(t, 0), "b": _hold(t, 1), "friend": t.about.get("friend", false)})
+	burst(_hold(t, 0), _hold(t, 1), t.about.get("friend", false))
 	_free(t)
 	_ties.erase(key)
+
+
+## A thread from `a` to `b` breaks in the middle: the halves whip back, the loops at both ends burst.
+func burst(a: Vector3, b: Vector3, friend := false) -> void:
+	for i in 2:
+		var foot := _loop()
+		var at := a if i == 0 else b
+		foot.position = Vector3(at.x, 0.05, at.z)
+		_snaps.append({"mesh": _ribbon(), "foot": foot, "side": i, "age": 0.0, "a": a, "b": b, "friend": friend})
 
 
 func tick(delta: float) -> void:
@@ -149,7 +158,7 @@ func _draw(t: Dictionary) -> void:
 		var loop: MeshInstance3D = t.loops[i]
 		var at := a if i == 0 else b
 		loop.position = Vector3(at.x, 0.05, at.z)
-		loop.visible = i == 0 or t.age > THROW_S
+		loop.visible = i == 0 or t.age > THROW_S and not t.about.get("cut", false)
 		var m: ShaderMaterial = loop.material_override
 		var nail: bool = i == 1 and t.about.get("nail", false)
 		m.set_shader_parameter("radius", 0.28 if nail else lerpf(0.72, 0.5, taut))

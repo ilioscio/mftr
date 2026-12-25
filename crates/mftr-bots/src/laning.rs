@@ -223,7 +223,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = kit::use_of(&ab);
-        if !u.damage || u.onto_enemy || u.moves {
+        if !u.damage || u.onto_enemy || u.moves || crate::threads::aims(c, slot, &ab) {
             continue;
         }
         let rank = kit::rank(me, slot, true);

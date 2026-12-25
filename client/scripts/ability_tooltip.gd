@@ -333,6 +333,12 @@ func _rider_row(r: Dictionary, now: int) -> void:
 			_row("Marked", "[color=#%s]%s s[/color], risen for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1)])
 		"soul":
 			_row("Soul", "[color=#%s]%s s[/color], its owner takes [color=#%s]%d%%[/color] of its damage" % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct])
+		"thread":
+			_row("Thread", "[color=#%s]%s s[/color], snaps at [color=#%s]%d[/color]; [color=#%s]%d%%[/color] shared; nailed for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, r.reach, C_NUM, r.share_pct, C_NUM, _num(r.nail, 1)])
+		"bind":
+			_row("Bound", "[color=#%s]%s s[/color], up to [color=#%s]%d[/color] apart; the other takes [color=#%s]%d%%[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, r.reach, C_NUM, r.share_pct])
+		"knot":
+			_row("Knot", "after [color=#%s]%s s[/color], within [color=#%s]%d[/color], for [color=#%s]%s s[/color]; [color=#%s]%d%%[/color] shared" % [C_NUM, _num(r.delay, 1), C_NUM, r.reach, C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct])
 		"mend":
 			_row("Heals allies", "[color=#%s]%s[/color] [color=#%s](+%d%% AP)[/color] [color=#%s](%s now)[/color]" % [C_HEAL, _num(r.base[now], 0), C_AP, roundi(r.ap * 100.0), C_DIM, _num(r.total, 0)])
 
@@ -434,6 +440,13 @@ func _describe(info: Dictionary, now: int) -> void:
 			_damage(info.damage, now)
 			_cc(info, "them", true)
 			t.append_text(".")
+		"haul":
+			t.append_text("Needs a thread. After [color=#%s]%s s[/color] all of yours pull tight: tied enemies are dragged up to [color=#%s]%d[/color] together, dealing " % [C_NUM, _num(info.delay, 1), C_NUM, roundi(info.distance)])
+			_damage(info.damage, now)
+			t.append_text(", and stunned for [color=#%s]%s s[/color] if they meet." % [C_CC, _num(info.stun, 2)])
+			if info.friend > 0.0:
+				t.append_text(" A tied ally is drawn [color=#%s]%d[/color] to the other end." % [C_NUM, roundi(info.friend)])
+			t.append_text(" A thread in the ground with nobody on it flies back to you and strikes everyone on its way.")
 		"steal":
 			t.append_text("Copies the ultimate of the enemy champion nearest the cursor. You keep it for [color=#%s]%s s[/color] and can cast it once, at your own rank; what it did with attack damage it does with ability power. The same champion can't be robbed again for [color=#%s]%s s[/color]." % [C_NUM, _num(info.duration, 0), C_NUM, _num(info.again, 0)])
 		"strike":
@@ -616,6 +629,12 @@ func _riders(info: Dictionary, last: bool) -> void:
 				t.append_text("It marks champions for [color=#%s]%s s[/color]. One who dies marked rises on your side for [color=#%s]%s s[/color] with [color=#%s]%d%%[/color] of their health." % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1), C_NUM, r.share_pct])
 			"soul":
 				t.append_text("A champion's soul is set down beside you for [color=#%s]%s s[/color]. Its owner takes [color=#%s]%d%%[/color] of the damage it takes. Once they're [color=#%s]%d[/color] away from it, it tears loose and slows them by [color=#%s]%d%%[/color] for %s s." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.tear, C_SLOW, r.slow_pct, _num(r.slow, 1)])
+			"thread":
+				t.append_text("Its thread stays for [color=#%s]%s s[/color] in the enemy it hits, or in the ground where it ends. Cast again to tie whoever that one hits to it. Two tied enemies each take [color=#%s]%d%%[/color] of what champions do to the other, as magic damage. One tied to a wall or to the ground can't get farther from it for [color=#%s]%s s[/color]. A dash, a blink or [color=#%s]%d[/color] between them snaps it." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, _num(r.nail, 1), C_NUM, r.reach])
+			"bind":
+				t.append_text("You're tied for [color=#%s]%s s[/color], and shielded too. Of what either of you suffers, the other takes [color=#%s]%d%%[/color] instead; that never kills. The thread holds up to [color=#%s]%d[/color]. Cast again to give your end to another ally." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.reach])
+			"knot":
+				t.append_text("It flies past everyone but champions and leaves a knot. After [color=#%s]%s s[/color] it ties every enemy champion within [color=#%s]%d[/color] for [color=#%s]%s s[/color]: they each take [color=#%s]%d%%[/color] of what the others suffer, and can't walk out of the ring." % [C_NUM, _num(r.delay, 1), C_NUM, r.reach, C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct])
 			"mend":
 				t.append_text("Allied champions it passes are healed for ")
 				t.add_image(icon("heal"), 17, 17)

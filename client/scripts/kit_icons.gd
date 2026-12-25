@@ -48,6 +48,7 @@ const GLYPHS := {
 	"ride": '<circle cx="32" cy="16" r="9" fill="#fff"/><path d="M14 58c0-20 7-30 18-30s18 10 18 30z" fill="#fff" opacity=".45"/><path d="M32 32l5 10 11 1-8 8 2 11-10-6-10 6 2-11-8-8 11-1z" fill="#fff"/>',
 	"call": '<path d="M8 32c0-14 10-24 24-24s24 10 24 24" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".6"/><path d="M32 18v32M32 50L20 38M32 50l12-12" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M14 59h36" stroke="#fff" stroke-width="5" stroke-linecap="round"/>',
 	"throw": '<path d="M6 52C12 22 30 10 50 22" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="8 9"/><path d="M58 38L36 32l12-16z" fill="#fff"/><ellipse cx="48" cy="54" rx="13" ry="5" fill="#fff" opacity=".6"/>',
+	"haul": '<circle cx="12" cy="32" r="8" fill="#fff"/><circle cx="52" cy="32" r="8" fill="#fff"/><path d="M20 32h24" stroke="#fff" stroke-width="4"/><path d="M22 18l8 6-8 6M42 46l-8-6 8-6" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
 	"steal": '<path d="M32 4c4 10 16 14 16 28 0 10-7 17-16 17s-16-7-16-17c0-6 3-9 6-13 1 5 3 7 6 8-1-8 0-16 4-23z" fill="#fff"/><path d="M8 40c0 12 10 20 24 20s24-8 24-20" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none"/>',
 
 	# The champions of the ground and the shot (25 §3.1–3.5).

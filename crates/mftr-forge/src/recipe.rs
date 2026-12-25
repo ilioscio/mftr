@@ -322,6 +322,7 @@ fn power_of(a: &mftr_sim::ability::Ability) -> f32 {
         Effect::Mirror(m) => m.reach * 0.1,
         Effect::Mist(m) => m.duration.0 as f32 / 100.0,
         Effect::Brace(b) => d(&b.damage).max(b.cap * 0.4),
+        Effect::Haul(h) => d(&h.damage).max(50.0),
         Effect::Claim(_) | Effect::Release => 0.0,
     }
 }
