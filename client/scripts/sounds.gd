@@ -44,6 +44,7 @@ var _hits := {}                   # source and target -> when
 var _warned := {}                 # turret -> when it last shot at us
 var _last_kill := -100.0
 var _low := false
+var _coming := []                 # enemies' ultimates sounding that aren't for us so far: [voice, its key, champion, key, place]
 var _fire := 0.0                  # how much we have been hit lately, in hits
 var _hurt := -10.0                # when we last heard one
 var _held := INF                  # when something took hold of us that hasn't been heard yet
@@ -110,9 +111,7 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 		how = {"bus": "Warning" if on_us else "Own", "rank": Sfx.VITAL}
 	if ours:
 		how.rank += 1
-	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _is_enemy(champion, coming) \
-			and (aimed(champion, key, pos, client.missiles(), client.areas(), client.strikes(), client.beams())
-			or (coming and (_wound_at_us(champion, act, pos) or _wall_at_us(champion)))):
+	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _at_us(champion, key, pos, coming):
 		# What's coming at us is ours to hear: over the others' fights, and never without a voice.
 		# An ultimate on its way is a warning, while there's still time to move.
 		how.bus = "Warning" if coming else "Own"
@@ -120,6 +119,8 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _carries_us(champion, key, pos):
 		how.bus = "Own"
 		how.rank = Sfx.VITAL
+	elif how.bus == "Abilities" and client != null and coming and _is_enemy(champion, true):
+		how.coming = true
 	return how
 
 
@@ -177,6 +178,30 @@ func _nearer_us(champion: String, pos: Vector3) -> bool:
 		if u.get("champion", "") == champion and u.has("pos") and p.distance_to(u.pos) < us:
 			return false
 	return true
+
+
+## An enemy's ultimate that isn't for us as it starts may be yet: we walk into its circle, or are
+## thrown there. Its sound goes on as a warning from then (`_frame_coming`).
+func follow(voice: AudioStreamPlayer3D, champion: String, key: String, pos: Vector3, how: Dictionary) -> void:
+	if voice != null and how.get("coming", false) and _coming.size() < 8:
+		_coming.append([voice, voice.get_meta("key", ""), champion, key, pos])
+
+
+func _frame_coming() -> void:
+	for c in _coming.duplicate():
+		if not sfx.still(c[0], c[1]):
+			_coming.erase(c)
+		elif _own_at != Vector3.INF and _at_us(c[2], c[3], c[4], true):
+			sfx.move(c[0], c[1], "Warning", Sfx.VITAL)
+			_coming.erase(c)
+
+
+## Whether an enemy's `key`, sounding at `pos`, is meant for us.
+func _at_us(champion: String, key: String, pos: Vector3, coming: bool) -> bool:
+	if not _is_enemy(champion, coming):
+		return false
+	return aimed(champion, key, pos, client.missiles(), client.areas(), client.strikes(), client.beams()) \
+			or (coming and (_wound_at_us(champion, key.get_slice(".", 0), pos) or _wall_at_us(champion)))
 
 
 func _is_enemy(champion: String, or_thief := false) -> bool:
@@ -259,6 +284,8 @@ func frame(delta: float, phase: String, own: Dictionary, own_pos, remotes: Dicti
 	if own_pos != null and not own.is_empty():
 		_us(own, own_pos)
 	_others(remotes)
+	if not _coming.is_empty():
+		_frame_coming()
 
 
 func _us(own: Dictionary, pos: Vector3) -> void:

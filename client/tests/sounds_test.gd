@@ -27,7 +27,8 @@ class Winding:
 			"Vesper": {"shape": "support", "radius": 0.0, "reach": 0.0}}.get(champion, {})
 	func fixtures() -> Array: return walls
 	func missiles() -> Array: return []
-	func areas() -> Array: return []
+	var circles := []
+	func areas() -> Array: return circles
 	func strikes() -> Array: return []
 	func beams() -> Array: return []
 
@@ -247,3 +248,18 @@ func _winding() -> void:
 		bus = sounds.place("r.fire", false, "Cairn", there).bus
 		fails += 0 if bus == c[2] else 1
 		print("%s  a wall coming up %s (%s)" % ["PASS" if bus == c[2] else "FAIL", c[0], bus])
+	# A circle beside us that we're thrown into goes on as a warning.
+	remotes = {9: _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})}
+	_frame()
+	var circle := {"side": "enemy", "champion": "Marrow", "action": "r", "center": Vector2(900, 0), "radius": 325.0}
+	w.circles = [circle]
+	var how: Dictionary = sounds.place("r.release", false, "Marrow", there)
+	var voice = sfx.play("Marrow/r.release", sfx.bank("structure.fall"), there, how)
+	sounds.follow(voice, "Marrow", "r.release", there, how)
+	_frame()
+	var first: String = voice.bus
+	w.circles = [circle.merged({"center": Vector2(200, 0)}, true)]
+	_frame()
+	var moved: bool = first == "Abilities" and voice.bus == "Warning"
+	fails += 0 if moved else 1
+	print("%s  a circle we end up in becomes a warning (%s, then %s)" % ["PASS" if moved else "FAIL", first, voice.bus])
