@@ -38,6 +38,7 @@ RED_DARK = ((0.26, 0.05, 0.045), "cloth")
 CLOTH_BLUE = ((0.14, 0.18, 0.36), "cloth")
 BLUE_DARK = ((0.075, 0.095, 0.21), "cloth")
 FUR = ((0.48, 0.40, 0.30), "cloth")
+FUR_LIGHT = ((0.60, 0.52, 0.41), "cloth")
 FUR_DARK = ((0.30, 0.24, 0.17), "cloth")
 IRON = ((0.42, 0.43, 0.47), "metal")
 IRON_DARK = ((0.22, 0.23, 0.27), "metal")
@@ -428,7 +429,7 @@ def torso_tunic():
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
     tree = body_tree(obj)
-    objs = [obj, belt(outside(obj), [0.955, 0.985, 1.015], lambda r: 0.012 if r == 1 else 0.007, lambda _r: ACCENT, 16, 0.005, 3)]
+    objs = [obj, belt(outside(obj), [0.955, 0.985, 1.015], lambda r: 0.016 if r == 1 else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
     h = Hard()
     knot(h, tree, 38.0, 0.985, 0.010, ACCENT, ((0.25, 0.17), (-0.15, 0.13)))
     return objs + [h.done()]
@@ -446,7 +447,7 @@ def torso_robe():
     cinch(obj, skin, 0.985, 0.15, 0.016)
     sewing.finish(obj, g)
     tree = body_tree(obj)
-    objs = [obj, belt(outside(obj), [0.945, 0.975, 1.005, 1.03], lambda r: 0.012 if r in (1, 2) else 0.006, lambda _r: ACCENT, 16, 0.005, 3)]
+    objs = [obj, belt(outside(obj), [0.945, 0.975, 1.005, 1.03], lambda r: 0.016 if r in (1, 2) else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
     h = Hard()
     knot(h, tree, 0.0, 0.985, 0.010, ACCENT, ((0.12, 0.34), (-0.12, 0.30)))
     return objs + [h.done()]
@@ -478,7 +479,7 @@ def torso_coat():
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
     tree = body_tree(obj)
-    objs = [obj, belt(outside(obj), [0.960, 0.985, 1.010], lambda r: 0.010 if r == 1 else 0.006, lambda _r: ACCENT, 16, 0.005, 3)]
+    objs = [obj, belt(outside(obj), [0.960, 0.985, 1.010], lambda r: 0.015 if r == 1 else 0.011, lambda _r: ACCENT, 16, 0.005, 3)]
     h = Hard()
     at, out = skin_round(tree, 0.0, 0.985)
     h.buckle(at + out * 0.012, out, 0.044, 0.050)
@@ -546,8 +547,8 @@ def torso_jerkin():
 def shoulders_mantle():
     """A short mantle over both shoulders, clasped at the throat."""
     def panel(neck, low):
-        half = [("hem_r", 0.40, 1.10), ("arm_r", 0.335, 1.25), ("shoulder_r", 0.215, 1.41), ("neck_r", 0.090, 1.45)]
-        return ([("hem_c", 0.0, low), ("hem_r", 0.40, 1.10)] + half[1:] + [("neck_c", 0.0, neck)]
+        half = [("hem_r", 0.35, 1.12), ("arm_r", 0.33, 1.25), ("shoulder_r", 0.215, 1.41), ("neck_r", 0.090, 1.45)]
+        return ([("hem_c", 0.0, low), ("hem_r", 0.35, 1.12)] + half[1:] + [("neck_c", 0.0, neck)]
                 + [(n[:-1] + "l", -x, z) for n, x, z in reversed(half)])
     seams = [(("front", f"neck_{s}", f"hem_{s}"), ("back", f"neck_{s}", f"hem_{s}")) for s in ("r", "l")]
     g = sewing.Garment([sewing.Panel("front", panel(1.385, 1.10), y=-0.17), sewing.Panel("back", panel(1.45, 1.00), y=0.15, front=False)],
@@ -714,7 +715,7 @@ def shoulders_fur():
                  lambda z: Vector((0.0, -0.005, z)), lambda r, _c: (0.012, 0.040, 0.038, 0.014)[r], lambda _r, _c: FUR_DARK, smooth=4)
     objs = [plates.finish(bm, faces, lambda c: Vector((0.0, 0.0, c.z)), 0.006, "roll", inner="none")]
     h = Hard()
-    for row, (z, n, length, wide, col) in enumerate(((1.360, 19, 0.150, 0.052, FUR_DARK), (1.395, 17, 0.125, 0.050, FUR), (1.435, 14, 0.085, 0.040, FUR))):
+    for row, (z, n, length, wide, col) in enumerate(((1.350, 26, 0.165, 0.040, FUR_DARK), (1.390, 24, 0.150, 0.038, FUR), (1.435, 18, 0.110, 0.032, FUR_LIGHT))):
         for k in range(n):
             a = 360.0 * (k + 0.5 * (row % 2) + 0.3 * rng.random()) / n
             f = max(0.0, math.cos(math.radians(a)))
@@ -724,7 +725,7 @@ def shoulders_fur():
             root = o + d * (min((hit - o).length, 0.19) if hit is not None else 0.1) + d * 0.022
             ln = length * (0.8 + 0.4 * rng.random())
             lean = UP.cross(d) * (rng.random() - 0.5) * 0.9
-            mid = root + (d * 0.55 + UP * 0.10 + lean * 0.4) * ln * 0.5
+            mid = root + (d * 0.62 + UP * 0.04 + lean * 0.4) * ln * 0.5
             q, nn, _i, _d = tree.find_nearest(mid)
             if (mid - q).dot(nn) < 0.03:
                 mid += nn * (0.03 - (mid - q).dot(nn))
@@ -732,7 +733,7 @@ def shoulders_fur():
             q, nn, _i, _d = tree.find_nearest(tip)
             if (tip - q).dot(nn) < 0.018:
                 tip += nn * (0.018 - (tip - q).dot(nn))
-            h.tube([(root - d * 0.02, wide * 0.45), (mid, wide * 0.55), (tip, 0.0)], col, 4, up=UP, squash=1.5)
+            h.tube([(root - d * 0.02, wide * 0.5), (mid, wide * 0.52), (tip, 0.0)], col, 3, up=UP, squash=1.25)
     return objs + [h.done()]
 
 
@@ -1224,8 +1225,8 @@ def head_helmet():
     # The nasal, down from the brow.
     brow = tree.ray_cast(SKULL, ray(18, 0))[0]
     tip = tree.ray_cast(SKULL, ray(-14, 0))[0]
-    h.box((brow.lerp(tip, 0.42) + Vector((0, -0.004, 0))), (0.022, 0.012, (brow - tip).length * 0.95), IRON_DARK, out=(brow - tip).cross(Vector((1, 0, 0))) * -1,
-          up=brow - tip, bevel=0.3)
+    y = min(brow.y, tip.y) - 0.016
+    h.box(Vector((0.0, y, (brow.z + tip.z) / 2 + 0.010)), (0.022, 0.012, brow.z - tip.z + 0.020), IRON_DARK, out=Vector((0, -1, 0)), bevel=0.3)
     objs.append(h.done())
     # The cheeks.
     for s in (1, -1):
@@ -1242,7 +1243,7 @@ def head_great_helm():
     down one side, a crest in the team's color."""
     tree = head_tree()
     n = 16
-    levels = [(-0.055, 0.112, 0.130), (0.020, 0.104, 0.124), (0.112, 0.101, 0.122), (0.140, 0.101, 0.122), (0.205, 0.097, 0.117), (0.262, 0.078, 0.095)]
+    levels = [(-0.055, 0.112, 0.130), (0.020, 0.104, 0.124), (0.112, 0.101, 0.126), (0.140, 0.101, 0.126), (0.205, 0.097, 0.117), (0.262, 0.078, 0.095)]
     at = Vector((0.0, 0.006, 0.0))
     # Room for the biggest thing under it: the nose, the ears, the nape.
     pts = []
@@ -1346,9 +1347,10 @@ def face_mask():
     eyes = (3, 6)
 
     def lift(e, a):
+        chin = 0.007 * max(0.0, 1 - off(a) / 30.0) * min(1.0, max(0.0, (-34 - e) / 12.0))
         nose = 0.006 * max(0.0, 1 - off(a) / 12.0) * (1.0 if -22 < e < 14 else 0.2)
         brow = 0.005 * max(0.0, 1 - abs(e - 14) / 12.0)
-        return 0.011 + nose + brow
+        return 0.011 + nose + brow + chin
 
     def color(r, c):
         if r == 4 and c in (eyes[0], eyes[1], eyes[0] - 1, eyes[1] + 1):

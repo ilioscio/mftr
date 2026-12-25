@@ -511,7 +511,8 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         return Err("the outfit covers the team accent: wear a part that shows it (20 §7.2)".into());
     }
     let joints = model.skins.first().cloned().unwrap_or_default();
-    // A body helper (21 §9) hides with its parent: it's that bone's mass.
+    // A body helper (21 §9) hides with its parent: it's that bone's mass. The face hides with the
+    // head it's on, and the fingers with their hand.
     let hide_joint: Vec<bool> = joints
         .iter()
         .map(|&n| {
@@ -520,6 +521,14 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
                 Some(p) if mftr_pack::body::is_body_bone(&node.name) => &model.nodes[p].name,
                 _ => &node.name,
             };
+            let mut up = Some(n);
+            while let Some(b) = up {
+                let name = &model.nodes[b].name;
+                if name == "head" || name.starts_with("hand_") {
+                    return hidden.contains(&name.as_str()) || hidden.contains(&owner.as_str());
+                }
+                up = model.nodes[b].parent;
+            }
             hidden.contains(&owner.as_str())
         })
         .collect();

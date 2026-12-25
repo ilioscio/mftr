@@ -12,4 +12,6 @@
     chains: 4,
     chain_turn: 45,
     swing: 0.7,
+    // Belt and buttons lie on the cloth.
+    on_cloth: true,
 )

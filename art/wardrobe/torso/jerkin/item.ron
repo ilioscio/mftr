@@ -6,4 +6,6 @@
     layer: "over",
     accent: false,
     rigid: false,
+    // Belt and buttons lie on the cloth.
+    on_cloth: true,
 )

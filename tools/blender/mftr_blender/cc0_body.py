@@ -519,7 +519,7 @@ def marry_neck(obj, n_body, joint, neck, rise=0.008):
         places[k] = places.get(k, 0) + 1
     edge = {v for e in bm.edges if e.is_boundary for v in e.verts
             if v in body and v.is_valid and places[tuple(round(c, 5) for c in v.co)] == 1}
-    top = [v for v in edge if v.co.z > joint.z - 0.15]
+    top = _round_neck([v for v in edge if v.co.z > joint.z - 0.15])
     if not top:
         bm.to_mesh(me)
         bm.free()
@@ -586,6 +586,28 @@ def marry_neck(obj, n_body, joint, neck, rise=0.008):
         f.smooth = False
     bm.to_mesh(me)
     bm.free()
+
+
+def _round_neck(verts):
+    """Those of the open edge's `verts` whose edge goes round the neck. A tear elsewhere (one the
+    reduction left on a heavy build's shoulder) stays where it is: moved with the neck's edge, it
+    drew a flap of skin from the shoulder to the ear."""
+    left, out = set(verts), []
+    while left:
+        stack = [left.pop()]
+        loop = list(stack)
+        while stack:
+            for e in stack.pop().link_edges:
+                if not e.is_boundary:
+                    continue
+                for w in e.verts:
+                    if w in left:
+                        left.discard(w)
+                        loop.append(w)
+                        stack.append(w)
+        if min(v.co.x for v in loop) < 0.0 < max(v.co.x for v in loop):
+            out += loop
+    return out
 
 
 def _keep_neck(bm, body, above):

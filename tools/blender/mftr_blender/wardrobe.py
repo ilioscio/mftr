@@ -8,6 +8,7 @@ humanoid base at build time.
   its spring-bone chains if it hangs (`chains`, `chain_turn`, `chain_arc`, `chain_from`, `swing`:
   `chains.hang_cloth`), `hold`, a bone that what stands off the body rides whole (`_hold`), and
   `sleeves` (a torso item with sleeves is fitted to the arms too);
+  `on_cloth` (its belt, buttons and buckles keep their place on the garment, its biggest piece);
 - `item.blend`: one mesh object, `item`, **authored around the reference body**: the CC0 male in
   its own space (`art/creator/bodies/body_source.blend`, `body_male`), standing as the bundle has
   it. Its faces use the material slots' names (`skin`, `cloth`, `metal`, `accent`…), its vertex
@@ -433,6 +434,63 @@ def _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, above=None, r
             break
 
 
+def _skirt(info, rest):
+    """The vertices of a sleeved garment's skirt (none if it hasn't sleeves): what hangs inside the
+    arms, below the wrists' height. The arms fit its sleeves, but a robe's side beside a heavy
+    build's hand must not go out with the hand."""
+    if not info.get("sleeves", False):
+        return set()
+    return {i for i, p in enumerate(rest) if p.z < 0.84 or (p.z < 1.0 and abs(p.x) < 0.25)}
+
+
+def _on_cloth(obj, rest, pieces):
+    """What's worn on the garment (a belt, a buckle, buttons: every piece but the biggest) put back
+    on it as it lay at rest, after the garment was fitted. Fitted to the body on their own, a belt and
+    the cloth under it part, and the cloth comes through."""
+    me = obj.data
+    size = {}
+    for p in me.polygons:
+        k = pieces[p.vertices[0]]
+        size[k] = size.get(k, 0.0) + p.area
+    main = max(size, key=size.get)
+    tris = [t for t in _tris(me) if pieces[t[0]] == main]
+    now = [v.co.copy() for v in me.vertices]
+    cloth = Surface(rest, now, tris)
+    members = {}
+    for i, k in enumerate(pieces):
+        if k != main:
+            members.setdefault(k, []).append(i)
+    bands = set()
+    for k, ids in members.items():
+        # A plate over the shoulder isn't on it.
+        if max(cloth.tree.find_nearest(rest[i])[3] for i in ids) > 0.04:
+            continue
+        moves = [cloth.carry(rest[i]) - rest[i] for i in ids]
+        extent = max(max(rest[i][k] for i in ids) - min(rest[i][k] for i in ids) for k in range(3))
+        if extent < WHOLE:
+            moves = _whole([rest[i] for i in ids], moves)
+        else:
+            bands.add(k)
+        for i, m in zip(ids, moves):
+            me.vertices[i].co = rest[i] + m
+    if not bands:
+        return
+    # A band draws in what's under it: a fold that still stands out through it goes behind it.
+    pos = [v.co.copy() for v in me.vertices]
+    tree = BVHTree.FromPolygons(pos, [t for t in _tris(me) if pieces[t[0]] in bands])
+    for v, k in zip(me.vertices, pieces):
+        if k != main:
+            continue
+        q, n, _i, d = tree.find_nearest(v.co, 0.03)
+        if q is None:
+            continue
+        # The band's faces look out from the middle, its edges up and down: out is what counts.
+        out = Vector((q.x, q.y, 0.0)).normalized()
+        over = (v.co - q).dot(out) + 0.008
+        if over > 0.0 and abs(v.co.z - q.z) < 0.02:
+            v.co -= out * over
+
+
 # Bones a garment on the torso, the waist or the legs never follows: a coat's side beside the
 # hand must not swing out with it.
 HANDS = ("forearm_", "hand_", "fingers_", "thumb_", "prop_")
@@ -735,6 +793,13 @@ def fit_items(armature, body, gender, room=1.0, only=None):
         for v in me.vertices:
             p = v.co if sex == "male" else to_sex.carry(v.co)
             v.co = to_base.carry(p)
+        skirt = _skirt(info, rest)
+        if skirt:
+            if False not in surfaces:
+                surfaces[False] = (_source_surfaces(sex, False), _base_surface(body, False))
+            for i in skirt:
+                p = rest[i] if sex == "male" else surfaces[False][0].carry(rest[i])
+                me.vertices[i].co = surfaces[False][1].carry(p)
         offset = LAYERS.get(info["layer"], 0.006) * room
         radius = info.get("smooth", SMOOTH.get(info["slot"], 0.0))
         if radius > 0.0:
@@ -743,11 +808,21 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             def reach(p, radius=radius, spans=spans):
                 t = min(1.0, max(0.0, (HIPS - p.z) / 0.10)) if spans else 0.0
                 return radius + (max(radius, SPAN) - radius) * t
-            moves = _spread(rest, [v.co - r for v, r in zip(me.vertices, rest)], pieces, reach)
+            # A cuff hangs beside the skirt, and mustn't draw it along.
+            apart = [-1 - k if skirt and p.z < 1.0 and i not in skirt else k for i, (p, k) in enumerate(zip(rest, pieces))]
+            moves = _spread(rest, [v.co - r for v, r in zip(me.vertices, rest)], apart, reach)
             for v, r, m in zip(me.vertices, rest, moves):
                 v.co = r + m
             # A boot hides the foot whole, toes and all: it need only clear the leg.
-            _clear_smoothly(obj, body, offset, rest, pieces, radius, arms, above=0.16 if info["slot"] == "feet" else None)
+            if skirt:
+                _clear_smoothly(obj, body, offset, rest, apart, radius, False)
+                hung = {i: me.vertices[i].co.copy() for i in skirt}
+            _clear_smoothly(obj, body, offset, rest, apart, radius, arms, above=0.16 if info["slot"] == "feet" else None)
+            if skirt:
+                for i, co in hung.items():
+                    me.vertices[i].co = co
+            if info.get("on_cloth", False):
+                _on_cloth(obj, rest, pieces)
         else:
             _push_out(obj, body, offset, arms=arms)
             _clear_peaks(obj, body, offset, arms=arms)
