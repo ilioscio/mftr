@@ -311,6 +311,23 @@ The humanoid bases also have 52 parts now. New this pass:
 | Feet | foot wraps | `art/champions/examples/stormwarden.champion.ron` is made from
 them. A new move is a new entry in the file and its clip; it needs no new code.
 
+*Status (2026-12-24), the browser:* the Moveset step (`move_browser.gd`) has the seven places along
+the top (attack, Q W E R, passive, resource) and under them a row for everything that can go in the
+one chosen: icon, name, whose it is, what it does, cooldown and what it takes of the points.
+
+- **Filters** by what a move is for: damage, control, movement, protection, summons
+  (`moves::uses`, worked out from the ability, so a new move sorts itself). Ultimates go to R and back.
+- **Marks:** white-hot needs, brings or has Furnace; Strings needs a move that raises puppets
+  (`moves::needs`, `brings`); the kit's sum as it would be with the move pointed at.
+- **Pointing at a move plays it** on the champion (`move_look.gd`), on its own bones, with its
+  effects, its stages and its white-hot version; an attack comes with its weapon and stance. A
+  worker forges only that move's clips (`Catalog::forge_move`, about 70 ms against 300 for the whole
+  champion). Its numbers stand under the champion's feet.
+- **Whole kits** are a list too, and the kit there was can be put back.
+
+Q W E R choose the place in this step; elsewhere Q and E turn the model. Every step has Back and
+Next. Balance shows what each knob comes to (damage, seconds) and its sum follows the knob.
+
 *Status (2026-11-08), creature builds:* each move plays a clip for its shape, made in the
 build's own way (`moves::own_clip_for`):
 
