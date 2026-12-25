@@ -5370,6 +5370,10 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	kda.custom_minimum_size = Vector2.ZERO
 	kda.add_theme_font_size_override("font_size", 14)
 	kda.tooltip_text = "Kills / deaths / assists"
+	if not _last_match.get("horde", {}).is_empty():
+		# Nobody to kill there but minions, which have a column.
+		kda.text = "%d death%s" % [r.deaths, "" if r.deaths == 1 else "s"]
+		kda.tooltip_text = ""
 	kda.mouse_filter = Control.MOUSE_FILTER_PASS
 	for l: Label in [name, kda]:
 		l.horizontal_alignment = side
@@ -5377,12 +5381,12 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	return v
 
 
-## The damage it dealt to champions, and how that compares to the most anyone did.
+## The damage it dealt to champions (in Horde to anything), and how that compares to the most anyone did.
 func _result_damage(r: Dictionary, most: int, mirrored: bool) -> Control:
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(76, 0)
 	v.add_theme_constant_override("separation", 2)
-	v.tooltip_text = "Damage dealt to champions"
+	v.tooltip_text = "Damage dealt to champions" if _last_match.get("horde", {}).is_empty() else "Damage dealt"
 	var n := _tab_label(_thousands(r.damage), 16, Color(1.0, 0.62, 0.3))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
 	v.add_child(n)
@@ -7516,7 +7520,8 @@ var _match_s := 0.0                     # how long we've been playing it
 ## The menu shows it after this scene is gone, items and all.
 func _keep_last_match(won: bool) -> void:
 	_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "items": _catalog.duplicate(),
-		"what": solo.summary(), "seconds": _match_s, "champion": own_champion}
+		"what": solo.summary(), "seconds": _match_s, "champion": own_champion,
+		"horde": horde_status.duplicate()}
 static var roster := PackedStringArray()  # the game's own champions (files add to the client's)
 static var splash := Splashes.roll()    # what MFTR stands for today
 static var _menu_notice := ""           # what the menu says when we're back in it
