@@ -101,7 +101,7 @@ simulates with Godot's spring bones, with the body as colliders (`client/scripts
 | `chain_turn` | where the first is, or the middle of an arc, in degrees round from the front (180 is the back) |
 | `chain_arc` | optional: the chains spread across this many degrees instead of all round |
 | `chain_from` | the bone they hang from: `pelvis` (the default; they start at the hip joints) or `chest` |
-| `swing` | how much of the hem they carry (1: all; the skirt's 0.6 leaves the rest following the legs) |
+| `swing` | how much of the hem they carry (1: all; the skirt's 0.6 leaves the rest following the legs; an ankle robe closed in front wants 0.2 or less, or a running knee comes through it) |
 
 Each chain is two bones laid down the garment where it settled, and the item's vertices below
 where they start blend onto them. Hair marks its hanging lock sets in `groom.py` instead

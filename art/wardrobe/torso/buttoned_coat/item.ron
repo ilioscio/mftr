@@ -11,7 +11,7 @@
     // Spring-bone chains round the hips (22 §4.5): its open skirts swing.
     chains: 4,
     chain_turn: 45,
-    swing: 0.7,
+    swing: 0.4,
     // Belt and buttons lie on the cloth.
     on_cloth: true,
 )

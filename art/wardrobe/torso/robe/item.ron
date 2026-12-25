@@ -8,10 +8,11 @@
     rigid: false,
     // It has sleeves: fitted to the arms too.
     sleeves: true,
-    // Spring-bone chains round the hips (22 §4.5): the long skirt carries most of its swing.
+    // Spring-bone chains round the hips (22 §4.5): a sway only. The rest follows the
+    // legs, or a running knee comes through the front.
     chains: 4,
     chain_turn: 45,
-    swing: 0.7,
+    swing: 0.18,
     // Belt and buttons lie on the cloth.
     on_cloth: true,
 )

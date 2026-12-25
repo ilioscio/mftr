@@ -306,6 +306,14 @@ Rook's bell costs about 5 µs of script a frame while it hangs and two draw call
 and one draw call for each kind standing. The first one of a match took 24 ms, for its shader: what a kit may
 draw is now drawn once while the match loads (`vfx.gd` `_warm`).
 
+### 5.5 The plain clothes
+
+At Low, ten bots in the ARAM, both builds at once: 182 draw calls before and after, and level frames
+(integrated graphics: 33.2 and 33.4 fps, GPU 13.8 and 13.3 ms in one run, 18.8 and 20.6 ms in another with the
+order swapped; whichever starts second is the slower). Those bots play the official champions, which wear little of the
+plain set. The eight example champions, which wear most of it, went from 72,331 triangles together to 75,962
+(5% more), each under 10,000.
+
 ## 6. Rules from here
 
 1. **Judge at the game camera,** before and after from the same place (§1), in summer and in winter,
