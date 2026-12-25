@@ -462,9 +462,9 @@
             (gain: 2, boom: (size: 0.8, crack: 0.5, bright: 0.5, rumble: 0.25)),
             (gain: 2, env: (0.005, 0.1, 0.4), fire: (size: 1.0, roar: 1.2, hiss: 0.6, crackle: 40, flicker: 1.5)),
         ]),
-        (name: "kindled_white", events: ["kindle4.detonate"], level: -15, glue: 0.85, warm: 4, cut: 1.3, layers: [
-            (gain: 3, boom: (size: 1.6, crack: 0.6, bright: 0.5, rumble: 0.4)),
-            (gain: 3, env: (0.01, 0.2, 0.7), fire: (size: 1.6, roar: 1.4, hiss: 0.6, crackle: 36, flicker: 1.4)),
+        (name: "kindled_white", events: ["kindle4.detonate"], level: -16.5, glue: 0.85, warm: 4, cut: 1.3, layers: [
+            (gain: 3, boom: (size: 1.6, crack: 0.5, bright: 0.4, rumble: 0.4)),
+            (gain: 3, env: (0.01, 0.2, 0.7), fire: (size: 1.6, roar: 1.4, hiss: 0.35, crackle: 20, flicker: 1.4)),
         ]),
         (name: "burns_on", events: ["kindle4.beat"], level: -26, pitch: 0.07, takes: 2, layers: [
             (env: (0.06, 0.14, 0.5), fire: (size: 1.2, roar: 1.1, hiss: 0.6, crackle: 30, flicker: 1.2)),
