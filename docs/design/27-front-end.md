@@ -93,3 +93,9 @@ godot --headless --path client --script res://tests/front_test.gd -- --no-update
 
 - **Friends over the internet.** Host for friends stops at the home network; from elsewhere it takes a
   dedicated server ([hosting.md](../hosting.md)).
+- **One crash on quitting during a match, never seen again.** It left no dump and no backtrace. Since
+  the session's reader thread is joined on the way out, 235 quits at random moments ended cleanly: 40
+  in the first seconds of a first start and 105 in ARAM, Classic and Horde matches under a debugger,
+  90 in matches without one; with the release and the debug library, by quitting and by closing the
+  window. The one dump kept from before was a champion being built after the library was unloaded:
+  those threads are joined too. If it comes back, a crash dump is what's needed.
