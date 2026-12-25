@@ -649,6 +649,21 @@ impl Agent {
             return Some(cmd);
         }
 
+        // They're nearly all dead: straight to the next structure, past whatever is left of their
+        // wave. Whoever still stands in reach is fought first, below.
+        if let Task::Siege { lane } = task
+            && let Some(t) = c.b.lanes.get(lane).and_then(|v| v.their_target).and_then(|id| c.b.unit(id))
+            && !near.iter().any(|e| e.state.pos.distance(st.pos) < 700.0)
+            && micro::overrun(c, t)
+        {
+            self.set_mode(Mode::Siege, now);
+            let reach = me.attack.map_or(150.0, |s| s.range) + t.gameplay_radius;
+            if st.pos.distance(t.state.pos) > reach + 150.0 {
+                return self.go(c, t.state.pos);
+            }
+            return Some(CommandKind::Attack(t.id));
+        }
+
         // Pushing with the team in ARAM: hit the structure while our wave takes its shots, as
         // players do after a won fight, instead of trading with whoever comes to defend it
         // (17 §13). Classic's sieges keep their own timing (its defenses decide its matches).
