@@ -40,10 +40,10 @@
             (gain: -5, env: (0.002, 0.012, 0.16), noise: (band: [(0, 5200), (0.12, 1300)], q: 0.7)),
         ]),
         // Us, being hit: felt more than heard, under whatever hit us.
-        (name: "hurt", events: ["hit.own"], level: -23, pitch: 0.05, takes: 3, glue: 0.85, warm: 3, layers: [
+        (name: "hurt", events: ["hit.own"], level: -19.5, pitch: 0.05, takes: 3, glue: 0.85, warm: 9, layers: [
             (strike: (of: "flesh", size: 1.1, hard: 0.75, rough: 0.6)),
             (gain: -2, strike: (of: "leather", size: 1.0, hard: 0.9, rough: 0.7)),
-            (gain: -5, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
+            (gain: -3, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
             (gain: -2, thump: (from: 120, to: 48, fall: 0.03, t60: 0.2, knock: 0.6)),
         ]),
 
