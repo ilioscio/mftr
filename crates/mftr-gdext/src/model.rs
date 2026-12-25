@@ -32,6 +32,8 @@ pub struct MftrModel {
 /// The game's sound banks being decoded, with what was wrong with them.
 type Banks = std::thread::JoinHandle<(Vec<mftr_pack::sfx::Sound>, Vec<String>)>;
 static BANKS: std::sync::Mutex<Option<Banks>> = std::sync::Mutex::new(None);
+/// Banks still being decoded for a scene that's gone, kept so that `stop_banks` can wait for them.
+static LEFT_BANKS: std::sync::Mutex<Vec<Banks>> = std::sync::Mutex::new(Vec::new());
 
 /// Decoded sounds as `{name, events, volume, pitch, stream, loops}`.
 fn sounds_for_godot(sounds: &[mftr_pack::sfx::Sound]) -> VarArray {
@@ -123,7 +125,9 @@ pub(crate) fn stop_forges() {
 
 /// Wait for sound banks nobody took, for the same reason (a second's work at most).
 pub(crate) fn stop_banks() {
-    if let Some(worker) = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    let last = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let left = std::mem::take(&mut *LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner()));
+    for worker in left.into_iter().chain(last) {
         let _ = worker.join();
     }
 }
@@ -598,7 +602,14 @@ impl MftrModel {
             }
             (sounds, problems)
         });
-        *BANKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
+        // One a scene started and left before taking it: never dropped while it runs, or it could
+        // still be running as the library is unloaded.
+        let before = BANKS.lock().unwrap_or_else(|e| e.into_inner()).replace(worker);
+        let mut left = LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner());
+        for done in left.extract_if(.., |w| w.is_finished()) {
+            let _ = done.join();
+        }
+        left.extend(before);
     }
 
     /// The banks' sounds, as `sounds()` gives a champion's, once they're decoded; nothing until
