@@ -103,7 +103,7 @@ func _unit(id: int, body: Node3D, info: Dictionary, view: Dictionary, delta: flo
 		_tint_double(body)
 		# (Those of a ring arrive with their own effect.)
 		if _now() - float(_blinks.get(id, -9.0)) > 0.5:
-			main._vfx_play(champ, "w", "rise", body.global_position)
+			main._vfx_play(champ, main.client.action_of(champ, "effigy"), "rise", body.global_position)
 	_last[id] = [body.global_position, champ, true, _now()]
 	_show_bell(body, view.get("guarding", false), champ, delta)
 	_show_rings(body, int(view.get("rings", 0)))
@@ -117,7 +117,7 @@ func notice(n: Dictionary) -> bool:
 		"faded":
 			var l = _last.get(int(n.unit))
 			if l != null and n.get("summon", "") == "effigy":
-				main._vfx_play(l[1], "w", "expire", l[0])  # its burst is an area, drawn as one
+				main._vfx_play(l[1], main.client.action_of(l[1], "effigy"), "expire", l[0])  # its burst is an area, drawn as one
 			return true
 		"blocked":
 			var body = main._body_of(int(n.unit))
@@ -129,7 +129,7 @@ func notice(n: Dictionary) -> bool:
 			for id in [int(n.unit), int(n.with)]:
 				var l = _last.get(id)
 				if l != null:
-					main._vfx_play(l[1], "w2", "swap", l[0])
+					main._vfx_play(l[1], main.client.action_of(l[1], "trade"), "swap", l[0])
 			return true
 		"blinked":
 			var champ := _champion_of(int(n.unit))

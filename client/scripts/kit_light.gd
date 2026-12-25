@@ -83,7 +83,7 @@ func tick(delta: float) -> void:
 			if not _suns.has(id):
 				_suns[id] = _sun(body.position)
 				var maker := _light_of(people, id, p[5])
-				main._vfx_play(maker, "w" if maker == p[5] else "r", "start", Vector3(body.position.x, 1.0, body.position.z), Vector3.UP, 0.0, "light%d" % id)
+				main._vfx_play(maker, main.client.action_of(maker, "ride") if maker == p[5] else "r", "start", Vector3(body.position.x, 1.0, body.position.z), Vector3.UP, 0.0, "light%d" % id)
 			body.visible = false
 			var host := _host(people, id, p[4], body.position)
 			_fly(_suns[id], body.position, host, delta, id)
@@ -91,7 +91,7 @@ func tick(delta: float) -> void:
 				if host == main.own_body and not _suns[id].has_meta("inside") and _light_of(people, id, p[5]) == p[5]:
 					# Somebody goes inside us. The rest hear where they went from; we hear it here.
 					_suns[id].set_meta("inside", true)
-					main._sfx_play(p[5], ["w.enter"], Vector3(host.position.x, 1.0, host.position.z))
+					main._sfx_play(p[5], [main.client.action_of(p[5], "ride") + ".enter"], Vector3(host.position.x, 1.0, host.position.z))
 				_shining[host] = _now()
 		elif _suns.has(id):
 			_suns[id].queue_free()
@@ -101,7 +101,7 @@ func tick(delta: float) -> void:
 				# Straight from somebody's hands into a dash: thrown.
 				_thrown[id] = {"at": _now(), "len": _airtime(people)}
 			else:
-				main._vfx_play(p[5], "w2", "land", Vector3(body.position.x, 1.0, body.position.z), Vector3.UP)
+				main._vfx_play(p[5], main.client.action_of(p[5], "release"), "land", Vector3(body.position.x, 1.0, body.position.z), Vector3.UP)
 		if _thrown.has(id):
 			_soar(id, body, p[3], delta)
 	for id in _comets.keys():
@@ -123,9 +123,8 @@ func tick(delta: float) -> void:
 
 ## Whose effects to play: the one who makes light of people, who need not be the one who is it.
 func _light_of(people: Array, id: int, champion: String) -> String:
-	for action in ["q", "w", "e"]:
-		if main.client.action_info(champion, action).get("shape", "") == "ride":
-			return champion
+	if main.client.action_of(champion, "ride") != "":
+		return champion
 	for p in people:
 		if p[0] != id and main.client.action_info(p[5], "r").get("shape", "") == "call":
 			return p[5]

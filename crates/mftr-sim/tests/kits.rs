@@ -153,6 +153,52 @@ fn trading_places_looks_like_nothing_from_the_other_side() {
     assert!(a.events.iter().any(|e| matches!(e, SimEvent::Traded { .. })));
 }
 
+/// Shade with a double he throws ahead on W, and trades places with.
+fn thrower() -> ChampionId {
+    let mut def = ChampionId::Shade.def().clone();
+    def.name = "Straw Thrower";
+    let Effect::Effigy(e) = &mut def.abilities[1].effect else { panic!("Shade's W is his double") };
+    e.range = 600.0;
+    ChampionId::register(def).unwrap()
+}
+
+/// A double with a range stands where it's thrown, no further than its range, and the caster goes
+/// on with what he was doing. It keeps a name of its own: everybody saw it thrown.
+#[test]
+fn a_double_thrown_ahead_stands_there() {
+    let (mut a, me, foe) = Arena::new(thrower(), ChampionId::Rook, 1500.0);
+    let goal = Vec2::new(2000.0, 2900.0);
+    a.step(&[(ME, CommandKind::MoveTo(QPoint::from_vec2(goal)))]);
+    a.wait(0.5);
+    let from = a.pos(me);
+    a.cast(1, a.pos(foe));
+    let [double] = a.summons(SummonKind::Effigy)[..] else { panic!("one double") };
+    let there = a.pos(double);
+    assert!(((there - from).length() - 600.0).abs() < 25.0, "at its range: {:?}", there - from);
+    assert!((there - from).normalize_or_zero().dot((a.pos(foe) - from).normalize_or_zero()) > 0.99);
+    let m = Masks::of(a.w.units());
+    assert_eq!((m.id(Some(Team::Red), double), m.id(Some(Team::Red), me)), (double, me));
+    a.wait(1.0);
+    assert!((a.pos(double) - there).length() < 1.0, "it stands still");
+    assert!(a.pos(me).y > from.y + 200.0, "he walks on");
+    // He trades with it: the bodies swap, and from now on the other side has their names mixed.
+    let p = a.pos(me);
+    a.cast(1, there);
+    assert!((a.pos(me) - there).length() < 40.0 && (a.pos(double) - p).length() < 40.0);
+    let m = Masks::of(a.w.units());
+    assert_eq!((m.id(Some(Team::Red), me), m.id(Some(Team::Red), double)), (double, me));
+}
+
+/// Aimed closer than its range, it stands at the point aimed at.
+#[test]
+fn a_double_thrown_short_stands_at_the_cursor() {
+    let (mut a, me, _) = Arena::new(thrower(), ChampionId::Rook, 1500.0);
+    let at = a.pos(me) + Vec2::new(0.0, 250.0);
+    a.cast(1, at);
+    let [double] = a.summons(SummonKind::Effigy)[..] else { panic!("one double") };
+    assert!((a.pos(double) - at).length() < 5.0, "{:?}", a.pos(double));
+}
+
 /// Both blades meet at the point aimed at, the double's for half.
 #[test]
 fn sickles_cross() {

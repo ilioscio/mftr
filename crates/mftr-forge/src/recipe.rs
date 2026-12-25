@@ -90,6 +90,7 @@ impl Recipe {
             self.looks.moves = Some(moves);
             let i = ["q", "w", "e", "r"].iter().position(|s| *s == slot).unwrap_or(0);
             self.kit.abilities[i] = m.ability;
+            self.stoke(i);
             self.kit.class = mftr_sim::balance::infer_class(&self.kit);
             return true;
         }
@@ -110,11 +111,25 @@ impl Recipe {
                 let i = ["q", "w", "e", "r"].iter().position(|s| *s == slot).unwrap_or(0);
                 let j = ["q", "w", "e", "r"].iter().position(|s| *s == from).unwrap_or(0);
                 self.kit.abilities[i] = src.abilities[j];
+                self.stoke(i);
             }
         }
         // The class the bots play it as follows the whole kit, not the attack alone (08 CR7).
         self.kit.class = mftr_sim::balance::infer_class(&self.kit);
         true
+    }
+
+    /// A move with a white-hot version brings the passive that heats it, if the kit has none yet.
+    fn stoke(&mut self, i: usize) {
+        if self.kit.abilities[i].empowered.is_some() && self.kit.passive == mftr_sim::items::Passive::None {
+            self.set_passive("furnace");
+        }
+    }
+
+    /// Whether some move has a white-hot version that never comes, for want of the passive.
+    pub fn stays_cold(&self) -> bool {
+        self.kit.abilities[..3].iter().any(|a| a.empowered.is_some())
+            && !matches!(self.kit.passive, mftr_sim::items::Passive::Furnace { .. })
     }
 
     /// The passive from the catalog (20 §8.1), by id; "" for none. False if there's no such one.

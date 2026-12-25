@@ -237,15 +237,18 @@ pub fn own_clips(
     for slot in ["q", "w", "e", "r"] {
         let id = moves.get(slot);
         let ability = ability_of(id).ok_or(format!("`{id}` isn't a move"))?;
-        let wanted = own_clip_for(&ability.effect);
-        if wanted == ["dash"] {
-            for part in ["start", "travel", "land"] {
-                take(&format!("dash_{part}"), &format!("{slot}_{part}"))?;
+        for (v, effect) in ability.effects() {
+            let wanted = own_clip_for(&effect);
+            let ends = crate::libmoves::ends(v, &effect);
+            if wanted == ["dash"] {
+                for (part, end) in ["start", "travel", "land"].iter().zip(ends) {
+                    take(&format!("dash_{part}"), &format!("{slot}{end}"))?;
+                }
+            } else {
+                let has = |n: &str| base.model.animations.iter().any(|a| a.name == n);
+                let clip = wanted.iter().find(|n| has(n)).unwrap_or(&wanted[wanted.len() - 1]);
+                take(clip, &format!("{slot}{}", ends[0]))?;
             }
-        } else {
-            let has = |n: &str| base.model.animations.iter().any(|a| a.name == n);
-            let clip = wanted.iter().find(|n| has(n)).unwrap_or(&wanted[wanted.len() - 1]);
-            take(clip, slot)?;
         }
     }
     Ok((anims, side))
@@ -297,17 +300,12 @@ pub fn clips(
             return Err(format!("`{id}` can't go on {}", slot.to_uppercase()));
         }
         if let Some(m) = crate::libmoves::get(id) {
-            let parts: &[&str] = if matches!(m.ability.effect, mftr_sim::ability::Effect::Dash(_)) {
-                &["_start", "_travel", "_land"]
-            } else {
-                &[""]
-            };
-            for part in parts {
-                let from = format!("{}{part}", m.clip);
-                if !library.model.animations.iter().any(|a| a.name == from) {
+            let has = |n: &str| library.model.animations.iter().any(|a| a.name == n);
+            for (from, end) in m.clips(has) {
+                if !has(&from) {
                     return Err(format!("the library has no `{from}` clip for `{id}`"));
                 }
-                take(library, &from, &format!("{slot}{part}"));
+                take(library, &from, &format!("{slot}{end}"));
             }
             continue;
         }
@@ -376,7 +374,7 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
         if let Some(m) = crate::libmoves::get(moves.get(slot)) {
             for e in &m.effects {
                 let mut e = e.clone();
-                e.event = format!("{slot}.{}", e.event);
+                e.event = format!("{slot}{}", e.event);
                 e.ramp = e.ramp.iter().map(|c| rehue(*c, hue)).collect();
                 out.push(e);
             }
@@ -401,10 +399,12 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     vfx::VfxFile { effects: out }
 }
 
-/// A bank sound of library move `id` (`<id>.<phase>`), on `slot`.
+/// A bank sound of library move `id` (`<id>.<phase>`, a later stage's `<id>2.<phase>`), on `slot`.
 fn of_move(s: &sfx::Sound, id: &str, slot: &str) -> Option<sfx::Sound> {
-    let phase =
-        |e: &String| e.strip_prefix(id.trim_start_matches("lib."))?.strip_prefix('.').map(|p| format!("{slot}.{p}"));
+    let phase = |e: &String| {
+        let rest = e.strip_prefix(id.trim_start_matches("lib."))?;
+        matches!(rest.split_once('.')?.0, "" | "2" | "3" | "4").then(|| format!("{slot}{rest}"))
+    };
     let events: Vec<String> = s.spec.events.iter().filter_map(phase).collect();
     (!events.is_empty()).then(|| {
         let mut s = s.clone();

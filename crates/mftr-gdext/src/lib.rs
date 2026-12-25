@@ -1569,6 +1569,34 @@ impl MatchClient {
     }
 
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
+    /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
+    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`trade`, `ride`, `release`,
+    /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
+    #[func]
+    fn action_of(&self, champion: GString, what: GString) -> GString {
+        use mftr_sim::ability::{Effect, Rider};
+        let what = what.to_string();
+        let is = |a: &mftr_sim::ability::Ability, e: &Effect| match what.as_str() {
+            "effigy" => matches!(e, Effect::Effigy(_)),
+            "trade" => matches!(e, Effect::Trade(_)),
+            "ride" => matches!(e, Effect::Ride(_)),
+            "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
+            "call" => matches!(e, Effect::Call(_)),
+            "throw" => matches!(e, Effect::Throw(_)),
+            "puppet" => *e == a.effect && a.has(|r| matches!(r, Rider::Wake { .. })),
+            "soul" => *e == a.effect && a.has(|r| matches!(r, Rider::Soul { .. })),
+            "risen" => *e == a.effect && a.has(|r| matches!(r, Rider::Doom { .. })),
+            _ => false,
+        };
+        let Some(c) = ChampionId::by_name(&champion.to_string()) else { return GString::new() };
+        for (slot, a) in c.def().abilities.iter().enumerate() {
+            if let Some((v, _)) = a.effects().find(|(_, e)| is(a, e)) {
+                return GString::from(variant::action(slot as u8, v));
+            }
+        }
+        GString::new()
+    }
+
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,

@@ -4605,6 +4605,9 @@ fn try_cast(
                 st.stuck = 0;
                 st.set_order(Order::Idle, map);
                 events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            } else if e.range > 0.0 {
+                // Thrown ahead: the caster goes on with what it was doing.
+                center = crate::kit::ring_center(map, from, target, e.range, radius);
             }
             ctx.fired.push(Fired::Effigy { owner: id, slot, spec: e, seq, from, center, dir, at: t });
         }
