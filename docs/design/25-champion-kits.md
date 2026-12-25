@@ -362,9 +362,17 @@ effects and inside the same budget, for champions nobody has thought of yet.
   [20 §8.2](20-champion-creator.md#82-moves), with eight clips of their own (the rest play a
   library clip that fits), their own effects and sounds. Each is plainer than the champion's
   ability it's kin to: the hook stays the champion's.
-- **From casts, bodies and units:** a guard that slows, a line followed by a short dash,
-  three strikes with a beat, a decoy, a vanish, a war shape, a burst with a white-hot field, and
-  an effigy thrown ahead to trade places with.
+- **From casts, bodies and units** *(as built, 2026-12-24)*: eight moves: a guard that slows, a
+  line followed by a short dash, three strikes with a beat, a decoy, a vanish, a war shape, a
+  burst with a white-hot field, and an effigy thrown ahead to trade places with. The last needed
+  a new rule: an effigy with a range and no scatter stands still where it's aimed, under a name
+  of its own (everybody saw it thrown); only the trade mixes the names up.
+- **Retired classics:** four abilities the champions gave up for their hooks, kept for others: a
+  heal by missing health, a rooting net, a lunge ultimate and a rain that goes on falling. The
+  other retired ones are covered by moves the library has.
+
+A creator champion has these on any slot, so the client asks which action makes a kit's double,
+trade, ride, puppet or soul (`action_of`) and doesn't assume the official champion's key.
 
 ## 6. Bots
 

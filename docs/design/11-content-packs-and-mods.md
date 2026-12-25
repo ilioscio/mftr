@@ -105,6 +105,8 @@ Champions made in the creator ([20](20-champion-creator.md)) travel as **recipes
 
 **The server validates before offering a pack, and every client validates again.** A failed client validation means the client refuses to join and shows why. It never "tries anyway".
 
+The game's own art, which nobody offers and everybody has, is kinder: a mistake in one champion's effects or sounds costs that champion its effects or its sounds (they fall back to the plain indicators, or to silence), a mistake in its model costs it the model, and nobody else anything. The log names the file and the first mistake, and `mftr-tools pack validate` and the tests still refuse it.
+
 ## 5. Identity, integrity and trust
 
 - **Content addressing:** a pack's id is the **BLAKE2s-256 hash** of its canonical bytes, as champion files' and maps' are already (D83: BLAKE2 is in `mftr-net` for the transport, so no second hash crate). The server's Welcome lists `(name, hash, size)` for every pack in the match. The client downloads only the missing hashes and verifies each one.

@@ -270,7 +270,12 @@ Each one has:
 - its own effects by phase;
 - its own sounds in `art/audio/moves` ([26 §4](26-audio.md#4-banks-and-packs)); without any, those of an official move.
 
-On a creature build it plays that build's clip for its shape. There are twenty-nine:
+A move cast in stages has a clip and effects for each, where the library has them: `move_<name>2`
+and `3` for a recast's (`stage: 2` on an effect; a guard's answer is its stage 2), and `4` for the
+white-hot version, which only the Furnace passive brings on. A move that has one brings Furnace
+along if the kit has no passive, and the kit's summary says so when it has another.
+
+On a creature build it plays that build's clip for its shape. There are forty-one:
 
 | Kind | Moves |
 |---|---|
@@ -282,8 +287,17 @@ On a creature build it plays that build's clip for its shape. There are twenty-n
 | Ground (25 §5) | Runaway Boulder, Rampart (a wall), Undermine (a tunnel), Wall Slam (a throw that stuns against a wall), Iron Hide (a brace) |
 | Flight (25 §5) | Homing Blade (out in a curve and back), Skipping Disc (banks off walls), Far Javelin (over walls), Leaping Spark (from one to the next), Springheel (hops off anybody), Creeping Fog |
 | Ultimate (25 §5) | Skyborne (flies), Ridgeback (a wall that races out and throws up) |
+| Casts, bodies and units (25 §5) | Turn Aside (a guard that slows), Shot and Step (a line, then a dash), Drumbeat (three strikes with a beat), Decoy (a double that walks on), Straw Man (one thrown ahead to trade places with), Out of Sight (a vanish), Kindle (a burst with a white-hot field) |
+| Retired classics (25 §5) | Second Breath (heals by missing health), Cast Net (a line that roots) |
+| Ultimate (25 §5), again | War Shape (a form), Last Cut (a lunge), Steel Rain (falls for a while) |
 
-Stonehand, Flint and Fenwick in `art/champions/examples` are made of them.
+Stonehand, Flint, Fenwick, Tambour, Jackstraw and Kilnwright in `art/champions/examples` are made
+of them. The last row's three and the classics borrow an official move's sounds until they have
+their own, as do the seven from casts, bodies and units.
+
+What a kit says of itself (its hook, its tips, its passive's text) belongs to the kit: a recipe
+that started from an official champion loses those words once its moves or passive aren't that
+champion's any more (`Recipe::own_words`), and has the catalog's words for its passive.
 
 
 The humanoid bases also have 52 parts now. New this pass:

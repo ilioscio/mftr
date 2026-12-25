@@ -3735,6 +3735,7 @@ func _update_missiles() -> void:
 						node.set_meta("chain_owner", owner)
 						_hold_hand(owner, true)
 				node.set_meta("vfx", [champ, action])
+				terrain_fx.shot(int(m.get("owner", -1)), action)
 		var node: Node3D = missile_nodes[key]
 		var dir: Vector2 = m.dir
 		node.position = world
@@ -4001,6 +4002,11 @@ func _update_areas() -> void:
 			if a.get("hard_cc", false):
 				_sfx_play(champ, ["cc.hard"], center)
 		var node: MeshInstance3D = area_nodes[key]
+		# Ground that goes on burning is heard each time it hurts.
+		if int(a.pulses) > int(node.get_meta("pulses", 0)):
+			node.set_meta("pulses", int(a.pulses))
+			if _sfx_table(champ).has(action + ".beat"):
+				_sfx_play(champ, [action + ".beat"], center)
 		node.position = center
 		var mat: ShaderMaterial = node.material_override
 		mat.set_shader_parameter("progress", a.progress)

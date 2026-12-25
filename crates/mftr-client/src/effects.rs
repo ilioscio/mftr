@@ -38,6 +38,8 @@ pub struct AreaRender {
     pub progress: f32,
     /// Showing the detonation flash.
     pub detonated: bool,
+    /// How often it has struck again since, if it goes on (`Pulses`): white-hot Flashover burns.
+    pub pulses: u32,
     /// Stuns, roots, knocks up or pulls (drawn with the hard-CC accent).
     pub hard_cc: bool,
     /// The caster (its champion's VFX, A4b).
@@ -183,6 +185,11 @@ impl EffectBook {
                 radius: a.radius,
                 progress,
                 detonated: at >= d,
+                pulses: if a.pulses.count > 0 && at >= d {
+                    (((at - d) / a.pulses.every.0.max(1) as f64) as u32).min(a.pulses.count as u32)
+                } else {
+                    0
+                },
                 hard_cc: a.cc.is_hard(),
                 owner: a.owner,
                 slot: a.slot,

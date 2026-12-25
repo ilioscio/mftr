@@ -58,31 +58,76 @@ pub fn sfx_dir(glb: &Path) -> PathBuf {
 /// Reads, validates and parses `<id>.glb` and its sidecar. Refuses anything with errors: the
 /// client never draws an invalid pack (11 §4).
 pub fn load_file(glb_path: &Path) -> Result<Loaded, String> {
-    let (report, sounds) = validate_with_sounds(glb_path);
-    if report.errors() > 0 {
-        let first = report.findings.iter().find(|f| f.level == Level::Error).map_or(String::new(), |f| f.msg.clone());
-        return Err(format!("{}: {} errors (first: {first})", glb_path.display(), report.errors()));
+    let (mut report, mut extras) = validate_parts(glb_path);
+    report.findings.append(&mut extras.vfx_problems);
+    report.findings.append(&mut extras.sfx_problems);
+    refuse_errors(glb_path, &report)?;
+    read_model(glb_path, extras)
+}
+
+/// `load_file`, but a mistake in the effects or the sounds costs the pack only those (all of
+/// them: half a kit's would mislead more than none), and is told in the second value, by file.
+/// A model or clips with errors are refused as ever.
+pub fn load_what_works(glb_path: &Path) -> Result<(Loaded, Vec<String>), String> {
+    let (report, mut extras) = validate_parts(glb_path);
+    refuse_errors(glb_path, &report)?;
+    let mut lost = Vec::new();
+    for (file, what, problems) in [
+        (vfx_path(glb_path), "effects", std::mem::take(&mut extras.vfx_problems)),
+        (sfx_path(glb_path), "sounds", std::mem::take(&mut extras.sfx_problems)),
+    ] {
+        let Some(first) = problems.first() else { continue };
+        lost.push(format!(
+            "{}: {} errors, so none of its {what} play (first: {})",
+            file.display(),
+            problems.len(),
+            first.msg
+        ));
+        if what == "effects" {
+            extras.vfx = None;
+        } else {
+            extras.sounds.clear();
+        }
     }
+    Ok((read_model(glb_path, extras)?, lost))
+}
+
+fn refuse_errors(glb_path: &Path, report: &Report) -> Result<(), String> {
+    let Some(first) = report.findings.iter().find(|f| f.level == Level::Error) else { return Ok(()) };
+    Err(format!("{}: {} errors (first: {})", glb_path.display(), report.errors(), first.msg))
+}
+
+/// The model and clips of a pack already validated, with its effects and sounds.
+fn read_model(glb_path: &Path, extras: Extras) -> Result<Loaded, String> {
     let bytes = std::fs::read(glb_path).map_err(|e| e.to_string())?;
     let text = std::fs::read_to_string(sidecar_path(glb_path)).map_err(|e| e.to_string())?;
     let model = glb::parse(&bytes)?;
     let side = sidecar::parse(&text)?;
     let library = pose::Library::new(&model, &side)?;
-    let vfx_file = vfx_path(glb_path);
-    let vfx = if vfx_file.exists() {
-        Some(vfx::parse(&std::fs::read_to_string(&vfx_file).map_err(|e| e.to_string())?)?)
-    } else {
-        None
-    };
-    Ok(Loaded { kind: side.kind.clone(), model, library, vfx, sounds })
+    Ok(Loaded { kind: side.kind.clone(), model, library, vfx: extras.vfx, sounds: extras.sounds })
 }
 
 /// Reads and validates `<id>.glb` and its sidecar from disk.
 pub fn validate_file(glb_path: &Path) -> Report {
-    validate_with_sounds(glb_path).0
+    let (mut report, mut extras) = validate_parts(glb_path);
+    report.findings.append(&mut extras.vfx_problems);
+    report.findings.append(&mut extras.sfx_problems);
+    report
 }
 
-fn validate_with_sounds(glb_path: &Path) -> (Report, Vec<sfx::Sound>) {
+/// A pack's effects and sounds, with what's wrong with each.
+#[derive(Default)]
+struct Extras {
+    vfx: Option<vfx::VfxFile>,
+    vfx_problems: Vec<Finding>,
+    sounds: Vec<sfx::Sound>,
+    sfx_problems: Vec<Finding>,
+}
+
+/// The report on the model and its clips; the effects and sounds are read and checked beside it.
+fn validate_parts(glb_path: &Path) -> (Report, Extras) {
+    let errors = |msgs: Vec<String>| msgs.into_iter().map(|msg| Finding { level: Level::Error, msg }).collect();
+    let mut extras = Extras::default();
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
     let side_path = sidecar_path(glb_path);
     let mut report = match (read(glb_path), read(&side_path)) {
@@ -94,19 +139,19 @@ fn validate_with_sounds(glb_path: &Path) -> (Report, Vec<sfx::Sound>) {
     };
     let vfx_file = vfx_path(glb_path);
     if vfx_file.exists() {
-        let problems = match std::fs::read_to_string(&vfx_file).map_err(|e| e.to_string()).and_then(|t| vfx::parse(&t))
-        {
+        match std::fs::read_to_string(&vfx_file).map_err(|e| e.to_string()).and_then(|t| vfx::parse(&t)) {
             Ok(f) => {
                 report.summary.push(format!("vfx: {} effects", f.effects.len()));
-                vfx::check(&f)
+                extras.vfx_problems = errors(vfx::check(&f));
+                extras.vfx = Some(f);
             }
-            Err(e) => vec![e],
-        };
-        report.findings.extend(problems.into_iter().map(|msg| Finding { level: Level::Error, msg }));
+            Err(e) => extras.vfx_problems = errors(vec![e]),
+        }
     }
     let (sounds, problems) = read_sounds(glb_path, &mut report.summary);
-    report.findings.extend(problems.into_iter().map(|msg| Finding { level: Level::Error, msg }));
-    (report, sounds)
+    extras.sounds = sounds;
+    extras.sfx_problems = errors(problems);
+    (report, extras)
 }
 
 /// `<id>.sfx.ron` and `sfx/*.ogg`, checked and decoded; `sfx/` without a binding file is an error.

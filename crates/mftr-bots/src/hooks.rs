@@ -196,11 +196,14 @@ pub fn slip(c: &Ctx, fleeing: bool) -> Option<CommandKind> {
         return Some(cast(slot, d.state.pos));
     }
     // (The ring is for a fight; it's spent on getting away only when nearly dead.)
-    let (slot, _) = ready(c, |e| match e {
+    let (slot, x) = ready(c, |e| match e {
         Effect::Effigy(x) if x.scatter <= 0.0 || st.health / max < 0.2 => Some(x),
         _ => None,
     })?;
-    Some(cast(slot, st.pos))
+    // (One that's thrown goes the way out, to trade with.)
+    let home = c.k.homes[c.b.team as usize];
+    let out = if x.scatter <= 0.0 { (home - st.pos).normalize_or_zero() * x.range } else { Vec2::ZERO };
+    Some(cast(slot, st.pos + out))
 }
 
 /// Going for `t`: what the kit sets up before the blows, and what it finishes with.
@@ -244,6 +247,13 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         let at = st.pos + (t.state.pos - st.pos).normalize_or_zero() * d.min(e.range);
         if ring && worth && d < e.range + 250.0 {
             return Some(cast(slot, at));
+        }
+        // One thrown ahead stands behind them, to come through.
+        if !ring && e.range > 0.0 {
+            if d > reach + 60.0 && d < e.range + 100.0 && worth {
+                return Some(cast(slot, at));
+            }
+            return None;
         }
         // One double: it walks at them while we come round unseen.
         if !ring && d > reach + 60.0 && d < 750.0 && !st.kit.stealthed(now) {
