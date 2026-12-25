@@ -52,6 +52,8 @@ pub struct Tracked {
     pub seen_local: f64,
     /// And of its end.
     pub end_local: f64,
+    /// What it is drawn as. Ours keeps the key we predicted it with, so it leaves the hand once.
+    key: u32,
     /// Enemy missiles only: what the client displayed, frozen at resolution.
     pub shown: Option<Outcome>,
     pub near_miss: bool,
@@ -164,6 +166,11 @@ fn dir_at(m: &Missile, at_st: f64) -> Vec2 {
     flight::heading(m.dir, m.lean, m.bend, flown(m, at_st))
 }
 
+/// The key a predicted missile of ours is drawn with.
+fn predicted_key(seq: u32, shot: u8) -> u32 {
+    u32::MAX - (seq.wrapping_shl(4) | shot as u32)
+}
+
 impl MissileBook {
     pub fn predict_own(&mut self, m: Missile, map: &Map) {
         self.predicted_own.insert((m.cast_seq, m.shot), (m, wall_turn(&m, map)));
@@ -177,8 +184,11 @@ impl MissileBook {
     }
 
     pub fn on_spawn(&mut self, m: Missile, own_unit: UnitId, own_team: mftr_sim::Team, now: f64, map: &Map) {
+        let mut key = m.id;
         let side = if m.owner == own_unit {
-            self.predicted_own.remove(&(m.cast_seq, m.shot));
+            if self.predicted_own.remove(&(m.cast_seq, m.shot)).is_some() {
+                key = predicted_key(m.cast_seq, m.shot);
+            }
             Side::Own
         } else if m.team == own_team {
             Side::Ally
@@ -196,6 +206,7 @@ impl MissileBook {
                 end: None,
                 seen_local: now,
                 end_local: f64::NEG_INFINITY,
+                key,
                 shown: None,
                 near_miss: false,
                 counted: false,
@@ -457,22 +468,13 @@ impl MissileBook {
             st(t_input - w * (t_input - t_interp))
         };
         for (&(cast_seq, shot), (m, turn)) in &self.predicted_own {
-            push(
-                u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32),
-                m,
-                turn,
-                Side::Own,
-                own_display(m),
-                None,
-                false,
-                false,
-            );
+            push(predicted_key(cast_seq, shot), m, turn, Side::Own, own_display(m), None, false, false);
         }
         for (id, t) in &self.tracked {
             let server_end = t.end.map(|(e, tg)| (e, tg.is_some()));
             let told = now - t.end_local < IMPACT_SECONDS;
             match t.side {
-                Side::Own => push(*id, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, told, false),
+                Side::Own => push(t.key, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, told, false),
                 Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, told, false),
                 Side::Enemy => {
                     let at = st(t_input);
@@ -659,5 +661,17 @@ mod tests {
         book.on_end(5, hit, Some(UnitId(2)), 10.0);
         let friend = BTreeMap::from([(5, SimTime(SUBTICKS as u64))]);
         assert!(book.render(13.0, 7.0, 10.0, 65.0, &history, Tick(60), &friend).is_empty());
+        // A shot of ours is the same one before and after the server's word on it.
+        let mut book = MissileBook::default();
+        let ours = Missile { owner: me, team: Team::Blue, cast_seq: 3, ..m };
+        book.predict_own(ours, &map);
+        let keys = |book: &MissileBook, t: f64| {
+            let drawn = book.render(t, t - 6.0, 10.0, 65.0, &history, Tick(60), &none);
+            drawn.iter().map(|r| r.key).collect::<Vec<_>>()
+        };
+        let before = keys(&book, 4.0);
+        book.on_spawn(ours, me, Team::Blue, 10.0, &map);
+        assert_eq!(before.len(), 1);
+        assert_eq!(keys(&book, 5.0), before);
     }
 }

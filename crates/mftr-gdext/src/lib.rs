@@ -187,10 +187,16 @@ impl INode for MatchClient {
 #[godot_api]
 impl MatchClient {
     /// Send and receive everything as over a connection like this one (03 §14: `typical`, `mid`,
-    /// `rough`…), for trying what the network does to a match. False if there's none by that name.
+    /// `rough`…, or a round trip in ms), for trying what the network does to a match. False if
+    /// there's none by that name.
     #[func]
     fn simulate_link(&mut self, name: GString) -> bool {
-        let Some(profile) = LinkProfile::by_name(&name.to_string()) else { return false };
+        let name = name.to_string();
+        let ms = name.parse().ok().filter(|ms| (0.0..=2000.0).contains(ms));
+        let Some(profile) = LinkProfile::by_name(&name).or(ms.map(|ms| LinkProfile::rtt("custom", ms, ms * 0.05, 0.0)))
+        else {
+            return false;
+        };
         self.set_link_profile(profile);
         true
     }
