@@ -86,14 +86,17 @@ func beam_over(champion: String, action: String, pos: Vector3) -> void:
 func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dictionary:
 	ours = ours and _nearer_us(champion, pos)
 	var how := {"bus": "Own" if ours else "Abilities", "rank": Sfx.ABILITY}
+	var act := key.get_slice(".", 0)
+	var ult: bool = act == "r" or (act.length() == 2 and act[0] == "r" and act[1].is_valid_int())
 	if key.begins_with("unit.foot"):
 		how = {"bus": "World", "rank": Sfx.STEP, "gain": 0.0 if ours else -3.0}
 	elif key.begins_with("attack."):
 		how = {"bus": "Own" if ours else "Attacks", "rank": Sfx.ATTACK, "gain": 0.0 if ours else -2.0}
-	elif key.begins_with("r."):
+	elif ult:
 		# Ultimates carry: hearing one start off screen is part of the game, as seeing it is.
 		how.rank = Sfx.ULTIMATE
 		how.reach = 1.35
+		how.gain = 0.0 if ours else 1.5
 	elif key == "cc.hard":
 		# On us it's a warning; one that lands elsewhere is news.
 		var on_us := _own_at != Vector3.INF and Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() < ON_US
@@ -103,7 +106,8 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _is_enemy(champion) \
 			and aimed(champion, key, pos, client.missiles(), client.areas(), client.strikes(), client.beams()):
 		# What's coming at us is ours to hear: over the others' fights, and never without a voice.
-		how.bus = "Own"
+		# An ultimate on its way is a warning, while there's still time to move.
+		how.bus = "Warning" if ult and key.get_slice(".", 1) in ["start", "fire", "release"] else "Own"
 		how.rank = Sfx.VITAL
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _carries_us(champion, key, pos):
 		how.bus = "Own"

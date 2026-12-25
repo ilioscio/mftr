@@ -174,6 +174,10 @@ func _aimed() -> void:
 		var ok: bool = sounds.aimed("Rook", "q2.release", far, c[2], c[3], c[4], []) == c[1]
 		fails += 0 if ok else 1
 		print("%s  aimed at us: %s" % ["PASS" if ok else "FAIL", c[0]])
+	var later: Dictionary = sounds.place("r2.release", false, "Rook", far)
+	var ult: bool = later.rank >= Sfx.ULTIMATE and later.has("reach")
+	fails += 0 if ult else 1
+	print("%s  an ultimate's later stage carries like its first" % ("PASS" if ult else "FAIL"))
 	# Another Marrow at x = 8: what she does is hers, what we do is ours.
 	remotes[9] = _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})
 	_frame()
