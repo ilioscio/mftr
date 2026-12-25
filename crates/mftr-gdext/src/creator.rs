@@ -199,12 +199,12 @@ fn words(w: &[&str]) -> PackedStringArray {
 
 #[godot_api]
 impl MftrCreator {
-    /// A new champion: the defaults (a slim masculine base, Rook's kit).
+    /// A new champion: a slim masculine base and a plain kit, within its points (`Recipe::fresh`).
     #[func]
     fn create() -> Gd<MftrCreator> {
         Gd::from_init_fn(|base| MftrCreator {
             base,
-            recipe: Recipe::default(),
+            recipe: Recipe::fresh(),
             art: String::new(),
             last: None,
             aim: None,
@@ -519,6 +519,13 @@ impl MftrCreator {
     fn set_kit(&mut self, champion: GString) {
         if let Some(c) = ChampionId::by_name(&champion.to_string()).filter(|c| c.is_official()) {
             self.recipe.borrow_kit(c);
+            // What's told of the champion it came from isn't true of this one; its passive is.
+            let about = self.recipe.kit.about;
+            self.recipe.kit.about = mftr_sim::champion::About {
+                passive: about.passive,
+                passive_text: about.passive_text,
+                ..mftr_sim::champion::About::NONE
+            };
         }
     }
 
@@ -744,7 +751,9 @@ impl MftrCreator {
             haste: 0.0,
             camps: 0,
         };
-        crate::abilityinfo::info(&a, &caster)
+        let mut d = crate::abilityinfo::info(&a, &caster);
+        d.set("gesture", mftr_forge::libmoves::get(&id).map_or("", |m| m.gesture.as_str()));
+        d
     }
 
     /// What each of Q W E R spends of the resource (all 0 costless).

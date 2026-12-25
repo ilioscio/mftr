@@ -1000,6 +1000,7 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
+static var _practice_step := ""         # the creator's step it was started from
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -1822,8 +1823,10 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_root_indicator())
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
+		# Asked before it's drawn: a forge done meanwhile must still take the stand-in's place.
+		var ready := _model_ready(champion)
 		_attach_model(body, color, champion)
-		if not _model_ready(champion):
+		if not ready:
 			MftrModel.forge_first(PackedStringArray([champion]))
 			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
@@ -7274,6 +7277,7 @@ func _show_menu(error: String, page := "") -> void:
 	if practice != null and practice.running():
 		practice.stop()
 		_creator_load = _practice_file
+		_creator_step = _practice_step
 		_open_creator.call_deferred()
 		return
 	solo.stop()
@@ -7417,6 +7421,7 @@ func _open_creator(file := "") -> void:
 		screen.call_deferred("load_file", file)
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
+	_creator_step = ""
 	if _creator_brush != "":
 		await get_tree().create_timer(1.0).timeout
 		var parts := _creator_brush.split(":")
@@ -7451,7 +7456,9 @@ func _open_creator(file := "") -> void:
 			var bb := bp[2].split(",")
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
-	screen.test.connect(_start_practice)
+	screen.test.connect(func(path: String, champion: String):
+		_practice_step = screen.step
+		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
 		await get_tree().create_timer(maxf(_shot_at, 1.5)).timeout
@@ -7665,7 +7672,9 @@ func _update_connecting(phase: String) -> void:
 			+ "•  They have to be hosting right now, and the address has to be the one their game shows.\n" \
 			+ "•  You both have to be on the same home network; guest Wi-Fi is often kept apart.\n" \
 			+ "•  Their Windows may be blocking it: MFTR's server has to be allowed on private networks in the firewall, and their network set to Private."
-	connecting_label.text = (head % _server_address) + (("\n\n" + err) if err != "" else "")
+	if practice != null and practice.running() and not client.version_mismatch():
+		head = "Setting up the practice duel…%s"
+	connecting_label.text = (head % ("" if head.begins_with("Setting") else _server_address)) + (("\n\n" + err) if err != "" else "")
 	if _update_status != "":
 		connecting_label.text += "\n\n" + _update_status
 	connecting_trust.visible = not client.key_conflict().is_empty()

@@ -15,7 +15,7 @@ Champion(
     about: (
         hook: "What falls near her gets up again, and dances on her strings.",
         passive: "Remains",
-        passive_text: "Enemies that die near Marrow leave bones for 20 s, 6 at most. Enemy champions crush bones by walking over them.",
+        passive_text: "Enemies that die near you leave bones for 20 s, 6 at most. Enemy champions crush bones by walking over them.",
         difficulty: 3,
         playing: [
             "Fight where things have died. Bones are your ammunition: raise them for a fight, not for two minions.",
@@ -38,7 +38,7 @@ Champion(
             per_rank: (damage: 25, cooldown_ms: 450),
             transforms: [Echo, Wide],
             riders: [Wake(duration_ms: 8000, share_pct: 10)],
-            blurb: "Bones break out of the ground, and any remains among them get up and fight for her.",
+            blurb: "Bones break out of the ground, and any remains among them get up and fight for you.",
         ),
         (
             name: "Strings",
@@ -56,7 +56,7 @@ Champion(
             per_rank: (damage: 28, cooldown_ms: 1000),
             transforms: [Wide],
             riders: [Soul(duration_ms: 4000, share_pct: 40, tear: 750, slow_pct: 40, slow_ms: 1500)],
-            blurb: "Tears the soul out of a champion and sets it down beside her, where anyone can hit it.",
+            blurb: "Tears the soul out of a champion and sets it down beside you, where anyone can hit it.",
         ),
         (
             name: "Curtain Call",
@@ -66,7 +66,7 @@ Champion(
             per_rank: (damage: 80, cooldown_ms: 15000),
             transforms: [Echo, Wide],
             riders: [Doom(duration_ms: 6000, rise_ms: 12000, share_pct: 40), Wake(duration_ms: 12000, share_pct: 10)],
-            blurb: "Marks every champion it hits and raises all remains inside. A marked champion who dies gets up again, for her.",
+            blurb: "Marks every champion it hits and raises all remains inside. A marked champion who dies gets up again, for you.",
         ),
     ],
 )

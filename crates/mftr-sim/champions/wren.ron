@@ -11,7 +11,7 @@ Champion(
         hook: "Everything bounces: his bolts off walls, enemies and a tossed trinket, and he off anyone.",
         difficulty: 3,
         passive: "Ricochet",
-        passive_text: "His basic attacks bounce to another enemy nearby for 45% damage, and to one more from level 11.",
+        passive_text: "Your basic attacks bounce to another enemy nearby for 45% damage, and to one more from level 11.",
         playing: ["A banked shot hits harder and flies farther: look for walls.", "Shoot your own trinket: the bolt finds the nearest champion.", "Skip off minions, allies and enemies to keep hopping.", "The Due wants a crowd, or two enemies close together."],
         against: ["Spread out, and stand away from your minions.", "The trinket is in plain sight: once it is up, move.", "In the open with nobody near, he hops only once."],
     ),

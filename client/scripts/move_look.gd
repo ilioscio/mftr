@@ -12,6 +12,8 @@ const KITS := ["flare", "burst", "ring", "dust", "slash", "flash", "crack", "pil
 	"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning", "ice", "fangs", "slabs"]
 const METERS := 0.01
 const ACTIONS := {"q": 0, "w": 1, "e": 2, "r": 3}
+## How bright effects are here, of the match's: the camera is far closer, and glows would fill it.
+const LIGHT := 0.45
 ## The stage's reach ahead (m): shots end here, areas land here at most.
 const REACH := 2.1
 const LEAP := 1.1       # and dashes (both shorter on a narrow stage)
@@ -108,6 +110,7 @@ func _start() -> void:
 func ready_effects() -> void:
 	if fx == null or not is_instance_valid(fx):
 		fx = Vfx.new()
+		fx.light = LIGHT
 		screen._viewport.add_child(fx)      # its particles are the world's
 
 
@@ -322,9 +325,8 @@ func _shoot(action: String, from: Vector3, speed: float, radius: float) -> void:
 			own = true
 			break
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = ramp[0]
-	mat.emission_enabled = true
-	mat.emission = ramp[mini(1, ramp.size() - 1)]
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = ramp[mini(1, ramp.size() - 1)]
 	ball.material_override = mat
 	node.add_child(ball)
 	ball.visible = not own or not action.begins_with("attack")
