@@ -222,6 +222,20 @@ What every effect says first, in this order: whose it is (the edge, in the side'
 - **Shots and hits** go from the champion's color to white only at the very middle. Smoke is ragged and
   breaks up; a soul keeps its folds and face.
 
+### 4.13 Crowded fights
+
+Judged on films of the same ARAM fights taken from both sides at once, in every season, at High and Low:
+
+- An area's edge and a strike's are nearly the pure side's color, broader on snow. Gold (it holds whoever it
+  catches) runs inside the side's color, so an area never stops saying whose it is. Blast rings with a true
+  radius take the side's color too.
+- Motifs are fainter than edges. Flames are running tongues; their noise is hashed in whole numbers, since
+  the old one tore into blocks as the match clock grew.
+- On snow an area's fill covers more: light added to snow is only white.
+- Lumen's motes are a small cut star over a ring in the side's color; Rook's hoops are bell metal, which
+  can't be taken for the gold of hard control. Damage numbers step aside for his bell.
+- Shields are clearest in the middle, where the champion is. Vesper's mist keeps a little of her green.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)

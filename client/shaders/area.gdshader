@@ -38,7 +38,7 @@ void fragment() {
 	float grain = hash(floor(p * 0.25) + floor(TIME * 12.0)) * 0.08;
 	float m = motif == 0 ? 0.0 : mark(motif, progress, q, r, ang);
 	vec3 c = mix(color, core, clamp(m * (0.55 + 0.45 * progress), 0.0, 1.0));
-	float a = 0.10 + 0.22 * fill + grain * fill + 0.55 * front + 0.42 * m;
+	float a = 0.10 + (0.22 + 0.2 * snowy) * fill + grain * fill + 0.55 * front + 0.42 * m;
 	if (motif == 2) {
 		// Rock shadows read dark, not bright.
 		c = mix(color, color * 0.25, m);
