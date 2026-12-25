@@ -84,7 +84,8 @@ func _run() -> void:
 			ours = Time.get_ticks_msec() - began
 		await process_frame
 	check(silent < 1.5, "and the server hears from us all along (%.1f s at most)" % silent)
-	check(ours >= 0, "our champion is there when the match starts")
+	# Built early, it may be there before we looked even once.
+	check(ours >= 0 or main._model_ready("Rook"), "our champion is there when the match starts")
 	check(await _until(func(): return _phase() == "playing", 20.0) >= 0, "the match starts")
 	check(await _until(func(): return main.loading_panel == null, 60.0) >= 0, "and is shown")
 	check(main._model_ready("Rook"), "with our champion as itself")
