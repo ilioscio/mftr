@@ -296,6 +296,7 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
         ChampionId::Cairn => ("staff", &["weapon.warden_staff"]),
         ChampionId::Quill | ChampionId::Marrow => ("staff", &["weapon.staff"]),
         ChampionId::Wren => ("crossbow", &[]),
+        ChampionId::Troth => ("spindle", &["weapon.spindle", "offhand.distaff"]),
         _ => ("unarmed", &[]),
     }
 }

@@ -25,15 +25,15 @@ JET_WORN = (0.045, 0.042, 0.050)
 CHALK = (0.86, 0.83, 0.75)
 LINEN = (0.52, 0.45, 0.34)
 
-FORK, MID, TIP = 0.70, 0.98, 1.28     # where the shaft parts, the bundle's middle, the tines' ends
+FORK, MID, TIP = 0.58, 0.86, 1.16     # where the shaft parts, the bundle's middle, the tines' ends
 SPREAD = 0.155
 
 k = armory.Kit()
 # The shaft: turned, a little thicker at the fork, a bone foot, a linen wrap at the grip.
-k.lathe([(-0.52, 0.0), (-0.50, 0.018), (-0.44, 0.022), (-0.42, 0.018)], CHALK, sides=6)
-k.lathe([(-0.42, 0.017), (-0.10, 0.018), (0.10, 0.018), (0.50, 0.021), (FORK, 0.030)], WALNUT, sides=6)
+k.lathe([(-0.76, 0.0), (-0.74, 0.018), (-0.68, 0.022), (-0.66, 0.018)], CHALK, sides=6)
+k.lathe([(-0.66, 0.017), (-0.10, 0.018), (0.10, 0.018), (0.50, 0.021), (FORK, 0.030)], WALNUT, sides=6)
 k.lathe([(-0.09, 0.021), (0.09, 0.021)], LINEN, sides=6)
-for z in (0.30, 0.52):
+for z in (0.26, 0.44):
     k.lathe([(z - 0.018, 0.020), (z, 0.031), (z + 0.018, 0.022)], WALNUT_PALE, sides=6)
 # The two tines: out, up past the bundle, in again, and flicked out to a point.
 for s in (1, -1):
