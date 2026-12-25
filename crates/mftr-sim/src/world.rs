@@ -2481,6 +2481,12 @@ impl World {
         &self.map
     }
 
+    /// The map as it was loaded, whatever kits have raised on it since. What's learned of a map
+    /// goes by this one: [`World::map`] is another whenever a wall comes or goes.
+    pub fn ground(&self) -> &Arc<Map> {
+        self.terrain.ground(&self.map)
+    }
+
     /// Use a map (server: at match start; client: from the welcome). Walls and paths then
     /// apply to every unit.
     pub fn set_map(&mut self, map: Arc<Map>) {
