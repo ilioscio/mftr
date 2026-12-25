@@ -127,7 +127,7 @@ first.
 | `arms.ranger_bracers` | arms, over | shell: leather forearms, two teal bands, flaring at the elbow (Vesper's) | 864 |
 | `torso.veteran_gambeson` | torso, over | sewn: padded brown, a high neck, long sleeves to the wrist, bound in dark leather (Rook's) | 1,638 |
 | `shoulders.veteran_plate` | shoulders, armor | plates: an iron breastplate and backplate, open at the sides, a gorget, crimson-lacquered pauldrons with brass rims over two lames each; rigid (Rook's) | 2,200 |
-| `waist.veteran_tabard` | waist, armor | sewn: long crimson panels front and back from a band at the waist, open at the sides, lined; two chains (Rook's) | 888 |
+| `waist.veteran_tabard` | waist, armor | sewn: long crimson panels front and back from a band at the waist, open at the sides, lined; two chains (Rook's) | 904 |
 | `feet.veteran_boots` | feet, over | plates: heavy leather tubes from heel to toe and shafts to under the knee, two iron bands, an iron toe cap, thick soles, domed iron knee cops (Rook's) | 1,684 |
 | `offhand.ranger_bow` | offhand, held | modelled: a tall recurve, flat wide limbs, a leather grip between silver bands with a teal stone, silver caps, teal-glowing tips, the string; bones that draw with Vesper's shots (Vesper's) | 472 |
 | `head.priestess_circlet` | head, accessory | modelled round the slim feminine head: a gold band at the brow, a sun stone in a gold setting, a double halo of sun gold floating behind the head; worn on the head bone, scaled to each base's (Lumen's) | 440 |
@@ -267,7 +267,7 @@ longer too, with the same mesh, as the morph targets `hair_length-` and `hair_le
 | `torso.robe` | torso, over | sewn, lofted sleeves: to the ankle, wide-sleeved, dark collar and cuffs, a sash (`basics.py`) | 1,802 |
 | `torso.coat` | torso, over | sewn, lofted sleeves: open below the belt, lapels, two rows of buttons (`basics.py`) | 2,042 |
 | `torso.jerkin` | torso, over | plates: leather in panels, laced, a buckled strap across it (`basics.py`) | 1,204 |
-| `torso.breastplate` | torso, armor | plates: front and back in one, two lames at the waist, shoulder straps (`basics.py`) | 884 |
+| `torso.breastplate` | torso, armor | plates: front and back in one, two lames at the waist, shoulder straps (`basics.py`) | 852 |
 | `shoulders.pauldrons` | shoulders, armor | plates: round iron, a rolled rim, two lames each (`basics.py`) | 612 |
 | `shoulders.slabs` | shoulders, armor | plates: three faceted slabs stepping down each arm (`basics.py`) | 904 |
 | `shoulders.boulders` | shoulders, armor | plates: cut stones, moss on top (`basics.py`) | 640 |

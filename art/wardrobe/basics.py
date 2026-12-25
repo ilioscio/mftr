@@ -523,7 +523,7 @@ def torso_breastplate():
     plates.lathe(bm, faces, tree, rows, angles, lambda r, a: 1.055 + (top(a) - 1.055) * r / rows,
                  lambda z: Vector((0.0, -0.02, z)), lift, lambda r, _c: IRON_DARK if r in (0, rows - 1) else IRON, smooth=8)
     for k, (z0, z1) in enumerate(((1.010, 1.066), (0.965, 1.021))):
-        plates.lathe(bm, faces, tree, 1, [360.0 * c / 14 for c in range(14)], lambda r, _a, z0=z0, z1=z1: (z0, z1)[r],
+        plates.lathe(bm, faces, tree, 1, [360.0 * c / 12 for c in range(12)], lambda r, _a, z0=z0, z1=z1: (z0, z1)[r],
                      lambda z: Vector((0.0, -0.03, z)), lambda r, _c, k=k: 0.032 + 0.009 * k - 0.003 * r, lambda _r, _c: IRON, smooth=6)
     objs = [plates.finish(bm, faces, lambda c: Vector((0.0, -0.02, c.z)), 0.007, "cuirass", inner="edge")]
     h = Hard()
