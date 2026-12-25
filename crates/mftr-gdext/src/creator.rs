@@ -2,7 +2,9 @@
 //! made (a `mftr_forge::recipe::Recipe`), changes it as the screen's controls move, forges its
 //! preview, and saves and loads its champion file. The screen itself is `creator.gd`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use godot::classes::Skeleton3D;
 use godot::prelude::*;
@@ -38,6 +40,60 @@ pub struct MftrCreator {
     /// sets of bones.
     face: Editor<FaceSculpt>,
     body: Editor<body::BodySculpt>,
+    /// Looks at moves before they're taken (the move browser).
+    looks_at: MoveLooks,
+}
+
+/// Moves forged for a look (`forge_move`) on a worker thread, one at a time, the last one asked
+/// for first in line. The worker is joined when the creator goes: no thread of ours may outlive
+/// the library.
+#[derive(Default)]
+struct MoveLooks {
+    /// The looks they were forged on, their attack included, the other moves aside.
+    on: Option<Looks>,
+    /// By slot and move, what was forged, or why it couldn't be.
+    done: HashMap<(String, String), Result<Arc<mftr_pack::Loaded>, String>>,
+    worker: Option<Worker>,
+}
+
+struct Worker {
+    what: (String, String),
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<Result<mftr_pack::Loaded, String>>,
+}
+
+impl Worker {
+    fn halt(self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.thread.join();
+    }
+}
+
+impl MoveLooks {
+    /// Take what the worker has finished, but for what was stopped.
+    fn take(&mut self) {
+        if self.worker.as_ref().is_some_and(|w| w.thread.is_finished()) {
+            let w = self.worker.take().expect("checked above");
+            let made = w.thread.join().unwrap_or_else(|_| Err("the forge failed".into()));
+            if !w.stop.load(Ordering::Relaxed) {
+                self.done.insert(w.what, made.map(Arc::new));
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        if let Some(w) = self.worker.take() {
+            w.halt();
+        }
+        self.done.clear();
+        self.on = None;
+    }
+}
+
+impl Drop for MoveLooks {
+    fn drop(&mut self) {
+        self.clear();
+    }
 }
 
 /// One set of bones' editor: the last preview's bone frames (None when the base has none of the
@@ -127,6 +183,20 @@ fn set_of(region: i64) -> Option<(&'static BoneSet, usize)> {
     }
 }
 
+/// Put in the hands what attack move `id` is animated with, where the body has it (a beast has no
+/// hands for a maul).
+fn hold(cat: Option<&mftr_forge::Catalog>, looks: &mut Looks, id: &str) {
+    let Some((c, _)) = mftr_forge::moves::parse(id) else { return };
+    let (_, parts) = mftr_forge::moves::weapon(c);
+    looks.outfit.retain(|p| !p.starts_with("weapon.") && !p.starts_with("offhand."));
+    let has = cat.map_or(&[][..], |c| c.parts(&looks.base_key()));
+    looks.outfit.extend(parts.iter().filter(|p| has.iter().any(|h| h.id == **p)).map(|p| p.to_string()));
+}
+
+fn words(w: &[&str]) -> PackedStringArray {
+    w.iter().map(|w| GString::from(*w)).collect()
+}
+
 #[godot_api]
 impl MftrCreator {
     /// A new champion: the defaults (a slim masculine base, Rook's kit).
@@ -142,6 +212,7 @@ impl MftrCreator {
             regions: Vec::new(),
             face: Editor::default(),
             body: Editor::default(),
+            looks_at: MoveLooks::default(),
         })
     }
 
@@ -451,28 +522,6 @@ impl MftrCreator {
         }
     }
 
-    /// The kit's abilities, one line each, for the screen.
-    #[func]
-    fn kit_summary(&self) -> PackedStringArray {
-        let k = &self.recipe.kit;
-        let mut out = PackedStringArray::new();
-        out.push(&GString::from(&format!(
-            "{} · {}",
-            k.class.name(),
-            if k.attack.bolt_speed == 0.0 { "melee" } else { "ranged" }
-        )));
-        if let Some((_, label, _, _)) = mftr_forge::passives::of(k.passive) {
-            out.push(&GString::from(&format!("Passive  {label}")));
-        }
-        for (slot, a) in ["Q", "W", "E", "R"].iter().zip(&k.abilities) {
-            out.push(&GString::from(&format!("{slot}  {}", a.name)));
-        }
-        if self.recipe.stays_cold() {
-            out.push(&GString::from("A white-hot version needs the Furnace passive to heat it."));
-        }
-        out
-    }
-
     /// The slots parts go on, in order.
     #[func]
     fn slots(&self) -> PackedStringArray {
@@ -622,20 +671,136 @@ impl MftrCreator {
         Color::from_rgb(c[0], c[1], c[2])
     }
 
-    /// The moves that fit `slot` ("attack", "q" … "r"): `[{id, label}]`.
+    /// The moves that fit `slot` ("attack", "q" … "r"), for the browser (20 §8.2): `[{id, name,
+    /// from, about, uses, kind, cooldown, points, total, hot, needs, has}]`. `from` is the champion
+    /// who has it ("" for the library's own); `uses` what it's for, its main use first
+    /// (`moves::USES`); `kind` its shape's icon; `points` what it adds to the kit's price and
+    /// `total` the price with it; `hot` whether it has a white-hot version; `needs` what it can't
+    /// work without ("puppets", "effigies" or ""), which `has` says the rest of the kit brings.
+    /// An attack has `weapon`, `range`, `period` and `damage` instead of an ability's.
     #[func]
     fn move_library(&self, slot: GString) -> VarArray {
+        use mftr_forge::moves;
         let slot = slot.to_string();
         let mut out = VarArray::new();
-        for (id, label) in mftr_forge::moves::library() {
-            if mftr_forge::moves::fits(&id, &slot) {
-                let mut d = VarDictionary::new();
-                d.set("id", id.as_str());
-                d.set("label", label.as_str());
-                out.push(&d.to_variant());
+        let at = moves::SLOTS.iter().position(|s| *s == slot);
+        // The rest of the kit: what a move on this slot can lean on.
+        let others: Vec<_> = (1..5).filter(|i| Some(*i) != at).map(|i| self.recipe.kit.abilities[i - 1]).collect();
+        for (id, _) in moves::library() {
+            if !moves::fits(&id, &slot) {
+                continue;
             }
+            let mut d = VarDictionary::new();
+            d.set("id", id.as_str());
+            let from = moves::parse(&id).map(|(c, _)| c);
+            d.set("from", from.map_or("", |c| c.def().name));
+            let (total, points) = self.recipe.cost_with(&slot, &id);
+            d.set("total", total);
+            d.set("points", points);
+            if let Some(a) = moves::ability_of(&id) {
+                d.set("name", a.name);
+                d.set("about", moves::about(&id).as_str());
+                d.set("uses", &words(&moves::uses(&a, moves::fits(&id, "r"))));
+                d.set("kind", crate::icon_kind(&a));
+                d.set("cooldown", a.cooldown.0 as f32 / 1920.0);
+                d.set("hot", a.empowered.is_some());
+                let needs = moves::needs(&a).unwrap_or("");
+                d.set("needs", needs);
+                d.set("has", needs.is_empty() || moves::brings(&others, needs));
+            } else if let Some(c) = from {
+                let def = c.def();
+                let (weapon, _) = moves::weapon(c);
+                d.set("name", def.name);
+                d.set("weapon", weapon);
+                d.set("melee", def.attack.bolt_speed == 0.0);
+                d.set("range", def.attack.range);
+                d.set("period", 1.0 / def.attack.attack_speed.max(0.01));
+                d.set("damage", def.stats.attack_damage);
+                d.set("health", def.stats.max_health);
+                d.set("uses", &words(&["damage"]));
+            }
+            out.push(&d.to_variant());
         }
         out
+    }
+
+    /// Everything about move `id` at rank 1 with this champion's stats, as `ability_info` gives an
+    /// ability ({} for an attack); with `slot` it's the one the kit has there, tuned.
+    #[func]
+    fn move_info(&self, slot: GString, id: GString) -> VarDictionary {
+        let (slot, id) = (slot.to_string(), id.to_string());
+        let kit = &self.recipe.kit;
+        let own = (self.recipe.moves().get(&slot) == id)
+            .then(|| ["q", "w", "e", "r"].iter().position(|s| *s == slot))
+            .flatten()
+            .map(|i| kit.abilities[i]);
+        let Some(a) = own.or_else(|| mftr_forge::moves::ability_of(&id)) else { return VarDictionary::new() };
+        let caster = crate::abilityinfo::Caster {
+            rank: 1,
+            max_rank: if mftr_forge::moves::fits(&id, "r") { 3 } else { 5 },
+            ranked: true,
+            attack_damage: kit.stats.attack_damage,
+            ability_power: kit.stats.ability_power,
+            haste: 0.0,
+            camps: 0,
+        };
+        crate::abilityinfo::info(&a, &caster)
+    }
+
+    /// What each of Q W E R spends of the resource (all 0 costless).
+    #[func]
+    fn slot_costs(&self) -> PackedFloat32Array {
+        PackedFloat32Array::from(&self.recipe.kit.resource.costs[..])
+    }
+
+    /// Forge a look at move `id` on `slot`, on a worker thread. Ask `move_look` for it from then
+    /// on: true once it's there. Asking for another first drops what isn't ready.
+    #[func]
+    fn look_at_move(&mut self, slot: GString, id: GString) -> bool {
+        let what = (slot.to_string(), id.to_string());
+        let mut looks = self.recipe.looks.clone();
+        let mut moves = self.recipe.moves();
+        for s in ["q", "w", "e", "r"] {
+            moves.set(s, &format!("rook.{s}"));
+        }
+        looks.moves = Some(moves.clone());
+        if self.looks_at.on.as_ref() != Some(&looks) {
+            self.looks_at.clear();
+            self.looks_at.on = Some(looks.clone());
+        }
+        self.looks_at.take();
+        if self.looks_at.done.contains_key(&what) {
+            return true;
+        }
+        if let Some(w) = &self.looks_at.worker {
+            if w.what == what {
+                return false;
+            }
+            w.stop.store(true, Ordering::Relaxed); // it ends within a clip: ask again
+            return false;
+        }
+        if !mftr_forge::moves::fits(&what.1, &what.0) {
+            return false;
+        }
+        let Some(cat) = catalog(&self.art) else { return false };
+        moves.set(&what.0, &what.1);
+        looks.moves = Some(moves);
+        if what.0 == "attack" {
+            hold(Some(&cat), &mut looks, &what.1);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (slot, halt) = (what.0.clone(), stop.clone());
+        let thread = std::thread::spawn(move || cat.forge_move(&looks, &slot, &halt));
+        self.looks_at.worker = Some(Worker { what, stop, thread });
+        false
+    }
+
+    /// The look at move `id` on `slot`, once `look_at_move` says it's there: a model whose animator
+    /// poses the preview's own skeleton (an attack's wears its weapons, to be stood up itself).
+    #[func]
+    fn move_look(&self, slot: GString, id: GString) -> Option<Gd<MftrModel>> {
+        let made = self.looks_at.done.get(&(slot.to_string(), id.to_string()))?;
+        made.as_ref().ok().map(|p| MftrModel::from_pack(p.clone()))
     }
 
     /// The passive catalog (20 §8.1): `[{id, label, hint}]`.
@@ -652,12 +817,13 @@ impl MftrCreator {
         out
     }
 
-    /// The resources (01 §9): `[{id, label, hint}]`.
+    /// The resources (01 §9): `[{id, label, hint, costs}]`, `costs` what Q W E R spend.
     #[func]
     fn resources(&self) -> VarArray {
         let mut out = VarArray::new();
-        for (id, label, hint, _) in mftr_forge::passives::RESOURCES {
+        for (id, label, hint, r) in mftr_forge::passives::RESOURCES {
             let mut d = VarDictionary::new();
+            d.set("costs", &PackedFloat32Array::from(&r.costs[..]));
             d.set("id", id);
             d.set("label", label);
             d.set("hint", hint);
@@ -702,12 +868,8 @@ impl MftrCreator {
         if !self.recipe.set_move(&slot, &id) {
             return;
         }
-        if slot == "attack"
-            && let Some((c, _)) = mftr_forge::moves::parse(&id)
-        {
-            let (_, parts) = mftr_forge::moves::weapon(c);
-            self.recipe.looks.outfit.retain(|p| !p.starts_with("weapon.") && !p.starts_with("offhand."));
-            self.recipe.looks.outfit.extend(parts.iter().map(|p| p.to_string()));
+        if slot == "attack" {
+            hold(catalog(&self.art).as_deref(), &mut self.recipe.looks, &id);
         }
     }
 
@@ -754,6 +916,16 @@ impl MftrCreator {
         if v.len() == 4 {
             self.recipe.tune_stats([v[0], v[1], v[2], v[3]]);
         }
+    }
+
+    /// What the body comes to: health, armor, magic resist, move speed, attack damage, seconds
+    /// between attacks.
+    #[func]
+    fn stats(&self) -> PackedFloat32Array {
+        let (s, a) = (&self.recipe.kit.stats, &self.recipe.kit.attack);
+        let all =
+            [s.max_health, s.armor, s.magic_resist, s.move_speed, s.attack_damage, 1.0 / a.attack_speed.max(0.01)];
+        PackedFloat32Array::from(&all[..])
     }
 
     /// Scale everything down until it fits the budget.
