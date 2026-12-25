@@ -220,7 +220,8 @@ The client plays them with their effects through `_vfx_play`. Everything else is
 Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structures   ducks under Abilities
                   │           ├─ Attacks     others' attacks and hits     ducks under Abilities
                   │           ├─ Abilities   others' abilities            ducks under Own
-                  │           └─ Own         ours, what's aimed at us, hard crowd control, kills
+                  │           ├─ Own         ours, what's aimed at us, kills  ducks under Warning
+                  │           └─ Warning     a stun or root on us, our life low, a turret's aim, our death
                   ├─ Interface
                   └─ Ambience                                             ducks under Own
 ```
@@ -235,6 +236,14 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 - **Distance** is measured from what the camera looks at. Full loudness within 9 m, 4 dB down at the edge
   of the screen (15 m), then falling fast and losing its highs until it's gone at 34 m. Ultimates carry
   a third farther, and a falling structure is heard everywhere.
+- **Hits on you** (`hit.own`) are felt at once, and thin out and step back under steady fire (`sounds.gd _hurts`): a blow
+  of a tenth of your health or more always comes through.
+- **What you must not miss** has a bus of its own, which everything else dips under, and is said whatever drew it: a
+  stun or a root on you always sounds (`cc.hard`), also when it comes from a dash or a grab rather than a shot or an
+  area; your health falling below 30% is a heartbeat (`unit.low`), told once until you're back above 45%.
+- **On a slow connection** the server tells you of a burst or a hit up to a round trip after it happened. It's shown and
+  heard for its moment from when you're told (`effects.rs`, `missiles.rs`), unless it was already shown as foreseen.
+  Each shot hits, and each cast bursts, once on screen, however wrong the prediction was.
 - **Voices:** 32 in the world and 10 flat. Each sound has a rank (step, minion, world, attack, ability,
   ultimate, vital; one more if it's yours). When voices run out, the least of rank, loudness and time left
   gives way, or the newcomer isn't started. One event holds at most four voices.
@@ -261,7 +270,8 @@ and play at -36 LUFS or below.
 ### Checking the mix in a match
 
 `--sound-record FILE.wav` saves the mix and each bus by itself (`FILE.own.wav`…), and `--sound-log` prints every sound
-in the recording's own time. So each sound can be compared with everything else at the moment it starts.
+in the recording's own time. So each sound can be compared with everything else at the moment it starts. The log also
+names every sound that found no free voice. `--link NAME` (`typical`, `mid`, `rough`…) plays as over such a connection.
 
 ## 8. Not done yet
 
