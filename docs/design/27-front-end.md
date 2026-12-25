@@ -99,7 +99,7 @@ Release build, 1920×1080, median of three starts, "threads" the ones the game w
 | Classic, 2 | 1800 ms | 127 ms | 4.9 s | 3.3 s |
 | ARAM, 16 | 651 ms | 84 ms | 3.9 s | 3.4 s |
 | ARAM, 4 | 555 ms | 88 ms | 3.8 s | 3.4 s |
-| ARAM, 2 | 891 ms | 94 ms | 4.0 s | 3.4 s |
+| ARAM, 2 | 768 ms | 115 ms | 4.0 s | 3.4 s |
 
 Changing the season in the middle of a match still rebuilds the map in one go.
 
