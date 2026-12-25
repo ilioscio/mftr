@@ -30,7 +30,7 @@ Champion(
         hook: "He makes the terrain: boulders, standing stones, tunnels, and one very long wall.",
         difficulty: 2,
         passive: "Bedrock",
-        passive_text: "Near any wall, his own stones included, he takes 16% less damage.",
+        passive_text: "Near any wall, your own stones included, you take 16% less damage.",
         playing: ["Raise a stone behind somebody, then roll the boulder into it.", "A stone in a lane cuts off their retreat, and your own.", "The tunnel runs one way: open it from where your team stands.", "Any move order hops you off the Long Wall."],
         against: ["The boulder starts slowly, and any minion stops it.", "His tunnel carries you too.", "Walk around the end of a stone, not into it."],
     ),

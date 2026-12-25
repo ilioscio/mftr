@@ -122,6 +122,7 @@ var _trails := []
 var _lobs := []
 # Rains and fires still going: { kit, pos, radius, left, spec, owed }.
 var _spells := []
+var light := 1.0                      # how bright what glows is: less where the camera is close
 var snowy := false                    # the ground here is white (`main.gd` says)
 # Lightning still to strike: { at, pos, radius, spec }.
 var _strikes := []
@@ -211,10 +212,14 @@ func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorAr
 		# Light added to snow is only white: on it a ring covers, in its ramp's own colors.
 		ramp = ramp.slice(1) if ramp.size() > 2 else ramp
 		o = o.merged({"add": 0.0, "heat": 0.85}, true)
+	var add: float = o.get("add", d.add)
+	var heat: float = o.get("heat", d.heat)
+	if add > 0.0:
+		heat *= light
 	# Flames stand upright; everything else lands at any turn.
 	var rot: float = o.get("rot", 0.0 if shape == FLAME else _rng.randf() * TAU)
 	_sim.emit(p, v, ramp, shape, PackedFloat32Array([life, size, o.get("grow", 0.0), o.get("grav", 0.0), o.get("drag", 0.9),
-		rot, o.get("spin", 0.0), o.get("flags", 0), o.get("add", d.add), o.get("heat", d.heat), o.get("soft", d.soft),
+		rot, o.get("spin", 0.0), o.get("flags", 0), add, heat, o.get("soft", d.soft),
 		o.get("stretch", d.stretch)]))
 
 
@@ -888,9 +893,10 @@ func _step_trails(dt: float) -> void:
 		var speed := _knob(spec, kit, "speed")
 		var life := _knob(spec, kit, "lifetime")
 		# A soft glow riding the head, never wider than the body: its short life smears it into
-		# a comet's tail behind.
+		# a comet's tail behind. One is made every frame, so each is as much dimmer as frames are
+		# shorter: at 240 of them a second they'd pile up to plain white.
 		if not tr.has("dash") and kit not in ["arrow", "grab", "lob", "boulder"]:
-			_emit(head, Vector3.ZERO, 0.08, minf(r * 1.5, 0.55), ramp, GLOW, {"heat": 1.5, "soft": 0.0})
+			_emit(head, Vector3.ZERO, 0.08, minf(r * 1.5, 0.55), ramp, GLOW, {"heat": 1.5 * minf(dt * 60.0, 1.0), "soft": 0.0})
 		tr.owed += _knob(spec, kit, "count") * 20.0 * dt
 		while tr.owed >= 1.0:
 			tr.owed -= 1.0
@@ -1076,7 +1082,7 @@ func _draw_ribbons(dt: float) -> void:
 		var ramp: PackedColorArray = rb.ramp
 		var c := (_ramp_at(ramp, f) if rb.style != LASER else (ramp[1] if ramp.size() > 1 else ramp[0])).srgb_to_linear()
 		c.a = clampf(life_a, 0.0, 1.0)
-		var glow: float = 1.0 + (float(rb.heat) - 1.0) * (1.0 - f)
+		var glow: float = (1.0 + (float(rb.heat) - 1.0) * (1.0 - f)) * light
 		draw.append([rb.style, lines, c, glow])
 	if draw.is_empty():
 		return

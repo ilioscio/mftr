@@ -30,10 +30,11 @@ func _run() -> void:
 	c._show_step("moves")
 	await _browse(c)
 	var played := await _point_at_all(c)
-	c.creator.set_build("beast")
-	c._rebuild()
-	c.creator.set_passive("")
-	played += await _point_at_all(c)
+	for build in ["beast", "serpent", "spectre", "machine"]:
+		c.creator.set_build(build)
+		c._rebuild()
+		c.creator.set_passive("")
+		played += await _point_at_all(c)
 	# Gone in the middle of a forge.
 	c.creator.set_build("humanoid_heavy")
 	c._look.point("q", "lib.whirlwind")

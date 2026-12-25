@@ -11,7 +11,7 @@ Champion(
         hook: "Walls are hers: she shoots over them, hides along them, skims them, and flies.",
         difficulty: 2,
         passive: "Vantage",
-        passive_text: "Close to a wall, her basic attacks reach 50 units farther.",
+        passive_text: "Close to a wall, your basic attacks reach 50 units farther.",
         playing: ["Over walls Thermal flies five times as far for its range.", "Mist follows the wall nearest your cursor: plan your hiding place.", "Dash into a wall to skim along it, around corners.", "Know where you will land before the flight ends."],
         against: ["Fight her away from walls.", "The mist is in plain sight: throw things into it.", "Keep your stun for when she flies.", "When her flight ends she has no way out."],
     ),

@@ -25,7 +25,28 @@ impl Default for Recipe {
     }
 }
 
+/// What a new champion can do before anything is chosen: one of each kind of move, all with the
+/// maul it carries, with points to spare.
+const FIRST_MOVES: [(&str, &str); 5] = [
+    ("attack", "rook.attack"),
+    ("q", "lib.whirlwind"),
+    ("w", "lib.battle_cry"),
+    ("e", "lib.leap_strike"),
+    ("r", "lib.earthsplitter"),
+];
+
 impl Recipe {
+    /// A new champion, as the creator opens with it.
+    pub fn fresh() -> Recipe {
+        let mut r = Recipe::default();
+        r.set_passive("");
+        for (slot, id) in FIRST_MOVES {
+            r.set_move(slot, id);
+        }
+        r.looks.outfit.push("weapon.maul".into());
+        r
+    }
+
     /// Problems that stop it from being saved or played: the name, and the kit's limits
     /// (`mftr_sim::limits`). Empty when it's good.
     pub fn problems(&self) -> Vec<String> {
@@ -524,6 +545,18 @@ mod tests {
         assert_eq!(Recipe::from_text(&old.to_text()).unwrap().kit.about.hook, "");
         old.kit.about.hook = "Beats a drum.";
         assert_eq!(Recipe::from_text(&old.to_text()).unwrap().kit.about, old.kit.about);
+    }
+
+    /// The first sight of Balance is no warning.
+    #[test]
+    fn a_new_champion_is_within_its_points() {
+        let r = Recipe::fresh();
+        let total = mftr_sim::balance::price(&r.kit).total();
+        assert!(total <= mftr_sim::balance::BUDGET && total > 85.0, "{total}");
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+        assert!(r.kit_from().is_none());
+        assert_eq!(r.tuning("q"), (1.0, 1.0));
+        println!("{total}");
     }
 
     #[test]
