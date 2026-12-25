@@ -18,6 +18,8 @@ const SHOT_REACH := 1500.0        # how far ahead a missile is ours to worry abo
 const HIT_US := 1.3               # metres from us that a hit is on us
 const OUT_OF_US := 3.2            # and that who was inside us steps out to
 const BIG_GOLD := 150.0
+const LOW := 0.3                  # health under which we are told so, once
+const LOW_AGAIN := 0.45           # and how much we need back before we are told again
 const MULTI_WINDOW := 10.0        # seconds between kills that count together
 
 var sfx                           # scripts/sfx.gd
@@ -38,6 +40,8 @@ var _recalls := {}                # id (-1 us) -> [voice, key]
 var _hits := {}                   # source and target -> when
 var _warned := {}                 # turret -> when it last shot at us
 var _last_kill := -100.0
+var _low := false
+var _held := INF                  # when something took hold of us that hasn't been heard yet
 var _begun := false
 var _lobby_t := 0.0
 var _count := -1
@@ -212,6 +216,21 @@ func _us(own: Dictionary, pos: Vector3) -> void:
 	if now_cd.size() > 3 and was_cd.size() > 3 and float(was_cd[3]) > 0.0 and float(now_cd[3]) <= 0.0 and not own.get("dead", false):
 		sfx.play_flat("ability.ult")
 	_shield(was, own, pos, true)
+	var held: bool = own.get("stunned", false) or own.get("rooted", false)
+	if held and not (was.get("stunned", false) or was.get("rooted", false)) and not own.get("encased", false):
+		_held = _t
+	if _t - _held > 0.1:
+		# Whatever holds us says so, not only what is drawn as a shot or an area (05 §7). Those have
+		# said it themselves, at the hit: up to a round trip before the server told us we're held.
+		_held = INF
+		if not sfx.lately("cc.hard", 0.7, pos, 2.5):
+			_at("cc.hard", pos, "Own", Sfx.VITAL)
+	var share := float(own.get("health", 1.0)) / maxf(1.0, float(own.get("max_health", 1.0)))
+	if own.get("dead", false) or share > LOW_AGAIN:
+		_low = false
+	elif share < LOW and not _low:
+		_low = true
+		sfx.play_flat("unit.low", "Own")
 	_recall(-1, float(was.get("recall", 0.0)) > 0.0, float(own.get("recall", 0.0)) > 0.0, pos, true, moved > 12.0)
 	# Trades show as gold and items changing together (a coin or two is only income).
 	if own.get("items", []) != was.get("items", []):

@@ -229,6 +229,14 @@ func _note(key: String, name_: String, pos: Vector3) -> void:
 	_recent[key] = [[name_] + last.slice(0, 1), _clock, pos]
 
 
+## Whether an event ending in `what` (anybody's) began within `seconds`, as near as `within` metres.
+func lately(what: String, seconds: float, pos: Vector3, within: float) -> bool:
+	for key: String in _recent:
+		if key.ends_with(what) and _clock - float(_recent[key][1]) < seconds and pos.distance_to(_recent[key][2]) < within:
+			return true
+	return false
+
+
 ## Plays one of `variants` (`MftrModel.sounds()` entries bound to one event) at `pos`; `key` names
 ## the event for limits and variation. `how`: `bus`, `rank` (what it may steal from), `gain` dB,
 ## `reach` (how far it carries, 1 as most), `semis` (pitch, semitones). Returns the voice, or null
@@ -248,6 +256,8 @@ func play(key: String, variants: Array, pos: Vector3, how := {}) -> AudioStreamP
 	var v := _free_voice(key, rank, float(at[0]))
 	if v == null:
 		refused += 1
+		if logging:
+			print("MFTR sound: %6.2f no voice for %s (rank %d) at %.0f dB" % [_log_time(), key, rank, at[0]])
 		return null
 	var pick := _pick(key, variants)
 	_note(key, pick.name, pos)

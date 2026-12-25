@@ -12,6 +12,10 @@
 //!   the hand on `T_input` (predicted), everyone else's fly on `T_interp`. All of them aim at
 //!   wherever the target is drawn.
 //!
+//! What the server decides by itself (a guard's answer, a double's burst) goes off at once, and is
+//! over on `T_input` by the time its event is here: half the round trip and a tick at least. So a
+//! detonation is shown for `FLASH_SECONDS` from when we're told of it, if that's later.
+//!
 //! Damage is never predicted: health changes and numbers come from the server.
 
 use crate::missiles::Side;
@@ -85,7 +89,8 @@ struct TrackedBolt {
 
 #[derive(Default)]
 pub struct EffectBook {
-    areas: BTreeMap<u32, (Area, Side)>,
+    /// With the local time we were told of each; -infinity if we had already shown it, predicted.
+    areas: BTreeMap<u32, (Area, Side, f64)>,
     /// Own areas predicted locally, by cast sequence.
     predicted_areas: BTreeMap<(u32, u8), Area>,
     bolts: BTreeMap<u32, TrackedBolt>,
@@ -118,12 +123,10 @@ impl EffectBook {
         self.predicted_bolts.insert(b.launched_at, b);
     }
 
-    pub fn on_area(&mut self, a: Area, own_unit: UnitId, own_team: Team) {
+    pub fn on_area(&mut self, a: Area, own_unit: UnitId, own_team: Team, now: f64) {
         let side = side_of(a.owner, a.team, own_unit, own_team);
-        if side == Side::Own {
-            self.predicted_areas.remove(&(a.cast_seq, a.shot));
-        }
-        self.areas.insert(a.id, (a, side));
+        let shown = side == Side::Own && self.predicted_areas.remove(&(a.cast_seq, a.shot)).is_some();
+        self.areas.insert(a.id, (a, side, if shown { f64::NEG_INFINITY } else { now }));
     }
 
     pub fn on_beam(&mut self, c: Channel, own_unit: UnitId, own_team: Team) {
@@ -159,22 +162,24 @@ impl EffectBook {
     }
 
     /// Forget what has ended on every timeline (`t_interp`, in fractional ticks, is the latest).
-    pub fn forget_before(&mut self, t_interp: f64) {
+    /// `local` is now, on the clock `on_area` was told.
+    pub fn forget_before(&mut self, t_interp: f64, local: f64) {
         let now = st(t_interp);
         let flash = st(FLASH_SECONDS * 30.0);
-        self.areas.retain(|_, (a, _)| now < a.end_at().0 as f64 + flash);
+        self.areas.retain(|_, (a, _, told)| now < a.end_at().0 as f64 + flash || local - *told < FLASH_SECONDS);
         self.beams.retain(|_, (c, ..)| now < c.end_at.0 as f64 + st(30.0));
         self.bolts.retain(|_, t| t.landed.is_none_or(|l| now < l.0 as f64 + st(1.0)));
         let stale = SimTime(st(t_interp - STALE_SECONDS * 30.0).max(0.0) as u64);
         self.prune_predicted(SimTime(u64::MAX), stale);
     }
 
-    pub fn areas(&self, t_input: f64, t_interp: f64) -> Vec<AreaRender> {
+    pub fn areas(&self, t_input: f64, t_interp: f64, local: f64) -> Vec<AreaRender> {
         let mut out = Vec::new();
-        let mut push = |key: u32, a: &Area, side: Side| {
+        let mut push = |key: u32, a: &Area, side: Side, told: f64| {
             let at = st(if side == Side::Ally { t_interp } else { t_input });
             let (s, d) = (a.spawn_at.0 as f64, a.detonate_at.0 as f64);
-            if at < s || at >= a.end_at().0 as f64 + st(FLASH_SECONDS * 30.0) {
+            let over = at >= a.end_at().0 as f64 + st(FLASH_SECONDS * 30.0);
+            if at < s || (over && local - told >= FLASH_SECONDS) {
                 return;
             }
             let progress = ((at - s) / (d - s).max(1.0)).min(1.0) as f32;
@@ -197,10 +202,10 @@ impl EffectBook {
             });
         };
         for (&(seq, shot), a) in &self.predicted_areas {
-            push(u32::MAX - (seq.wrapping_shl(4) | shot as u32), a, Side::Own);
+            push(u32::MAX - (seq.wrapping_shl(4) | shot as u32), a, Side::Own, f64::NEG_INFINITY);
         }
-        for (id, (a, side)) in &self.areas {
-            push(*id, a, *side);
+        for (id, (a, side, told)) in &self.areas {
+            push(*id, a, *side, *told);
         }
         out
     }
@@ -260,5 +265,50 @@ impl EffectBook {
             push(*id, &t.b, t.side, t.landed);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mftr_sim::ability::{Cc, DamageKind, Pulses};
+
+    /// A guard's answer goes off as the server decides it. Its event is a round trip old when it's
+    /// here, by `T_input`; it is shown and heard all the same, once.
+    #[test]
+    fn a_burst_told_late_is_still_shown() {
+        let me = UnitId(1);
+        let tick = |k: u64| SimTime(k * SUBTICKS as u64);
+        let burst = Area {
+            id: 7,
+            owner: me,
+            team: Team::Blue,
+            center: Vec2::new(0.0, 0.0),
+            radius: 300.0,
+            spawn_at: tick(100),
+            detonate_at: tick(100),
+            kind: DamageKind::Physical,
+            power: 40.0,
+            cast_seq: 3,
+            cc: Cc::None,
+            shot: 0,
+            slot: 1,
+            pulses: Pulses::NONE,
+            lingering: false,
+            variant: 0,
+        };
+        // 0.4 s behind, told at local time 5.
+        let mut book = EffectBook::default();
+        book.on_area(burst, me, Team::Blue, 5.0);
+        assert!(book.areas(112.0, 100.0, 5.0)[0].detonated);
+        book.forget_before(110.0, 5.1);
+        assert_eq!(book.areas(115.0, 110.0, 5.1).len(), 1);
+        assert_eq!(book.areas(118.5, 110.0, 5.21).len(), 0, "for its moment");
+        // One we predicted was shown when it was cast.
+        let mut book = EffectBook::default();
+        book.predict_area(burst);
+        assert_eq!(book.areas(101.0, 90.0, 4.6).len(), 1);
+        book.on_area(burst, me, Team::Blue, 5.0);
+        assert_eq!(book.areas(112.0, 100.0, 5.0).len(), 0);
     }
 }

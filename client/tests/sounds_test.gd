@@ -64,6 +64,27 @@ func _run() -> void:
 	check("", _frame)
 	check("level.up", _us.bind({"level": 5}))
 	check("ability.rank", _us.bind({"ranks": [2, 1, 1, 0]}))
+	check("unit.low", _us.bind({"health": 250.0, "max_health": 1000.0}))
+	check("", _us.bind({"health": 200.0, "max_health": 1000.0}))
+	check("", _us.bind({"health": 350.0, "max_health": 1000.0}))
+	check("", _us.bind({"health": 250.0, "max_health": 1000.0}))
+	check("", _us.bind({"health": 900.0, "max_health": 1000.0}))
+	check("unit.low", _us.bind({"health": 250.0, "max_health": 1000.0}))
+	check("", _us.bind({"health": 900.0, "max_health": 1000.0}))
+	# A stun is heard whatever it came from, and once if the shot that did it has already told.
+	check("cc.hard", func():
+		_us({"stunned": true})
+		sounds._t += 0.2
+		_us({}))
+	check("", _us.bind({"stunned": false}))
+	sfx.play("Rook/cc.hard", sfx.bank("cc.hard"), Vector3(1, 0, 0))
+	_us({"rooted": true})
+	sounds._t += 0.2
+	_us({})
+	var twice: bool = sfx._recent.has("cc.hard")
+	fails += 0 if not twice else 1
+	print("%s  a stun told by its shot isn't told again" % ("FAIL" if twice else "PASS"))
+	_us({"rooted": false})
 	check("shop.buy", _us.bind({"items": [7, 0], "gold": 200.0}))
 	check("shop.sell", _us.bind({"items": [0, 0], "gold": 400.0}))
 	check("gold.gain", sounds.notice.bind({"kind": "reward", "gold": 21.0}, 1))
