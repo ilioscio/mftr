@@ -108,12 +108,17 @@ func _run() -> void:
 	print("the longest the server was silent meanwhile: %.1f s" % silent)
 	check(await _until(_in_match.bind(Lifeline)) >= 0, "the match starts")
 	check(current_scene._model_ready("Rook"), "with our champion as itself")
-	check(await _until(func(): return current_scene.loading_panel == null and current_scene._stand_ins.is_empty()) >= 0, "and is shown")
+	# The match is built in a frame or two: on a machine busy enough, long ones.
+	var shown := func(): return _in_match(Lifeline) and current_scene._map_built and current_scene.own_body != null \
+		and current_scene.loading_panel == null and current_scene._stand_ins.is_empty()
+	var built_in: int = await _until(shown)
+	print("the longest frame while it was built: %d ms" % built_in)
+	check(built_in >= 0, "and is shown")
 	var seat: int = current_scene.client.own_unit_id()
 	main = current_scene
 	var start := Time.get_ticks_msec()
 	var worst: int = await _until(func(): return Time.get_ticks_msec() - start > 13000)
-	print("the longest frame of the match's first 13 s: %d ms" % worst)
+	print("the longest frame of its first 13 s: %d ms" % worst)
 	check(worst < SERVER_WAITS * 1000.0, "the game keeps answering (%d ms)" % worst)
 	# Our champion's still ours. (A machine so busy that the server says nothing for 5 s has us
 	# connect again: that's as it should be.)
