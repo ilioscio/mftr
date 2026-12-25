@@ -965,11 +965,10 @@ def make_conform(old_head, fit, body):
 
     eye_z = new["face_eye_l"].z
 
-    def conform(obj, band=None, rigid=False, closed=False):
+    def conform(obj, band=None, rigid=False):
         """`band` = (rows, columns) of a strap (`parts._band`), the part's last vertices: laid on
         the skin itself, its outer rows sunk a little and the inner ones 4 mm proud. `rigid`: the rest
-        keeps its shape, each side of the face moving as one. `closed`: its lids are
-        real faces, which clear the skull too."""
+        keeps its shape, each side of the face moving as one."""
         g = obj.vertex_groups.get("head")
         if g is None:
             return 0
@@ -1017,7 +1016,7 @@ def make_conform(old_head, fit, body):
         on_head = {v.index for v in verts}
         # Not a loft's end caps, though: a ring's cap runs right through the skull, and pushing
         # its middle out of the skin threw the whole ring to one side.
-        polys = [p for p in obj.data.polygons if (closed or len(p.vertices) <= 6) and all(i in on_head and i not in strap for i in p.vertices)]
+        polys = [p for p in obj.data.polygons if len(p.vertices) <= 6 and all(i in on_head and i not in strap for i in p.vertices)]
         for _ in range(6):
             push = {}
             for poly in polys:

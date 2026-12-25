@@ -9,7 +9,7 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
 
 | File | What |
 |---|---|
-| `item.ron` | `id` (`<slot>.<name>`), `slot`, `name`, `layer` (`under`, `over`, `armor`, `accessory`), `accent` (it shows the team color), `rigid` (a plate: little of the body's growth); `sleeves` (a torso item with sleeves, fitted to the arms too); `hold` (a bone: what stands off the body, like a quiver's arrows, rides it whole rather than following the arm under it); for a hanging item, its spring-bone chains (below); for a **held** item (a weapon), `grip` and its frame (below) |
+| `item.ron` | `id` (`<slot>.<name>`), `slot`, `name`, `layer` (`under`, `over`, `armor`, `accessory`), `accent` (it shows the team color), `rigid` (a plate: little of the body's growth); `sleeves` (a torso item with sleeves, fitted to the arms too); `on_cloth` (belts, buttons and buckles that lie on the garment: they are put back on it after the fit and take its weights and shapes, so the cloth never comes through them); `hides` (body bones whose skin the item replaces outright: a great helm's `head`, a stone fist's `hand_l hand_r`, a mask's nose and lips); `hold` (a bone: what stands off the body, like a quiver's arrows, rides it whole rather than following the arm under it); for a hanging item, its spring-bone chains (below); for a **held** item (a weapon), `grip` and its frame (below) |
 | `item.blend` | One mesh object, `item`, authored around the **reference body**: `body_male` in `art/creator/bodies/body_source.blend`, standing as it is there. Faces use materials named for the material slots (`cloth`, `metal`, `accent`…); the color attribute `Col` holds its paint regions (linear colors: 0.26 shows as a pale 0.55), its alpha the occlusion. Vary a surface with grain in the alpha (`plates.grain`), not with more colors: each distinct color is a region the creator repaints. |
 | `build.py` | Optional: what makes `item.blend`. A sewn garment's pattern (`mftr_blender.sewing`). |
 
@@ -36,6 +36,22 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
   the body's middle to just past the other's outside: as colliders in the sim, the tails caught
   on the skirt and bunched at the waist.
 
+  `sewing.build_ironed(garment, path, triangles)` is the way to finish one now: it irons the
+  sim's crumples out and keeps its folds, thins the middle of the cloth and leaves the edges,
+  evens the hems and trims them. Give the garment `budget=sewing.WHOLE` and say the triangles
+  there. (`sewing.build` is the older finish; the veteran's gambeson still uses it.)
+
+  **Sleeves** aren't sewn on. Sew the body with its armholes open, draw the waist in, then
+  `sewing.loft_sleeves(obj, body, end, width)` grows even rings from the armholes down the arm:
+  flat sleeves simulated this coarsely tear at the armpit and end in points. Each point
+  remembers how far down its sleeve it is, and the fit carries, weights and shapes sleeves by
+  the arm alone, so a cuff beside the hip never sticks to it.
+
+- **The plain set** (`basics.py`): the 28 items every new champion starts from, in one file, a
+  function each: `blender -b --python art/wardrobe/basics.py -- torso.robe feet.boots`. It
+  writes their `item.blend`s; `inner="edge"` gives a plate thickness only at its rim, where it
+  shows.
+
 - **Modelled** (armour, accessories): model it in Blender around `body_male` and save it as
   `item.blend`, the object named `item`. A hard object can also be built by its `build.py`
   (the ranger's quiver), its strap laid on the body's surface.
@@ -55,7 +71,9 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
   turned out each on its own, not thickened. Held and head items are modelled with the armory's
   `Kit` (`mftr_blender.armory`); `Kit.branch` bends a tube along a path (an antler, a root).
 
-Then rebuild the bases (`art/creator/humanoid_*/build.py --export`). `mftr_blender.wardrobe`
+Then rebuild the bases (`art/creator/humanoid_*/build.py --export`), or only what you changed
+(`-- --export --only torso.robe,feet.boots`: seconds instead of minutes; the other parts stay as
+they are, and a part's own chains come with it). `mftr_blender.wardrobe`
 fits every item to every base:
 
 1. carried onto the female body (same topology as the male) for the feminine bases;
@@ -83,7 +101,7 @@ simulates with Godot's spring bones, with the body as colliders (`client/scripts
 | `chain_turn` | where the first is, or the middle of an arc, in degrees round from the front (180 is the back) |
 | `chain_arc` | optional: the chains spread across this many degrees instead of all round |
 | `chain_from` | the bone they hang from: `pelvis` (the default; they start at the hip joints) or `chest` |
-| `swing` | how much of the hem they carry (1: all; the skirt's 0.6 leaves the rest following the legs) |
+| `swing` | how much of the hem they carry (1: all; the skirt's 0.6 leaves the rest following the legs; an ankle robe closed in front wants 0.2 or less, or a running knee comes through it) |
 
 Each chain is two bones laid down the garment where it settled, and the item's vertices below
 where they start blend onto them. Hair marks its hanging lock sets in `groom.py` instead
@@ -96,21 +114,21 @@ first.
 
 | Item | Slot, layer | How | Triangles |
 |---|---|---|---|
-| `torso.linen_tunic` | torso, over | sewn: front and back, mirrored; four chains round the hips | 1,651 |
-| `legs.wool_trousers` | legs, under | sewn: four panels, crotch extension | 1,619 |
-| `torso.sleeved_shirt` | torso, over | sewn: front, back, sleeves along the arm | 2,078 |
-| `waist.wrap_skirt` | waist, over | sewn: front and back, flared; four chains round the hips | 1,688 |
-| `back.long_coat` | back, armor | sewn: back and two open fronts, mirrored; four chains round the hips | 3,292 |
-| `back.travel_cape` | back, armor | sewn: a flared back panel on a collar round the neck; three chains from the chest | 1,292 |
-| `torso.ranger_tunic` | torso, over | sewn: green body to the upper thigh, cream sleeves, teal trims; four chains round the hips (Vesper's) | ~2,000 |
-| `shoulders.ranger_cloak` | shoulders, armor | sewn: a cloak off the left shoulder on a leather collar and pauldron, lined all over; three chains from the chest (Vesper's) | 1,156 |
+| `torso.linen_tunic` | torso, over | sewn: front and back, mirrored; four chains round the hips | 1,343 |
+| `legs.wool_trousers` | legs, under | sewn: four panels, crotch extension | 952 |
+| `torso.sleeved_shirt` | torso, over | sewn: front, back, sleeves along the arm | 1,209 |
+| `waist.wrap_skirt` | waist, over | sewn: front and back, flared; four chains round the hips | 1,194 |
+| `back.long_coat` | back, armor | sewn: back and two open fronts, mirrored; four chains round the hips | 1,991 |
+| `back.travel_cape` | back, armor | sewn: a flared back panel on a collar round the neck; three chains from the chest | 1,180 |
+| `torso.ranger_tunic` | torso, over | sewn: green body to the upper thigh, cream sleeves, teal trims; four chains round the hips (Vesper's) | 1,922 |
+| `shoulders.ranger_cloak` | shoulders, armor | sewn: a cloak off the left shoulder on a leather collar and pauldron, lined all over; three chains from the chest (Vesper's) | 1,260 |
 | `back.ranger_quiver` | back, accessory | modelled: leather, steel bands, teal-fletched arrows, a strap across the chest; held on the chest (Vesper's) | 545 |
-| `feet.ranger_boots` | feet, over | shell: knee-high leather, a flared cuff, an ankle strap, dark soles (Vesper's) | 1,372 |
+| `feet.ranger_boots` | feet, over | shell: knee-high leather, a flared cuff, an ankle strap, dark soles (Vesper's) | 1,204 |
 | `arms.ranger_bracers` | arms, over | shell: leather forearms, two teal bands, flaring at the elbow (Vesper's) | 864 |
 | `torso.veteran_gambeson` | torso, over | sewn: padded brown, a high neck, long sleeves to the wrist, bound in dark leather (Rook's) | 1,638 |
-| `shoulders.veteran_plate` | shoulders, armor | plates: an iron breastplate and backplate, open at the sides, a gorget, crimson-lacquered pauldrons with brass rims over two lames each; rigid (Rook's) | 1,632 |
-| `waist.veteran_tabard` | waist, armor | sewn: long crimson panels front and back from a band at the waist, open at the sides, lined; two chains (Rook's) | 1,584 |
-| `feet.veteran_boots` | feet, over | plates: heavy leather tubes from heel to toe and shafts to under the knee, two iron bands, an iron toe cap, thick soles, domed iron knee cops (Rook's) | 1,896 |
+| `shoulders.veteran_plate` | shoulders, armor | plates: an iron breastplate and backplate, open at the sides, a gorget, crimson-lacquered pauldrons with brass rims over two lames each; rigid (Rook's) | 2,200 |
+| `waist.veteran_tabard` | waist, armor | sewn: long crimson panels front and back from a band at the waist, open at the sides, lined; two chains (Rook's) | 904 |
+| `feet.veteran_boots` | feet, over | plates: heavy leather tubes from heel to toe and shafts to under the knee, two iron bands, an iron toe cap, thick soles, domed iron knee cops (Rook's) | 1,684 |
 | `offhand.ranger_bow` | offhand, held | modelled: a tall recurve, flat wide limbs, a leather grip between silver bands with a teal stone, silver caps, teal-glowing tips, the string; bones that draw with Vesper's shots (Vesper's) | 472 |
 | `head.priestess_circlet` | head, accessory | modelled round the slim feminine head: a gold band at the brow, a sun stone in a gold setting, a double halo of sun gold floating behind the head; worn on the head bone, scaled to each base's (Lumen's) | 440 |
 | `torso.priestess_bodice` | torso, under | sewn: white linen on narrow straps to just below the waist, edged in ivory (Lumen's) | 1,065 |
@@ -118,7 +136,7 @@ first.
 | `arms.priestess_sleeves` | arms, over | plates: gold armlets on the biceps; ivory sleeves belling open from the elbow to the wrist, a gold band, a sky hem (Lumen's) | 576 |
 | `waist.priestess_skirt` | waist, over | sewn: white linen from the waist to mid-shin, flaring, a gold hem; four chains round the hips (Lumen's) | 1,148 |
 | `back.priestess_tails` | back, armor | sewn: a sky sash round the waist, three white tails finely edged in sky, down the back and behind each hip to above its hem, laid over the skirt; a chain down each (Lumen's) | 1,072 |
-| `feet.priestess_boots` | feet, over | plates: soft ivory leather to above the ankle, thin pale soles, two gold straps across the foot, a gold cuff and anklet (Lumen's) | 1,216 |
+| `feet.priestess_boots` | feet, over | plates: soft ivory leather to above the ankle, thin pale soles, two gold straps across the foot, a gold cuff and anklet (Lumen's) | 772 |
 | `weapon.lantern_staff` | weapon, held | modelled: a pale shaft shod and banded in gold, a sun ring with rays round a caged lantern burning sun-white; held as the staff (Lumen's) | 544 |
 | `head.shadow_hood` | head, over | plates round the slim masculine head: a tall indigo hood closed under the chin, a violet rim at the face, sweeping up and back into a point; worn on the head bone, scaled to each base's (Shade's) | 620 |
 | `face.shadow_mask` | face, accessory | plates round the slim masculine face: a smooth black mask from the brow to under the chin, two slits of violet burning at the eyes; worn on the head bone (Shade's) | 284 |
@@ -128,7 +146,7 @@ first.
 | `waist.shadow_belt` | waist, armor | plates: black leather round the hips over a team-colored band; a strap round each thigh with three kunai, points down (Shade's) | 772 |
 | `back.shadow_scarf` | back, armor | plates: violet cloth rolled round the base of the neck, two long tails laid down the back; a chain down each (Shade's) | 440 |
 | `legs.shadow_leggings` | legs, under | sewn: the wool trousers' pattern, narrow down the leg, black, to the middle of the calf (Shade's) | 1,144 |
-| `feet.shadow_boots` | feet, over | plates: soft black leather, two wraps across the foot, shafts wound in wraps to the middle of the calf (Shade's) | 1,280 |
+| `feet.shadow_boots` | feet, over | plates: soft black leather, two wraps across the foot, shafts wound in wraps to the middle of the calf (Shade's) | 836 |
 | `weapon.shadow_blade` | weapon, held | modelled: a long curved blade held forward past the knuckles over a dark steel guard, its outer edge burning violet, a wrapped grip and a violet stone (Shade's right hand) | 154 |
 | `offhand.shadow_blade` | offhand, held | the shadow blade mirrored, for the left hand (Shade's) | 154 |
 | `head.cairn_antlers` | head, accessory | modelled (the armory's bending tubes) on the heavy masculine head: great branching antlers of weathered bone from the brow, three tines on each beam, emerald beads set in a burr at each root; worn on the head bone, scaled to each base's (Cairn's) | 640 |
@@ -137,15 +155,15 @@ first.
 | `arms.bark_bracers` | arms, armor | plates: a leather sleeve round each forearm, bound at both ends, strips of bark over all but its inside (Cairn's) | 904 |
 | `waist.bark_kilt` | waist, armor | plates: a broad leather belt over a team-colored band; bark slats hanging from it to above the knee, each its own shade and length, flaring clear of the thighs, moss over their tops (Cairn's) | 832 |
 | `back.moss_cloak` | back, armor | plates, cast from behind onto the body in Cairn's cuirass and kilt: moss-green wool from under the mantle to the calves, hanging straight from the furthest point above, its hem torn into points; three chains (Cairn's) | 584 |
-| `feet.bark_greaves` | feet, over | plates: brown leather boots to under the knee, a strap across the foot, a greave of bark strips over each shin (Cairn's) | 1,352 |
+| `feet.bark_greaves` | feet, over | plates: brown leather boots to under the knee, a strap across the foot, a greave of bark strips over each shin (Cairn's) | 908 |
 | `weapon.warden_staff` | weapon, held | modelled: a gnarled, wandering shaft of dark wood, knotted, wrapped at the grip, four twisted roots at its head holding a glowing emerald (Cairn's) | 628 |
 | `head.flame_crest` | head, accessory | modelled (the armory's bending tubes) on the slim masculine head: tongues of fire from the hairline to behind the crown, sweeping up and back, white-hot at the roots to ember red at the tips; worn on the head bone, scaled to each base's, over a buzz cut (Ember's) | 880 |
 | `shoulders.ember_collar` | shoulders, armor | plates: a band round the neck's base with a gold brooch; tall soot-black petals rising round the back of the neck and flaring clear of the head, lined in ember red, cut into flame-like points; ember-red lapels in a V and two rows of gold buttons; rigid (Ember's) | 1,136 |
 | `torso.ember_coat` | torso, over | sewn: the shadow jerkin's pattern a little longer, charcoal, long sleeves, edged in ember red, roomier sleeves (Ember's) | 1,254 |
-| `arms.ember_sleeves` | arms, armor | plates: the priestess's sleeves without the armlets, flaring wider: charcoal bells from the elbow, a gold band at the top, the ember-red lining and a glowing cuff at the hem (Ember's) | 576 |
+| `arms.ember_sleeves` | arms, armor | plates: the priestess's sleeves without the armlets, flaring wider: charcoal bells from the elbow, a gold band at the top, the ember-red lining and a glowing cuff at the hem (Ember's) | 864 |
 | `waist.ember_sash` | waist, armor | plates: an ember-red sash over a coat round a team-colored band, a round gold buckle with a flame stone (Ember's) | 480 |
 | `back.ember_tails` | back, armor | plates, cast from behind onto the body in Ember's coat as the moss cloak is: two charcoal tails from under the sash to the backs of the knees, narrowing, a vent between them, ember-red edges, a gold hem; a chain down each (Ember's) | 440 |
-| `feet.ember_boots` | feet, over | plates: Shade's boots' build plain, soot black to under the knee, fuller at the top, a gold hem, closed points past the toes, a shallow gold cap over each knee (Ember's) | 1,068 |
+| `feet.ember_boots` | feet, over | plates: Shade's boots' build plain, soot black to under the knee, fuller at the top, a gold hem, closed points past the toes, a shallow gold cap over each knee (Ember's) | 1,000 |
 | `head.marrow_hood` | head, over | plates round the slim masculine head: a deep plum hood set back so the face shows, roomy over the crown, a heavy rolled rim of lighter plum round the opening, its peak drooping over the back of the head to behind the nape; worn on the head bone, scaled to each base's (Marrow's) | 1,048 |
 | `shoulders.grave_shawl` | shoulders, armor | plates, each ray cast in from outside (over the arms, not between them and the chest): grave-grey wool round the neck and over the shoulders, to the chest in front and a long point down the back, its hem torn into points of their own lengths and darker; a bone toggle at the throat (Marrow's) | 956 |
 | `torso.marrow_robe` | torso, over | sewn: the shadow jerkin's pattern with the ember coat's roomy sleeves, plum, over the hips, bound in darker plum (Marrow's) | 1,254 |
@@ -245,6 +263,34 @@ longer too, with the same mesh, as the morph targets `hair_length-` and `hair_le
 | `beard.goatee` | chin and lip only |
 | `beard.braided` | full, with a plaited braid from the chin |
 | `beard.moustache` | the lip, drooping past the mouth's corners |
+| `torso.tunic` | torso, over | sewn, lofted sleeves: to the thigh, a sash in the team's color (`basics.py`) | 1,490 |
+| `torso.robe` | torso, over | sewn, lofted sleeves: to the ankle, wide-sleeved, dark collar and cuffs, a sash (`basics.py`) | 1,802 |
+| `torso.coat` | torso, over | sewn, lofted sleeves: open below the belt, lapels, two rows of buttons (`basics.py`) | 2,042 |
+| `torso.jerkin` | torso, over | plates: leather in panels, laced, a buckled strap across it (`basics.py`) | 1,204 |
+| `torso.breastplate` | torso, armor | plates: front and back in one, two lames at the waist, shoulder straps (`basics.py`) | 852 |
+| `shoulders.pauldrons` | shoulders, armor | plates: round iron, a rolled rim, two lames each (`basics.py`) | 612 |
+| `shoulders.slabs` | shoulders, armor | plates: three faceted slabs stepping down each arm (`basics.py`) | 904 |
+| `shoulders.boulders` | shoulders, armor | plates: cut stones, moss on top (`basics.py`) | 640 |
+| `shoulders.mantle` | shoulders, armor | sewn: over both shoulders, clasped at the throat (`basics.py`) | 1,151 |
+| `shoulders.fur` | shoulders, armor | plates: three rows of locks round the neck (`basics.py`) | 820 |
+| `arms.bracers` | arms, over | plates: leather, a band in the team's color (`basics.py`) | 480 |
+| `arms.stone_fists` | arms, over | plates: a block, knuckle stones, a thumb (`basics.py`) | 560 |
+| `waist.belt` | waist, armor | plates: buckled, three pouches (`basics.py`) | 554 |
+| `waist.skirt` | waist, over | plates: studded leather strips over a red row (`basics.py`) | 920 |
+| `waist.tassets` | waist, armor | plates: three lames a side and one behind (`basics.py`) | 588 |
+| `legs.greaves` | legs, armor | plates: keeled, two straps (`basics.py`) | 552 |
+| `feet.boots` | feet, over | plates: a turned cuff, a buckled strap, a heel (`basics.py`) | 756 |
+| `feet.wraps` | feet, over | plates: cloth wound up the shin (`basics.py`) | 804 |
+| `back.cape` | back, armor | sewn: long, on two clasps and a cord (`basics.py`) | 1,588 |
+| `back.quiver` | back, accessory | modelled: six arrows, a strap (`basics.py`) | 622 |
+| `back.backpack` | back, accessory | modelled: side pockets, a bedroll (`basics.py`) | 772 |
+| `offhand.bow` | offhand, held | modelled: a plain recurve (`basics.py`) | 328 |
+| `head.hood` | head | modelled: soft, its point behind (`basics.py`) | 568 |
+| `head.helmet` | head | modelled: four plates under crossed bands, a nasal, cheek plates (`basics.py`) | 818 |
+| `head.great_helm` | head | modelled: a flat-crowned barrel, a glowing slit; replaces the head (`basics.py`) | 752 |
+| `head.horns` | head | modelled: ridged, back and up (`basics.py`) | 436 |
+| `face.mask` | face | modelled: brow to chin, eye holes (`basics.py`) | 472 |
+| `face.scarf` | face | modelled: over the nose, a point on the breast (`basics.py`) | 912 |
 
 To try a pattern without rebuilding a base, grow it on a saved base `.blend` with
 `mftr_blender.grooming.Head` and `grow`.

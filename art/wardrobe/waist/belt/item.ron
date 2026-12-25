@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "waist.belt",
+    slot: "waist",
+    name: "Belt and pouch",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+)

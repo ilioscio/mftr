@@ -36,7 +36,7 @@ BAND_LIFT = 0.020
 # from inside the band to the hem, the last the hem's trim.
 ACROSS = [-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0]
 TOP, HEM = 0.905, 0.505
-ROWS = [0.905, 0.860, 0.80, 0.735, 0.67, 0.60, 0.532, 0.505]
+ROWS = [0.905, 0.882, 0.80, 0.735, 0.67, 0.60, 0.532, 0.505]
 HALF_TOP, HALF_HEM = 0.150, 0.165
 LIFT = 0.036
 POINT = 0.030      # how much lower the hem's middle hangs than its corners
@@ -69,7 +69,7 @@ def panel(tree, way):
             f = (TOP - z) / (TOP - HEM)
             x = u * (HALF_TOP + (HALF_HEM - HALF_TOP) * f)
             hit, _n, _i, _d = tree.ray_cast(Vector((x, way * 1.0, z)), Vector((0.0, -way, 0.0)))
-            y = hit.y * way + LIFT * (0.4 + 0.6 * min(1.0, f * 3.0)) if hit is not None else None
+            y = hit.y * way + LIFT * (0.8 + 0.2 * min(1.0, f * 3.0)) if hit is not None else None
             if y is not None and (furthest is None or y > furthest):
                 furthest = y
             fold = FOLD * f * math.cos(u * math.pi * 2.0)
@@ -85,7 +85,7 @@ def panel(tree, way):
     verts = [[bm.verts.new(p) for p in col] for col in grid]
     for c in range(len(ACROSS) - 1):
         for r in range(len(ROWS) - 1):
-            trim = c in (0, len(ACROSS) - 2) or r == len(ROWS) - 2
+            trim = c in (0, len(ACROSS) - 2) or r in (0, len(ROWS) - 2)
             f = bm.faces.new((verts[c][r], verts[c + 1][r], verts[c + 1][r + 1], verts[c][r + 1]))
             faces[f] = CRIMSON_DARK if trim else CRIMSON
     return plates.finish(bm, faces, lambda p: Vector((p.x, p.y - way * 0.1, p.z)), THICKNESS, "panel")

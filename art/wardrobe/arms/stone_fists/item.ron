@@ -1,0 +1,11 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "arms.stone_fists",
+    slot: "arms",
+    name: "Stone fists",
+    layer: "armor",
+    accent: false,
+    rigid: true,
+    // The body it stands in for: not drawn under it.
+    hides: "hand_l hand_r fingers_l fingers_r thumb_l thumb_r",
+)
