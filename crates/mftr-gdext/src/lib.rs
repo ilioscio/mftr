@@ -2481,6 +2481,7 @@ impl MatchClient {
         let Some(socket) = self.socket.as_ref() else { return };
         let mut buf = [0u8; 2048];
         let mut packets = Vec::new();
+        let mut refused = 0;
         loop {
             match socket.recv(&mut buf) {
                 Ok(n) => {
@@ -2500,7 +2501,12 @@ impl MatchClient {
                     ) =>
                 {
                     self.last_error = GString::from(NO_ANSWER);
-                    break;
+                    // Linux and macOS say so before what the server sent earlier, its goodbye
+                    // among it: read on. (Not for ever, should it be said again and again.)
+                    refused += 1;
+                    if refused > 8 {
+                        break;
+                    }
                 }
                 Err(e) => {
                     self.last_error = GString::from(&e.to_string());
