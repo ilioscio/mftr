@@ -164,8 +164,9 @@ small ones, not one large one.
   thrown is a gust that lasts the flight. Where they will land the sea draws back under three knocks that close up,
   for the enemy who stands there.
 - **Ember.** Cold casts are short and dry: a spurt, a puff, a gust. White-hot ones have the draught first and a body
-  under them: Q a roaring lance, W ground that crackles for its 4 s, E the blast left behind. The third stoke is a
-  soft ignition only he hears close. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
+  under them: Q a roaring lance, W ground that surges each time it burns, for its 4 s, E the blast left behind. The
+  third stoke is a soft ignition that everyone near hears: a warning to step back. The mark of W smoulders until it
+  goes, heavier when white-hot. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
 
 **Tones are rationed.** Rook's bell and Lumen's glass rim may hold a pitch, and say so with `sings`. The others get
 theirs from noise and struck things. Rook's stays short of a second and a half except in his ultimate.
@@ -175,7 +176,8 @@ theirs from noise and struck things. Rook's stays short of a second and a half e
 Champion events are `<action>.<phase>`: actions `attack q w e r d f passive`, and phases
 
 - `cast release impact detonate start land fire`, which any ability can have;
-- `ready recast empower expire beat`: charges, recasts, empowered states, stacks reaching full;
+- `ready recast empower expire beat`: charges, recasts, empowered states, stacks reaching full; `beat` is also each
+  tick of ground that goes on hurting;
 - `rise enter exit wall slam bounce split`: walls and tunnels, shots meeting terrain;
 - `swap hatch`: doubles and puppets.
 
@@ -253,8 +255,6 @@ in the recording's own time. So each sound can be compared with everything else 
 
 ## 8. Not done yet
 
-- Ember still has his first sounds. `sfx build` skips recipes in the old format, and their
-  files stay as they were until each is rewritten.
 - Music.
 
 ## 9. Working on sounds
