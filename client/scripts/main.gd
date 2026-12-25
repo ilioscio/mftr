@@ -3721,6 +3721,7 @@ func _update_missiles() -> void:
 						node.set_meta("chain_owner", owner)
 						_hold_hand(owner, true)
 				node.set_meta("vfx", [champ, action])
+				terrain_fx.shot(int(m.get("owner", -1)), action)
 		var node: Node3D = missile_nodes[key]
 		var dir: Vector2 = m.dir
 		node.position = world
