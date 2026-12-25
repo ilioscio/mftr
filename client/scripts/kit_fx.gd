@@ -122,7 +122,10 @@ func notice(n: Dictionary) -> bool:
 		"blocked":
 			var body = main._body_of(int(n.unit))
 			if body != null and main._models_shown(body):
-				body.get_meta("rig").animator.pulse(1, 1)
+				# Its guard's answer, whatever slot the guard is on.
+				var guard: String = main.client.action_of(_champion_of(int(n.unit)), "guard")
+				if guard != "":
+					body.get_meta("rig").animator.pulse("qwer".find(guard[0]), 1)
 			return true
 		"traded":
 			# Told to our own side only.

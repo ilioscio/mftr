@@ -1608,7 +1608,7 @@ impl MatchClient {
 
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
     /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
-    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`trade`, `ride`, `release`,
+    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`guard`, `trade`, `ride`, `release`,
     /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
     #[func]
     fn action_of(&self, champion: GString, what: GString) -> GString {
@@ -1617,6 +1617,7 @@ impl MatchClient {
         let is = |a: &mftr_sim::ability::Ability, e: &Effect| match what.as_str() {
             "effigy" => matches!(e, Effect::Effigy(_)),
             "trade" => matches!(e, Effect::Trade(_)),
+            "guard" => matches!(e, Effect::Guard(_)),
             "ride" => matches!(e, Effect::Ride(_)),
             "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
             "call" => matches!(e, Effect::Call(_)),

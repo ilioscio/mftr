@@ -424,9 +424,9 @@
         effects: [
             (phase: "start", kit: "dust", ramp: [(0.62, 0.56, 0.46), (0.5, 0.46, 0.4), (0.38, 0.36, 0.33)], count: 12, speed: 2.4),
             (phase: "travel", kit: "flare", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 3, speed: 0.4, lifetime: 0.35),
-            (phase: "impact", kit: "slash", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 40, size: 1.7, arc: 170, tilt: 80, lifetime: 0.28),
-            (phase: "impact", kit: "flash", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 12, size: 1.6),
-            (phase: "impact", kit: "burst", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 22, speed: 5.0),
+            (phase: "land", kit: "slash", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 40, size: 1.7, arc: 170, tilt: 80, lifetime: 0.28),
+            (phase: "land", kit: "flash", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 12, size: 1.6),
+            (phase: "land", kit: "burst", ramp: [(1.0, 1.0, 0.95), (1.0, 0.45, 0.4), (0.5, 0.1, 0.14)], count: 22, speed: 5.0),
         ],
     ),
     (
