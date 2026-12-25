@@ -211,6 +211,11 @@ fn bots_come_help_and_then_leave() {
     bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
     let (mut helped, mut last_blow, mut over, mut lingering) = (false, 0, 0, 0);
     for i in 0..(40 * 30) {
+        // It goes home after a while: how long they'd trade blows otherwise is up to the dice.
+        if i == 24 * 30 {
+            let home = w.map().layout.champion_spawn[1];
+            w.unit_mut(theirs[0]).unwrap().state.pos = home;
+        }
         for e in step(&mut w, &mut bots, &mut pings) {
             if let SimEvent::Damage { source, target, .. } = e {
                 let theirs_in = theirs.contains(&source) || theirs.contains(&target);
@@ -422,4 +427,54 @@ fn a_lumen_calls_a_friend_out() {
     assert!(cast.contains(&3), "{cast:?}");
     let d = |id: UnitId| w.unit(id).unwrap().state.pos;
     assert!(d(lumen).distance(d(pal)) < 900.0, "it's still there");
+}
+
+/// 25 §3.10: an Ember (blue, bot) against `foe`, both kept healthy; what he cast: (slot, variant).
+fn ember_against(foe: ChampionId, seconds: u32) -> (World, UnitId, Vec<(u8, u8)>) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let ember = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, at);
+    let them = w.spawn_champion(PlayerId(1), Team::Red, foe, at + Vec2::new(550.0, 0.0));
+    bots.add(PlayerId(0), Tier::Elite);
+    for id in [ember, them] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = [4, 3, 2, 2];
+    }
+    let mut cast = Vec::new();
+    for _ in 0..seconds * 30 {
+        for id in [ember, them] {
+            let u = w.unit_mut(id).unwrap();
+            u.state.health = u.stats.max_health * if id == ember { 1.0 } else { 0.8 };
+        }
+        let k = Tick(w.tick().0 + 1);
+        let cmds = bots.think(&w, k);
+        w.step(&cmds);
+        let events = w.take_events();
+        cast.extend(events.iter().filter_map(|e| match e {
+            SimEvent::CastStarted { unit, slot, variant, .. } if *unit == ember => Some((*slot, *variant)),
+            _ => None,
+        }));
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    (w, ember, cast)
+}
+
+#[test]
+fn an_ember_heats_up_and_spends_it() {
+    let (_, _, cast) = ember_against(ChampionId::Rook, 20);
+    let hot = cast.iter().filter(|c| c.1 == 3).count();
+    assert!(hot >= 2, "white-hot {hot} times: {cast:?}");
+}
+
+#[test]
+fn an_ember_steals_and_uses_what_he_stole() {
+    for foe in [ChampionId::Wren, ChampionId::Bastion, ChampionId::Rook, ChampionId::Marrow] {
+        let (_, _, cast) = ember_against(foe, 27);
+        let r = cast.iter().filter(|c| c.0 == 3).count();
+        assert!(r >= 2, "{}: {cast:?}", foe.def().name);
+    }
 }

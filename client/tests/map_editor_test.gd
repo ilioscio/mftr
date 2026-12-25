@@ -85,5 +85,31 @@ func _init() -> void:
 	check(ed.spec.kind == "aram", "a new map keeps the kind")
 	ed._set_kind("classic")
 	check(ed.spec.kind == "classic" and float(ed.spec.size) in Array(MftrMaps.sizes("classic")) and not ed.tool_buttons.camp.disabled and ed.tool_buttons.relic.disabled, "switching to Classic picks a Classic size and its tools")
+	# Saving: with the player's maps, under a name of its own.
+	ed.open_map("bridge")
+	ed._save()
+	var first: String = ed.file_path
+	check(ed.spec.name == "My Bridge", "one of the game's maps is saved as the player's own (%s)" % ed.spec.name)
+	check(first.get_base_dir() == ed._maps_dir() and FileAccess.file_exists(first), "in the folder the play page reads")
+	ed.open_map("bridge")
+	ed._save()
+	check(ed.file_path != first and FileAccess.file_exists(ed.file_path), "a second one doesn't replace the first")
+	DirAccess.remove_absolute(first)
+	DirAccess.remove_absolute(ed.file_path)
+	# Leaving with something unsaved asks, and goes on only when told to.
+	var went := [0]
+	ed.dirty = false
+	ed._leaving_it(func(): went[0] += 1)
+	check(went[0] == 1, "nothing unsaved: nothing is asked")
+	ed.dirty = true
+	ed._leaving_it(func(): went[0] += 1)
+	var asked: ConfirmationDialog = ed.find_children("*", "ConfirmationDialog", true, false).back()
+	check(went[0] == 1 and asked != null, "unsaved: it asks")
+	asked.canceled.emit()
+	await process_frame
+	check(went[0] == 1 and ed.dirty, "keep editing: nothing happens")
+	ed._leaving_it(func(): went[0] += 1)
+	ed.find_children("*", "ConfirmationDialog", true, false).back().custom_action.emit("drop")
+	check(went[0] == 2, "don't save: on it goes")
 	print("FAILS: %d" % fails)
 	quit(1 if fails > 0 else 0)

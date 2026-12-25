@@ -1554,7 +1554,7 @@ mod tests {
     }
 
     fn ember() -> String {
-        write_champion(ChampionId::Ember.def(), "Ember")
+        write_champion(crate::classic::ember().def(), "Ember")
     }
 
     fn fails(text: &str, at: &str, msg: &str) {
@@ -1570,7 +1570,7 @@ mod tests {
     #[test]
     fn comments_and_trailing_commas_read() {
         let text = ember().replace("    format: 0,", "    /* a block */ format: 0, // a line\n");
-        assert_eq!(read_champion(&text).unwrap(), *ChampionId::Ember.def());
+        assert_eq!(read_champion(&text).unwrap(), *crate::classic::ember().def());
     }
 
     #[test]

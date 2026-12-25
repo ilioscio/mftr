@@ -14,6 +14,7 @@ signal test(path: String, champion: String)
 
 const DIR := "user://champions"
 const UI := preload("res://scripts/ui_theme.gd")
+const Unsaved := preload("res://scripts/unsaved.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const Springs := preload("res://scripts/springs.gd")
 const SLOTS := ["skin", "cloth", "metal", "emissive", "accent", "accent_glow"]
@@ -223,8 +224,8 @@ func _build_steps() -> Control:
 	gap2.custom_minimum_size = Vector2(0, 6)
 	v.add_child(gap2)
 	var rows := [
-		[["Save", _save, "Save the champion file (Ctrl+S)"], ["Load…", _load_dialog, "Open a champion file"]],
-		[["New", _new, "Start over from a plain body"], ["Close", _close, "Back to the menu"]],
+		[["Save", _save, "Save the champion file (Ctrl+S)"], ["Load…", _leaving_it.bind(_load_dialog), "Open a champion file"]],
+		[["New", _new, "Start over from a plain body"], ["Close", _leaving_it.bind(_close), "Back to the menu"]],
 	]
 	for pair in rows:
 		var row := HBoxContainer.new()
@@ -1823,6 +1824,17 @@ func _reset() -> void:
 
 
 func _new() -> void:
+	_leaving_it(_start_over)
+
+
+## Runs `go` once what's unsaved is saved or let go.
+func _leaving_it(go: Callable) -> void:
+	Unsaved.ask(self, dirty, creator.name() if creator.name() != "" else "This champion", func():
+		_save()
+		return not dirty, go)
+
+
+func _start_over() -> void:
 	creator = MftrCreator.create()
 	creator.set_art(art_root)
 	file_path = ""
@@ -1840,7 +1852,11 @@ func _save() -> void:
 		slug += ch if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "-" else "_"
 	if slug.replace("_", "") == "":
 		slug = "champion"
-	var path := file_path if file_path != "" else ProjectSettings.globalize_path("%s/%s.champion.ron" % [DIR, slug])
+	var path := file_path
+	var again := 1
+	while path == "" or (file_path == "" and FileAccess.file_exists(path)):   # never over another champion
+		path = ProjectSettings.globalize_path("%s/%s%s.champion.ron" % [DIR, slug, "" if again == 1 else "_%d" % again])
+		again += 1
 	var err: String = creator.save(path)
 	if err != "":
 		_toast_show("Not saved: " + err, "error")
@@ -1848,7 +1864,7 @@ func _save() -> void:
 	file_path = path
 	dirty = false
 	_update_header()
-	_toast_show("Saved to %s" % path, "ok")
+	_toast_show("Saved. It's in the Workshop and on the play page.", "ok")
 	saved.emit(path)
 
 

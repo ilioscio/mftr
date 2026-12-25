@@ -135,6 +135,21 @@ static func build() -> Theme:
 	t.set_stylebox("panel", "TooltipPanel", _box(INK, RIM, 1, 4, Vector4(10, 6, 10, 6)))
 	t.set_color("font_color", "TooltipLabel", TEXT)
 
+	# Dialogs (files, questions): the same ink, their title in the frame above.
+	t.set_stylebox("panel", "AcceptDialog", _box(INK, Color(0, 0, 0, 0), 0, 0, Vector4(16, 14, 16, 14)))
+	for state in ["embedded_border", "embedded_unfocused_border"]:
+		var frame := _box(INK, RIM, 1, 7, Vector4(0, 0, 0, 0))
+		frame.expand_margin_left = 6
+		frame.expand_margin_right = 6
+		frame.expand_margin_bottom = 6
+		frame.expand_margin_top = 36
+		frame.shadow_color = Color(0, 0, 0, 0.5)
+		frame.shadow_size = 12
+		t.set_stylebox(state, "Window", frame)
+	t.set_font("title_font", "Window", bold)
+	t.set_color("title_color", "Window", CREAM)
+	t.set_constant("buttons_separation", "AcceptDialog", 10)
+
 	# Sliders: a thin dark track, gold fill.
 	t.set_stylebox("slider", "HSlider", _box(Color(0.02, 0.025, 0.035), Color(0.24, 0.26, 0.3), 1, 3, Vector4(0, 3, 0, 3)))
 	t.set_stylebox("grabber_area", "HSlider", _box(Color(GOLD, 0.75), Color(0, 0, 0, 0), 0, 3, Vector4(0, 3, 0, 3)))

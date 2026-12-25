@@ -12,6 +12,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The server's file name on this system.
@@ -38,6 +39,9 @@ pub struct LocalServer {
     address: Arc<Mutex<Option<String>>>,
     error: Arc<Mutex<String>>,
     lost: Option<String>,
+    /// Reading its output. They end with it, and we wait for that: the game unloads this library
+    /// as it quits, and a thread still in its code then crashes the process.
+    readers: Vec<JoinHandle<()>>,
 }
 
 /// The server beside the game (`dir`, where the game's executable is), else the newest one built
@@ -79,20 +83,21 @@ impl LocalServer {
         let address = Arc::new(Mutex::new(None));
         let error = Arc::new(Mutex::new(String::new()));
         // Both pipes are read to their end, or the server would block writing to them.
+        let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
             let (log, address) = (log.clone(), address.clone());
-            std::thread::spawn(move || {
+            readers.push(std::thread::spawn(move || {
                 for line in lines(out) {
                     if let Some(at) = line.strip_prefix("local ") {
                         *address.lock().unwrap() = Some(at.trim().to_string());
                     }
                     write(&log, &line);
                 }
-            });
+            }));
         }
         if let Some(err) = child.stderr.take() {
             let error = error.clone();
-            std::thread::spawn(move || {
+            readers.push(std::thread::spawn(move || {
                 let mut panicked = false;
                 for line in lines(err) {
                     // The words of a panic are on the line after "thread … panicked at …".
@@ -103,10 +108,10 @@ impl LocalServer {
                     panicked = head;
                     write(&log, &line);
                 }
-            });
+            }));
         }
         let stdin = child.stdin.take();
-        Ok(LocalServer { child, stdin, address, error, lost: None })
+        Ok(LocalServer { child, stdin, address, error, lost: None, readers })
     }
 
     /// Its process id.
@@ -137,9 +142,17 @@ impl LocalServer {
             if Instant::now() >= until {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
-                return;
+                break;
             }
             std::thread::sleep(Duration::from_millis(2));
+        }
+        // Its pipes closed with it. (Not for ever: something it started could hold them open.)
+        let until = Instant::now() + PATIENCE;
+        while self.readers.iter().any(|r| !r.is_finished()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for r in self.readers.drain(..).filter(|r| r.is_finished()) {
+            let _ = r.join();
         }
     }
 }

@@ -1428,7 +1428,7 @@ mod tests {
             ),
             (
                 "Flint",
-                "humanoid",
+                "humanoid_slim",
                 ["wren.attack", "lib.skipping_disc", "lib.leaping_spark", "lib.springheel", "lib.skyborne"],
                 "third_blow",
                 &["torso.jerkin", "feet.boots", "face.bandit_scarf"],
@@ -1437,7 +1437,7 @@ mod tests {
             ),
             (
                 "Fenwick",
-                "humanoid",
+                "humanoid_slim",
                 ["vesper.attack", "lib.far_javelin", "lib.creeping_fog", "lib.undermine", "lib.skyborne"],
                 "arcane_strikes",
                 &["weapon.spear", "torso.tunic", "back.travelers_pack", "feet.boots"],

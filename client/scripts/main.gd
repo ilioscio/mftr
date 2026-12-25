@@ -76,11 +76,15 @@ var _hud_dt := 0.0
 var _bold: FontVariation
 const Hud := preload("res://scripts/hud.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
+var hints := preload("res://scripts/hints.gd").new()  # what a first match has to be told
+var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var aim_preview                           # what a held ability would do (aim_preview.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
+const KitFire := preload("res://scripts/kit_fire.gd")
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
+var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
 var kit_light                             # people as light: riding, called, thrown (kit_light.gd)
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
@@ -1307,6 +1311,9 @@ func _build_effects() -> void:
 	kit_light = preload("res://scripts/kit_light.gd").new()
 	kit_light.main = self
 	add_child(kit_light)
+	kit_fire = KitFire.new()
+	kit_fire.main = self
+	add_child(kit_fire)
 	add_child(kit_fx)
 	kit_units = KitUnits.new()
 	kit_units.main = self
@@ -1921,7 +1928,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var dashing: bool = info.get("dashing", false)
 	if not dashing:
 		body.set_meta("stepping", false)
-	elif not body.get_meta("was_dashing", false) and client.action_info(info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
+	elif not body.get_meta("was_dashing", false) and client.action_info(KitFire.whose(info) if String(info.get("windup_action", "")).begins_with("r") else info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
 		body.set_meta("stepping", true)
 	dashing = dashing and not body.get_meta("stepping", false)
 	info["dashing"] = dashing
@@ -1971,8 +1978,11 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var carried: bool = dashing and int(info.dash_slot) < 0
 	if carried:
 		info["dashing"] = false
-	for e in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
-		var champ: String = info.get("champion", "")
+	KitFire.borrow(body, info)
+	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
+		var act := KitFire.event(body, info, played)
+		var champ: String = act[0]
+		var e: String = act[1]
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
@@ -2569,13 +2579,18 @@ func _process_world(delta: float) -> void:
 			continue
 		var who: String = own_status.get("champion", "") if caster == own_body else remote_info.get(int(c.unit), {}).get("champion", "")
 		# Dashes and lunges have their own start / travel / land clips: note which (A10).
-		if not _note_dash(caster, who, int(c.slot)):
+		if c.lender != "":
+			# A stolen ultimate: its owner's effects, the thief's own clip for it.
+			caster.set_meta("borrowed", int(c.variant))
+			caster.get_meta("rig").animator.pulse(3, 3)
+		elif not _note_dash(caster, who, int(c.slot)):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
 	kit_light.tick(delta)
+	kit_fire.tick(delta)
 	_update_life()
 	_update_occluders()
 	if demo_of == null:
@@ -2789,7 +2804,7 @@ func _update_remotes(delta: float) -> void:
 		var aim_width := 0.08
 		if u.champion != "" and u.has("windup_slot"):
 			# A beam's aim shows its whole length and width: that is all the warning it gives.
-			var info: Dictionary = client.action_info(u.champion, u.windup_action)
+			var info: Dictionary = client.action_info(KitFire.whose(u) if String(u.windup_action).begins_with("r") else u.champion, u.windup_action)
 			if info.get("shape", "") == "beam":
 				aim_len = float(info.reach)
 				aim_width = float(info.radius) * 2.0
@@ -4236,7 +4251,11 @@ func _name_of(id: int) -> String:
 		if c != "":
 			return c
 		return "Minion" if remote_info[id].minion else "Turret"
-	return "Unit %d" % id
+	# Out of our sight, or gone already: the scoreboard knows the champions.
+	for r in client.scoreboard():
+		if r.unit == id:
+			return r.champion
+	return "Something unseen"
 
 
 ## Confirmed damage only (03a §7): numbers float up from the unit that took it. Only what
@@ -4286,7 +4305,7 @@ func _update_combat_text(delta: float) -> void:
 			var victim := _name_of(n.unit)
 			if remote_info.has(n.unit) and remote_info[n.unit].minion:
 				continue
-			text = "%s killed %s" % [_name_of(n.killer), victim]
+			text = "%s killed %s" % [_name_of(n.killer), "you" if victim == "You" else victim]
 		elif n.kind == "reward":
 			if n.gold >= 1.0 and own_body != null:
 				floaters.append({ "pos": own_body.position + Vector3(0.6, 0, 0), "text": "+%dg" % roundi(n.gold), "color": Color(1.0, 0.85, 0.3), "age": 0.0 })
@@ -4458,8 +4477,8 @@ func _draw_augment_pips(font: Font, world: Vector3, held: Array) -> void:
 	if held.is_empty():
 		return
 	var s = _screen(world)
-	if s == null:
-		return
+	if s == null or not Rect2(Vector2.ZERO, overlay.size).grow(100.0).has_point(s):
+		return  # (far off the screen a diamond is too small for its coordinates to draw)
 	var step := 18.0
 	var x0: float = s.x - step * (held.size() - 1) / 2.0
 	for i in held.size():
@@ -4719,7 +4738,13 @@ func _draw_bottom_hud(font: Font) -> void:
 			# An augment's spell in F's place: a gold corner mark.
 			overlay.draw_colored_polygon(PackedVector2Array([box.position + Vector2(size - 12.0 * k, 0), box.position + Vector2(size, 0), box.position + Vector2(size, 12.0 * k)]), Hud.GOLD)
 
-	kit_hud.pills(overlay, font, own_status, Vector2(x, y0 - 12.0 * k), k)
+	# Over the bar, one above the other: a recall, what the kit has running, then the hint line.
+	_hud_top = y0 - 14.0 * k
+	var recall: float = own_status.get("recall", 0.0)
+	if recall > 0.0:
+		_hud_top -= 26.0 * k
+	var room: float = shop.strip_rect.position.x - 8.0 * k if shop.strip_rect.has_area() else _bar_rect.end.x
+	_hud_top = kit_hud.pills(overlay, font, own_status, Vector2(x, _hud_top), k, room)
 
 	# Health across the abilities' width, numbers on it.
 	var hp: float = own_status.health
@@ -4753,11 +4778,10 @@ func _draw_bottom_hud(font: Font) -> void:
 			var label := "◆ %s %d:%02d" % [buff[1], int(left) / 60, int(left) % 60]
 			Hud.text(overlay, font, Vector2(bx, hb.position.y - 5.0 * k), label, roundi(12.0 * k), buff[2])
 			bx += font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(12.0 * k)).x + 12.0 * k
-	var recall: float = own_status.get("recall", 0.0)
 	if recall > 0.0:
 		# Recalling: a channel bar above the panel, filling as home gets closer.
 		var total: float = own_status.get("recall_total", 8.0)
-		var rb := Rect2(x + abil_w / 2.0 - 130.0 * k, top - 46.0 * k, 260.0 * k, 16.0 * k)
+		var rb := Rect2(x + 3.0 * k, y0 - 36.0 * k, minf(260.0 * k, room - x - 6.0 * k), 16.0 * k)
 		Hud.panel(overlay, rb.grow(3.0 * k), k, Color(0.04, 0.05, 0.08, 0.92), Hud.GOLD_DIM)
 		overlay.draw_rect(Rect2(rb.position, Vector2(rb.size.x * clampf(1.0 - recall / total, 0.0, 1.0), rb.size.y)), Color(0.35, 0.72, 0.95))
 		Hud.text(overlay, bold, rb.position + Vector2(0, rb.size.y / 2.0 + 5.0 * k), "Recall  %.1f" % recall, roundi(13.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, rb.size.x)
@@ -4826,13 +4850,27 @@ func _draw_hud_messages(font: Font) -> void:
 		hint = "%d ability point%s — %s or click ▲" % [own_status.points, "" if own_status.points == 1 else "s", joined]
 	elif own_status.get("ranked", false) and client.can_shop():
 		hint = "[%s] shop" % settings.primary_binding("toggle_shop")
+	if own_body != null and demo_of == null and not own_status.get("dead", false):
+		var seen: bool = not camera.is_position_behind(own_body.position) and overlay.get_viewport_rect().has_point(camera.unproject_position(own_body.position))
+		var told: String = hints.line(settings, seen, _hud_dt)
+		if told != "" and not attack_move_armed:
+			hint = told
 	if hint != "" and _bar_rect.size.x > 0.0:
-		Hud.text(overlay, font, Vector2(_bar_rect.position.x, _bar_rect.position.y - 18.0 * k), hint, roundi(15.0 * k), hint_color, HORIZONTAL_ALIGNMENT_CENTER, _bar_rect.size.x)
+		# Centered on the bar; beside the shop's strip when it would run into it.
+		var wide := _bar_rect.size.x
+		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
+		if shop.strip_rect.has_area() and _bar_rect.get_center().x + half > shop.strip_rect.position.x - 10.0 * k:
+			wide = shop.strip_rect.position.x - _bar_rect.position.x
+		var plate := Rect2(_bar_rect.position.x + wide / 2.0 - half - 8.0 * k, _hud_top - 19.0 * k, half * 2.0 + 16.0 * k, 21.0 * k)
+		overlay.draw_rect(plate, Color(0.02, 0.03, 0.05, 0.62))  # it has to read over snow too
+		Hud.text(overlay, font, Vector2(_bar_rect.position.x, _hud_top - 4.0 * k), hint, roundi(15.0 * k), hint_color, HORIZONTAL_ALIGNMENT_CENTER, wide)
 	if own_status.get("dead", false):
 		overlay.draw_rect(Rect2(Vector2.ZERO, overlay.size), Color(0.05, 0.06, 0.08, 0.45))
 		# Just above the HUD, out of the way of the fight we're watching.
 		var top: float = _bar_rect.position.y if _bar_rect.size.y > 0.0 else overlay.size.y
-		var r := Rect2(overlay.size.x / 2.0 - 140.0 * k, top - 128.0 * k, 280.0 * k, 78.0 * k)
+		var r := Rect2(overlay.size.x / 2.0 - 140.0 * k, minf(top - 50.0 * k, _hud_top - 28.0 * k) - 78.0 * k, 280.0 * k, 78.0 * k)
+		if draft_panel != null and draft_panel.visible and draft_panel.get_global_rect().intersects(r):
+			r.position.y = draft_panel.position.y - r.size.y - 12.0 * k
 		Hud.panel(overlay, r, k)
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
@@ -5829,7 +5867,13 @@ func _update_recap(playing: bool) -> void:
 	if key != _recap_shown:
 		_recap_shown = key
 		_fill_recap(recap_panel.get_meta("box"), r)
+	# As tall as what it says (its texts ask for more while they're narrow), and clear of the clock
+	# and the minimap, which matter most to someone waiting to come back.
+	recap_panel.visible = not shop.visible    # it waits behind the shop, which covers it
+	recap_panel.size = recap_panel.get_combined_minimum_size()
 	var default := Vector2(overlay.size.x - recap_panel.size.x - 20.0, (overlay.size.y - recap_panel.size.y) / 2.0)
+	if minimap != null and minimap.visible:
+		default.y = maxf(minf(default.y, minimap.position.y - recap_panel.size.y - 10.0), 54.0)
 	Windows.place(recap_panel, "recap", settings, default, overlay.size)
 
 
@@ -6864,6 +6908,7 @@ func _show_loading(l: Dictionary) -> void:
 	tip.theme_type_variation = "HintLabel"
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(tip)
+	v.add_child(hints.keys_row(settings))
 	overlay.get_parent().add_child(loading_panel)
 
 
@@ -6881,7 +6926,7 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	card.add_child(v)
 	var face := TextureRect.new()
 	# Two rows of five fill the window, whatever its size.
-	var tall := clampf(minf((overlay.size.y - 260.0) / 2.0 - 50.0, (overlay.size.x - 200.0) / 5.0 * 1.4), 150.0, 420.0)
+	var tall := clampf(minf((overlay.size.y - 310.0) / 2.0 - 50.0, (overlay.size.x - 200.0) / 5.0 * 1.4), 150.0, 420.0)
 	face.custom_minimum_size = Vector2(tall / 1.4, tall)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -7186,7 +7231,10 @@ func _release_to_get() -> String:
 
 ## The champion creator (20, CR3), over everything; closing it brings the menu back. A champion
 ## it saves is registered here, so it can be picked and its model forged.
-func _open_creator() -> void:
+func _open_creator(file := "") -> void:
+	if file == "":
+		file = _creator_load
+	_creator_load = ""                       # once: the next new champion starts from nothing
 	_close_menu()
 	var screen: Control = preload("res://scripts/creator.gd").new()
 	screen.add_to_group("editors")
@@ -7196,8 +7244,8 @@ func _open_creator() -> void:
 	if _creator_zoom > 0.0:
 		screen._zoom = _creator_zoom
 	overlay.get_parent().add_child(screen)
-	if _creator_load != "":
-		screen.call_deferred("load_file", _creator_load)
+	if file != "":
+		screen.call_deferred("load_file", file)
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
 	if _creator_brush != "":
@@ -7369,15 +7417,18 @@ func _on_solo_lost(why: String) -> void:
 
 
 ## The map editor (12), over everything; closing it brings the menu back.
-func _open_map_editor() -> void:
+func _open_map_editor(file := "") -> void:
+	if file == "":
+		file = _editor_map
+	_editor_map = ""
 	_close_menu()
 	var editor: Control = preload("res://scripts/map_editor.gd").new()
 	editor.add_to_group("editors")
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)
-	if _editor_map != "":
-		editor.call_deferred("open_map", _editor_map)
+	if file != "":
+		editor.call_deferred("open_map", file)
 	if _editor_actual:
 		editor.call_deferred("show_actual_view", _editor_angle)
 	editor.closed.connect(func(): _show_menu("", "workshop"))
@@ -7642,7 +7693,18 @@ func _open_settings() -> void:
 	if settings_panel == null:
 		settings_panel = preload("res://scripts/settings_panel.gd").new()
 		settings_panel.setup(settings)
+		# Over the menu, the page behind steps back; in a match you see what a setting does.
+		var shade := ColorRect.new()
+		shade.color = Color(0.01, 0.015, 0.03, 0.62)
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		shade.visible = false
+		shade.gui_input.connect(func(e: InputEvent):
+			if e is InputEventMouseButton and e.pressed:
+				settings_panel.close())
+		overlay.get_parent().add_child(shade)
 		overlay.get_parent().add_child(settings_panel)
+		settings_panel.visibility_changed.connect(func(): shade.visible = settings_panel.visible and menu_panel != null)
+		settings_panel.visible = false       # so that opening it is a change
 		Windows.make_movable(settings_panel, "settings", settings)
 	settings_panel.open()
 
@@ -7903,8 +7965,8 @@ func _update_draft(playing: bool) -> void:
 	# itself. The shop covers the middle of the screen: the draft waits behind it.
 	draft_panel.size = draft_panel.get_combined_minimum_size()
 	draft_panel.visible = not shop.visible and loading_panel == null
-	# Low on the screen, above the ability bar, so the fight stays visible (or where it was put).
-	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 196.0)
+	# Low on the screen, above the ability bar and the lines over it, so the fight stays visible (or where it was put).
+	var default := Vector2((overlay.size.x - draft_panel.size.x) / 2.0, overlay.size.y - draft_panel.size.y - 234.0)
 	Windows.place(draft_panel, "augments", settings, default, overlay.size)
 
 
