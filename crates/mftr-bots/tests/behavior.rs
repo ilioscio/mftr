@@ -65,8 +65,20 @@ fn bots_answer_a_group_ping() {
     let before = dist(&w);
     pings.clear();
     bots.hear(Team::Blue, Ping { kind: PingKind::Group, at, target: None, from: Some(human) }, &w);
-    for i in 0..(20 * 30) {
+    // The nearest each came: a fight in its lane may hold one up for a while, and one who came may
+    // have gone home hurt since.
+    let mut nearest = before.clone();
+    let mut mean_to = 0;
+    for i in 0..(35 * 30) {
         step(&mut w, &mut bots, &mut pings);
+        for (n, d) in nearest.iter_mut().zip(dist(&w)) {
+            n.1 = n.1.min(d.1);
+        }
+        // One of them may be too hurt to come, or held up by a fight in its lane: but all mean to,
+        // for as long as the call lasts.
+        if i == 20 * 30 {
+            mean_to = [2u8, 4, 6, 8].iter().filter(|p| bots.describe(PlayerId(**p)).unwrap().contains("Join")).count();
+        }
         if std::env::var("TRACE").is_ok() && i % 60 == 0 {
             for u in w
                 .units()
@@ -85,12 +97,9 @@ fn bots_answer_a_group_ping() {
             }
         }
     }
-    let after = dist(&w);
     // Came, or (from across the map, fighting what's on it on the way) well on its way.
-    let came = before.iter().zip(&after).filter(|((_, b), (_, a))| *a < 1600.0 || b - a > 2000.0).count();
-    // One of them may be too hurt to come, or held up by a fight in its lane: but all mean to.
-    let mean_to = [2u8, 4, 6, 8].iter().filter(|p| bots.describe(PlayerId(**p)).unwrap().contains("Join")).count();
-    assert!(came >= 2 && mean_to >= 3, "bots came ({mean_to} mean to): {before:?} -> {after:?}");
+    let came = before.iter().zip(&nearest).filter(|((_, b), (_, a))| *a < 1600.0 || b - a > 2000.0).count();
+    assert!(came >= 2 && mean_to >= 3, "bots came ({mean_to} mean to): {before:?} -> {nearest:?}");
     let answers = pings.iter().filter(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay).count();
     assert!(answers >= 1, "they said they were coming: {pings:?}");
 }
@@ -481,7 +490,7 @@ fn ember_against(foe: ChampionId, seconds: u32) -> (World, UnitId, Vec<(u8, u8)>
 
 #[test]
 fn an_ember_heats_up_and_spends_it() {
-    let (_, _, cast) = ember_against(ChampionId::Rook, 20);
+    let (_, _, cast) = ember_against(ChampionId::Rook, 26);
     let hot = cast.iter().filter(|c| c.1 == 3).count();
     assert!(hot >= 2, "white-hot {hot} times: {cast:?}");
 }

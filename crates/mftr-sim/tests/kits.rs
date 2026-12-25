@@ -632,7 +632,7 @@ fn the_tide_mends_friends_and_hurts_enemies() {
     let Some(Rider::Mend { heal, heal_ap }) = tide.riders.iter().find(|r| matches!(r, Rider::Mend { .. })) else {
         panic!("the Tide mends")
     };
-    assert!((healed[0].1 - (heal + heal_ap * 60.0)).abs() < 0.1, "{healed:?}");
+    assert!((healed[0].1 - (heal + heal_ap * ChampionId::Lumen.def().stats.ability_power)).abs() < 0.1, "{healed:?}");
     assert_eq!(a.damage_to(foe).len(), 1, "it goes on through him");
     assert!(a.damage_to(pal).is_empty());
 }
@@ -644,7 +644,8 @@ fn she_rides_in_a_friend_and_nothing_touches_her() {
     a.wait(0.3);
     let u = a.w.unit(me).unwrap();
     assert!(u.state.kit.riding(a.now()) && !u.targetable(), "light can't be aimed at");
-    assert!(a.w.unit(pal).unwrap().state.shield > 60.0, "her friend is shielded");
+    let Effect::Ride(ride) = u.ability(1).unwrap().effect else { panic!("she rides") };
+    assert!(a.w.unit(pal).unwrap().state.shield > ride.shield, "her friend is shielded");
     // Carried along, whatever she orders.
     let to = Vec2::new(2400.0, 2500.0);
     let go = |p: Vec2| CommandKind::MoveTo(QPoint::from_vec2(p));
@@ -750,13 +751,14 @@ fn motes_heal_a_friend_and_make_her_stronger() {
     a.wait(10.5);
     let motes = a.summons(SummonKind::Mote);
     assert_eq!(motes.len(), 1);
+    let mftr_sim::items::Passive::Motes { heal, .. } = ChampionId::Lumen.def().passive else { panic!("motes") };
     let before = a.w.unit(me).unwrap().stats.ability_power;
     a.w.unit_mut(pal).unwrap().state.health = 200.0;
     let at = a.pos(motes[0]);
     a.step(&[(PAL, CommandKind::MoveTo(QPoint::from_vec2(at)))]);
     a.wait(1.5);
     assert!(a.summons(SummonKind::Mote).is_empty(), "taken");
-    assert!(a.w.unit(pal).unwrap().state.health >= 219.0);
+    assert!(a.w.unit(pal).unwrap().state.health >= 200.0 + heal - 1.0);
     assert_eq!(a.w.unit(me).unwrap().stats.ability_power, before + 1.0);
 }
 
