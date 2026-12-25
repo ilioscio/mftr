@@ -343,6 +343,9 @@ impl Memory {
         if !tracked {
             return true;
         }
+        if slot == 3 && u.state.kit.loaded(now) {
+            return true; // somebody else's, there over its head
+        }
         let Some(s) = self.enemy(u.id) else { return true };
         let at = s.cast_at[slot as usize % SLOTS];
         if at.0 == 0 {

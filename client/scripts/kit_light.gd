@@ -22,6 +22,8 @@ var _lit: ShaderMaterial             # a body that is light through and through 
 var _comets := {}                    # unit id -> {trail, halo}, while they fly
 var _tails := []                     # trails whose head has landed
 static var _ball: SphereMesh
+const KitFire := preload("res://scripts/kit_fire.gd")
+
 static var _mats := {}
 
 
@@ -29,16 +31,17 @@ func _now() -> float:
 	return Time.get_ticks_msec() / 1000.0
 
 
-## Everyone who can be light: [id, body, is riding, is dashing, is on our side, champion].
+## Everyone who can be light: [id, body, is riding, is dashing, is on our side, champion]
+## (whoever stole a call home makes light as its owner does).
 func _people() -> Array:
 	var out := []
 	if main.own_body != null:
 		var s: Dictionary = main.own_status
-		out.append([main.client.own_unit_id(), main.own_body, float(s.get("riding", 0.0)) > 0.0 and not s.get("dead", false), s.get("dashing", false), true, s.get("champion", "")])
+		out.append([main.client.own_unit_id(), main.own_body, float(s.get("riding", 0.0)) > 0.0 and not s.get("dead", false), s.get("dashing", false), true, KitFire.whose(s)])
 	for id in main.remote_info:
 		var u: Dictionary = main.remote_info[id]
 		if u.champion != "" and u.get("summon", "") == "" and main.remote_bodies.has(id):
-			out.append([id, main.remote_bodies[id], u.get("riding", false), u.get("dashing", false), u.ally, u.champion])
+			out.append([id, main.remote_bodies[id], u.get("riding", false), u.get("dashing", false), u.ally, KitFire.whose(u)])
 	return out
 
 

@@ -301,7 +301,18 @@ def attack_4(armature):
 
 
 def q(armature):
-    # Ember Lance: everything he has, packed between two palms at his back hip and driven out
+    # Jab, cold: the lead hand, straight from the jaw and straight back. The shoulder covers his
+    # chin, the rear hand never leaves it, and he's already bouncing again.
+    load = merge(plant((0.15, 0.24, 8), (0.18, -0.20, 50, 0.5)), body(-24, lean=6, side=-3, hips=0.6, curl=8), arm("l", 0.46, -0.05, -0.80, -0.20, 0.80, 0.55), JAW["r"], coat(2))
+    hit = merge(plant((0.15, 0.46, 6), (0.17, -0.20, 44, 0.9)), body(-52, lean=17, side=2, hips=0.6, curl=4, look=2), arm("l", -0.02, 1, 0.06, -0.06, 1, 0.08), JAW["r"], coat(18, -4))
+    back = merge(plant((0.15, 0.36, 8), (0.18, -0.20, 48, 0.5)), body(-40, lean=12, hips=0.6, curl=6), arm("l", 0.20, 0.72, -0.40, -0.20, 0.80, 0.52), JAW["r"], coat(7, -2))
+    keys = [(0, READY, DOWN), (3, load, hips(0.15, -0.05, -0.02), "strike"), (6, hit, hips(0.15, 0.16, 0.02), "snap"), (9, merge(hit, coat(10, -4)), hips(0.155, 0.17, 0.02), "settle"),
+            (13, back, hips(0.12, 0.08)), (20, READY, DOWN)]
+    return _clip(armature, "q", 20, keys, markers={"fire": 6})
+
+
+def q4(armature):
+    # Jab, white-hot: everything he has, packed between two palms at his back hip and driven out
     # from the heel; it shoves him back down his own footprints and he has to hold it.
     load = merge(plant((0.20, 0.26, 4), (0.24, -0.26, 60)), body(-80, lean=16, side=-8, hips=0.6, curl=8, look=0),
                  hand("r", at(0.34, -0.22, 0.98, "r"), aim=at(-0.1, 0.5, 0.5, "r"), pole=(1.0, -0.8, 0.0)),
@@ -312,11 +323,22 @@ def q(armature):
                    arm("l", 0.22, 0.90, -0.10, -0.12, 0.92, 0.25), arm("r", 0.22, 0.90, -0.02, -0.12, 0.92, 0.32), coat(-6))
     keys = [(0, READY, DOWN), (4, load, hips(0.27, -0.12, -0.05), "strike"), (8, hit, hips(0.24, 0.18), "snap"), (11, recoil, hips(0.22, -0.10)),
             (17, merge(recoil, body(4, lean=11, hips=0.6, curl=9, nod=4), coat(3)), hips(0.235, -0.08)), (22, merge(recoil, coat(2)), hips(0.22, -0.09)), (32, READY, DOWN)]
-    return _clip(armature, "q", 32, keys, markers={"fire": 8}, jolts=[(9, 0.7)])
+    return _clip(armature, "q4", 32, keys, markers={"fire": 8}, jolts=[(9, 0.7)])
 
 
 def w(armature):
-    # Cinder Bloom: he climbs onto his toes and hammers a burning fist down; the ground answers
+    # Flashover, cold: a shovel hook. He dips, scoops the rear hand up from the knee, palm to the
+    # sky, and the ground out there does what the hand does.
+    load = merge(plant((0.19, 0.24, 12), (0.21, -0.20, 44, 0.4)), body(-50, lean=30, side=-9, hips=0.55, curl=14, look=2), JAW["l"], arm("r", 0.48, -0.30, -0.85, 0.15, 0.25, -0.95), coat(2, -5))
+    hit = merge(plant((0.18, 0.32, 14), (0.18, -0.12, 10, 1.0)), body(30, lean=4, side=4, hips=0.62, curl=-4, nod=-4), arm("r", 0.12, 0.82, -0.12, -0.02, 0.55, 0.85), HIP["l"], coat(20, 6))
+    past = merge(hit, body(38, lean=0, side=5, hips=0.62, curl=-6, nod=-6), arm("r", 0.10, 0.75, 0.20, -0.04, 0.30, 0.95), coat(11, 6))
+    keys = [(0, READY, DOWN), (4, load, hips(0.28, -0.02, -0.04), "strike"), (8, hit, hips(0.10, 0.12, 0.02), "snap"), (11, past, hips(0.07, 0.13, 0.02), "settle"),
+            (16, merge(past, coat(4, 3)), hips(0.08, 0.12, 0.02)), (26, READY, DOWN)]
+    return _clip(armature, "w", 26, keys, markers={"fire": 8})
+
+
+def w4(armature):
+    # Flashover, white-hot: he climbs onto his toes and hammers a burning fist down; the ground answers
     # somewhere else. He stays down there, grinning at it.
     high = merge(plant((0.18, 0.18, 6, 0.8), (0.19, -0.20, 40, 0.9)), body(-46, lean=-12, side=-6, hips=0.6, curl=-10, nod=-6), arm("l", 0.15, 0.95, 0.25, 0.0, 1, 0.40),
                  arm("r", 0.55, -0.45, 0.75, 0.05, -0.35, 0.95), coat(0))
@@ -324,11 +346,11 @@ def w(armature):
                 arm("l", 0.80, -0.45, 0.10, 0.60, -0.60, 0.50), coat(30, 6))
     keys = [(0, READY, DOWN), (4, high, hips(-0.02, -0.04, -0.03), "strike"), (8, hit, hips(0.44, 0.16, 0.02)), (15, merge(hit, body(36, lean=50, side=2, hips=0.5, curl=22, nod=-6), coat(8, 2)), hips(0.45, 0.16, 0.02)),
             (22, merge(hit, body(32, lean=46, side=2, hips=0.5, curl=16, nod=-16), coat(6)), hips(0.43, 0.15, 0.02)), (32, READY, DOWN)]
-    return _clip(armature, "w", 32, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
+    return _clip(armature, "w4", 32, keys, markers={"fire": 8}, jolts=[(8, 1.0)])
 
 
 def e(armature):
-    # Flicker: he folds up like a struck match and comes back open.
+    # Afterglow: he folds up like a struck match and comes back open.
     cross = merge(plant((0.13, 0.08, 0, 0.6), (0.14, -0.08, 20, 0.6)), body(-30, lean=30, hips=0.6, curl=26, nod=10), arm("l", 0.0, 0.75, -0.25, -0.70, 0.15, 0.70),
                   arm("r", 0.0, 0.75, -0.20, -0.70, 0.15, 0.70), coat(-6))
     open_ = merge(plant((0.26, 0.16, 24), (0.26, -0.18, 40, 0.3)), body(10, lean=-6, hips=0.6, curl=-18, nod=-4), arm("l", 0.95, -0.15, 0.10, 0.92, 0.15, 0.35),
@@ -338,7 +360,19 @@ def e(armature):
 
 
 def r(armature):
-    # Binding Sigil: two arms draw one circle, big, from the hips, up one side and down the
+    # Stolen Fire: it happens at once, so it starts at the catch. The open hand is out at you, it
+    # closes, and he rips it home across his body; then he holds the thing up by his face and
+    # looks at what he's got.
+    reach = merge(plant((0.18, 0.46, 10), (0.18, -0.26, 20, 1.0)), body(46, lean=22, side=4, hips=0.6, curl=4, nod=2), arm("r", 0.0, 1, 0.10, -0.02, 1, 0.16), JAW["l"], coat(14, 6))
+    rip = merge(plant((0.18, 0.26, 8), (0.21, -0.30, 58)), body(-64, lean=2, side=-8, hips=0.6, curl=2, look=4), arm("r", 0.72, -0.62, -0.10, -0.35, 0.60, 0.72), arm("l", 0.40, 0.72, -0.10, 0.10, 0.95, 0.25), coat(-8, -14))
+    held = merge(plant((0.17, 0.20, 12), (0.18, -0.20, 46)), body(-22, lean=-2, side=-4, hips=0.6, curl=-4, look=-24, nod=6), arm("r", 0.62, 0.45, -0.45, 0.10, 0.45, 0.90), HIP["l"], coat(5, -3))
+    keys = [(0, READY, DOWN), (3, reach, hips(0.18, 0.16, 0.02), "strike"), (5, merge(reach, arm("r", 0.02, 1, 0.08, -0.04, 1, 0.12)), hips(0.18, 0.17, 0.02), "strike"), (9, rip, hips(0.16, -0.12, -0.03), "snap"),
+            (12, merge(rip, coat(12, -8)), hips(0.17, -0.13, -0.03), "settle"), (19, held, hips(0.06, -0.02)), (31, merge(held, coat(3)), hips(0.05, -0.02)), (42, READY, DOWN)]
+    return _clip(armature, "r", 42, keys, markers={"fire": 4})
+
+
+def r4(armature):
+    # Somebody else's ultimate, in his hands: two arms draw one circle, big, from the hips, up one side and down the
     # other; they meet at his heart, and the clasped fists throw it.
     a = merge(plant((0.20, 0.22, 16), (0.22, -0.20, 45)), body(-50, lean=14, side=-10, hips=0.6, curl=6), arm("r", 0.75, -0.10, -0.65, 0.60, 0.35, -0.72), arm("l", 0.30, 0.65, 0.70, -0.10, 0.45, 0.90), coat(6, -6))
     b = merge(plant((0.20, 0.22, 6), (0.22, -0.20, 45, 0.5)), body(10, lean=-6, side=6, hips=0.6, curl=-10), arm("r", 0.55, 0.20, 0.80, 0.05, 0.25, 0.97), arm("l", 0.80, 0.15, -0.55, 0.55, 0.55, -0.62), coat(10, 6))
@@ -346,7 +380,7 @@ def r(armature):
     hit = merge(plant((0.20, 0.50, 10), (0.20, -0.30, 20, 1.0)), body(14, lean=26, hips=0.6, curl=4), arm("r", -0.04, 1, 0.05, -0.12, 1, 0.08), arm("l", -0.04, 1, 0.0, -0.12, 1, 0.04), coat(24))
     keys = [(0, READY, DOWN), (2, a, hips(0.20, 0.0, -0.05)), (4, b, hips(0.06, 0.0, 0.04)), (6, pull, hips(0.17, -0.10, -0.03), "strike"), (9, hit, hips(0.20, 0.18), "settle"),
             (16, merge(hit, body(18, lean=27, hips=0.6, curl=5), coat(6)), hips(0.20, 0.17)), (27, READY, DOWN)]
-    return _clip(armature, "r", 27, keys, markers={"fire": 9}, jolts=[(9, 0.4)])
+    return _clip(armature, "r4", 27, keys, markers={"fire": 9}, jolts=[(9, 0.4)])
 
 
 SIT = merge({"ik_foot_l": clips.ik(at(0.16, 0.30, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (110, 0, 0), "foot_r": (40, 0, 0)},
@@ -424,7 +458,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, w, e, r,
+OWN = [idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_1, attack_2, attack_3, attack_4, q, q4, w, w4, e, r, r4,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

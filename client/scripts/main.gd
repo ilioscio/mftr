@@ -80,8 +80,10 @@ var hints := preload("res://scripts/hints.gd").new()  # what a first match has t
 var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
+const KitFire := preload("res://scripts/kit_fire.gd")
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
+var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
 var kit_light                             # people as light: riding, called, thrown (kit_light.gd)
 var kit_fx                                # doubles, guards and rings in the world (kit_fx.gd)
 const AbilityTooltip := preload("res://scripts/ability_tooltip.gd")
@@ -1315,6 +1317,9 @@ func _build_effects() -> void:
 	kit_light = preload("res://scripts/kit_light.gd").new()
 	kit_light.main = self
 	add_child(kit_light)
+	kit_fire = KitFire.new()
+	kit_fire.main = self
+	add_child(kit_fire)
 	add_child(kit_fx)
 	kit_units = KitUnits.new()
 	kit_units.main = self
@@ -1925,7 +1930,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var dashing: bool = info.get("dashing", false)
 	if not dashing:
 		body.set_meta("stepping", false)
-	elif not body.get_meta("was_dashing", false) and client.action_info(info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
+	elif not body.get_meta("was_dashing", false) and client.action_info(KitFire.whose(info) if String(info.get("windup_action", "")).begins_with("r") else info.get("champion", ""), info.get("windup_action", "")).get("shape", "") == "strike":
 		body.set_meta("stepping", true)
 	dashing = dashing and not body.get_meta("stepping", false)
 	info["dashing"] = dashing
@@ -1975,8 +1980,11 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var carried: bool = dashing and int(info.dash_slot) < 0
 	if carried:
 		info["dashing"] = false
-	for e in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
-		var champ: String = info.get("champion", "")
+	KitFire.borrow(body, info)
+	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
+		var act := KitFire.event(body, info, played)
+		var champ: String = act[0]
+		var e: String = act[1]
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
@@ -2565,13 +2573,18 @@ func _process_world(delta: float) -> void:
 			continue
 		var who: String = own_status.get("champion", "") if caster == own_body else remote_info.get(int(c.unit), {}).get("champion", "")
 		# Dashes and lunges have their own start / travel / land clips: note which (A10).
-		if not _note_dash(caster, who, int(c.slot)):
+		if c.lender != "":
+			# A stolen ultimate: its owner's effects, the thief's own clip for it.
+			caster.set_meta("borrowed", int(c.variant))
+			caster.get_meta("rig").animator.pulse(3, 3)
+		elif not _note_dash(caster, who, int(c.slot)):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
 	kit_light.tick(delta)
+	kit_fire.tick(delta)
 	_update_life()
 	_update_occluders()
 	if demo_of == null:
@@ -2785,7 +2798,7 @@ func _update_remotes(delta: float) -> void:
 		var aim_width := 0.08
 		if u.champion != "" and u.has("windup_slot"):
 			# A beam's aim shows its whole length and width: that is all the warning it gives.
-			var info: Dictionary = client.action_info(u.champion, u.windup_action)
+			var info: Dictionary = client.action_info(KitFire.whose(u) if String(u.windup_action).begins_with("r") else u.champion, u.windup_action)
 			if info.get("shape", "") == "beam":
 				aim_len = float(info.reach)
 				aim_width = float(info.radius) * 2.0

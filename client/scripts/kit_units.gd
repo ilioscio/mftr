@@ -20,6 +20,8 @@ var main                                       # main.gd
 var _known := {}                               # unit id -> {kind, champion, pos}
 var _makers := {}                              # unit id -> its champion, once seen
 
+const KitFire := preload("res://scripts/kit_fire.gd")
+
 static var _meshes := {}
 static var _mats := {}
 
@@ -182,7 +184,7 @@ func tick(delta: float) -> void:
 				_float_soul(body, now, int(id))
 	for id in main.remote_info:
 		if main.remote_info[id].champion != "":
-			_makers[id] = main.remote_info[id].champion
+			_makers[id] = KitFire.whose(main.remote_info[id])
 	# How many answer to us, for the ability bar.
 	var mine := {"bones": 0, "puppets": 0}
 	for id in seen:
@@ -215,9 +217,9 @@ func _taken(at: Vector3) -> bool:
 
 func _maker(id: int) -> String:
 	if id == main.client.own_unit_id():
-		return main.own_status.get("champion", "")
+		return KitFire.whose(main.own_status)
 	if main.remote_info.has(id):
-		_makers[id] = main.remote_info[id].champion
+		_makers[id] = KitFire.whose(main.remote_info[id])
 	return _makers.get(id, "")
 
 

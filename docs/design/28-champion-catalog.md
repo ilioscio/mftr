@@ -59,7 +59,7 @@ for 6.5                       seconds until it starts over (4.5)
 Points are game units from where the champion starts: `x` ahead (right on the screen), `y` toward the
 camera. A name means where that unit is by then. A foe can be a champion of choice and start hurt
 (`foe 300,0 Rook @0.4`). A step can name who acts (`1.4 foe go 300,0`). What they can do: `q w e r d f`,
-`go`, `hit`, `stop`, `hurt`.
+`go`, `hit`, `stop`, `hurt`, `mote`, `stoke`.
 
 **A script belongs to an ability by name.** When a slot's ability has another name, or no script,
 the scene is made from the ability's data instead: somebody at a sensible distance (a hurt ally for
