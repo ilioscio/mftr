@@ -2,10 +2,11 @@ extends MeshInstance3D
 ## A cloud to hide in, as layers of mist over its true circle (29 §4.12).
 
 const LAYERS := [[0.045, 1.0], [0.40, 0.93], [0.80, 0.80], [1.15, 0.60]]     # height (m), share of the radius
+var _others := 0
 static var _shared: ArrayMesh
 
 
-func setup(radius: float, side: Color, champion: Color, key: int) -> void:
+func setup(radius: float, side: Color, champion: Color, key: int, snowy: bool) -> void:
 	if _shared == null:
 		_shared = _build()
 	mesh = _shared
@@ -18,8 +19,20 @@ func setup(radius: float, side: Color, champion: Color, key: int) -> void:
 	m.set_shader_parameter("edge_color", side)
 	m.set_shader_parameter("radius", radius)
 	m.set_shader_parameter("seed", float(key % 97) / 97.0)
+	m.set_shader_parameter("snowy", 1.0 if snowy else 0.0)
 	m.set_shader_parameter("strength", 0.0)
 	material_override = m
+
+
+## The clouds it runs into: [middle, radius] of each, in its own radii.
+func beside(others: Array[Vector3]) -> void:
+	if others.size() == _others:
+		return
+	_others = others.size()
+	var list: Array[Vector3] = others.slice(0, 4)
+	while list.size() < 4:
+		list.append(Vector3.ZERO)
+	(material_override as ShaderMaterial).set_shader_parameter("others", PackedVector3Array(list))
 
 
 func show_at(strength: float) -> void:

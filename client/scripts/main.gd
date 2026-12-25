@@ -2807,7 +2807,8 @@ func _update_remotes(delta: float) -> void:
 				aim_width = float(info.radius) * 2.0
 			elif info.get("shape", "") == "strike":
 				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
-		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
+		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width,
+				"ally" if u.ally else "enemy", u.champion, u.get("windup_action", ""))
 		var encased: bool = u.get("encased", false) and not u.get("riding", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))
 		_show_item_effects(body, encased)
@@ -3567,9 +3568,12 @@ func _make_windup_indicator() -> MeshInstance3D:
 	return line
 
 
-func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08) -> void:
+func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08, side := "enemy", champion := "", action := "") -> void:
 	var line: MeshInstance3D = body.get_node("Windup")
 	line.visible = progress >= 0.0
+	var wide := line.visible and width > 0.2
+	terrain_fx.beam_aim(body, progress if wide else -1.0, dir, length, width, side, champion, action)
+	line.visible = line.visible and not wide
 	if not line.visible:
 		return
 	var angle := atan2(dir.y, dir.x)
@@ -3578,7 +3582,7 @@ func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, wi
 	line.scale = Vector3(length / 6.0, 1.0, width / 0.08) / s
 	line.global_rotation = Vector3(0, -angle, 0)
 	line.global_position = Vector3(body.global_position.x, 0.05, body.global_position.z) + Vector3(dir.x, 0, dir.y) * length * 0.5
-	(line.material_override as StandardMaterial3D).albedo_color.a = 0.15 + 0.6 * progress
+	(line.material_override as StandardMaterial3D).albedo_color = Color(_side_color(side), 0.15 + 0.6 * progress)
 
 
 func _make_stun_indicator() -> MeshInstance3D:
@@ -4025,7 +4029,7 @@ func _update_veils() -> void:
 		if node == null:
 			node = Veil.new()
 			var whose: String = "own" if int(v.owner) == client.own_unit_id() else ("ally" if remote_info.get(int(v.owner), {}).get("ally", false) else "enemy")
-			node.setup(r, _side_color(whose), CHAMPION_COLORS.get(terrain_fx._champion_of(int(v.owner)), VEIL_SMOKE), owner.hash())
+			node.setup(r, _side_color(whose), CHAMPION_COLORS.get(terrain_fx._champion_of(int(v.owner)), VEIL_SMOKE), owner.hash(), vfx.snowy)
 			add_child(node)
 			node.position = center
 			veil_nodes[owner] = node
@@ -4046,6 +4050,15 @@ func _update_veils() -> void:
 			var at := center + Vector3(cos(a), 0, sin(a)) * r * randf_range(0.2, 0.85)
 			var smoke := PackedColorArray([Color(0.42, 0.4, 0.52, 0.55), Color(0.28, 0.26, 0.36, 0.35), Color(0.15, 0.14, 0.2, 0.0)])
 			vfx.play({"kit": "dust", "ramp": smoke, "count": 3, "speed": 0.8, "size": 1.5, "lifetime": 1.6}, at)
+	for owner in live:
+		# One cloud of several draws no edge inside another: together they show one outline.
+		var others: Array[Vector3] = []
+		for other in live:
+			if other != owner and live[other].owner == live[owner].owner:
+				var to: Vector2 = (live[other].center - live[owner].center) / float(live[owner].radius)
+				if to.length() < 1.0 + float(live[other].radius) / float(live[owner].radius):
+					others.append(Vector3(to.x, to.y, float(live[other].radius) / float(live[owner].radius)))
+		veil_nodes[owner].beside(others)
 	for owner in veil_nodes.keys():
 		if not live.has(owner):
 			terrain_fx.mist(veil_nodes[owner], {}, true)

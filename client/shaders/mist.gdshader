@@ -11,6 +11,8 @@ uniform vec3 edge_color : source_color = vec3(0.3, 0.6, 1.0);
 uniform float radius = 3.0;     // m
 uniform float strength = 1.0;   // 0 gone, 1 there
 uniform float seed = 0.0;
+uniform float snowy = 0.0;      // 1 on snow: a broader, darker line
+uniform vec3 others[4];         // the clouds it runs into: middle and radius, in its own radii
 
 varying flat float v_layer;
 
@@ -46,11 +48,17 @@ void fragment() {
 	float lit = clamp(0.45 + (big - noise(p * 0.85 + vec2(0.35, 0.25))) * 1.6 + v_layer * 0.25, 0.0, 1.0);
 	float body = smoothstep(0.30 + 0.20 * v_layer, 0.72, n + (1.0 - r) * 0.28) * (1.0 - smoothstep(0.72, 1.0, r));
 	float bank = smoothstep(0.55, 0.9, r) * (1.0 - smoothstep(0.93, 1.0, r)) * (0.35 + 0.65 * n);
-	float alpha = v_layer < 0.01 ? max(0.30 + 0.35 * body, 0.62 * bank) : 0.62 * body;
+	float alpha = v_layer < 0.01 ? max(0.30 + 0.35 * body, 0.55 * bank) : 0.52 * body;
 	vec3 c = mix(color, light, lit * (0.35 + 0.4 * body));
 	if (v_layer < 0.01) {
-		float line = smoothstep(1.0 - 0.055 / radius, 1.0 - 0.035 / radius, r);
-		c = mix(c, mix(edge_color, light, 0.25), line);
+		float open = 1.0;
+		for (int i = 0; i < 4; i++) {
+			if (others[i].z > 0.0) {
+				open *= step(others[i].z, length(q - others[i].xy));
+			}
+		}
+		float line = open * smoothstep(1.0 - (0.055 + 0.03 * snowy) / radius, 1.0 - (0.035 + 0.03 * snowy) / radius, r);
+		c = mix(c, mix(edge_color, light, 0.25 - 0.25 * snowy) * (1.0 - 0.25 * snowy), line);
 		alpha = max(alpha, 0.85 * line);
 	}
 	ALBEDO = c;

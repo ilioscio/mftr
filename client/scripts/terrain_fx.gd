@@ -88,6 +88,27 @@ func _show_strikes() -> void:
 			_strikes.erase(id)
 
 
+## A beam about to fire: its whole length and width on the ground, filling until it does, in the
+## same grammar as a strike. `progress` under 0: none.
+func beam_aim(body: Node3D, progress: float, dir: Vector2, length: float, width: float, side: String, champion: String, action: String) -> void:
+	var node = body.get_meta("beam_aim") if body.has_meta("beam_aim") else null
+	if progress < 0.0:
+		if node != null:
+			node.queue_free()
+			body.remove_meta("beam_aim")
+		return
+	if node == null:
+		node = _decal(champion, action, side)
+		remove_child(node)
+		body.add_child(node)
+		node.top_level = true
+		body.set_meta("beam_aim", node)
+	var at := Vector2(body.global_position.x, body.global_position.z) / U
+	var s := {"shape": "rect", "from": 0.0, "to": length / U, "half_width": width * 0.5 / U}
+	_lay(node, at, dir, _shape(node.material_override, "shape", "dims", s))
+	(node.material_override as ShaderMaterial).set_shader_parameter("progress", progress)
+
+
 ## A flat shape on the ground in the champion's color, edged in the side's.
 func _decal(champion: String, action: String, side: String) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -100,6 +121,7 @@ func _decal(champion: String, action: String, side: String) -> MeshInstance3D:
 	var style: Dictionary = main._style(champion, action, "telegraph", main.TELEGRAPH_MOTIFS)
 	m.set_shader_parameter("color", style.get("color", _color(champion)))
 	m.set_shader_parameter("edge_color", main._side_color(side))
+	m.set_shader_parameter("snowy", 1.0 if main.vfx.snowy else 0.0)
 	m.set_shader_parameter("motif", style.get("motif", 0))
 	m.set_shader_parameter("core", style.get("core", Color(1.0, 0.95, 0.85)))
 	node.material_override = m

@@ -201,6 +201,27 @@ reads. It swings from the blow for 0.6 s and throws off one wave for each ring s
 three waves. Nothing is drawn on the ground, since a shape there would say an area: the first version, a
 see-through bell round the victim, was taken for one and hid both fighters.
 
+### 4.12 The champions' effects, second pass
+
+What every effect says first, in this order: whose it is (the edge, in the side's color), where it hits
+(its true shape) and when (the fill). Only then may it say what it's made of.
+
+- **Eruptions** (`erupt.gd`, `erupt.gdshader`; kits `ice`, `fangs`, `slabs`): solid crystals, bones and
+  stones burst out of the circle that was hit, ringing its rim and leaning out, never past it. Each stands
+  0.5 to 0.8 s. The shader works out the whole motion from when a piece was born, so nothing is written
+  after that, and one kind is one draw call however many stand. Bastion's Rimeguard, his third blow and
+  Shatter; Marrow's Raise and Curtain Call; Cairn's Rolling Stone and the earth over whoever is in his tunnel.
+- **Motifs in strikes** (`motifs.gdshaderinc`): a strike's ground carries its champion's motif as an area's
+  does: frost for Bastion, cracks for Rook and Cairn, stars for Quill. A beam winding up is drawn in the same
+  grammar (it was a flat orange slab). Aim lines take the side's color; they were orange for friend and foe.
+- **Veils** (`veil.gd`, `mist.gdshader`): four layers of drifting mist over a line at the exact radius, in the
+  side's color. Clouds that run into each other show one outline.
+- **Rimeguard** stands crystals round him, low before the camera and tall behind, growing with what he holds.
+- **Rook's guard** is drawn at a bell's outline and bands only, and ends above the ground. His answer's
+  waves run to its true radius.
+- **Shots and hits** go from the champion's color to white only at the very middle. Smoke is ragged and
+  breaks up; a soul keeps its folds and face.
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)
