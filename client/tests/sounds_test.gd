@@ -85,6 +85,23 @@ func _run() -> void:
 	fails += 0 if not twice else 1
 	print("%s  a stun told by its shot isn't told again" % ("FAIL" if twice else "PASS"))
 	_us({"rooted": false})
+	# Under steady fire the blows on us thin out; a big one is still heard, and so is one after a rest.
+	sounds._t += 60.0
+	sfx._clock += 60.0
+	var heard := []
+	for i in 40:   # six seconds, a blow every 0.15 s
+		var before: float = sounds._hurt
+		sounds._hurts(0.2 if i == 30 else 0.03, Vector3.ZERO)
+		heard.append(sounds._hurt != before)
+		sounds._t += 0.15
+		sfx._clock += 0.15
+	var n: int = heard.count(true)
+	sounds._t += 6.0
+	var was_at: float = sounds._hurt
+	sounds._hurts(0.03, Vector3.ZERO)
+	var thins: bool = heard[0] and heard[30] and n >= 6 and n <= 14 and sounds._hurt != was_at and sounds._fire < 1.2
+	fails += 0 if thins else 1
+	print("%s  steady fire thins out (%d of 40 blows heard)" % ["PASS" if thins else "FAIL", n])
 	check("shop.buy", _us.bind({"items": [7, 0], "gold": 200.0}))
 	check("shop.sell", _us.bind({"items": [0, 0], "gold": 400.0}))
 	check("gold.gain", sounds.notice.bind({"kind": "reward", "gold": 21.0}, 1))

@@ -1115,7 +1115,7 @@ impl ClientSession {
             self.book.retrace(self.world.map());
         }
         if let Some(t_interp) = self.interp_time(now) {
-            self.effects.forget_before(t_interp, now);
+            self.effects.forget_before(self.input_time(now).unwrap_or(t_interp), t_interp, now);
         }
     }
 

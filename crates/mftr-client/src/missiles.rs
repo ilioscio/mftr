@@ -469,6 +469,8 @@ impl MissileBook {
                     let at = st(t_input);
                     let predicted = hits.get(id).copied();
                     let icpt = interceptions.get(id).copied().filter(|i| predicted.is_none_or(|h| *i < h));
+                    // A hit on us that we foresaw has been shown.
+                    let told = told && predicted.is_none() && t.shown != Some(Outcome::Hit);
                     match icpt {
                         // Predicted to hit someone else first: never hide the threat on a guess.
                         // Keep it moving, dimmed, until the server says what happened.
@@ -476,8 +478,6 @@ impl MissileBook {
                         // Predicted hit on us ends it on our timeline; otherwise the server's end.
                         None => {
                             let end = predicted.filter(|_| !t.m.spec.flight.pierce).map(|p| (p, true)).or(server_end);
-                            // A hit on us that we foresaw has been shown.
-                            let told = told && predicted.is_none() && t.shown != Some(Outcome::Hit);
                             push(*id, &t.m, &t.turn, Side::Enemy, at, end, told, false)
                         }
                     }
@@ -639,5 +639,16 @@ mod tests {
         assert_eq!(impacts(away, UnitId(2), 10.14, 17.0), 1);
         assert_eq!(impacts(away, UnitId(2), 10.16, 18.0), 0, "for its moment");
         assert_eq!(impacts(Vec2::new(150.0, 0.0), me, 10.0, 13.0), 0, "foreseen, and long shown");
+        // Foreseen on us and shown; then the server says it struck a friend, and by now we think so
+        // too. It has been seen to hit once, and that's enough.
+        let mut book = MissileBook::default();
+        book.on_spawn(m, me, Team::Blue, 9.8, &map);
+        let history = |_: Tick| Some(UnitState::new(Vec2::new(150.0, 0.0), 325.0));
+        let none = BTreeMap::new();
+        book.update_outcomes(5.0, me, 65.0, &history, Tick(60), &none);
+        assert_eq!(book.tracked[&5].shown, Some(Outcome::Hit));
+        book.on_end(5, hit, Some(UnitId(2)), 10.0);
+        let friend = BTreeMap::from([(5, SimTime(SUBTICKS as u64))]);
+        assert!(book.render(13.0, 7.0, 10.0, 65.0, &history, Tick(60), &friend).is_empty());
     }
 }

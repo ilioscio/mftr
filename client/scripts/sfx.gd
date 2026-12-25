@@ -15,14 +15,19 @@ const AMBIENCE_BUS := "Ambience"
 ## What ducks under what: [the bus it listens to, threshold dB, ratio]. What others do makes room
 ## for abilities, and those for what you do. A bus mixes after the ones added later than it, so a
 ## bus listens to a later one.
-const DUCKS := {
-	"World": ["Abilities", -30.0, 3.0],
-	"Attacks": ["Abilities", -28.0, 2.5],
-	"Abilities": ["Own", -26.0, 1.8],
-	AMBIENCE_BUS: ["Own", -34.0, 2.5],
-}
+const DUCKS := [
+	["World", "Abilities", -30.0, 3.0],
+	["Attacks", "Abilities", -28.0, 2.5],
+	["Abilities", "Own", -26.0, 1.8],
+	[AMBIENCE_BUS, "Own", -34.0, 2.5],
+	# A stun on us or our life running out: everything else steps back for it, our own blows too.
+	["Own", "Warning", -32.0, 3.0],
+	["Abilities", "Warning", -32.0, 3.0],
+	["Attacks", "Warning", -32.0, 3.0],
+	["World", "Warning", -32.0, 3.0],
+]
 ## Decibels each bus is trimmed by.
-const TRIM := {"World": -1.5, "Attacks": -1.0, "Own": 1.0}
+const TRIM := {"World": -1.5, "Attacks": -1.0, "Own": 1.0, "Warning": 1.5}
 
 const VOICES := 32
 const FLAT_VOICES := 10
@@ -65,21 +70,21 @@ static func ensure_buses() -> void:
 	limiter.release = 0.12
 	AudioServer.add_bus_effect(0, limiter)
 	for pair in [[EFFECTS_BUS, "Master"], [INTERFACE_BUS, "Master"], [AMBIENCE_BUS, "Master"],
-			["World", EFFECTS_BUS], ["Attacks", EFFECTS_BUS], ["Abilities", EFFECTS_BUS], ["Own", EFFECTS_BUS]]:
+			["World", EFFECTS_BUS], ["Attacks", EFFECTS_BUS], ["Abilities", EFFECTS_BUS], ["Own", EFFECTS_BUS],
+			["Warning", EFFECTS_BUS]]:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, pair[0])
 		AudioServer.set_bus_send(i, pair[1])
 		AudioServer.set_bus_volume_db(i, TRIM.get(pair[0], 0.0))
-	for bus in DUCKS:
-		var d: Array = DUCKS[bus]
+	for d in DUCKS:
 		var c := AudioEffectCompressor.new()
-		c.sidechain = d[0]
-		c.threshold = d[1]
-		c.ratio = d[2]
+		c.sidechain = d[1]
+		c.threshold = d[2]
+		c.ratio = d[3]
 		c.attack_us = 2000.0
 		c.release_ms = 260.0
-		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), c)
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(d[0]), c)
 
 
 ## Volumes in percent (0 mutes), and whether the game is muted while in the background.
@@ -108,7 +113,7 @@ func _ready() -> void:
 		_tape.stream = silence
 		add_child(_tape)
 		_tape.play()
-		for bus in ["Master", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
+		for bus in ["Master", "Warning", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
 			_records[bus] = AudioEffectRecord.new()
 			AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), _records[bus])
 			_records[bus].set_recording_active(true)

@@ -22,6 +22,9 @@ use crate::missiles::Side;
 use mftr_sim::{Area, Bolt, Channel, SUBTICKS, SimTime, Team, UnitId, Vec2};
 use std::collections::BTreeMap;
 
+/// How long a burst of ours that we predicted is remembered (seconds).
+const BURST_KEPT: f64 = 3.0;
+
 /// How long a detonation flash stays visible (seconds).
 const FLASH_SECONDS: f64 = 0.2;
 /// Own predictions the server never confirms (a rejected cast) are dropped after this.
@@ -87,12 +90,29 @@ struct TrackedBolt {
     landed: Option<SimTime>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct TrackedArea {
+    a: Area,
+    side: Side,
+    /// The local time we were told of it; -infinity if we had already shown its burst, predicted.
+    told: f64,
+    /// Ours keeps the key we predicted it with, so what's drawn stays, and bursts once.
+    key: u32,
+}
+
+/// The key a predicted area of ours is drawn with.
+fn predicted_key(seq: u32, shot: u8) -> u32 {
+    u32::MAX - (seq.wrapping_shl(4) | shot as u32)
+}
+
 #[derive(Default)]
 pub struct EffectBook {
-    /// With the local time we were told of each; -infinity if we had already shown it, predicted.
-    areas: BTreeMap<u32, (Area, Side, f64)>,
+    areas: BTreeMap<u32, TrackedArea>,
     /// Own areas predicted locally, by cast sequence.
     predicted_areas: BTreeMap<(u32, u8), Area>,
+    /// Predicted ones that have burst on screen, with the local time: the server's own word on them
+    /// doesn't burst again, even if the prediction was taken back in between.
+    burst: BTreeMap<(u32, u8), f64>,
     bolts: BTreeMap<u32, TrackedBolt>,
     /// Beams, with the instant they were interrupted, if they were.
     beams: BTreeMap<u32, (Channel, Side, Option<SimTime>)>,
@@ -125,8 +145,18 @@ impl EffectBook {
 
     pub fn on_area(&mut self, a: Area, own_unit: UnitId, own_team: Team, now: f64) {
         let side = side_of(a.owner, a.team, own_unit, own_team);
-        let shown = side == Side::Own && self.predicted_areas.remove(&(a.cast_seq, a.shot)).is_some();
-        self.areas.insert(a.id, (a, side, if shown { f64::NEG_INFINITY } else { now }));
+        let cast = (a.cast_seq, a.shot);
+        let (mut told, mut key) = (now, a.id);
+        if side == Side::Own {
+            let burst = self.burst.contains_key(&cast);
+            if burst {
+                told = f64::NEG_INFINITY;
+            }
+            if self.predicted_areas.remove(&cast).is_some() || burst {
+                key = predicted_key(a.cast_seq, a.shot);
+            }
+        }
+        self.areas.insert(a.id, TrackedArea { a, side, told, key });
     }
 
     pub fn on_beam(&mut self, c: Channel, own_unit: UnitId, own_team: Team) {
@@ -162,11 +192,17 @@ impl EffectBook {
     }
 
     /// Forget what has ended on every timeline (`t_interp`, in fractional ticks, is the latest).
-    /// `local` is now, on the clock `on_area` was told.
-    pub fn forget_before(&mut self, t_interp: f64, local: f64) {
+    /// Notes which predictions have burst, too. `local` is now, on the clock `on_area` was told.
+    pub fn forget_before(&mut self, t_input: f64, t_interp: f64, local: f64) {
+        for (cast, a) in &self.predicted_areas {
+            if st(t_input) >= a.detonate_at.0 as f64 {
+                self.burst.entry(*cast).or_insert(local);
+            }
+        }
+        self.burst.retain(|_, at| local - *at < BURST_KEPT);
         let now = st(t_interp);
         let flash = st(FLASH_SECONDS * 30.0);
-        self.areas.retain(|_, (a, _, told)| now < a.end_at().0 as f64 + flash || local - *told < FLASH_SECONDS);
+        self.areas.retain(|_, t| now < t.a.end_at().0 as f64 + flash || local - t.told < FLASH_SECONDS);
         self.beams.retain(|_, (c, ..)| now < c.end_at.0 as f64 + st(30.0));
         self.bolts.retain(|_, t| t.landed.is_none_or(|l| now < l.0 as f64 + st(1.0)));
         let stale = SimTime(st(t_interp - STALE_SECONDS * 30.0).max(0.0) as u64);
@@ -202,10 +238,10 @@ impl EffectBook {
             });
         };
         for (&(seq, shot), a) in &self.predicted_areas {
-            push(u32::MAX - (seq.wrapping_shl(4) | shot as u32), a, Side::Own, f64::NEG_INFINITY);
+            push(predicted_key(seq, shot), a, Side::Own, f64::NEG_INFINITY);
         }
-        for (id, (a, side, told)) in &self.areas {
-            push(*id, a, *side, *told);
+        for t in self.areas.values() {
+            push(t.key, &t.a, t.side, t.told);
         }
         out
     }
@@ -301,14 +337,35 @@ mod tests {
         let mut book = EffectBook::default();
         book.on_area(burst, me, Team::Blue, 5.0);
         assert!(book.areas(112.0, 100.0, 5.0)[0].detonated);
-        book.forget_before(110.0, 5.1);
+        book.forget_before(114.0, 110.0, 5.1);
         assert_eq!(book.areas(115.0, 110.0, 5.1).len(), 1);
         assert_eq!(book.areas(118.5, 110.0, 5.21).len(), 0, "for its moment");
         // One we predicted was shown when it was cast.
         let mut book = EffectBook::default();
         book.predict_area(burst);
-        assert_eq!(book.areas(101.0, 90.0, 4.6).len(), 1);
+        let key = book.areas(101.0, 90.0, 4.6)[0].key;
+        book.forget_before(101.0, 90.0, 4.6);
         book.on_area(burst, me, Team::Blue, 5.0);
         assert_eq!(book.areas(112.0, 100.0, 5.0).len(), 0);
+        // Told while the flash still shows, from elsewhere than we thought: it stays the same one.
+        let mut book = EffectBook::default();
+        book.predict_area(burst);
+        book.forget_before(101.0, 90.0, 4.6);
+        book.on_area(Area { center: Vec2::new(40.0, 0.0), ..burst }, me, Team::Blue, 4.7);
+        let shown = book.areas(103.0, 92.0, 4.7);
+        assert_eq!((shown.len(), shown[0].key, shown[0].center.x), (1, key, 40.0));
+        // A prediction taken back after it burst, and done by the server after all: once.
+        let mut book = EffectBook::default();
+        book.predict_area(burst);
+        book.forget_before(101.0, 90.0, 4.6);
+        book.prune_predicted(tick(90), SimTime(0));
+        book.on_area(burst, me, Team::Blue, 5.0);
+        assert_eq!(book.areas(112.0, 100.0, 5.0).len(), 0);
+        // One that burst sooner than we thought, before we showed it: shown when we're told.
+        let mut book = EffectBook::default();
+        book.predict_area(Area { detonate_at: tick(120), ..burst });
+        book.forget_before(111.0, 99.0, 4.9);
+        book.on_area(burst, me, Team::Blue, 5.0);
+        assert!(book.areas(112.0, 100.0, 5.0)[0].detonated);
     }
 }

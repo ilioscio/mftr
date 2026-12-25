@@ -3680,7 +3680,7 @@ func _side_color(side: String) -> Color:
 ## hitbox width, so what you see is what can hit you. Hard CC adds a ring accent (05 §1).
 const HideBones := preload("res://scripts/hide_bones.gd")
 var missile_nodes := {}                 # key -> Node3D
-var _flown := {}                        # key -> when a shot was last drawn
+var _flown := {}                        # key -> [when a shot was last drawn, whether it has hit]
 
 # The champion's style for a projectile's body and an area's inside (14 §4.4): the first
 # `<action>.projectile` / `<action>.telegraph` effect that names one. The edges stay the team's.
@@ -3750,6 +3750,10 @@ func _update_missiles() -> void:
 			var node := _make_missile(m.side, m.radius, m.hard_cc, m.get("champion", ""), m.get("action", ""), monster)
 			add_child(node)
 			missile_nodes[key] = node
+			if _flown.has(key) and _flown[key][1]:
+				# Whatever we're told later, one shot hits once.
+				node.set_meta("impacted", true)
+				node.remove_meta("flash")
 			# Spawn streak (03a §7): enemy missiles are on T_input, their caster on T_interp; a
 			# brief smear from the caster's hand (its projectile socket, 10 §4.4) to the missile
 			# ties the two together. Our own leave from our socket the same way.
@@ -3820,9 +3824,9 @@ func _update_missiles() -> void:
 					_hold_hand(gone.get_meta("chain_owner"), false)
 			gone.queue_free()
 			missile_nodes.erase(key)
-			_flown[key] = Time.get_ticks_msec()
+			_flown[key] = [Time.get_ticks_msec(), gone.has_meta("impacted")]
 	for key in _flown.keys():
-		if Time.get_ticks_msec() - int(_flown[key]) > 2000:
+		if Time.get_ticks_msec() - int(_flown[key][0]) > 2000:
 			_flown.erase(key)
 	_update_reels()
 
