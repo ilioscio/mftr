@@ -2,7 +2,7 @@
 //!
 //!   mftr-tools netlab [--profile NAME|all] [--clients N] [--seconds S] [--warmup S] [--seed N] [--fps F]
 //!                     [--scenario empty|minions|dodge|duel] [--no-proxies] [--reaction S]
-//!   mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S]
+//!   mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S] [--watch] [--runs N] [--champion-file FILE,...]
 //!   mftr-tools bot --server HOST:PORT [--queue MODE[-coop]] [--profile NAME] [--seconds S] [--seed N] [--duel] [--champion NAME]
 //!
 //!   mftr-tools blind-report FILE.tsv...
@@ -172,6 +172,26 @@ fn main() {
             let list = |name: &str, default: Vec<usize>| -> Vec<usize> {
                 get(name).map_or(default, |w| w.split(',').map(|n| n.parse().expect("N[,N...]")).collect())
             };
+            let champion_files: Vec<String> = get("--champion-file")
+                .iter()
+                .flat_map(|p| p.split(','))
+                .map(|p| std::fs::read_to_string(p.trim()).unwrap_or_else(|e| panic!("{p}: {e}")))
+                .collect();
+            let watch = args.iter().any(|a| a == "--watch");
+            if watch || get("--runs").is_some() {
+                let cfg = mftr_tools::loadtest::LoadConfig {
+                    matches: 1,
+                    humans: num("--humans", 10.0) as usize,
+                    scenario,
+                    seconds: num("--seconds", 30.0),
+                    workers: 1,
+                    seed: num("--seed", 1.0) as u64,
+                    watch,
+                    champion_files,
+                };
+                println!("{}", mftr_tools::loadtest::repeat(&cfg, num("--runs", 3.0) as usize));
+                return;
+            }
             println!("{}", mftr_tools::loadtest::LoadResult::header());
             for m in list("--matches", vec![1, 4, 16]) {
                 for w in list("--workers", vec![1]) {
@@ -182,6 +202,8 @@ fn main() {
                         seconds: num("--seconds", 30.0),
                         workers: w,
                         seed: num("--seed", 1.0) as u64,
+                        watch,
+                        champion_files: champion_files.clone(),
                     });
                     println!("{}", r.row(w));
                 }
@@ -376,7 +398,7 @@ fn main() {
         _ => {
             eprintln!("usage: mftr-tools netlab [--profile NAME|all] [--clients N] [--seconds S] [--seed N]");
             eprintln!(
-                "       mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S]
+                "       mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S] [--watch] [--runs N] [--champion-file FILE,...]
        mftr-tools bot --server HOST:PORT [--queue MODE[-coop]] [--profile NAME] [--seconds S] [--seed N] [--duel] [--champion NAME]"
             );
             eprintln!("       mftr-tools blind-report FILE.tsv...");
