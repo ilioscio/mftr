@@ -26,7 +26,7 @@ void fragment() {
 	float x = q.x * 2.2 - TIME * 1.4 - abs(q.y) * -1.6;
 	float chevron = step(0.0, inward) * step(abs(q.y), 0.34 * size) * smoothstep(0.62, 0.72, fract(x)) * (1.0 - smoothstep(0.8, 0.95, e));
 	c = mix(c, vec3(1.0, 0.95, 0.8), chevron * 0.85);
-	float rim = smoothstep(0.88, 0.93, e);
-	ALBEDO = mix(c, mix(edge_color, vec3(1.0), 0.25), rim);
+	float rim = smoothstep(0.86, 0.90, e);
+	ALBEDO = mix(c, mix(edge_color, vec3(1.0), 0.08), rim);
 	ALPHA = clamp(0.92 * open + rim, 0.0, 1.0) * smoothstep(0.0, 0.15, open);
 }

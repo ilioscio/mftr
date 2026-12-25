@@ -1,0 +1,17 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "offhand.bow",
+    slot: "offhand",
+    name: "Bow",
+    accent: false,
+    rigid: true,
+    // Held in the left hand as the ranger's bow is (`offhand/ranger_bow`).
+    grip: "hand_l",
+    grip_at: 0.42,
+    grip_up: (-0.981, 0.007, 0.195),
+    grip_back: (-0.010, -1.0, -0.010),
+    grasp_radius: 0.022,
+    grasp_at: 0.0,
+    grasp_span: (-0.06, 0.06),
+    grasp_edge: true,
+)

@@ -2009,7 +2009,9 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		elif e.begins_with("beat:"):
 			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
 		elif e.begins_with("fire:"):
+			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
+			vfx.side.a = 0.0
 		else:
 			body.set_meta("wound_" + e, Time.get_ticks_msec())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
@@ -4013,6 +4015,7 @@ func _make_area(side: String, radius_u: float, hard_cc: bool, champion := "", ac
 		m.set_shader_parameter("core", style.core)
 	m.set_shader_parameter("motif", style.get("motif", 0))
 	m.set_shader_parameter("radius", radius_u)
+	m.set_shader_parameter("snowy", 1.0 if vfx.snowy else 0.0)
 	m.set_shader_parameter("rim_color", HARD_CC_COLOR)
 	m.set_shader_parameter("hard_cc", 1.0 if hard_cc else 0.0)
 	node.material_override = m
@@ -4055,7 +4058,9 @@ func _update_areas() -> void:
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)
 			vfx.land(tag.hash())
+			vfx.side = _side_color(a.side)
 			_vfx_play(champ, action, "detonate", center, Vector3.ZERO, float(a.radius) * UNITS_TO_METERS, "det" + tag)
+			vfx.side.a = 0.0
 			if a.get("hard_cc", false):
 				_sfx_play(champ, ["cc.hard"], center)
 		var node: MeshInstance3D = area_nodes[key]
@@ -4096,7 +4101,8 @@ func _update_veils() -> void:
 			node.position = center
 			veil_nodes[owner] = node
 			terrain_fx.mist(node, v, false)
-			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.7), Color(0.3, 0.28, 0.38, 0.4), Color(0.15, 0.14, 0.2, 0.0)])
+			var ramp: PackedColorArray = node.puffs()
+			node.set_meta("smoke", ramp)
 			vfx.play({"kit": "dust", "ramp": ramp, "count": 12, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
 		# Mist in layers over the ground (29 §4.12): billows in, holds, thins out at the end, with smoke drifting
 		# off it.
@@ -4110,7 +4116,7 @@ func _update_veils() -> void:
 			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
 			var at := center + Vector3(cos(a), 0, sin(a)) * r * randf_range(0.2, 0.85)
-			var smoke := PackedColorArray([Color(0.42, 0.4, 0.52, 0.55), Color(0.28, 0.26, 0.36, 0.35), Color(0.15, 0.14, 0.2, 0.0)])
+			var smoke: PackedColorArray = node.get_meta("smoke")
 			vfx.play({"kit": "dust", "ramp": smoke, "count": 3, "speed": 0.8, "size": 1.5, "lifetime": 1.6}, at)
 	for owner in live:
 		# One cloud of several draws no edge inside another: together they show one outline.
@@ -4340,6 +4346,9 @@ func _update_combat_text(delta: float) -> void:
 		if p == null:
 			continue
 		var total: float = c.amount + c.absorbed
+		var aside := 0.0
+		if Time.get_ticks_msec() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
+			aside = 1.3     # (Rook's bell hangs over them: the number goes beside it)
 		if total < 0.5:
 			continue
 		var color: Color = {"physical": Color(1.0, 0.62, 0.24), "magic": Color(0.45, 0.68, 1.0), "true": Color(1, 1, 1)}.get(c.kind, Color(1.0, 0.62, 0.24))
@@ -4357,7 +4366,7 @@ func _update_combat_text(delta: float) -> void:
 		if crit and not c.heal:
 			text += "!"
 		var size := clampf(19.0 + total / 28.0, 19.0, 34.0) * (1.3 if crit else 1.0)
-		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
+		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6) * (1.0 if aside == 0.0 else 0.3), "aside": aside, "life": 1.0 })
 	for n in client.take_notices():
 		sounds.notice(n, me)
 		if kit_fx.notice(n) or terrain_fx.notice(n):
@@ -4491,7 +4500,7 @@ func _draw_overlay() -> void:
 		var life: float = f.get("life", 0.9)
 		var t: float = f.age / life
 		var rise := 1.6 + 1.1 * (1.0 - pow(1.0 - t, 2.0))
-		var s = _screen(f.pos + Vector3(f.get("drift", 0.0) * t, rise, 0))
+		var s = _screen(f.pos + Vector3(f.get("aside", 0.0) + f.get("drift", 0.0) * t, rise, 0))
 		if s == null:
 			continue
 		var c: Color = f.color

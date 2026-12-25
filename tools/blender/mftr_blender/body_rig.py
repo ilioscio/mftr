@@ -423,6 +423,57 @@ def transfer(body, part):
     return moved
 
 
+def clamp_steps(obj, max_step=0.33):
+    """The last of `limit_steps`' work: where a vertex has no room for a helper its neighbour keeps
+    (four bones at most, and a hem's chains take theirs), no smoothing evens them. The neighbour's
+    share is cut down to `max_step` over it, its own bones taking the rest."""
+    idx = {g.index for g in obj.vertex_groups if g.name in NAMES}
+    me = obj.data
+    # As it's exported: the four heaviest bones of each vertex.
+    for v in me.vertices:
+        ws = sorted(((x.weight, x.group) for x in v.groups), reverse=True)
+        if len(ws) > 4:
+            total = sum(x for x, _ in ws[:4])
+            for _, g in ws[4:]:
+                obj.vertex_groups[g].remove([v.index])
+            for x, g in ws[:4]:
+                obj.vertex_groups[g].add([v.index], x / total, "REPLACE")
+    at, ids = {}, []
+    for v in me.vertices:
+        ids.append(at.setdefault(tuple(round(c, 4) for c in v.co), len(at)))
+    w = [{} for _ in at]
+    for v in me.vertices:
+        for x in v.groups:
+            if x.group in idx:
+                w[ids[v.index]][x.group] = x.weight
+    edges = {(ids[a], ids[b]) for p in me.polygons for a in p.vertices for b in p.vertices if ids[a] != ids[b]}
+    cut = set()
+    going = True
+    while going:
+        going = False
+        for a, b in edges:
+            for g, x in w[a].items():
+                most = w[b].get(g, 0.0) + max_step
+                if x > most + 1e-4:
+                    w[a][g] = most
+                    cut.add(a)
+                    going = True
+    for v in me.vertices:
+        a = ids[v.index]
+        if a not in cut:
+            continue
+        own = [(x.group, x.weight) for x in v.groups if x.group not in idx and x.weight > 0]
+        total = sum(x for _, x in own)
+        if not total:
+            continue
+        given = sum(w[a].values())
+        for g, x in w[a].items():
+            obj.vertex_groups[g].add([v.index], x, "REPLACE")
+        for g, x in own:
+            obj.vertex_groups[g].add([v.index], x / total * (1.0 - given), "REPLACE")
+    return len(cut)
+
+
 def limit_steps(obj, max_step=MAX_STEP, rounds=60):
     """Smooth `obj`'s helper weights over its own mesh (split vertices welded, diagonals
     included) until no edge changes one by more than `max_step`, each vertex's own bones taking

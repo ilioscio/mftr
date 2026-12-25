@@ -7,11 +7,23 @@ float hash(vec2 p) {
 	return fract(p.x * p.y);
 }
 
+// A corner of the noise's lattice, 0..1. Whole numbers, so the two cells that share a corner agree
+// on it however long the match has run (the hash above rounds, and drew seams through Ember's fire).
+float corner(ivec2 c) {
+	uint h = uint(c.x) * 1664525u + uint(c.y) * 1013904223u;
+	h ^= h >> 16u;
+	h *= 2146121005u;
+	h ^= h >> 15u;
+	h *= 2221713035u;
+	h ^= h >> 16u;
+	return float(h >> 8u) / 16777216.0;
+}
+
 float noise(vec2 p) {
-	vec2 i = floor(p);
+	ivec2 i = ivec2(floor(p));
 	vec2 f = fract(p);
 	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+	return mix(mix(corner(i), corner(i + ivec2(1, 0)), u.x), mix(corner(i + ivec2(0, 1)), corner(i + ivec2(1, 1)), u.x), u.y);
 }
 
 // Distance to the nearest cell point and that point's id (Worley).
@@ -58,9 +70,12 @@ float mark(int kind, float near, vec2 q, float r, float ang) {
 		return smoothstep(0.02, 0.0, abs(c.x - c2.x) - 0.02) * 0.8;
 	}
 	if (kind == 4) {
-		// Flames: noise flickering upward through the area.
-		float n = noise(vec2(q.x * 5.0, q.y * 5.0 - t * 3.5)) * noise(vec2(q.x * 9.0 + 3.0, q.y * 9.0 - t * 5.0));
-		return smoothstep(0.18, 0.5, n * (0.6 + 0.8 * near));
+		// Flames: tongues licking up through the area, thin and quick, hottest along their spines.
+		float sway = noise(vec2(q.x * 3.0, q.y * 2.5 - t * 1.6)) - 0.5;
+		float n = noise(vec2(q.x * 8.0 + sway * 5.0, q.y * 3.2 + t * 3.0));
+		float spine = 1.0 - abs(2.0 * n - 1.0);
+		float gaps = noise(vec2(q.x * 4.0 + 9.0, q.y * 4.0 + t * 1.8));
+		return smoothstep(0.72, 0.98, spine) * smoothstep(0.3, 0.6, gaps) * (0.55 + 0.45 * near);
 	}
 	if (kind == 5) {
 		// Bones: spikes pointing in from the rim, rib arcs between them.
