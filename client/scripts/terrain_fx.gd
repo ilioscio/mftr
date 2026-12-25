@@ -6,6 +6,7 @@ extends Node3D
 ##
 ## Every shape is drawn at its true size: what it covers is what it hits or blocks.
 
+const SHOT_FLIES := 1.5                  # how long after it was sent a hit is still that shot's (s)
 const U := 0.01
 const STRIKE := preload("res://shaders/strike.gdshader")
 const Erupt := preload("res://scripts/erupt.gd")
@@ -23,6 +24,7 @@ var _fixtures := {}                     # key -> Node3D
 var _lifts := {}                        # unit id -> how high it's drawn
 var _shots := {}                        # missile key -> the leg last seen
 var _trips := {}                        # unit id -> the tunnel it's in
+var _sent := {}                         # unit id and slot -> [the stage of it last shot, when]
 var _thrown := {}                       # unit id -> who is sending it through walls, and till when
 var _boulders := []                     # [the rolling mesh, its radius, where it was]
 var _legs_at := {}                      # "owner action leg" -> when it was shown
@@ -699,6 +701,11 @@ func bolt(b: Dictionary) -> bool:
 	return true
 
 
+## Somebody's shot is on its way: which stage of the ability it is, since a hit only tells the slot.
+func shot(owner: int, action: String) -> void:
+	_sent["%d%s" % [owner, action.left(1)]] = [action, _now()]
+
+
 ## Damage as it's told: strikes, walls and shots that pass through people have no end of their own
 ## to show a hit at, so it shows on whoever was hit.
 func hit(c: Dictionary) -> void:
@@ -709,6 +716,9 @@ func hit(c: Dictionary) -> void:
 	if champ == "":
 		return
 	var action: String = "qwer"[slot]
+	var sent: Array = _sent.get("%d%s" % [c.source, action], ["", -9.0])
+	if sent[0] != "" and _now() - float(sent[1]) < SHOT_FLIES:
+		action = sent[0]
 	var info: Dictionary = main.client.action_info(champ, action)
 	if not (info.get("shape", "") in ["strike", "wall"] or info.get("pierce", false)):
 		return
