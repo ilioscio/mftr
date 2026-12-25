@@ -65,6 +65,8 @@ fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'stat
         (Effect::Line(_), true) => "lib.earthsplitter",
         (Effect::Area(_), true) => "lib.meteor_call",
         (Effect::Beam(_), true) => "lib.lance_of_light",
+        (Effect::Raise(_), true) => "lib.ridgeback",
+        (Effect::Form(_), true) => "lib.skyborne",
         (_, true) => return None,
         (Effect::Area(a), _) if a.range > 0.0 => "lib.storm_call",
         (Effect::Area(a), _) => {
@@ -92,6 +94,11 @@ fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'stat
         (Effect::Lunge(_), _) => "lib.shoulder_charge",
         (Effect::Dash(_), _) => "lib.leap_strike",
         (Effect::Blink(_), _) => "lib.shadow_step",
+        (Effect::Raise(_), _) => "lib.rampart",
+        (Effect::Passage(_), _) => "lib.undermine",
+        (Effect::Strike(_), _) => "lib.wall_slam",
+        (Effect::Mist(_), _) => "lib.creeping_fog",
+        (Effect::Brace(_), _) => "lib.iron_hide",
         _ => return None,
     })
 }

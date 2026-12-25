@@ -38,6 +38,10 @@ pub struct Split {
     pub share: f32,
 }
 
+/// A chained shot takes at least this long from one enemy to the next (seconds): among enemies
+/// who stand close it waits where it struck, or its jumps would be one flash nobody can read.
+pub const JUMP_SECONDS: f32 = 0.125;
+
 /// Jumping on to the nearest other enemy after a hit.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Chain {

@@ -122,7 +122,8 @@ forward, not back; get in and make her use Recoil.
 - **E Skip.** A hop. If he lands beside **any** unit, friend, foe or minion, he can hop again;
   three hops at most.
 - **R Magpie's Due.** One big bolt that jumps from enemy to enemy up to six times, coming back to
-  the same ones if there's nobody else, a little weaker each time.
+  the same ones if there's nobody else, a little weaker each time. A jump takes at least 0.125 s,
+  however close they stand, so each can be seen (`flight::JUMP_SECONDS`).
 
 *Decision:* where to leave the trinket, which everyone can see. *Skill:* a banked shot into it.
 *Counterplay:* spread out; stand away from your minions; once the trinket is up, he wants to
@@ -355,11 +356,12 @@ An enemy's client must not be *able* to know which Shade is real, or a changed c
 ## 5. Generic abilities for the creator
 
 The parts above are library moves too ([20](20-champion-creator.md)), each with its own clip and
-effects and inside the same budget, for champions nobody has thought of yet. *(being built)*
+effects and inside the same budget, for champions nobody has thought of yet.
 
-- **From the ground and flight:** a boulder that gathers speed, a standing stone, a tunnel, a
-  throw that stuns against a wall, a crescent, a bank shot, a shot over walls, a hop off
-  anybody, mist along a wall, a brace.
+- **From the ground and flight** *(as built, 2026-12-24)*: thirteen moves, listed in
+  [20 §8.2](20-champion-creator.md#82-moves), with eight clips of their own (the rest play a
+  library clip that fits), their own effects and sounds. Each is plainer than the champion's
+  ability it's kin to: the hook stays the champion's.
 - **From casts, bodies and units:** a guard that slows, a line followed by a short dash,
   three strikes with a beat, a decoy, a vanish, a war shape, a burst with a white-hot field, and
   an effigy thrown ahead to trade places with.
@@ -418,7 +420,43 @@ about 6):
 
 So no single cause was found. The last row is in use.
 
+**The budget formula moved with him.** What it charges for a brace was lowered at the same time, on
+an estimate from bot games (`balance.rs`), and only that brings his new numbers under the cap of
+110. The factors above aren't priced at all.
+
+| Kit | Old formula | New formula |
+|---|---|---|
+| His old numbers | 109.1 | 103.7 |
+| His new numbers | **116.9** | 109.8 |
+
+**Accepted for a playtest only.** The factors are a crutch, not balance. If a player finds him
+strong, they go, and how the bots play him is what's wrong.
+
 **It isn't the bridge.** The obvious reason, too few walls in one lane, doesn't hold: in Classic,
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
 with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
 finds the walls better than they do may find him too strong in one lane. Playtests decide.
+
+## 8. Aim previews
+
+`World::aim` (`world/aim.rs`) says what casting a slot at a point would do. It runs the step's own
+code (`try_cast`, `fire_due`, the flight's banks, mirrors, splits and returns, the dash tick by
+tick) on a copy of the caster and turns what comes out into shapes, so it can't drift from the kits
+and a new ability has its preview by itself. `tests/aim.rs` holds it to what the cast then does:
+landings, the way of every shot, who is hit, where stone and tunnels stand.
+
+| Role | Means | Drawn |
+|---|---|---|
+| `hit` | It hits here | Blue, solid edge |
+| `then` | It may go on here: a split's halves, off a trinket | Blue, dashed edge |
+| `sweet` | Where a strike hits hardest | Gold |
+| `place` | Stone, a tunnel's mouths, a trinket, mist, doubles | Stone gray |
+| `way`, `land` | The caster's way and where it ends | Dashes, a small circle |
+| `target` | Who it would take | Gold ring |
+| `reach` | How far it can be put, or find somebody | Thin white ring |
+
+The blue is the same for every champion: only the caster sees it, and nothing in it fills or moves,
+so it can't be taken for a telegraph. People are left out of a shot's way (it's drawn at full
+length) except where a star would part on the first of them. Nothing is shown while the ability
+can't be cast; casting then does what a press would. What only the server knows, like who hides in
+brush, isn't in it.

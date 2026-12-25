@@ -19,7 +19,9 @@ pub struct Recipe {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { name: "New Champion".into(), kit: *ChampionId::Rook.def(), looks: Looks::default() }
+        // Rook's numbers to start from, not what's told of him.
+        let kit = mftr_sim::champion::ChampionDef { about: mftr_sim::champion::About::NONE, ..*ChampionId::Rook.def() };
+        Recipe { name: "New Champion".into(), kit, looks: Looks::default() }
     }
 }
 
@@ -86,6 +88,10 @@ impl Recipe {
     pub fn set_move(&mut self, slot: &str, id: &str) -> bool {
         if !crate::moves::fits(id, slot) {
             return false;
+        }
+        // What's told of an official champion isn't true of another kit.
+        if ChampionId::ALL.iter().any(|c| c.def().about == self.kit.about) {
+            self.kit.about = mftr_sim::champion::About::NONE;
         }
         if let Some(m) = crate::libmoves::get(id) {
             let mut moves = self.moves();

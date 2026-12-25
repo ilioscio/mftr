@@ -282,6 +282,109 @@ def earthsplitter(arm):
     return _clip(arm, "move_earthsplitter", 44, keys, markers={"fire": 16})
 
 
+def heave(arm):
+    # Line, 400 ms windup (fire 12): sinks and swings both hands back past the right hip under a
+    # great weight, then steps in and bowls it underhand from the legs; the arms follow it out and
+    # the body rocks back upright once it's gone.
+    back = merge({"thigh_l": (-30, 0, 0), "calf_l": (44, 0, 0), "foot_l": (-14, 0, 0), "thigh_r": (-34, 0, 0), "calf_r": (62, 0, 0), "foot_r": (-28, 0, 0)},
+                 arms((-0.2, 0.1, -1), (-0.6, -0.3, -0.8), (0.4, -0.6, -0.8), (0.2, -0.6, -0.8)),
+                 {"spine_01": (28, 0, -26), "spine_02": (10, 0, -20), "chest": (4, 0, -12), "head": (-18, 0, 40)})
+    bowl = merge({"thigh_l": (-62, 0, 0), "calf_l": (64, 0, 0), "foot_l": (-4, 0, 0), "thigh_r": (24, 0, 0), "calf_r": (34, 0, 0), "foot_r": (-34, 0, 0)},
+                 arms((0.1, 0.8, -0.7), (0.0, 1, -0.4), (0.1, 0.8, -0.7), (0.0, 1, -0.4)),
+                 {"spine_01": (36, 0, 8), "spine_02": (12, 0, 6), "chest": (4, 0, 4), "head": (-26, 0, -8)})
+    after = merge(bowl, arms((0.2, 1, 0.2), (0.1, 1, 0.5), (0.2, 1, 0.2), (0.1, 1, 0.5)), {"spine_01": (22, 0, 10), "head": (-16, 0, -8)})
+    keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (8, back, {"pelvis": (0, 0.06, -0.2)}, "ease"),
+            (10, merge(back, {"spine_01": (30, 0, -32)}), {"pelvis": (0, 0.07, -0.22)}, "whip"), (12, bowl, {"pelvis": (0, -0.14, -0.26)}, "snap"),
+            (15, after, {"pelvis": (0, -0.15, -0.2)}, "hold"), (20, after, {"pelvis": (0, -0.14, -0.19)}, "settle"), (36, READY, {"pelvis": (0, 0, -0.03)})]
+    return _clip(arm, "move_heave", 36, keys, markers={"fire": 12})
+
+
+def uproot(arm):
+    # Raised ground, 250 ms windup (fire 8): drops into a wide squat, both hands clawed into the
+    # earth, and then lifts it: slowly at first, arms and back straining, up over the head as the
+    # stone comes out of the ground (about 400 ms after the fire); a shudder, and it stands.
+    grip = merge(sym("thigh", -78, 14, 0), sym("calf", 104, 0, 0), sym("foot", -30, -8, 0), arms((0.4, 0.5, -0.9), (0.1, 0.4, -1)),
+                 {"spine_01": (34, 0, 0), "spine_02": (14, 0, 0), "head": (-26, 0, 0)})
+    strain = merge(WIDE, sym("thigh", -44, 12, 0), sym("calf", 62, 0, 0), sym("foot", -20, -8, 0), arms((0.5, 0.7, -0.4), (0.2, 0.8, 0.1)),
+                   {"spine_01": (14, 0, 0), "spine_02": (4, 0, 0), "head": (-12, 0, 0)})
+    lift = merge(WIDE, arms((0.5, 0.4, 0.8), (0.2, 0.4, 1)), {"spine_01": (-8, 0, 0), "spine_02": (-6, 0, 0), "chest": (-4, 0, 0), "head": (-8, 0, 0)})
+    keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (7, merge(grip, {"spine_01": (28, 0, 0)}), {"pelvis": (0, 0, -0.38)}, "snap"),
+            (8, grip, {"pelvis": (0, 0, -0.42)}, "ease"), (15, strain, {"pelvis": (0, 0.02, -0.22)}, "whip"), (20, lift, {"pelvis": (0, 0.02, -0.04)}, "hold"),
+            (22, merge(lift, {"chest": (-6, 0, 2)}), {"pelvis": (0, 0.02, -0.05)}, "snap"), (24, lift, {"pelvis": (0, 0.02, -0.04)}, "settle"),
+            (40, READY, {"pelvis": (0, 0, -0.03)})]
+    return _clip(arm, "move_uproot", 40, keys, markers={"fire": 8})
+
+
+def shove(arm):
+    # Strike, 470 ms windup (fire 9, slowed to fit): rocks back onto the rear foot with both palms drawn in to
+    # the chest, then drives off it through the hips, both palms out at chest height, and leans
+    # on the held frame as if the weight were still there.
+    load = merge({"thigh_l": (-34, 0, 0), "calf_l": (30, 0, 0), "foot_l": (4, 0, 0), "thigh_r": (-10, 0, 0), "calf_r": (54, 0, 0), "foot_r": (-34, 0, 0)},
+                 arms((0.6, -0.4, -0.6), (-0.1, 0.7, 0.5)), sym("hand", -40, 0, 0),
+                 {"spine_01": (-10, 0, 0), "spine_02": (-6, 0, 0), "chest": (-4, 0, 0), "head": (10, 0, 0)})
+    push = merge({"thigh_l": (-58, 0, 0), "calf_l": (56, 0, 0), "foot_l": (0, 0, 0), "thigh_r": (28, 0, 0), "calf_r": (14, 0, 0), "foot_r": (-34, 0, 0)},
+                 arms((0.15, 1, 0.0), (0.02, 1, 0.12)), sym("hand", -60, 0, 0), sym("clavicle", 0, 0, 0),
+                 {"spine_01": (24, 0, 0), "spine_02": (10, 0, 0), "chest": (4, 0, 0), "head": (-22, 0, 0)})
+    keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (6, load, {"pelvis": (0, 0.09, -0.1)}, "ease"), (8, load, {"pelvis": (0, 0.11, -0.12)}, "whip"),
+            (9, push, {"pelvis": (0, -0.16, -0.16)}, "hold"), (15, push, {"pelvis": (0, -0.17, -0.16)}, "settle"), (30, READY, {"pelvis": (0, 0, -0.03)})]
+    return _clip(arm, "move_shove", 30, keys, markers={"fire": 9})
+
+
+def side_throw(arm):
+    # Line, 300 ms windup (fire 9): winds the right arm back round the body at waist height, the
+    # left shoulder pointing where it goes, then unwinds from the hips and lets it go flat and
+    # spinning; the arm carries on across the body.
+    wind = merge({"thigh_l": (-22, 0, 0), "calf_l": (28, 0, 0), "thigh_r": (4, 0, 0), "calf_r": (36, 0, 0), "foot_r": (-22, 0, 0)},
+                 arms((0.1, 0.9, -0.3), (-0.4, 0.8, 0.0), (0.9, -0.7, -0.25), (0.6, -0.8, 0.1)),
+                 {"spine_01": (10, 0, -30), "spine_02": (4, 0, -22), "chest": (0, 0, -14), "head": (-4, 0, 48)})
+    let_go = merge({"thigh_l": (-36, 0, 0), "calf_l": (36, 0, 0), "thigh_r": (20, 0, 0), "calf_r": (22, 0, 0), "foot_r": (-32, 0, 0)},
+                   arms((0.6, -0.3, -0.7), (0.4, 0.3, -0.6), (0.5, 0.9, -0.1), (0.2, 1, 0.0)),
+                   {"spine_01": (12, 0, 20), "spine_02": (6, 0, 16), "chest": (2, 0, 10), "head": (-6, 0, -24)})
+    across = merge(let_go, arms((0.6, -0.4, -0.7), (0.4, 0.2, -0.6), (-0.6, 0.8, 0.0), (-0.9, 0.5, 0.1)), {"spine_01": (14, 0, 30), "spine_02": (6, 0, 22)})
+    keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (7, wind, {"pelvis": (0, 0.05, -0.1)}, "ease"), (8, wind, {"pelvis": (0, 0.06, -0.11)}, "whip"),
+            (9, let_go, {"pelvis": (0, -0.07, -0.12)}, "snap"), (12, across, {"pelvis": (0, -0.08, -0.12)}, "hold"), (15, across, {"pelvis": (0, -0.08, -0.12)}, "settle"),
+            (30, READY, {"pelvis": (0, 0, -0.03)})]
+    return _clip(arm, "move_side_throw", 30, keys, markers={"fire": 9})
+
+
+def javelin(arm):
+    # Line over walls, 350 ms windup (fire 11): the left arm sights along the throw, the right
+    # draws back high past the ear, the body bent like a bow over the rear leg; the front foot
+    # stamps, the hips go first and the arm whips over the top and down.
+    draw = merge({"thigh_l": (-34, 0, 0), "calf_l": (16, 0, 0), "foot_l": (14, 0, 0), "thigh_r": (6, 0, 0), "calf_r": (46, 0, 0), "foot_r": (-30, 0, 0)},
+                 arms((0.1, 1, 0.45), (0.0, 1, 0.5), (0.7, -0.7, 0.35), (0.1, -0.3, 1)),
+                 {"spine_01": (-14, 0, -20), "spine_02": (-10, 0, -16), "chest": (-6, 0, -10), "head": (-2, 0, 34)})
+    over = merge({"thigh_l": (-46, 0, 0), "calf_l": (34, 0, 0), "foot_l": (4, 0, 0), "thigh_r": (26, 0, 0), "calf_r": (20, 0, 0), "foot_r": (-34, 0, 0)},
+                 arms((0.6, -0.2, -0.6), (0.3, 0.4, -0.4), (0.2, 0.8, 0.7), (0.05, 1, 0.5)),
+                 {"spine_01": (14, 0, 14), "spine_02": (8, 0, 12), "chest": (4, 0, 8), "head": (-16, 0, -14)})
+    down = merge(over, arms((0.6, -0.4, -0.6), (0.4, 0.1, -0.6), (-0.3, 0.8, -0.6), (-0.5, 0.6, -0.8)), {"spine_01": (28, 0, 20), "head": (-24, 0, -14)})
+    keys = [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (8, draw, {"pelvis": (0, 0.08, -0.06)}, "ease"),
+            (10, merge(draw, {"spine_01": (-18, 0, -24)}), {"pelvis": (0, 0.05, -0.07)}, "whip"), (11, over, {"pelvis": (0, -0.09, -0.08)}, "snap"),
+            (14, down, {"pelvis": (0, -0.12, -0.12)}, "hold"), (18, down, {"pelvis": (0, -0.12, -0.12)}, "settle"), (34, READY, {"pelvis": (0, 0, -0.03)})]
+    return _clip(arm, "move_javelin", 34, keys, markers={"fire": 11})
+
+
+def vault(arm):
+    # Dash, a hop off whoever is there: the start (instant, fire 3) dips and springs off one leg,
+    # the arms thrown up; the travel is a sideways vault, a hand reaching down to push off, the
+    # legs together over it; the land is light, on the balls of the feet, ready to go again.
+    dip = merge(sym("thigh", -44, 0, 0), sym("calf", 74, 0, 0), sym("foot", -30, 0, 0), arms((0.4, -0.6, -0.6), (0.2, 0.1, -0.9)),
+                {"spine_01": (24, 0, 0), "head": (-14, 0, 0)})
+    spring = merge({"thigh_l": (-70, 0, 0), "calf_l": (80, 0, 0), "thigh_r": (14, 0, 0), "calf_r": (4, 0, 0), "foot_r": (34, 0, 0)},
+                   arms((0.5, 0.6, 0.7), (0.2, 0.7, 0.8)), {"spine_01": (-4, 0, 0), "head": (-4, 0, 0)})
+    over = merge({"thigh_l": (-74, 14, 0), "calf_l": (70, 0, 0), "thigh_r": (-66, 26, 0), "calf_r": (56, 0, 0), "foot_l": (24, 0, 0), "foot_r": (24, 0, 0)},
+                 arms((0.4, 0.3, -1), (0.1, 0.2, -1), (0.9, -0.1, 0.5), (0.6, 0.2, 0.7)),
+                 {"pelvis": (0, 24, 0), "spine_01": (16, 10, 0), "head": (-10, -20, 0)})
+    light = merge(sym("thigh", -34, 0, 0), sym("calf", 58, 0, 0), sym("foot", -8, 0, 0), arms((0.6, 0.1, -0.7), (0.4, 0.6, -0.3)),
+                  {"spine_01": (16, 0, 0), "head": (-10, 0, 0)})
+    a = _clip(arm, "move_vault_start", 7, [(0, READY, {"pelvis": (0, 0, -0.03)}, "ease"), (3, dip, {"pelvis": (0, 0, -0.22)}, "snap"),
+                                          (7, spring, {"pelvis": (0, 0, 0.08)})], markers={"fire": 3})
+    b = _clip(arm, "move_vault_travel", 10, [(0, over, {"pelvis": (0, 0, 0.16)}), (5, merge(over, {"spine_01": (20, 12, 0)}), {"pelvis": (0, 0, 0.2)})], loop=True)
+    c = _clip(arm, "move_vault_land", 14, [(0, light, {"pelvis": (0, 0, -0.16)}, "hold"), (3, light, {"pelvis": (0, 0, -0.17)}, "settle"),
+                                          (14, READY, {"pelvis": (0, 0, -0.03)})])
+    return [a, b, c]
+
+
 def turn_aside(arm):
     # Guard (instant, fire 2; held about a second): snaps side-on behind the weapon arm, elbow up,
     # the off hand braced behind the wrist, the weight on the back leg; it breathes against the
@@ -517,6 +620,7 @@ def steel_rain(arm):
 
 ALL = [whirlwind, shoulder_charge, hook_throw, battle_cry, vanish, leap, meteor_call, channel,
        arcane_bolt, frost_nova, benediction, smoke_roll, riposte, knife_fan, earthsplitter,
+       heave, uproot, shove, side_throw, javelin, vault,
        turn_aside, shot_step, drumbeat, decoy, melt, war_shape, kindle, straw_man,
        second_breath, cast_net, last_cut, steel_rain]
 

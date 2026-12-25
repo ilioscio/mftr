@@ -8,6 +8,7 @@ const HUD_SCALE_MIN := 75.0
 const HUD_SCALE_MAX := 150.0
 const WINDOW_MODES := ["borderless", "fullscreen", "windowed"]
 const ANTIALIAS := ["msaa4", "msaa2", "fxaa", "off"]
+const CAST_MODES := ["press", "press_preview", "release"]
 const RENDER_SCALE_MIN := 50.0
 const RENDER_SCALE_MAX := 150.0
 const SHADOW_QUALITIES := ["ultra", "high", "medium", "low", "off"]
@@ -80,6 +81,9 @@ var effects_volume := 100.0              # abilities, attacks, impacts: under Ma
 var interface_volume := 100.0            # the fanfare and other interface sounds: under Master
 var ambience_volume := 100.0             # wind, rain and thunder: under Master
 var mute_in_background := true           # silence while the window isn't focused
+## When a cast key casts what's aimed (01 §13): "press" at once, at the cursor; "press_preview" shows
+## the ability's true shape and waits for a click; "release" shows it while the key is held.
+var cast_mode := "press"
 var window_positions := {}               # window name -> [x, y] as fractions of the screen
 
 ## Rebindable actions, in the order the settings list them: [action, label, default].
@@ -140,6 +144,7 @@ func load_file(path := PATH) -> void:
 		minimap_shown = cfg.get_value("minimap", "shown", minimap_shown)
 		minimap_size = clampf(cfg.get_value("minimap", "size", minimap_size), 50.0, 160.0)
 		hud_scale = clampf(cfg.get_value("interface", "hud_scale", hud_scale), HUD_SCALE_MIN, HUD_SCALE_MAX)
+		cast_mode = one_of(cfg.get_value("controls", "cast_mode", cast_mode), CAST_MODES, cast_mode)
 		window_mode = one_of(cfg.get_value("graphics", "window_mode", window_mode), WINDOW_MODES, window_mode)
 		antialias = one_of(cfg.get_value("graphics", "antialias", antialias), ANTIALIAS, antialias)
 		render_scale = clampf(cfg.get_value("graphics", "render_scale", render_scale), RENDER_SCALE_MIN, RENDER_SCALE_MAX)
@@ -225,6 +230,7 @@ func save() -> void:
 	cfg.set_value("minimap", "shown", minimap_shown)
 	cfg.set_value("minimap", "size", minimap_size)
 	cfg.set_value("interface", "hud_scale", hud_scale)
+	cfg.set_value("controls", "cast_mode", cast_mode)
 	cfg.set_value("graphics", "window_mode", window_mode)
 	cfg.set_value("graphics", "antialias", antialias)
 	cfg.set_value("graphics", "render_scale", render_scale)

@@ -210,7 +210,11 @@ impl MissileBook {
             .tracked
             .values()
             .filter(|o| m.leg > 0 && same(o) && o.m.spawn_at <= m.spawn_at)
-            .map(|o| (o.m.position_at(m.spawn_at).distance(m.origin), o.volley))
+            .map(|o| {
+                // It may have waited there since the last one struck.
+                let at = o.end.map_or(m.spawn_at, |(e, _)| e.min(m.spawn_at));
+                (o.m.position_at(at).distance(m.origin), o.volley)
+            })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         from.filter(|(d, _)| *d < 200.0).map_or((m.owner, m.spawn_at, m.slot, m.item, echo), |(_, v)| v)
     }

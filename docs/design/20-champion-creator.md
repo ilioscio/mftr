@@ -270,14 +270,21 @@ Each one has:
 - its own effects by phase;
 - its own sounds in `art/audio/moves` ([26 §4](26-audio.md#4-banks-and-packs)); without any, those of an official move.
 
-On a creature build it plays that build's clip for its shape. There are fifteen:
+On a creature build it plays that build's clip for its shape. There are twenty-nine:
 
 | Kind | Moves |
 |---|---|
 | Fighter | Whirlwind, Shoulder Charge, Chain Hook, Battle Cry, Leap Strike (a dash set), Riposte (a shield) |
 | Caster | Arcane Bolt, Frost Nova, Benediction (a heal) |
 | Skirmisher | Shadow Step, Smoke Bomb (a dash that hides), Knife Fan |
+| Caster, again | Storm Call |
 | Ultimate | Meteor Call, Lance of Light (a beam), Earthsplitter (a line that knocks up) |
+| Ground (25 §5) | Runaway Boulder, Rampart (a wall), Undermine (a tunnel), Wall Slam (a throw that stuns against a wall), Iron Hide (a brace) |
+| Flight (25 §5) | Homing Blade (out in a curve and back), Skipping Disc (banks off walls), Far Javelin (over walls), Leaping Spark (from one to the next), Springheel (hops off anybody), Creeping Fog |
+| Ultimate (25 §5) | Skyborne (flies), Ridgeback (a wall that races out and throws up) |
+
+Stonehand, Flint and Fenwick in `art/champions/examples` are made of them.
+
 
 The humanoid bases also have 52 parts now. New this pass:
 

@@ -760,6 +760,64 @@ fn motes_heal_a_friend_and_make_her_stronger() {
     assert_eq!(a.w.unit(me).unwrap().stats.ability_power, before + 1.0);
 }
 
+/// Magpie's Due among enemies `spots` from the first: who it struck, for how much, and when.
+fn due(spots: &[Vec2], walk: Option<Vec2>) -> Vec<(UnitId, f32, SimTime)> {
+    let (mut a, _, foe) = Arena::new(ChampionId::Wren, ChampionId::Rook, 500.0);
+    let at = a.pos(foe);
+    let mut walkers = vec![FOE];
+    for (i, s) in spots.iter().enumerate() {
+        let p = PlayerId(3 + i as u8);
+        a.w.spawn_champion(p, Team::Red, ChampionId::Rook, at + *s);
+        walkers.push(p);
+    }
+    for u in a.w.units().iter().map(|u| u.id).collect::<Vec<_>>() {
+        let u = a.w.unit_mut(u).unwrap();
+        u.stats.max_health = 10_000.0;
+        u.state.health = 10_000.0;
+    }
+    a.cast(3, at);
+    a.wait(0.4);
+    if let Some(w) = walk {
+        let to: Vec<_> = walkers
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (*p, CommandKind::MoveTo(QPoint::from_vec2(at + w * if i % 2 == 0 { 1.0 } else { -1.0 }))))
+            .collect();
+        a.step(&to);
+    }
+    a.wait(3.0);
+    a.events
+        .iter()
+        .filter_map(|e| match e {
+            SimEvent::Damage { target, amount, absorbed, at, .. } => Some((*target, amount + absorbed, *at)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// However close they stand, its jumps can be told apart, and it still strikes seven times, each
+/// for 85% of the one before.
+#[test]
+fn magpies_due_takes_its_time() {
+    let v = Vec2::new;
+    for (spots, walk) in [
+        (vec![v(60.0, 130.0)], None),
+        (vec![v(60.0, 130.0), v(120.0, -90.0)], None),
+        (vec![v(0.0, 135.0), v(135.0, 0.0), v(135.0, 135.0), v(270.0, 0.0)], None),
+        (vec![v(100.0, 400.0), v(300.0, 0.0)], None),
+        (vec![v(60.0, 130.0), v(120.0, -90.0)], Some(v(0.0, 900.0))),
+    ] {
+        let hits = due(&spots, walk);
+        println!("{:?}", hits.iter().map(|(u, d, t)| (u.0, *d as i32, t.0)).collect::<Vec<_>>());
+        assert_eq!(hits.len(), 7, "{spots:?} {walk:?}");
+        for w in hits.windows(2) {
+            assert_ne!(w[0].0, w[1].0, "not twice in a row");
+            assert!((w[1].1 / w[0].1 - 0.85).abs() < 0.01, "{spots:?}: {} then {}", w[0].1, w[1].1);
+            assert!(w[1].2.secs_since(w[0].2) >= 0.115 || walk.is_some(), "{spots:?}: jumps run together");
+        }
+    }
+}
+
 /// Ember, a friend (a Rook, 300 u behind him) and `foe`, `gap` ahead of him.
 fn ember(foe: ChampionId, gap: f32) -> (Arena, UnitId, UnitId, UnitId) {
     let (mut a, me, them) = Arena::new(ChampionId::Ember, foe, gap);
