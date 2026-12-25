@@ -685,13 +685,13 @@ def _place_grip(obj, armature, info):
         pb.rotation_mode = "QUATERNION"
 
 
-def fit_items(armature, body, gender, room=1.0):
+def fit_items(armature, body, gender, room=1.0, only=None):
     """Every wardrobe item fitted to `body` (a base just built, before its mass is baked) and
     skinned to `armature`, as catalog parts. Returns `made` entries (as `parts.build_parts`'s,
     with `covers`). `room` scales the layers' distances off the skin: the heavy builds' greater
-    bulk moves further under the cloth."""
+    bulk moves further under the cloth. `only`: just these ids."""
     from . import body_rig, chains, mesh, parts
-    found = items()
+    found = [i for i in items() if only is None or i[1]["id"] in only]
     if not found or "src_co" not in body.data.attributes:
         return []
     sex = "male" if gender == "masculine" else "female"
@@ -788,6 +788,7 @@ def fit_items(armature, body, gender, room=1.0):
             # The chains take up to four bones a vertex, so a helper can drop out at one vertex and
             # stay on its neighbour (a long skirt's, below the hip): smoothed again around them.
             body_rig.limit_steps(obj, max_step=0.28, rounds=240)
+        body_rig.clamp_steps(obj)
         parts.transfer_shape_keys(body, obj)
         made.append((info["id"], info["slot"], info["name"], hides, bool(info["accent"]), mesh.triangle_count(obj), 0,
                      {"covers": True, "rigid": bool(info["rigid"]), "layer": info["layer"]}))
