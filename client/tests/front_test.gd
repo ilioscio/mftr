@@ -106,7 +106,7 @@ func _run() -> void:
 	# Someone who has played on dozens of servers.
 	var many := ConfigFile.new()
 	many.set_value("servers", "list", range(40).map(func(i): return {"address": "a-long-name-%d.example.org:7777" % i, "game": "ARAM", "at": 0.0}))
-	Main.servers_path = "user://servers_test.cfg"
+	Main.servers_path = "user://servers_test_%d.cfg" % OS.get_process_id()
 	many.save(Main.servers_path)
 	change_scene_to_file("res://scenes/main.tscn")
 	while current_scene == null or current_scene.menu_panel == null:
