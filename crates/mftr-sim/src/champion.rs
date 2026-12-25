@@ -364,9 +364,9 @@ pub struct ChampionDef {
 pub fn one_lane(c: ChampionId) -> (f32, f32) {
     match c {
         ChampionId::Bastion => (1.35, 0.72),
-        ChampionId::Shade => (1.25, 0.75),
-        ChampionId::Rook => (1.18, 0.86),
-        ChampionId::Cairn => (1.2, 0.85),
+        ChampionId::Shade => (1.28, 0.74),
+        ChampionId::Rook => (1.23, 0.82),
+        ChampionId::Cairn => (1.12, 0.92),
         _ => (1.0, 1.0),
     }
 }
