@@ -8,8 +8,8 @@ const Ties := preload("res://scripts/ties.gd")
 ## second end), "nailed", "bound" (friends), "taut" (it passes a mark of its length; `n` 0 or 1),
 ## "haul" (the warning), "pulled" (its ends have come together), "snap", "knot" (it lands) or "web"
 ## (its threads arrive; `n` people). `on_us`: one end is on our own champion. "in" has `n` 1 for a
-## spindle standing in the ground. `more`: `action` (the ability it came from), `ours` (our side's) and
-## `ends`, where the people on it are, as far as we see them, the last one tied first.
+## spindle standing in the ground. `more`: `action` (the ability it came from), `ours` (our side's),
+## `mine` (our own champion's) and `ends`, where the people on it are, as far as we see them, the last one tied first.
 signal moment(what: String, champion: String, at: Vector3, on_us: bool, n: int, more: Dictionary)
 
 const MARKS := [0.6, 0.85]                # of its length
@@ -89,7 +89,7 @@ func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 		var on_us: bool = t.on_us or ours.has(t.id)
 		s.on_us = on_us
 		s.champion = t.champion
-		s.more = {"action": t.action, "ours": t.ours, "ends": held.get(t.id, []) if t.kind == "knot" \
+		s.more = {"action": t.action, "ours": t.ours, "mine": t.owner == main.client.own_unit_id(), "ends": held.get(t.id, []) if t.kind == "knot" \
 			else [_at(t.b) if t.b != 0 else null, a].filter(func(p): return p != null)}
 		if s.more.ends.is_empty() and s.has("ends"):
 			s.more.ends = s.ends                # gone in the frame it broke

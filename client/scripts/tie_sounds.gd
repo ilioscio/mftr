@@ -16,8 +16,8 @@ const LIFT := Vector3(0, 0.9, 0)
 var sfx
 var sounds                                # scripts/sounds.gd
 var table: Callable                       # champion -> {event: [sound]}
-var own_champion: Callable
 var ties: Callable                        # the match's threads
+var own_id: Callable
 var _told := []                           # this frame's moments: [phase, champion, at, on_us, more]
 var _due := []                            # [seconds left, champion, key, at, how, tag]
 var _pulsed := {}                         # thread -> when its hurt was last heard
@@ -29,8 +29,8 @@ func setup(main) -> void:
 	sfx = main.sfx
 	sounds = main.sounds
 	table = main._sfx_table
-	own_champion = func(): return main.own_champion
 	ties = main.client.ties
+	own_id = main.client.own_unit_id
 	main.tie_fx.moment.connect(heard)
 	sounds.ties = self
 
@@ -81,7 +81,7 @@ func _tell() -> void:
 		if count[kind] > (1 if m[0] in ["haul", "pull"] else MANY):
 			continue
 		var key: String = "%s.%s" % ["e" if m[0] == "haul" else m[4].action, m[0]]
-		var how := place(m[0], m[1], m[3], m[4].ours)
+		var how := place(m[0], m[3], m[4].ours, m[4].mine)
 		if m[0] != "tie":
 			_play(m[1], key, m[2] + LIFT, how)
 			continue
@@ -103,7 +103,7 @@ func passed(c: Dictionary, where: Callable) -> void:
 	if _pulsed.size() > 60:
 		_pulsed.clear()
 	_pulsed[on.id] = _t
-	var how := place("pulse", on.champion, on.on_us, on.ours)
+	var how := place("pulse", on.on_us, on.ours, on.owner == own_id.call())
 	var i := 0
 	for id in [on.b if c.target == on.a else on.a, c.target]:
 		var at = where.call(int(id)) if int(id) != 0 else null
@@ -114,8 +114,7 @@ func passed(c: Dictionary, where: Callable) -> void:
 
 ## How a moment sits in the mix. A thread on us is ours to hear, and one we made; an enemy's haul on
 ## us is the warning to dodge. Between others only the tying and the snap matter much.
-func place(phase: String, champion: String, on_us: bool, ours: bool) -> Dictionary:
-	var mine: bool = champion == own_champion.call()
+func place(phase: String, on_us: bool, ours: bool, mine: bool) -> Dictionary:
 	var how := {"bus": "Own" if on_us or mine else "Abilities", "rank": Sfx.VITAL if on_us or mine else Sfx.ABILITY, "gain": 0.0}
 	match phase:
 		"haul":
