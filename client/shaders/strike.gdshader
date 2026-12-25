@@ -17,6 +17,10 @@ uniform vec3 sweet_dims = vec3(0.0);
 uniform float progress = 0.0;
 uniform float hard_cc = 0.0;
 uniform float strength = 1.0;
+uniform vec3 core : source_color = vec3(1.0, 0.95, 0.85);
+uniform int motif = 0;                // the champion's, as areas have (`motifs.gdshaderinc`)
+
+#include "motifs.gdshaderinc"
 
 const vec3 GOLD = vec3(1.0, 0.78, 0.22);
 
@@ -64,6 +68,13 @@ void fragment() {
 	float front = fill * smoothstep(progress - 0.14, progress, t);
 	float a = 0.12 + 0.20 * fill + 0.45 * front;
 	vec3 c = color;
+	if (motif > 0) {
+		// 1.6 m to the motif's unit, laid from the middle of a circle, else from who strikes.
+		vec2 q = (shape == 2 ? p - vec2(dims.x, 0.0) : p) / 160.0;
+		float m = mark(motif, progress, q, length(q), atan(q.y, q.x)) * (0.35 + 0.65 * fill);
+		c = mix(c, core, m * 0.8);
+		a = max(a, 0.62 * m);
+	}
 	if (sweet >= 0) {
 		float sd = edge(sweet, sweet_dims, p);
 		float inside = 1.0 - smoothstep(-px, 0.0, sd);

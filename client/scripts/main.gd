@@ -120,6 +120,7 @@ const MapView := preload("res://scripts/map_view.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 var use_models := true
 var hovered_body: Node3D = null
+const Veil := preload("res://scripts/veil.gd")
 const FACES_M := 12.0                    # nearer than this, eyes move and blink
 const TURN_RATE := deg_to_rad(4500.0)    # 10 §3: a 180° turn in ~40 ms
 const FLASH_TIME := 0.05                 # 10 §4.4: 2-3 frames of white on the target
@@ -131,7 +132,7 @@ var vfx: Node3D
 var _vfx_tables := {}                    # champion name -> { event: [effect] }
 var _vfx_recent := {}                    # dedupe key -> time (a prediction and its confirmation)
 const PARTICLE_KITS := ["flare", "burst", "ring", "dust", "slash", "flash", "crack", "pillar", "shock", "rocks", "rain",
-		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning"]
+		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning", "ice", "fangs", "slabs"]
 # The sound player, what decides what's heard, and each champion's sounds by event, from its
 # pack's `<id>.sfx.ron`, falling back to the game's bank (26).
 var sfx: Node3D
@@ -4022,37 +4023,29 @@ func _update_veils() -> void:
 		var r: float = float(v.radius) * UNITS_TO_METERS
 		var node: MeshInstance3D = veil_nodes.get(owner)
 		if node == null:
-			node = MeshInstance3D.new()
-			var puff := SphereMesh.new()
-			puff.radius = 1.0
-			puff.height = 2.0
-			puff.radial_segments = 12
-			puff.rings = 6
-			node.mesh = puff
-			var mat := _unshaded(VEIL_SMOKE, 0.0)
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			node.material_override = mat
+			node = Veil.new()
+			var whose: String = "own" if int(v.owner) == client.own_unit_id() else ("ally" if remote_info.get(int(v.owner), {}).get("ally", false) else "enemy")
+			node.setup(r, _side_color(whose), CHAMPION_COLORS.get(terrain_fx._champion_of(int(v.owner)), VEIL_SMOKE), owner.hash())
 			add_child(node)
 			node.position = center
 			veil_nodes[owner] = node
 			terrain_fx.mist(node, v, false)
-			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.8), Color(0.3, 0.28, 0.38, 0.5), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": ramp, "count": 28, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
-		# A low dome on the ground: billows in, holds, thins out at the end, with smoke drifting
+			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.7), Color(0.3, 0.28, 0.38, 0.4), Color(0.15, 0.14, 0.2, 0.0)])
+			vfx.play({"kit": "dust", "ramp": ramp, "count": 12, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
+		# Mist in layers over the ground (29 §4.12): billows in, holds, thins out at the end, with smoke drifting
 		# off it.
 		var p: float = float(v.progress)
 		var fade: float = clampf(p / 0.06, 0.0, 1.0) * clampf((1.0 - p) / 0.2, 0.0, 1.0)
 		node.position = center
-		node.scale = Vector3(r, r * 0.45, r)
-		(node.material_override as StandardMaterial3D).albedo_color.a = 0.55 * fade
+		node.show_at(fade)
 		var next: float = float(node.get_meta("puff_at", 0.0))
 		var now_s := Time.get_ticks_msec() / 1000.0
 		if now_s >= next and fade > 0.3:
-			node.set_meta("puff_at", now_s + 0.35)
+			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
 			var at := center + Vector3(cos(a), 0, sin(a)) * r * randf_range(0.2, 0.85)
 			var smoke := PackedColorArray([Color(0.42, 0.4, 0.52, 0.55), Color(0.28, 0.26, 0.36, 0.35), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": smoke, "count": 6, "speed": 0.8, "size": 1.6, "lifetime": 1.6}, at)
+			vfx.play({"kit": "dust", "ramp": smoke, "count": 3, "speed": 0.8, "size": 1.5, "lifetime": 1.6}, at)
 	for owner in veil_nodes.keys():
 		if not live.has(owner):
 			terrain_fx.mist(veil_nodes[owner], {}, true)

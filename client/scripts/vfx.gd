@@ -94,6 +94,11 @@ const KITS := {
 	# tenth of a second, `count` at a time), and `count` bolts of lightning striking it.
 	"fire": { "count": 7, "size": 0.55, "speed": 1.6, "lifetime": 1.0 },
 	"lightning": { "count": 1, "size": 1.0, "speed": 0.0, "lifetime": 0.35 },
+	# Solid things bursting out of the ground across the area (29 §4.12, erupt.gd): `size` is how
+	# tall they are (m), `lifetime` how long they stand.
+	"ice": { "count": 18, "size": 0.9, "speed": 0.0, "lifetime": 0.7 },
+	"fangs": { "count": 18, "size": 1.0, "speed": 0.0, "lifetime": 0.7 },
+	"slabs": { "count": 14, "size": 0.7, "speed": 0.0, "lifetime": 0.7 },
 }
 
 var sun: DirectionalLight3D              # lights smoke and debris; found on the parent if unset
@@ -104,6 +109,7 @@ var _mats: Array[ShaderMaterial] = []
 var _im: ImmediateMesh
 var _ribbon_mat: ShaderMaterial
 
+var _erupt := preload("res://scripts/erupt.gd").new()
 var _sim := MftrParticles.new()      # every live particle
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -122,6 +128,7 @@ var _strikes := []
 
 func _ready() -> void:
 	_rng.seed = 7
+	add_child(_erupt)
 	var shader: Shader = load("res://shaders/vfx_particle.gdshader")
 	_mm_cover = _layer(shader, 0)
 	_mm_glow = _layer(shader, 1)
@@ -352,6 +359,8 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			for i in maxi(n, 1):
 				var at := _t + (0.0 if i == 0 else _rng.randf_range(0.05, 0.5) * life)
 				_strikes.append({"at": at, "pos": ground, "radius": r, "spec": spec, "m": m, "life": life})
+		"ice", "fangs", "slabs":
+			_erupt.burst(kit, ground, radius if radius > 0.0 else 0.9, n, size, life, ramp)
 		_:
 			# Projectile styles and trails emit along a moving node; see `decorate`.
 			pass

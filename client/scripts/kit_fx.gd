@@ -183,7 +183,7 @@ func _tint_double(body: Node3D) -> void:
 		stack.append_array(n.get_children())
 
 
-## A guard: a bell of light around whoever holds it, swaying, open at the bottom.
+## A guard: a bell round whoever holds it, seen at its outline and its bands (guard.gdshader).
 func _show_bell(body: Node3D, on: bool, champion: String, delta: float) -> void:
 	var bell: MeshInstance3D = body.get_node_or_null("GuardBell")
 	if bell == null:
@@ -192,43 +192,45 @@ func _show_bell(body: Node3D, on: bool, champion: String, delta: float) -> void:
 		bell = MeshInstance3D.new()
 		bell.name = "GuardBell"
 		bell.mesh = _bell()
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.vertex_color_use_as_albedo = true
-		m.albedo_color = Color(BRONZE.lerp(main.CHAMPION_COLORS.get(champion, BRONZE), 0.35), 0.0)
+		bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/guard.gdshader")
+		m.set_shader_parameter("color", Color(0.72, 0.40, 0.14).lerp(main.CHAMPION_COLORS.get(champion, BRONZE), 0.12))
 		bell.material_override = m
+		bell.set_meta("up", 0.0)
 		body.add_child(bell)
-	var mat: StandardMaterial3D = bell.material_override
-	var a := move_toward(mat.albedo_color.a, 0.85 if on else 0.0, delta * (9.0 if on else 4.0))
-	mat.albedo_color.a = a
+	var a := move_toward(float(bell.get_meta("up")), 1.0 if on else 0.0, delta * (9.0 if on else 5.0))
+	bell.set_meta("up", a)
 	bell.visible = a > 0.01
-	var foot := -body.global_position.y
-	bell.position = Vector3(0, foot, 0)
+	if not bell.visible:
+		return
+	(bell.material_override as ShaderMaterial).set_shader_parameter("strength", a)
+	bell.position = Vector3(0, -body.global_position.y, 0)
 	bell.scale = Vector3.ONE * (1.0 + 0.25 * (1.0 - a))
 	bell.rotation = Vector3(0.05 * sin(_now() * 5.0), 0, 0.05 * cos(_now() * 4.0))
 
 
-## The bell's outline turned round, brighter toward its lip and its crown.
+## The bell's outline turned round; alpha marks its cast bands.
 func _bell() -> ArrayMesh:
 	if _bell_mesh != null:
 		return _bell_mesh
-	var profile := [[0.05, 2.55, 0.55], [0.34, 2.46, 0.4], [0.55, 2.2, 0.2], [0.62, 1.95, 0.5], [0.64, 1.9, 0.1], [0.72, 1.1, 0.07], [0.86, 0.6, 0.1], [0.89, 0.55, 0.5], [0.92, 0.5, 0.1], [1.06, 0.2, 0.12], [1.10, 0.14, 0.9], [1.16, 0.06, 0.9]]
+	var profile := [[0.0, 2.62, 0.0], [0.24, 2.58, 0.0], [0.42, 2.44, 0.0], [0.52, 2.2, 0.0], [0.545, 2.1, 0.0], [0.565, 2.06, 1.0], [0.575, 1.98, 1.0], [0.575, 1.94, 0.0],
+		[0.64, 1.45, 0.0], [0.72, 1.0, 0.0], [0.80, 0.72, 0.0], [0.86, 0.60, 0.6], [0.90, 0.50, 1.0], [0.91, 0.42, 1.0]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SIDES := 28
+	const SIDES := 32
 	for i in profile.size() - 1:
 		for s in SIDES:
 			var q := []
 			for c in [[i, s], [i + 1, s], [i + 1, s + 1], [i, s + 1]]:
 				var ring: Array = profile[c[0]]
-				var ang: float = TAU * c[1] / SIDES
+				var ang: float = TAU * (c[1] % SIDES) / SIDES
 				q.append([Vector3(cos(ang) * ring[0], ring[1], sin(ang) * ring[0]), Color(1, 1, 1, ring[2])])
 			for j in [0, 1, 2, 0, 2, 3]:
 				st.set_color(q[j][1])
 				st.add_vertex(q[j][0])
+	st.index()
+	st.generate_normals()
 	_bell_mesh = st.commit()
 	return _bell_mesh
 
