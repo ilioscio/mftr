@@ -55,6 +55,17 @@ func _piece(mesh: Mesh) -> MeshInstance3D:
 	return node
 
 
+static func meshes() -> Array[Mesh]:
+	if _meshes.is_empty():
+		_build()
+	return _meshes.duplicate()
+
+
+static func material() -> Material:
+	meshes()
+	return _mat
+
+
 static func _build() -> void:
 	_mat = StandardMaterial3D.new()
 	_mat.vertex_color_use_as_albedo = true

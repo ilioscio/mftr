@@ -14,6 +14,9 @@ var _t := 0.0
 
 func _ready() -> void:
 	_rng.seed = 23
+	# Made and drawn once now, empty: the first of them in a fight would stall it (29 §5).
+	for kind in KINDS:
+		_batch(kind).until = 0.5
 
 
 ## `count` of `kind` across the circle of `radius` m at `at`, `height` m tall at the rim, standing

@@ -14,6 +14,7 @@
 ## gameplay data the caller passes in.
 extends Node3D
 
+const BellToll := preload("res://scripts/bell_toll.gd")
 const MAX_RIBBONS := 64
 
 # Particle shapes (vfx_particle.gdshader).
@@ -126,9 +127,37 @@ var snowy := false                    # the ground here is white (`main.gd` says
 var _strikes := []
 
 
+## Shaders a kit first needs in the middle of a fight, where compiling one would stall the frame.
+const WARM := ["mist", "guard", "strike", "hollow", "kit_ghost", "burst", "area", "missile"]
+
+
+## Draws a speck with each of them for a moment, while the match is still loading.
+func _warm() -> void:
+	var specks := Node3D.new()
+	specks.position.y = -50.0
+	var meshes: Array[Mesh] = BellToll.meshes()
+	for file in WARM:
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 0.01
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/%s.gdshader" % file)
+		quad.material = m
+		meshes.append(quad)
+	for mesh in meshes:
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		if mesh is ArrayMesh:
+			node.material_override = BellToll.material()
+		node.custom_aabb = AABB(Vector3(-1e4, -1e4, -1e4), Vector3(2e4, 2e4, 2e4))
+		specks.add_child(node)
+	add_child(specks)
+	get_tree().create_timer(1.0).timeout.connect(specks.queue_free)
+
+
 func _ready() -> void:
 	_rng.seed = 7
 	add_child(_erupt)
+	_warm()
 	var shader: Shader = load("res://shaders/vfx_particle.gdshader")
 	_mm_cover = _layer(shader, 0)
 	_mm_glow = _layer(shader, 1)
