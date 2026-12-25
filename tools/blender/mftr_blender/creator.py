@@ -618,3 +618,42 @@ def build(gender, name, build="humanoid_slim"):
     keys = len(body.data.shape_keys.key_blocks) - 1
     print(f"{name}: {mesh.triangle_count(body)} triangles, {len(ids)} sliders ({keys} shape keys), {len(made)} parts")
     return armature, body, made
+
+
+def replace_parts(saved, ids, made):
+    """Open the base saved at `saved` and put the catalog parts `ids` just built into it, in place
+    of its own; everything else stays as it was saved. Returns those parts' entries of `made`."""
+    import os
+    import tempfile
+    names = [f"part.{i}" for i in ids]
+    missing = [n for n in names if n not in bpy.data.objects]
+    if missing:
+        raise RuntimeError(f"no such parts: {missing}")
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh = os.path.join(tmp, "fresh.blend")
+        bpy.data.libraries.write(fresh, {bpy.data.objects[n] for n in names})
+        bpy.ops.wm.open_mainfile(filepath=saved)
+        armature = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mftr_archetype"))
+        order = [o.name for o in bpy.context.scene.objects]
+        for n in names:
+            if n in bpy.data.objects:
+                old = bpy.data.objects[n].data
+                bpy.data.objects.remove(bpy.data.objects[n])
+                bpy.data.meshes.remove(old)
+        had = {m.name for m in bpy.data.materials}
+        with bpy.data.libraries.load(fresh) as (_, out):
+            out.objects = list(names)
+        for o in out.objects:
+            bpy.context.scene.collection.objects.link(o)
+            o.parent = armature
+            for m in o.modifiers:
+                if m.type == "ARMATURE":
+                    m.object = armature
+            for i, m in enumerate(o.data.materials):
+                if m.name not in had:
+                    o.data.materials[i] = bpy.data.materials[m.name.split(".")[0]]
+        assert sorted(order) == sorted(o.name for o in bpy.context.scene.objects if not (o.type == "ARMATURE" and o != armature))
+        for a in [o for o in bpy.data.objects if o.type == "ARMATURE" and o != armature]:
+            bpy.data.objects.remove(a)
+        bpy.ops.outliner.orphans_purge(do_recursive=True)
+    return [m for m in made if m[0] in ids]

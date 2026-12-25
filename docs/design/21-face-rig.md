@@ -1042,7 +1042,7 @@ The face bones' pivots are on the head's own landmarks.
 
 Hair, hoods, helmets, circlet, crown, horns, goggles, eyepatch and beard sit well. The great helm and the mask are boxier than the head. The wide hat perches on the crown (its crown ring is narrower than the head is long).
 
-*(2026-12-24)* Goggles, eyepatch, circlet and crown did not sit well after all: a ring's hidden end cap ran through the skull, and pushing its middle out of the skin threw the ring to one side. `conform` now leaves such caps alone, straps (`parts._band`) are laid on the skin itself, and hard things on the face (`RIGID`) are moved to it, not bent to it.
+*(2026-12-24)* Goggles, eyepatch, circlet and crown did not sit well after all: a ring's hidden end cap ran through the skull, and pushing its middle out of the skin threw the ring to one side. `conform` now leaves such caps alone, straps (`parts._band`) are laid on the skin itself, and hard things on the face (`RIGID`) are moved to it, not bent to it. The great helm keeps the old rule (`CLOSED`): its lid has to clear the skull. To change a few catalog parts, run a base's `build.py` with `--only <ids>`: a full rebuild settles all hair and cloth anew, and it never comes out twice the same.
 
 **Budget.** A plain champion is 7,060 triangles; `TRIANGLES_TARGET` is now 5,000–10,000 and the cap 14,000. Bases are ~3.4 MB.
 
