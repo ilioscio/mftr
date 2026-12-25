@@ -146,13 +146,16 @@ fn nailed(victim: ChampionId, link: LinkProfile, seed: u64) -> (Net, Vec2) {
     (n, nail)
 }
 
-/// They pull at it all the way round, and what they see is what the server has.
+/// They pull at the thread for a second, all the way round, and what they see is what the server
+/// has. Only an order that reached the server late (lost or held up on the way) is corrected, as on
+/// any walk: the thread itself never is.
 #[test]
 fn a_nailed_walk_on_a_rough_link_is_not_corrected() {
-    let mut worst = 0.0f32;
-    for seed in 1..=8 {
+    let (mut in_time, mut late) = (0, 0);
+    for seed in 1..=40 {
         let (mut n, nail) = nailed(ChampionId::Rook, LinkProfile::ROUGH, seed);
         n.players[1].session.stats.corrections.clear();
+        let before = n.server.stats.commands_late;
         for i in 0..5 {
             let way = n.at(1) - nail;
             let turn = Vec2::new(-way.y, way.x) * if i % 2 == 0 { 1.0 } else { -0.6 };
@@ -161,14 +164,16 @@ fn a_nailed_walk_on_a_rough_link_is_not_corrected() {
             n.run(0.2);
         }
         assert!(n.nailed(), "seed {seed}: still held after a second of it");
-        println!(
-            "seed {seed}: {} corrected, most {:.1} u",
-            n.players[1].session.stats.corrections.len(),
-            n.most_corrected()
-        );
-        worst = worst.max(n.most_corrected());
+        n.run(0.2);
+        if n.server.stats.commands_late > before {
+            late += 1;
+        } else {
+            in_time += 1;
+            assert!(n.most_corrected() < 1.0, "seed {seed}: {} u", n.most_corrected());
+        }
     }
-    assert!(worst < 25.0, "{worst}");
+    println!("{in_time} walks with every order in time, none corrected; {late} with a late one");
+    assert!(in_time >= 25, "{in_time}");
 }
 
 /// A dash is off the thread on their own screen in the moment they press it, not a round trip

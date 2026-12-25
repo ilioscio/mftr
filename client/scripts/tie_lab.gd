@@ -10,6 +10,8 @@ extends Node
 ##   real    draws nothing itself: watches the match's own threads (a server with
 ##           `--champion-file`), and prints every moment told to the sounds
 ##   web     as `real`, but waits for the Banns with at least WEB people tied (`web5`: five)
+##   cost    what threads cost: over a fight, four threads and a five-way Banns are drawn for half a
+##           second, then not, SHOTS times; prints the frame's time on both sides with and without
 
 const LIFE := 3.4
 const HAUL := 0.5
@@ -49,6 +51,9 @@ func _process(delta: float) -> void:
 		return
 	if mode == "real" or mode.begins_with("web"):
 		_watch(delta)
+		return
+	if mode == "cost":
+		_cost(delta)
 		return
 	_rest -= delta
 	if _age < 0.0:
@@ -98,6 +103,51 @@ func _watch(delta: float) -> void:
 				p[1].save_png("%s/%s.png" % [out, p[0]])
 			print("MFTR: tie lab heard ", _moments)
 			main.get_tree().quit()
+
+
+var _took := [[], []]                 # [[gpu ms, cpu ms, script ms]] without, with
+
+
+func _cost(delta: float) -> void:
+	var view: RID = main.get_viewport().get_viewport_rid()
+	if _age < 0.0:
+		var all := _alive()
+		if all.size() < 6:
+			return
+		RenderingServer.viewport_set_measure_render_time(view, true)
+		_age = 0.0
+	_age += delta
+	var all := _alive().map(func(c): return main.remote_bodies[c[0]].position)
+	if all.is_empty():
+		return
+	var mid := Vector3.ZERO
+	for p in all:
+		mid += p / all.size()
+	main._shot_look = Vector2(mid.x, mid.z) * 100.0
+	var half := int(_age / 0.5)
+	var on := half % 2 == 1
+	var began := Time.get_ticks_usec()
+	if on:
+		var ring := []
+		for i in 5:
+			ring.append(mid + Vector3(cos(i * 1.25), 0, sin(i * 1.25)) * 3.5)
+		ties.show_web("web", mid, 5.0, ring, 0.5)
+		for i in 4:
+			ties.show_tie(i, mid + Vector3(-6, 0, i * 2 - 3), mid + Vector3(2, 0, i * 2 - 4), {"friend": i % 2 == 0, "haul": 0.5 * (i / 2), "ours": i < 2})
+	ties.tick(delta)
+	var script_ms := (Time.get_ticks_usec() - began) / 1000.0
+	# (The first frames of each half still show, or fade, the other.)
+	if fmod(_age, 0.5) > 0.3:
+		_took[int(on)].append([RenderingServer.viewport_get_measured_render_time_gpu(view), RenderingServer.viewport_get_measured_render_time_cpu(view), script_ms])
+	if half >= left * 2:
+		for i in 2:
+			var line := "MFTR tie lab, %s threads, %d frames:" % ["with" if i == 1 else "without", _took[i].size()]
+			for k in 3:
+				var v: Array = _took[i].map(func(t): return t[k])
+				v.sort()
+				line += " %s %.3f ms" % [["GPU", "CPU", "script"][k], v[v.size() / 2]]
+			print(line)
+		main.get_tree().quit()
 
 
 func _find_web(need: int) -> void:
