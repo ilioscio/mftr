@@ -38,8 +38,10 @@ use std::sync::Arc;
 
 mod aim;
 mod geo;
+pub mod tie;
 pub use aim::{AimPiece, AimRole, AimShape};
 pub use geo::{DashMode, Impact, Sweep, wall_turn};
+pub use tie::{Leash, Tie, TieEnd, TieKind};
 
 #[cfg(test)]
 #[path = "world_horde_tests.rs"]
@@ -865,6 +867,10 @@ impl UnitState {
             let near = map.edges_within(self.pos, delta.length() + radius + 2.0);
             constrained_move(self.pos, delta, radius, obstacles, &near)
         };
+        let new_pos =
+            self.kit.leashes.iter().fold(new_pos, |to, l| {
+                l.hold(self.pos, to, at, |p| map.walkable(p, radius) && map.in_bounds(p, radius))
+            });
         let achieved = (new_pos - self.pos).length();
         self.pos = new_pos;
         if arrives && new_pos == target {
@@ -1131,6 +1137,9 @@ pub struct Unit {
     pub encased: bool,
     /// A wall is within the reach its passive asks for (Bedrock, Vantage). Recomputed every tick.
     pub by_wall: bool,
+    /// This much (%) of what it suffers goes to the friend at the other end of its thread
+    /// (`tie::mark`). Recomputed every tick.
+    pub bear: u8,
     /// What a kit's unit is (`UnitKind::Summon`).
     pub summon: Option<Summon>,
     /// The form `stats` and `attack` were computed for.
@@ -1147,6 +1156,9 @@ impl Unit {
         }
         if st.kit.stage_at(slot, at) > 0 {
             return true; // a recast is paid for
+        }
+        if st.kit.strung_until <= at && matches!(self.ability(slot).map(|a| a.effect), Some(Effect::Haul(_))) {
+            return false; // no thread to pull on
         }
         let Some(r) = self.champion.map(|c| c.def().resource) else { return true };
         let cost = r.cost(slot);
@@ -1182,6 +1194,7 @@ impl Unit {
             stats_for: (1, [0; INVENTORY], [0; augments::SLOTS], augments::Growth::NONE),
             encased: false,
             by_wall: false,
+            bear: 0,
             summon: None,
             formed: false,
         }
@@ -1602,6 +1615,8 @@ pub enum DamageOrigin {
     Fountain,
     /// The source champion's own passive.
     Passive,
+    /// What a thread passed on (`tie`): nothing answers to it.
+    Tie,
 }
 
 /// Things that happened during a step, for the network layer and the client display.
@@ -1767,6 +1782,14 @@ pub enum SimEvent {
     FixtureGone {
         id: u32,
         at: SimTime,
+    },
+    /// A thread, new or changed: its other end found, a haul on its way (`tie`).
+    Tied(Tie),
+    /// A thread is gone: snapped, or just over.
+    Untied {
+        id: u32,
+        at: SimTime,
+        snapped: bool,
     },
     /// `unit`, pushed by `by`, meets a wall at `at`.
     Slammed {
@@ -1986,6 +2009,10 @@ enum Fired {
         to: Vec2,
         at: SimTime,
     },
+    /// The owner's threads are pulled tight (server).
+    Haul(tie::Hauled),
+    /// A friend is tied (server).
+    Bind(tie::Bound),
     /// Claim's true damage on its target.
     Claim {
         owner: UnitId,
@@ -2039,6 +2066,7 @@ pub struct World {
     sweeps: Vec<Sweep>,
     swept: Vec<(UnitId, u32, UnitId)>,
     impacts: Vec<Impact>,
+    ties: Vec<Tie>,
 }
 
 impl World {
@@ -2066,6 +2094,7 @@ impl World {
             sweeps: Vec::new(),
             swept: Vec::new(),
             impacts: Vec::new(),
+            ties: Vec::new(),
         }
     }
 
@@ -2100,6 +2129,10 @@ impl World {
 
     pub fn channels(&self) -> &[Channel] {
         &self.channels
+    }
+
+    pub fn ties(&self) -> &[Tie] {
+        &self.ties
     }
 
     pub fn bolts(&self) -> &[Bolt] {
@@ -2271,6 +2304,7 @@ impl World {
         self.sweeps.clear();
         self.swept.clear();
         self.impacts.clear();
+        self.events.extend(self.ties.drain(..).map(|t| SimEvent::Untied { id: t.id, at: now, snapped: false }));
         // Walls end now, so that the map without them is put back in the next step.
         for f in self.fixtures.iter_mut().filter(|f| f.until > now) {
             f.until = now;
@@ -2599,9 +2633,14 @@ impl World {
             sweeps,
             swept,
             impacts,
+            ties,
             ..
         } = self;
-        let first_event = events.len();
+        let tick_event = events.len();
+        let first_event = tick_event;
+        if !prediction {
+            tie::mark(units, ties, s0);
+        }
         let rules = *rules;
         let map: &Map = map;
 
@@ -2714,6 +2753,7 @@ impl World {
                 .map(|(_, _, _, o)| *o)
                 .collect();
             let radius = unit.collision_radius;
+            let own_events = events.len();
             let (mut desired, mut achieved) = (0.0f32, 0.0f32);
             let mut t = s0;
             let mut next_cmd = 0;
@@ -2794,6 +2834,14 @@ impl World {
                 t = next;
             }
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
+            // A dash or a blink snaps what held it (`tie`): its own client knows that at once.
+            if unit.state.kit.leashes.iter().any(Leash::some)
+                && events[own_events..].iter().any(|e| {
+                    matches!(e, SimEvent::Dashed { unit: u, .. } | SimEvent::Blinked { unit: u, .. } if *u == unit.id)
+                })
+            {
+                unit.state.kit.leashes = [Leash::NONE; 2];
+            }
         }
 
         crate::bonds::carry(units, s1, map);
@@ -2813,7 +2861,16 @@ impl World {
             }
         }
         let mut splits: Vec<(UnitId, u8, SimTime)> = Vec::new();
+        let (mut hauls, mut bound): (Vec<tie::Hauled>, Vec<tie::Bound>) = (Vec::new(), Vec::new());
         for f in fired {
+            if let Fired::Haul(h) = f {
+                hauls.push(h);
+                continue;
+            }
+            if let Fired::Bind(b) = f {
+                bound.push(b);
+                continue;
+            }
             if let Fired::Melee { owner, target, power, at } = f {
                 melee.push((owner, target, power, at));
                 continue;
@@ -2957,6 +3014,8 @@ impl World {
                 | Fired::Strings { .. }
                 | Fired::Call { .. }
                 | Fired::Throw { .. }
+                | Fired::Haul(_)
+                | Fired::Bind(_)
                 | Fired::Traded { .. } => {}
             }
         }
@@ -2972,6 +3031,7 @@ impl World {
             on_hit(units, &landed, events);
             let mut held = resolve_direct(units, &mut direct, rng, s1, map, events);
             let mut blasts: Vec<Area> = Vec::new();
+            let mut caught: Vec<tie::Caught> = Vec::new();
             held.extend(resolve_effects(
                 units,
                 missiles,
@@ -2983,13 +3043,26 @@ impl World {
                 &start_pos,
                 s0,
                 s1,
-                Ground { map, fixtures, hidden, sweeps, swept, next_missile, splits, blasts: &mut blasts },
+                Ground {
+                    map,
+                    fixtures,
+                    hidden,
+                    sweeps,
+                    swept,
+                    next_missile,
+                    splits,
+                    blasts: &mut blasts,
+                    ties,
+                    caught: &mut caught,
+                },
                 events,
             ));
+            held.extend(tie::pull(units, ties, missiles, next_missile, &hauls, rng, map, events, tick_event, s1));
             geo::resolve_impacts(units, impacts, first_event, s1, events);
             bulwark(units, &held, events);
             gear::after_damage(units, events, first_event);
             crate::kit::after_damage(units, events, first_event);
+            tie::settle(units, ties, next_missile, &mut game.helped, &caught, &bound, events, tick_event, s1);
             crate::kit::unmask(units, hidden);
             crate::kit::settle(units, areas, next_missile, events, first_event, s1);
             crate::bonds::settle(units, next_unit, map, rng, &blasts, events, first_event, s0, s1);
@@ -3406,6 +3479,11 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, map: &Map, fired: &
                 variant: c.variant,
                 moved: t,
             }));
+            return false;
+        }
+        Effect::Haul(h) => {
+            let power = (h.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale;
+            fired.push(Fired::Haul((id, c.slot, h, power, t)));
             return false;
         }
         ref e => {
@@ -4342,6 +4420,16 @@ fn try_cast(
                 });
             }
         }
+        Effect::Haul(h) => {
+            if st.kit.strung_until <= t {
+                return; // nothing to pull on
+            }
+            st.cancel_attack(t);
+            let fire_at = windup_end(t, h.windup);
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
+        }
         Effect::Strike(s) => {
             if dir == Vec2::ZERO {
                 return;
@@ -4468,7 +4556,15 @@ fn try_cast(
             let until = t.plus(sup.duration);
             match ally {
                 Some(a) => {
-                    ctx.fired.push(Fired::Support { owner: id, target: a.id, heal, heal_missing, shield, until, at: t })
+                    let (owner, target) = (id, a.id);
+                    ctx.fired.push(Fired::Support { owner, target, heal, heal_missing, shield, until, at: t });
+                    if ability.has(|r| matches!(r, Rider::Bind { .. })) {
+                        ctx.fired.push(Fired::Bind((id, slot, variant, a.id, t)));
+                        // Tied to her: she has her part of the shield.
+                        if stage == 0 {
+                            gear::shield_state(st, &stats, id, shield, until, t, events);
+                        }
+                    }
                 }
                 None => {
                     // On the caster itself: at once, so prediction shows it.
@@ -4830,6 +4926,9 @@ struct Ground<'a> {
     splits: Vec<(UnitId, u8, SimTime)>,
     /// Areas that went off this tick, for what they wake (`bonds::settle`).
     blasts: &'a mut Vec<Area>,
+    ties: &'a [Tie],
+    /// Where threads' missiles ended (`tie::settle`).
+    caught: &'a mut Vec<tie::Caught>,
 }
 
 impl Ground<'_> {
@@ -4881,6 +4980,7 @@ fn resolve_effects(
         let mut b = m.end_at().min(s1);
         let volley = m.volley();
         let flight = m.spec.flight;
+        let thread = tie::carries(units, ground.ties, &m);
         let mut snag = geo::snag(&m, a, b, map, ground.fixtures);
         if flight.split.range > 0.0
             && let Some(&(.., at)) =
@@ -4895,6 +4995,11 @@ fn resolve_effects(
         let mut hits: Vec<(SimTime, UnitId)> = motion
             .iter()
             .filter(|&&(id, team, ..)| team != m.team && id != m.owner)
+            .filter(|&&(id, ..)| match thread {
+                Some(tie::Passes::One(held)) => id != held,
+                Some(tie::Passes::Lesser) => units.iter().any(|u| u.id == id && u.seeming() == UnitKind::Champion),
+                _ => true,
+            })
             .filter(|&&(id, ..)| {
                 !struck.iter().any(|h| (h.owner, h.cast_seq, h.echo, h.pass) == volley && h.target == id)
             })
@@ -4944,6 +5049,19 @@ fn resolve_effects(
                 if let Some(u) = units.iter_mut().find(|u| u.id == target)
                     && !guarded(u, at, events)
                 {
+                    if thread.is_some() && end.is_some() {
+                        let pos = u.state.pos;
+                        let (owner, slot, variant) = (m.owner, m.slot, m.variant);
+                        ground.caught.push(tie::Caught {
+                            owner,
+                            slot,
+                            variant,
+                            target: Some(target),
+                            pos,
+                            wall: false,
+                            at,
+                        });
+                    }
                     if apply_cc(u, m.spec.cc, m.owner, at, from, s1, map, events) {
                         held.push((m.owner, at));
                     }
@@ -4970,6 +5088,11 @@ fn resolve_effects(
             missiles.push(m);
             continue;
         };
+        if thread.is_some() && !matches!(end, geo::End::Hit(_)) {
+            let (owner, slot, variant, pos) = (m.owner, m.slot, m.variant, m.position_at(at));
+            let wall = matches!(end, geo::End::Snag(_));
+            ground.caught.push(tie::Caught { owner, slot, variant, target: None, pos, wall, at });
+        }
         if flight.is_none() && !matches!(end, geo::End::Snag(_)) {
             continue;
         }
@@ -5785,6 +5908,9 @@ fn damage_with(
     if let Some(s) = u.summon {
         amount *= s.frail_pct as f32 / 100.0;
     }
+    if u.bear > 0 && origin != DamageOrigin::Tie {
+        amount *= 1.0 - u.bear as f32 / 100.0; // the friend's part (`tie::settle`)
+    }
     let rally = if u.kind == UnitKind::Champion {
         match gear::of(u).find(|p| matches!(p, Passive::Rally { .. })) {
             Some((Passive::Rally { shield, bonus_hp, threshold, duration_ms, cooldown_ms }, _)) => {
@@ -5856,7 +5982,8 @@ fn note_outcomes(units: &[Unit], game: &mut MatchState, events: &[SimEvent], s1:
     let kind = |id: UnitId| units.iter().find(|u| u.id == id).map(|u| (u.kind, u.team));
     for e in events {
         match *e {
-            SimEvent::Damage { source, target, at, .. } => {
+            // (What a thread passed on is no attack: no turret answers it.)
+            SimEvent::Damage { source, target, at, origin, .. } if origin != DamageOrigin::Tie => {
                 let source = crate::kit::credit(units, source);
                 if let (Some((UnitKind::Champion, a)), Some((UnitKind::Champion, v))) = (kind(source), kind(target))
                     && a != v
@@ -5878,6 +6005,7 @@ fn note_outcomes(units: &[Unit], game: &mut MatchState, events: &[SimEvent], s1:
     }
     let horizon = SimTime(s1.0.saturating_sub(lane::ASSIST_MEMORY.0));
     game.aggression.retain(|(_, _, t)| *t >= horizon);
+    game.helped.retain(|(_, _, t)| *t >= horizon);
 }
 
 /// Gold and experience for this tick's deaths (01 §5–§6; ranked matches only): last hits,
@@ -5950,7 +6078,8 @@ fn rewards(units: &mut [Unit], game: &MatchState, tick_events: &[SimEvent], even
                 let credit = enemy_champ(killer).or_else(|| hurt.iter().find_map(|a| enemy_champ(*a)));
                 let (vstreak, vlevel) = (victim.state.progress.streak, victim.state.progress.level);
                 let mut assists: Vec<UnitId> = Vec::new();
-                for a in hurt.iter().filter_map(|a| enemy_champ(*a)) {
+                let helped = game.helped.iter().filter(|(_, v, _)| *v == unit).map(|(a, ..)| a);
+                for a in hurt.iter().chain(helped).filter_map(|a| enemy_champ(*a)) {
                     if Some(a) != credit && !assists.contains(&a) {
                         assists.push(a);
                     }

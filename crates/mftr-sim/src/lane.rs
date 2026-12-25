@@ -237,6 +237,8 @@ pub struct MatchState {
     pub started_at: SimTime,
     /// Recent champion-on-champion attacks: (attacker, victim, at).
     pub aggression: Vec<(UnitId, UnitId, SimTime)>,
+    /// Who helped hurt whom without a blow of their own (threads), for assists.
+    pub helped: Vec<(UnitId, UnitId, SimTime)>,
     /// Set once a Base falls.
     pub winner: Option<(Team, SimTime)>,
     /// Per jungle camp (`Layout::camps`): when it spawns next, or 0 while it stands.
@@ -252,6 +254,11 @@ impl MatchState {
         h.write_u64(self.started_at.0);
         h.write_u32(self.aggression.len() as u32);
         for (a, v, t) in &self.aggression {
+            h.write_u32(a.0);
+            h.write_u32(v.0);
+            h.write_u64(t.0);
+        }
+        for (a, v, t) in &self.helped {
             h.write_u32(a.0);
             h.write_u32(v.0);
             h.write_u64(t.0);

@@ -5,7 +5,7 @@
 
 use crate::ability::{Effect, variant};
 use crate::kit::{Kit, SummonKind};
-use crate::world::{Order, SimEvent, Team, Unit, UnitId, UnitKind, UnitState};
+use crate::world::{Order, SimEvent, Team, TieEnd, Unit, UnitId, UnitKind, UnitState};
 
 #[derive(Clone, Copy, Debug)]
 struct Mask {
@@ -180,6 +180,15 @@ impl Masks {
                 SimEvent::Veiled { unit: id(unit), team: t, center, radius, from, until }
             }
             SimEvent::Slammed { unit, by, pos, at } => SimEvent::Slammed { unit: id(unit), by: id(by), pos, at },
+            SimEvent::Tied(mut t) => {
+                t.owner = id(t.owner);
+                for end in [&mut t.a, &mut t.b] {
+                    if let TieEnd::Unit(u) = end {
+                        *u = id(*u);
+                    }
+                }
+                SimEvent::Tied(t)
+            }
             SimEvent::FixturePlaced(mut f) => {
                 f.owner = id(f.owner);
                 return Some(self.blur(team, SimEvent::FixturePlaced(f)));

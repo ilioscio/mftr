@@ -80,7 +80,7 @@ pub fn aims(e: &Effect) -> bool {
     match e {
         Effect::Area(a) => a.range > 0.0,
         Effect::Support(s) => s.range > 0.0,
-        Effect::Shield(_) | Effect::Brace(_) | Effect::Guard(_) | Effect::Form(_) => false,
+        Effect::Shield(_) | Effect::Brace(_) | Effect::Guard(_) | Effect::Form(_) | Effect::Haul(_) => false,
         _ => true,
     }
 }

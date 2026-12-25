@@ -7,6 +7,7 @@
 use crate::flight::Flight;
 use crate::strike::Strike;
 use crate::time::{SUBTICKS_PER_SECOND, SimDuration};
+use crate::world::tie::Haul;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DamageKind {
@@ -394,6 +395,8 @@ pub enum Effect {
     Throw(crate::bonds::Throw),
     /// Take an enemy's ultimate.
     Steal(crate::bonds::Steal),
+    /// Pull the caster's threads tight.
+    Haul(Haul),
     /// A recast stage whose release is special to the ability it follows (25).
     Release,
 }
@@ -409,6 +412,7 @@ impl Effect {
             Effect::Raise(s) => Some(s.windup),
             Effect::Passage(s) => Some(s.windup),
             Effect::Mirror(s) => Some(s.windup),
+            Effect::Haul(s) => Some(s.windup),
             _ => None,
         }
         .filter(|w| w.0 > 0)
@@ -428,6 +432,7 @@ impl Effect {
             Effect::Brace(b) => &mut b.damage,
             Effect::Strings(s) => &mut s.damage,
             Effect::Throw(t) => &mut t.damage,
+            Effect::Haul(h) => &mut h.damage,
             _ => return None,
         })
     }
@@ -657,6 +662,33 @@ pub enum Rider {
         heal: f32,
         heal_ap: f32,
     },
+    /// A line that carries a thread (`world::tie`): its end stays in the first enemy hit, or in
+    /// the ground where it ends, for `duration`. The recast line ties whoever it hits to that end,
+    /// or that enemy to the wall it strikes. Two tied enemies share `share_pct` % of what
+    /// champions do to either, until they're `reach` apart; one tied to a spot can't get farther
+    /// from it for `nail`.
+    Thread {
+        duration: SimDuration,
+        nail: SimDuration,
+        reach: u16,
+        share_pct: u8,
+    },
+    /// A `Support` that ties the ally to the caster, and its recast to another ally: `share_pct` %
+    /// of what either suffers the other suffers instead.
+    Bind {
+        duration: SimDuration,
+        reach: u16,
+        share_pct: u8,
+    },
+    /// A line that flies on to the first champion and drops a knot there: `delay` later threads
+    /// run to every enemy champion within `radius`. They share `share_pct` % of their hurt, and
+    /// can't walk out.
+    Knot {
+        delay: SimDuration,
+        duration: SimDuration,
+        radius: u16,
+        share_pct: u8,
+    },
 }
 
 /// Riders an ability can carry.
@@ -809,7 +841,7 @@ impl Ability {
             Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) if slot == 3 => {
                 Timing { follow_through: ms(350), hard_lock: ms(150), mobile: false }
             }
-            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) | Effect::Passage(_) => {
+            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) | Effect::Passage(_) | Effect::Haul(_) => {
                 Timing { follow_through: ms(200), ..Timing::NONE }
             }
             Effect::Dash(_) | Effect::Lunge(_) => Timing { follow_through: ms(80), ..Timing::NONE },
