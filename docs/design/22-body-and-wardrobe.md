@@ -1954,6 +1954,10 @@ their ids, so every recipe that wears one gets the new one.
   the insides of the arms.
 - **The champions' own.** Ember's collar no longer shows its lining through its back, Vesper's
   cloak lies on her shoulder instead of standing in a corner, and Rook's tabard clears its band.
+- **In motion.** The robe and the coat follow the legs, or a running knee comes through the front. The arms are now
+  cleared of the trunk *after* the sliders and the plates have settled, so they keep out of the body that is seen.
+- **Left over.** With every slider at its top at once, the coat lets some thigh through on the slim woman, the jerkin dents at
+  the chest and a long nose comes through the scarf. The robe over tall boots shows a spot of boot at a full stride.
 
 Measured by `every_wardrobe_item_passes_the_harness_at_neutral`: at most 12 of a body's points
 through any item, on all four bodies.

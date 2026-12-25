@@ -308,11 +308,11 @@ draw is now drawn once while the match loads (`vfx.gd` `_warm`).
 
 ### 5.5 The plain clothes
 
-At Low, ten bots in the ARAM, both builds at once: 182 draw calls before and after, and level frames
-(integrated graphics: 33.2 and 33.4 fps, GPU 13.8 and 13.3 ms in one run, 18.8 and 20.6 ms in another with the
-order swapped; whichever starts second is the slower). Those bots play the official champions, which wear little of the
-plain set. The eight example champions, which wear most of it, went from 72,331 triangles together to 75,962
-(5% more), each under 10,000.
+At Low on integrated graphics, ten bots in the ARAM, both builds at once: level. 32.8 and 32.6 fps before, 33.1 and
+32.6 after; GPU 14.03 and 14.08 ms before, 13.86 and 14.00 after. (Two copies of one build differ by up to 0.4%. With other
+work on the machine a pair can differ by 10% either way, so measure a build against itself first.) Those bots play the
+official champions, which wear little of the plain set. The eight example champions, which wear most of it, went from 72,331
+triangles together to 75,962 (5% more), each under 10,000.
 
 ## 6. Rules from here
 
