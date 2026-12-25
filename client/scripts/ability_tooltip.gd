@@ -224,6 +224,13 @@ func _build(info: Dictionary, key: String, level_key: String, full: bool) -> voi
 				t.append_text("\n\n[color=#%s]Next rank[/color] [color=#%s](%s)[/color][color=#%s]:[/color] %s" % [C_UP, C_DIM, level_key, C_UP, ",  ".join(changes)])
 		else:
 			t.append_text("\n\n[color=#%s]Max rank[/color]" % C_DIM)
+	_mode(info)
+
+
+## What this mode makes of the champion's damage (25 §7): the numbers above don't count it.
+func _mode(info: Dictionary) -> void:
+	if info.get("one_lane", "") != "":
+		_text.append_text("\n\n[color=#%s]In this mode[/color]  %s [color=#%s]Not counted above.[/color]" % [C_CC, info.one_lane, C_DIM])
 
 
 ## The short form: what it's for in a sentence, its numbers one to a line, what the next rank adds.
@@ -263,6 +270,7 @@ func _brief(info: Dictionary, now: int, level_key: String) -> void:
 		var changes := _changes(info, rank)
 		if not changes.is_empty():
 			t.append_text("\n\n[color=#%s]Next rank[/color] [color=#%s](%s)[/color]  %s" % [C_UP, C_DIM, level_key, ",  ".join(changes)])
+	_mode(info)
 	t.append_text("\n\n[color=#%s][font_size=12]Hold Shift for every detail[/font_size][/color]" % C_DIM)
 
 
