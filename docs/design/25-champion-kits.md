@@ -476,8 +476,9 @@ Only numbers changed, never what an ability does. **Three more champions have on
 Shade's and Rook's factors are large, and both reward skill the bots lack (the trade, the toll): a good
 player may find them too strong there. Playtests decide.
 
-Classic wasn't tuned, and it differs: over 90 games on the numbers of four passes before the last
-(noise about 10 points) Marrow won 71%, Ember 60% and Wren 37%.
+Classic wasn't tuned. Over 90 games on the last numbers (noise about 10 points): Marrow 64%, Vesper
+54%, Ember and Shade 52%, Cairn 49%, Quill and Lumen 48%, Wren 47%, Bastion 46%, Rook 40%. Marrow won 71%
+of 90 the batch before, so she is too strong there; that is open.
 
 ## 8. Aim previews
 
