@@ -69,7 +69,7 @@ def panel(tree, way):
             f = (TOP - z) / (TOP - HEM)
             x = u * (HALF_TOP + (HALF_HEM - HALF_TOP) * f)
             hit, _n, _i, _d = tree.ray_cast(Vector((x, way * 1.0, z)), Vector((0.0, -way, 0.0)))
-            y = hit.y * way + LIFT * (0.4 + 0.6 * min(1.0, f * 3.0)) if hit is not None else None
+            y = hit.y * way + LIFT * (0.8 + 0.2 * min(1.0, f * 3.0)) if hit is not None else None
             if y is not None and (furthest is None or y > furthest):
                 furthest = y
             fold = FOLD * f * math.cos(u * math.pi * 2.0)

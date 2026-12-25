@@ -236,6 +236,11 @@ Judged on films of the same ARAM fights taken from both sides at once, in every 
   can't be taken for the gold of hard control. Damage numbers step aside for his bell.
 - Shields are clearest in the middle, where the champion is. Vesper's mist keeps a little of her green.
 
+### 4.14 The clothes a new champion starts from
+
+The creator's 28 plain items were block-outs beside the official champions' clothes. They are sewn,
+plated and trimmed like those now: [22, "The plain clothes"](22-body-and-wardrobe.md#the-plain-clothes-2026-12-25-the-creators-own-wardrobe-at-the-champions-level).
+
 ## 5. Cost
 
 ### 5.1 The first round (§4.1–4.5)

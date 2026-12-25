@@ -599,7 +599,8 @@ def _on_cloth(obj, rest, pieces, sleeve=()):
         extent = max(max(rest[i][k] for i in ids) - min(rest[i][k] for i in ids) for k in range(3))
         if extent < WHOLE:
             moves = _whole([rest[i] for i in ids], moves)
-        else:
+        elif max(rest[i].z for i in ids) - min(rest[i].z for i in ids) < 0.15:
+            # (Taller, it's a lining, not a belt.)
             bands.add(k)
         for i, m in zip(ids, moves):
             me.vertices[i].co = rest[i] + m
