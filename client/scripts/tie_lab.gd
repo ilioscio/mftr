@@ -9,6 +9,7 @@ extends Node
 ##   clash   both sides have a Troth: four threads, one of them hauling
 ##   real    draws nothing itself: watches the match's own threads (a server with
 ##           `--champion-file`), and prints every moment told to the sounds
+##   web     as `real`, but waits for the Banns with at least WEB people tied (`web5`: five)
 
 const LIFE := 3.4
 const HAUL := 0.5
@@ -46,7 +47,7 @@ func setup(m, arg: String, dir: String) -> void:
 func _process(delta: float) -> void:
 	if main.client.phase() != "playing" or main.client.match_seconds() < from:
 		return
-	if mode == "real":
+	if mode == "real" or mode.begins_with("web"):
 		_watch(delta)
 		return
 	_rest -= delta
@@ -66,6 +67,10 @@ func _watch(delta: float) -> void:
 		if not main.tie_fx.moment.is_connected(_heard):
 			main.tie_fx.moment.connect(_heard)
 		var best := 0
+		var need := int(mode.trim_prefix("web")) if mode.begins_with("web") else 0
+		if need > 0:
+			_find_web(need)
+			return
 		for t in main.client.ties():
 			var id: int = t.a if t.a != 0 else t.owner
 			var worth := 3 if t.kind == "spoke" else (2 if t.a != 0 and (t.b != 0 or t.has("at")) else 1)
@@ -93,6 +98,17 @@ func _watch(delta: float) -> void:
 				p[1].save_png("%s/%s.png" % [out, p[0]])
 			print("MFTR: tie lab heard ", _moments)
 			main.get_tree().quit()
+
+
+func _find_web(need: int) -> void:
+	var tied := {}
+	for t in main.client.ties():
+		if t.kind == "spoke":
+			tied[t.knot] = tied.get(t.knot, 0) + 1
+			if tied[t.knot] >= need and _rest <= 0.0:
+				main._shot_look = t.at
+				_age = 0.0
+				_shot = 0
 
 
 func _heard(what: String, _champion: String, _at: Vector3, _on_us: bool, _count: int) -> void:
@@ -177,7 +193,7 @@ func _play() -> void:
 			if main.remote_bodies.has(t.a) and main.remote_info.has(t.a):
 				people.append(main.remote_bodies[t.a].position)
 		if _age < LIFE:
-			ties.show_web("knot", Vector3(_on[0].at.x, 0, _on[0].at.y) * 0.01, 5.0, people)
+			ties.show_web("knot", Vector3(_on[0].at.x, 0, _on[0].at.y) * 0.01, 5.0, people, 0.0, not main.remote_info[_on[0].a].ally if main.remote_info.has(_on[0].a) else true)
 		main._shot_look = _on[0].at
 		_picture()
 		return
@@ -194,7 +210,7 @@ func _play() -> void:
 			continue
 		var pull := clampf((_age - (LIFE - HAUL)) / HAUL, 0.0, 1.0) if t.hauls else 0.0
 		ties.show_tie(i, main.remote_bodies[t.a].position, main.remote_bodies[t.b].position if t.b >= 0 else Vector3(b.x, 0, b.y) * 0.01,
-			{"friend": t.get("friend", false), "nail": t.b < 0, "haul": pull})
+			{"friend": t.get("friend", false), "nail": t.b < 0, "haul": pull, "ours": main.remote_info[t.a].ally == t.get("friend", false)})
 	if mid != Vector2.ZERO:
 		main._shot_look = mid
 	_picture()

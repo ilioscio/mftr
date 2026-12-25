@@ -37,14 +37,14 @@ func tick(delta: float) -> void:
 			var at = _at(t.a)
 			if at != null:
 				held.get_or_add(t.knot, []).append(at)
-				_spokes[t.id] = [at, _ground(t.at)]
+				_spokes[t.id] = [at, _ground(t.at), t.ours]
 			if t.on_us:
 				ours[t.knot] = true
 			pull[t.knot] = maxf(pull.get(t.knot, 0.0), _haul(t))
 	for t in all:
 		match t.kind:
 			"knot":
-				_ties.show_web(t.id, _ground(t.at), t.len * 0.01, held.get(t.id, []), pull.get(t.id, 0.0))
+				_ties.show_web(t.id, _ground(t.at), t.len * 0.01, held.get(t.id, []), pull.get(t.id, 0.0), t.ours)
 			"spoke":
 				pass
 			_:
@@ -54,7 +54,7 @@ func tick(delta: float) -> void:
 
 
 func _show(t: Dictionary) -> void:
-	var about := {"friend": t.kind == "friend", "haul": _haul(t), "left": t.left}
+	var about := {"friend": t.kind == "friend", "haul": _haul(t), "left": t.left, "ours": t.ours}
 	# A loose end is in its owner's hand.
 	var a = _at(t.a if t.a != 0 else t.owner)
 	var b = _ground(t.at) if t.has("at") else _at(t.b if t.b != 0 else t.owner)
@@ -135,7 +135,7 @@ func notice(n: Dictionary) -> bool:
 	if n.snapped:
 		_ties.snap(n.tie)
 		if _spokes.has(n.tie):
-			_ties.burst(_spokes[n.tie][0] + Vector3(0, 0.3, 0), _spokes[n.tie][1] + Vector3(0, 0.1, 0))
+			_ties.burst(_spokes[n.tie][0] + Vector3(0, 0.3, 0), _spokes[n.tie][1] + Vector3(0, 0.1, 0), false, _spokes[n.tie][2])
 	_spokes.erase(n.tie)
 	var s: Dictionary = _seen.get(n.tie, {})
 	if s.has("at") and (n.snapped or s.get("haul", false)):
