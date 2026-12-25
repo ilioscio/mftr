@@ -1,19 +1,19 @@
 extends Control
-## The launch screen while champions are forged (D78): the official champions are built from
-## their recipes on this computer, not shipped, and kept in the player's data folder. They're
-## rebuilt only after an update (new code or art) or a changed recipe, which takes seconds; this
-## covers the menu while that happens, so nothing half-built is clickable.
+## A match waiting for its champions (D78): the official champions are built from their recipes on
+## this computer, not shipped, and kept in the player's data folder. They're rebuilt only after an
+## update (new code or art) or a changed recipe, behind the menu; a match started before that's
+## done waits here for the champions in it, the player's own first.
 ##
 ## Shown only when a champion actually needs forging (not when every one comes back from the
-## cache in a blink), after a short delay so a fast run never flashes it, then held long enough
-## to read, and faded out when the last is done. Each champion is a tile in its identity color:
-## dim while waiting, a breathing gold rim while forging, lit with its portrait once done.
+## cache in a blink), after a short delay so a fast run never flashes it, and faded out when it's
+## told to `leave`. Each champion is a tile in its identity color: dim while waiting, a breathing
+## gold rim while forging, lit with its portrait once done.
 
-signal finished
+signal skipped                           # start without the champions still to come
+signal cancelled                         # back to the menu
 
 const UI := preload("res://scripts/ui_theme.gd")
 const SHOW_AFTER := 0.25                 # s of forging before the screen shows
-const HOLD := 0.8                        # s it stays at least, once shown
 const FADE := 0.35
 const TILE := Vector2(76, 96)
 
@@ -25,14 +25,16 @@ var _tiles := {}                         # champion -> {panel, style, initial, f
 var _bar: ColorRect
 var _bar_back: ColorRect
 var _count: Label
+var _left: Label                         # who is still to come
+var _skip: Button
 var _t := 0.0
 var _shown_at := -1.0
 var _leaving := false
 
 
-## Watch these champions' forges (already started).
+## Wait for these champions, the player's own first.
 func watch(names: Array) -> void:
-	_names = names.filter(func(n): return MftrModel.forge_state(art_root, n) != 0)
+	_names = names
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	modulate.a = 0.0
@@ -76,7 +78,7 @@ func _build() -> void:
 	col.add_child(header)
 	_gap(col, 6)
 	var title := Label.new()
-	title.text = "Forging the roster"
+	title.text = "Getting your match ready"
 	title.theme_type_variation = "TitleLabel"
 	title.add_theme_font_size_override("font_size", 34)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -116,10 +118,33 @@ func _build() -> void:
 	_gap(col, 18)
 
 	var hint := Label.new()
-	hint.text = "Built once on this computer after each update, then kept. The next start is quick."
-	hint.theme_type_variation = "HintLabel"
+	_left = hint
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
+	_gap(col, 4)
+	var why := Label.new()
+	why.text = "Champions are built on this computer once after each update, then kept. The next match starts at once."
+	why.theme_type_variation = "HintLabel"
+	why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(why)
+	_gap(col, 26)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	col.add_child(buttons)
+	_skip = Button.new()
+	_skip.text = "Start without the rest"
+	_skip.tooltip_text = "The champions still being built are plain figures until they're done"
+	_skip.theme_type_variation = "PrimaryButton"
+	_skip.disabled = true                 # until the player's own is built
+	_skip.custom_minimum_size = Vector2(220, 42)
+	_skip.pressed.connect(func(): skipped.emit())
+	buttons.add_child(_skip)
+	var cancel := Button.new()
+	cancel.text = "Cancel"
+	cancel.custom_minimum_size = Vector2(120, 42)
+	cancel.pressed.connect(func(): cancelled.emit())
+	buttons.add_child(cancel)
 
 
 func _gap(parent: Control, h: float) -> void:
@@ -160,7 +185,7 @@ func _tile(champion: String) -> Control:
 	face.modulate.a = 0.0
 	panel.add_child(face)
 	var caption := Label.new()
-	caption.text = champion
+	caption.text = champion if champion != _names[0] else "%s (you)" % champion
 	caption.theme_type_variation = "HintLabel"
 	caption.add_theme_font_size_override("font_size", 12)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -172,34 +197,32 @@ func _tile(champion: String) -> Control:
 func _process(delta: float) -> void:
 	_t += delta
 	var done := 0
-	var building := false
+	var left := PackedStringArray()
 	for n in _names:
 		var s: int = MftrModel.forge_state(art_root, n)
 		if s == 0 or s == 3:
 			done += 1
-		elif s == 2:
-			building = true
+		else:
+			left.append(n)
 		_paint(n, s)
 	var share := float(done) / float(maxi(_names.size(), 1))
 	_bar.size.x = lerpf(_bar.size.x, _bar_back.size.x * share, minf(1.0, delta * 10.0))
 	_count.text = "%d / %d" % [done, _names.size()]
 
-	if _shown_at < 0.0:
-		if done == _names.size():
-			_finish()          # everything came back from the cache: never shown
-		elif building and _t >= SHOW_AFTER:
+	_left.text = "Still to come: %s" % ", ".join(left) if not left.is_empty() else "All here."
+	_skip.disabled = left.has(_names[0]) or left.is_empty()
+
+	if _leaving:
+		modulate.a -= delta / FADE
+		if modulate.a <= 0.0:
+			get_parent().queue_free()
+	elif _shown_at < 0.0:
+		if not left.is_empty() and _t >= SHOW_AFTER:
 			_shown_at = _t
 			visible = true
 			mouse_filter = Control.MOUSE_FILTER_STOP
-		return
-	if not _leaving:
-		modulate.a = minf(1.0, modulate.a + delta / FADE)
-		if done == _names.size() and _t - _shown_at >= HOLD:
-			_leaving = true
 	else:
-		modulate.a -= delta / FADE
-		if modulate.a <= 0.0:
-			_finish()
+		modulate.a = minf(1.0, modulate.a + delta / FADE)
 
 
 func _paint(champion: String, state: int) -> void:
@@ -236,6 +259,9 @@ func _paint(champion: String, state: int) -> void:
 			style.bg_color = UI.INK_2
 
 
-func _finish() -> void:
-	finished.emit()
-	queue_free()
+## The match goes on: fade out, and go with the layer it's on.
+func leave() -> void:
+	_leaving = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not visible:
+		get_parent().queue_free()
