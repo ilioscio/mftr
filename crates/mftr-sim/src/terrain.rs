@@ -152,6 +152,11 @@ impl Terrain {
         Some(map)
     }
 
+    /// The map without raised walls, given `current` (the map in use).
+    pub fn ground<'a>(&'a self, current: &'a Arc<Map>) -> &'a Arc<Map> {
+        self.base.as_ref().unwrap_or(current)
+    }
+
     /// Another map was loaded: forget the old one.
     pub fn reset(&mut self) {
         *self = Terrain::default();
