@@ -2496,6 +2496,10 @@ func _process(delta: float) -> void:
 		return
 	if phase == "lobby" and _last_phase_seen in ["joining", "playing"]:
 		_reset_match_view()  # the match ended; champion select again
+	if playing and _last_phase_seen != "playing" and client.champion_not_offered() != "":
+		var missing := "This server doesn't offer %s, so it picked %s for you" % [client.champion_not_offered(), client.own_status().get("champion", "another")]
+		print("MFTR: %s" % missing)
+		notices.append({ "text": missing, "age": -6.0 })  # longer than a kill's line
 	_last_phase_seen = phase
 	if phase in ["lobby", "joining", "playing"]:
 		_remember_server()
@@ -6660,6 +6664,12 @@ func _update_lobby(delta: float, phase: String) -> void:
 	# Your own champion (D83), on servers that take them.
 	if l.get("bring_allowed", false) and not midgame:
 		center.add_child(_lobby_bring_row(l))
+	if client.champion_not_offered() != "":
+		var missing := Label.new()
+		missing.text = "This server doesn't offer %s." % client.champion_not_offered()
+		missing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		missing.add_theme_color_override("font_color", Color(1.0, 0.78, 0.4))
+		center.add_child(missing)
 	if l.has("roster_error"):
 		var bad := Label.new()
 		bad.text = "A champion someone brought can't be loaded here, so you can't play this match:\n" + String(l.roster_error)
