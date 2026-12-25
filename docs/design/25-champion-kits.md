@@ -356,11 +356,12 @@ An enemy's client must not be *able* to know which Shade is real, or a changed c
 ## 5. Generic abilities for the creator
 
 The parts above are library moves too ([20](20-champion-creator.md)), each with its own clip and
-effects and inside the same budget, for champions nobody has thought of yet. *(being built)*
+effects and inside the same budget, for champions nobody has thought of yet.
 
-- **From the ground and flight:** a boulder that gathers speed, a standing stone, a tunnel, a
-  throw that stuns against a wall, a crescent, a bank shot, a shot over walls, a hop off
-  anybody, mist along a wall, a brace.
+- **From the ground and flight** *(as built, 2026-12-24)*: thirteen moves, listed in
+  [20 §8.2](20-champion-creator.md#82-moves), with eight clips of their own (the rest play a
+  library clip that fits), their own effects and sounds. Each is plainer than the champion's
+  ability it's kin to: the hook stays the champion's.
 - **From casts, bodies and units:** a guard that slows, a line followed by a short dash,
   three strikes with a beat, a decoy, a vanish, a war shape, a burst with a white-hot field, and
   an effigy thrown ahead to trade places with.

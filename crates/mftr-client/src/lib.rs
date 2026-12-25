@@ -833,7 +833,9 @@ impl ClientSession {
             &ClientMessage::Hello {
                 protocol: PROTOCOL_VERSION,
                 client_time_us: time_us(now),
-                champion: self.champion_request,
+                // A custom champion has a number only once the server has told its roster; the hello
+                // after that names it.
+                champion: self.champion_request.filter(|&c| mftr_net::champions::to_wire(c).is_some()),
                 resume: self.resume,
                 spectate: self.spectate,
                 queue: self.queue,

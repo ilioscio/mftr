@@ -1422,7 +1422,14 @@ mod tests {
                 "humanoid_heavy",
                 ["rook.attack", "lib.runaway_boulder", "lib.rampart", "lib.wall_slam", "lib.ridgeback"],
                 "last_stand",
-                &["weapon.maul", "shoulders.pauldrons", "torso.tunic", "feet.boots"],
+                &[
+                    "weapon.hammer",
+                    "shoulders.boulders",
+                    "torso.tunic",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "beard.braided",
+                ],
                 30,
                 "A mason who builds the wall and then throws you into it.",
             ),
@@ -1431,7 +1438,14 @@ mod tests {
                 "humanoid_slim",
                 ["wren.attack", "lib.skipping_disc", "lib.leaping_spark", "lib.springheel", "lib.skyborne"],
                 "third_blow",
-                &["torso.jerkin", "feet.boots", "face.bandit_scarf"],
+                &[
+                    "weapon.hand_crossbow",
+                    "torso.jerkin",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "face.goggles",
+                    "hair.locs",
+                ],
                 55,
                 "A street trickster: shots off walls and off people, hops off anybody.",
             ),
@@ -1440,7 +1454,7 @@ mod tests {
                 "humanoid_slim",
                 ["vesper.attack", "lib.far_javelin", "lib.creeping_fog", "lib.undermine", "lib.skyborne"],
                 "arcane_strikes",
-                &["weapon.spear", "torso.tunic", "back.travelers_pack", "feet.boots"],
+                &["offhand.bow", "torso.linen_tunic", "legs.wool_trousers", "back.backpack", "feet.wraps", "head.hood"],
                 150,
                 "A poacher who is never where you look: fog, tunnels and a javelin over the wall.",
             ),
@@ -1452,6 +1466,7 @@ mod tests {
                 assert!(r.set_move(slot, id), "{name}: {slot} {id}");
             }
             assert!(r.set_passive(passive) && r.set_resource("mana"));
+            r.kit.about.hook = blurb;
             r.looks.outfit = outfit.iter().map(|s| s.to_string()).collect();
             r.looks.signature = hue;
             r.auto_fit();
