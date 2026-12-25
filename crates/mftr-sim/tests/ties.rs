@@ -208,6 +208,43 @@ fn a_thread_sets_off_nothing() {
     assert_eq!(f.passed().len(), 1);
 }
 
+/// Whoever strikes a champion on her thread is healed by a part of the blow, with one end enough;
+/// her enemies aren't, and neither is anybody once the thread is gone.
+#[test]
+fn a_thread_feeds_whoever_strikes() {
+    let fed = TROTH.replace("reach: 900, share_pct: 25", "reach: 900, share_pct: 25, feed_pct: 20");
+    let healed = |kit: &str, wait: f32| {
+        let mut w = World::new(7);
+        let id = mftr_sim::limits::load_champion_file(kit).unwrap();
+        let me = w.spawn_champion(ME, Team::Blue, id, v(2000.0, 2000.0));
+        let a = w.spawn_champion(A, Team::Red, FOE, v(2600.0, 2000.0));
+        let b = w.spawn_champion(B, Team::Red, FOE, v(2600.0, 3400.0));
+        let pal = w.spawn_champion(PAL, Team::Blue, ChampionId::Wren, v(2450.0, 2000.0));
+        let mut f = Field { w, seq: 0, events: Vec::new(), me, a, b, pal };
+        f.w.unit_mut(pal).unwrap().stats.health_regen = 0.0;
+        f.w.unit_mut(pal).unwrap().state.health = 100.0;
+        f.cast(ME, 0, v(2600.0, 2000.0));
+        f.until(1.5, |f| !f.w.ties().is_empty());
+        f.wait(wait);
+        f.events.clear();
+        f.step(&[(PAL, CommandKind::Attack(a))]);
+        let struck = |f: &Field| {
+            f.events.iter().find_map(|e| match *e {
+                SimEvent::Damage { target, origin: DamageOrigin::Attack, amount, absorbed, .. } if target == a => {
+                    Some(amount + absorbed)
+                }
+                _ => None,
+            })
+        };
+        f.until(2.0, |f| struck(f).is_some());
+        (struck(&f).unwrap(), f.health(pal) - 100.0)
+    };
+    let (blow, back) = healed(&fed, 0.0);
+    assert!((back - blow * 0.2).abs() < 0.05, "{back} of {blow}");
+    assert_eq!(healed(TROTH, 0.0).1, 0.0, "a thread that feeds nobody");
+    assert_eq!(healed(&fed, 4.2).1, 0.0, "the thread is gone");
+}
+
 /// Somebody who dies of it was killed by whoever struck, and she has the assist.
 #[test]
 fn a_death_through_the_thread_is_the_strikers() {
@@ -461,21 +498,19 @@ fn the_banns_take_everyone_near() {
     assert!(f.w.ties().is_empty());
 }
 
-/// A minion is an end like any other: alone in a lane she beats him through his own soldier.
+/// The spindle is for people: it flies past a whole wave, hurts nobody in it, and stands in the
+/// ground where it ends.
 #[test]
-fn a_minion_can_be_one_end() {
-    let mut f = Field::new(v(2600.0, 2400.0), v(9000.0, 9000.0));
-    let m = f.w.spawn_minion(MinionKind::Siege, Team::Red, v(2500.0, 2000.0), None);
-    f.cast(ME, 0, v(2500.0, 2000.0));
+fn a_spindle_flies_past_minions() {
+    let mut f = Field::new(v(2800.0, 2000.0), v(9000.0, 9000.0));
+    let m = f.w.spawn_minion(MinionKind::Siege, Team::Red, v(2400.0, 2000.0), None);
+    let whole = f.health(m);
+    f.cast(ME, 0, v(2800.0, 2000.0));
     f.until(1.5, |f| !f.w.ties().is_empty());
+    assert_eq!((f.tie().a, f.health(m)), (TieEnd::Unit(f.a), whole));
     f.wait(0.4);
-    let a = f.a;
-    f.cast(ME, 0, f.pos(a));
-    f.until(1.5, Field::tied);
-    f.events.clear();
-    f.step(&[(ME, CommandKind::Attack(m))]);
-    f.until(2.0, |f| !f.passed().is_empty());
-    assert_eq!((f.passed()[0].0, f.passed()[0].1), (f.me, a));
+    f.cast(ME, 0, v(2400.0, 3000.0));
+    f.until(1.5, |f| f.tie().nail().is_some());
 }
 
 /// The nailed player's own client, which knows nothing of threads, walks exactly as the server says,

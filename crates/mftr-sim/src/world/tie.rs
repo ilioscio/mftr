@@ -173,13 +173,12 @@ pub(super) type Bound = (UnitId, u8, u8, UnitId, SimTime);
 /// A haul that fired: `(owner, slot, spec, power, when)`.
 pub(super) type Hauled = (UnitId, u8, Haul, f32, SimTime);
 
-/// What a thread's missile passes by: everyone but champions for a knot, and on the second throw
-/// whoever has the loose end already.
+/// What a thread's missile passes by: everyone but champions, and on the second throw whoever has
+/// the loose end already.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Passes {
-    None,
     Lesser,
-    One(UnitId),
+    LesserAnd(UnitId),
 }
 
 fn rider_of(units: &[Unit], owner: UnitId, slot: u8) -> Option<Rider> {
@@ -193,11 +192,10 @@ pub(super) fn carries(units: &[Unit], ties: &[Tie], m: &Missile) -> Option<Passe
         return None;
     }
     Some(match rider_of(units, m.owner, m.slot)? {
-        Rider::Knot { .. } => Passes::Lesser,
         Rider::Thread { .. } if variant::effect(m.variant) == variant::STAGE_1 => {
-            loose(ties, m.owner, m.slot).and_then(|t| t.a.unit()).map_or(Passes::None, Passes::One)
+            loose(ties, m.owner, m.slot).and_then(|t| t.a.unit()).map_or(Passes::Lesser, Passes::LesserAnd)
         }
-        Rider::Thread { .. } => Passes::None,
+        Rider::Thread { .. } | Rider::Knot { .. } => Passes::Lesser,
         _ => return None,
     })
 }

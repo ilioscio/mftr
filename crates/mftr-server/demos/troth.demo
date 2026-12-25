@@ -1,0 +1,49 @@
+# Troth's demonstrations (28 §3, `demo.rs`).
+[p] One Flesh
+say What champions do to one of two tied enemies, the other suffers too.
+ally 420,120 Rook
+foe 520,0
+foe2 640,-240 Vesper
+for 6
+0.5 q foe
+1.4 q foe2
+1.8 ally hit foe
+
+[q] Spindle
+say Throw it into one, throw again into another: the two are tied. A wall will do as well.
+foe 520,60
+foe2 640,-240 Vesper
+for 6
+0.6 q foe
+1.6 q foe2
+2.2 foe go 300,320
+2.2 foe2 go 900,-420
+
+[w] Handfast
+say She ties a friend to her and shields both. Again: her end goes to another friend.
+ally 300,-60 Rook @0.6
+ally2 200,260 Vesper @0.6
+foe 460,-60 Bastion
+for 6
+0.3 foe hit ally
+1.0 w ally
+2.6 w ally2
+
+[e] Haul
+say All her threads pull tight: two tied enemies are dragged together, and stunned if they meet.
+foe 480,90
+foe2 600,-190 Vesper
+for 6
+0.5 q foe
+1.4 q foe2
+2.3 e me
+
+[r] The Banns
+say Where it finds a champion it leaves a knot, and everybody near is tied into the ring.
+ally 380,150 Rook
+foe 640,0
+foe2 760,-200 Vesper
+for 7
+0.6 r foe
+2.2 ally hit foe
+2.6 foe2 go 1300,-500
