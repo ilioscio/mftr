@@ -339,7 +339,8 @@ pub struct ScoreRow {
     pub assists: u16,
     /// Minions killed (last hits).
     pub cs: u16,
-    /// Damage dealt to enemy champions this match, their shields' share included.
+    /// Damage dealt to enemy champions this match (in Horde to every enemy), their shields'
+    /// share included.
     pub damage: u32,
     pub items: [u8; INVENTORY],
     pub augments: [u8; mftr_sim::augments::SLOTS],

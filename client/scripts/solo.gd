@@ -36,7 +36,7 @@ static var server: MftrLocal = null
 static var hosting := false            # …and it's for friends
 static var port: int = MftrLan.port()  # where friends reach it; another once this one was taken
 static var listen := "0.0.0.0"         # tests keep to this computer
-const KEY := "user://host.key"         # friends' games remember it
+static var key := "user://host.key"    # friends' games remember it (tests have their own)
 
 var mode := "aram"
 var map := ""                          # a map file, or "" for the mode's own
@@ -168,7 +168,7 @@ func start(for_friends := false) -> String:
 	var args := PackedStringArray(["--modes", mode + "-coop", "--bot-tier", TIERS[tier].to_lower(), "--pick",
 		"--max-matches", "1", "--workers", "1", "--player-champions", "on", "--champion-budget", "off"])
 	if for_friends:
-		args = PackedStringArray(["--home", "--bind", "%s:%d" % [listen, port], "--key", ProjectSettings.globalize_path(KEY),
+		args = PackedStringArray(["--home", "--bind", "%s:%d" % [listen, port], "--key", ProjectSettings.globalize_path(key),
 			"--modes", mode + ("-coop" if together() else "-versus"), "--bot-tier", TIERS[tier].to_lower(), "--pick",
 			"--max-matches", "1", "--workers", "1", "--player-champions", "on"])
 	if map != "":

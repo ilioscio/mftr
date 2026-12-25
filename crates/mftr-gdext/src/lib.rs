@@ -186,6 +186,15 @@ impl INode for MatchClient {
 
 #[godot_api]
 impl MatchClient {
+    /// Send and receive everything as over a connection like this one (03 §14: `typical`, `mid`,
+    /// `rough`…), for trying what the network does to a match. False if there's none by that name.
+    #[func]
+    fn simulate_link(&mut self, name: GString) -> bool {
+        let Some(profile) = LinkProfile::by_name(&name.to_string()) else { return false };
+        self.set_link_profile(profile);
+        true
+    }
+
     /// Open a UDP socket to `address` ("host:port", or "host:port#fingerprint" to pin the
     /// server's key) and start the handshake.
     #[func]
@@ -3013,7 +3022,7 @@ fn effect_text(e: &mftr_net::msg::InfoEffect) -> (&'static str, String, String, 
         K::ModeDealt => (
             "mode_dealt",
             "One lane".into(),
-            format!("In this mode this champion's attacks and abilities deal {v}% damage."),
+            format!("In this mode this champion's attacks and abilities deal {v}% damage, except to minions."),
             if v < 100 { "bad" } else { "good" },
         ),
         K::ModeTaken => (

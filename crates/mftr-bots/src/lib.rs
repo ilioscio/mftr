@@ -175,9 +175,9 @@ impl Bots {
             .collect()
     }
 
-    /// What there is to know of the ground. Raised walls come and go on it: paths and sight meet
-    /// them on the map, but they're no other map, and nobody forgets the match over one.
     fn knowledge(&mut self, world: &World) -> Arc<Knowledge> {
+        // The loaded map: a raised wall makes the world's another, and bots don't forget who's
+        // dead for that.
         let id = Arc::as_ptr(world.ground()) as usize;
         if self.map != id || self.knowledge.is_none() {
             self.map = id;

@@ -2515,9 +2515,10 @@ impl World {
         &self.map
     }
 
-    /// The map as it was made, without the walls raised on it: the same one all match long.
+    /// The map as it was loaded, whatever kits have raised on it since. What's learned of a map
+    /// goes by this one: [`World::map`] is another whenever a wall comes or goes.
     pub fn ground(&self) -> &Arc<Map> {
-        self.terrain.ground().unwrap_or(&self.map)
+        self.terrain.ground(&self.map)
     }
 
     /// Use a map (server: at match start; client: from the welcome). Walls and paths then
@@ -2605,7 +2606,12 @@ impl World {
         self.mark_walls();
         lane::update_protection(&mut self.units);
         let secs = self.match_secs(SimTime::end_of(self.tick));
-        lane::update_structure_amp(&mut self.units, secs, self.map.layout.backdoor);
+        lane::update_structure_amp(
+            &mut self.units,
+            secs,
+            self.map.layout.backdoor,
+            self.map.layout.lanes.len() == 1 && !self.rules.horde,
+        );
         lane::update_plating(&mut self.units, secs);
         if !prediction && self.game.winner.is_none() {
             if self.rules.horde {
@@ -5583,7 +5589,10 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
         return 1.0;
     }
     // Structures take more from champions late in a match (D55).
-    let mut amp = t.champion_damage_taken * o.mode_amp.0 * t.mode_amp.1;
+    // A mode's factor on the damage dealt spares minions: whoever has one would clear waves faster
+    // too, and one defender would hold a push for good (25 §7).
+    let dealt = if t.kind == UnitKind::Minion { 1.0 } else { o.mode_amp.0 };
+    let mut amp = t.champion_damage_taken * dealt * t.mode_amp.1;
     if ability {
         amp *= geo::distance_amp(o, t);
     }
@@ -6516,6 +6525,14 @@ mod tests {
             (damage_amp(&w.units, b, v, true, &mut rng), damage_amp(&w.units, v, b, false, &mut rng))
         };
         assert_eq!(amps(MapId::Bridge, Rules::ARAM), crate::champion::one_lane(ChampionId::Bastion));
+        // Not to minions: he clears a wave as fast as in Classic.
+        let mut w = World::new(1);
+        w.set_map(MapId::Bridge.shared());
+        w.set_rules(Rules::ARAM);
+        let at = w.map().layout.champion_spawn[0];
+        let b = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, at);
+        let m = w.spawn_minion(MinionKind::Melee, Team::Red, at, None);
+        assert_eq!(damage_amp(&w.units, b, m, false, &mut Pcg32::new(1, 1)), 1.0);
         assert_eq!(amps(MapId::Crossroads, Rules::CLASSIC), (1.0, 1.0));
     }
 

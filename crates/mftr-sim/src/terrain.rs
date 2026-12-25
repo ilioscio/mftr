@@ -116,11 +116,6 @@ pub struct Terrain {
 const REMEMBERED: usize = 4;
 
 impl Terrain {
-    /// The map without the walls standing on it now, if any ever stood (else it's the world's own).
-    pub fn ground(&self) -> Option<&Arc<Map>> {
-        self.base.as_ref()
-    }
-
     /// The map as `fixtures` leave it at `t`, given `current` (the map in use): `None` if that's
     /// it already.
     pub fn at(&mut self, current: &Arc<Map>, fixtures: &[Fixture], t: SimTime) -> Option<Arc<Map>> {
@@ -155,6 +150,11 @@ impl Terrain {
         }
         self.patched.push((key, map.clone()));
         Some(map)
+    }
+
+    /// The map without raised walls, given `current` (the map in use).
+    pub fn ground<'a>(&'a self, current: &'a Arc<Map>) -> &'a Arc<Map> {
+        self.base.as_ref().unwrap_or(current)
     }
 
     /// Another map was loaded: forget the old one.

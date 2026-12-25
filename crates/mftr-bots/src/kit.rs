@@ -327,8 +327,8 @@ pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
     (kind, raw * caster.mode_amp.0)
 }
 
-/// [`raw_damage`] before what the mode makes of it.
-fn kit_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
+/// [`raw_damage`] before what the mode makes of it: what a minion takes (25 §7).
+pub fn kit_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
     let (ad, ap) = (caster.stats.attack_damage, caster.stats.ability_power);
     let bonus = a.bonus_damage_at(rank);
     match a.effect {
@@ -373,7 +373,8 @@ pub fn mitigated(kind: DamageKind, raw: f32, target: &Unit) -> f32 {
 
 /// A basic attack's damage on `target` (physical; on-hit passives aside).
 pub fn attack_damage(attacker: &Unit, target: &Unit) -> f32 {
-    attacker.stats.attack_damage * attacker.mode_amp.0 * target.mode_amp.1 * resist_multiplier(target.stats.armor)
+    let dealt = if target.kind == mftr_sim::UnitKind::Minion { 1.0 } else { attacker.mode_amp.0 };
+    attacker.stats.attack_damage * dealt * target.mode_amp.1 * resist_multiplier(target.stats.armor)
 }
 
 /// How long `u` can't move from `now` (hard crowd control, a wind-up, a channel, a recall).

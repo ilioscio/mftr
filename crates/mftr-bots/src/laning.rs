@@ -231,7 +231,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         if cd > 10.0 || (enemy_close && cd > 5.0) {
             continue;
         }
-        let (kind, raw) = kit::raw_damage(&ab, me, rank);
+        let (kind, raw) = kit::kit_damage(&ab, me, rank);
         for m in c.b.enemy_minions.iter().copied() {
             let d = me.state.pos.distance(m.state.pos);
             if d > kit::reach(&ab) + m.gameplay_radius * 0.5 || micro::turret_unsafe(c, m.state.pos) {

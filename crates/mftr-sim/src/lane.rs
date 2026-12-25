@@ -166,8 +166,14 @@ pub fn minion_speed(secs: f32) -> f32 {
 /// Champions hit structures harder as the match goes on: +0% at 5:00 to +25% at 20:00.
 pub const STRUCTURE_AMP_MAX: f32 = 0.25;
 
-pub fn structure_amp(secs: f32) -> f32 {
-    1.0 + STRUCTURE_AMP_MAX * ((secs / 60.0 - 5.0) / 15.0).clamp(0.0, 1.0)
+/// In one-lane modes it goes on growing, to this at 35:00: by 20:00 most builds are finished and
+/// nothing else would break a stalemate (D55).
+pub const STRUCTURE_AMP_LATE: f32 = 1.0;
+
+pub fn structure_amp(secs: f32, one_lane: bool) -> f32 {
+    let grown = |from: f32, to: f32| ((secs / 60.0 - from) / (to - from)).clamp(0.0, 1.0);
+    let late = if one_lane { (STRUCTURE_AMP_LATE - STRUCTURE_AMP_MAX) * grown(20.0, 35.0) } else { 0.0 };
+    1.0 + STRUCTURE_AMP_MAX * grown(5.0, 20.0) + late
 }
 pub const GATEHOUSE_RESPAWN: SimDuration = SimDuration::from_millis(300_000);
 pub const RELIC_RESPAWN: SimDuration = SimDuration::from_millis(40_000);
@@ -389,8 +395,8 @@ pub const BACKDOOR_DAMAGE: f32 = 1.0 / 3.0;
 /// How much champions' damage hurts each structure now: more late in a match
 /// (`structure_amp`), and a third with backdoor protection when `backdoor` and none of the
 /// enemy's minions are near it. Every tick.
-pub fn update_structure_amp(units: &mut [Unit], secs: f32, backdoor: bool) {
-    let amp = structure_amp(secs);
+pub fn update_structure_amp(units: &mut [Unit], secs: f32, backdoor: bool, one_lane: bool) {
+    let amp = structure_amp(secs, one_lane);
     let minions: Vec<(Team, Vec2)> = if backdoor {
         units.iter().filter(|u| u.kind == UnitKind::Minion && u.state.alive()).map(|u| (u.team, u.state.pos)).collect()
     } else {
@@ -684,9 +690,11 @@ mod tests {
         assert_eq!(minion_speed(9.0 * 60.0), 325.0);
         assert_eq!(minion_speed(10.0 * 60.0), 350.0);
         assert_eq!(minion_speed(26.0 * 60.0), 425.0);
-        assert_eq!(structure_amp(0.0), 1.0);
-        assert!((structure_amp(12.5 * 60.0) - 1.125).abs() < 1e-4);
-        assert_eq!(structure_amp(40.0 * 60.0), 1.25);
+        assert_eq!(structure_amp(0.0, true), 1.0);
+        assert!((structure_amp(12.5 * 60.0, true) - 1.125).abs() < 1e-4);
+        assert_eq!(structure_amp(40.0 * 60.0, false), 1.25);
+        assert_eq!(structure_amp(20.0 * 60.0, true), 1.25);
+        assert_eq!(structure_amp(40.0 * 60.0, true), 2.0);
         assert_eq!(turret_minion_share(minion_attack(MinionKind::Siege).range), 0.14);
         assert_eq!(turret_minion_share(minion_attack(MinionKind::Melee).range), 0.45);
     }
