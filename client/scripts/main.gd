@@ -3985,6 +3985,11 @@ func _update_areas() -> void:
 			if a.get("hard_cc", false):
 				_sfx_play(champ, ["cc.hard"], center)
 		var node: MeshInstance3D = area_nodes[key]
+		# Ground that goes on burning is heard each time it hurts.
+		if int(a.pulses) > int(node.get_meta("pulses", 0)):
+			node.set_meta("pulses", int(a.pulses))
+			if _sfx_table(champ).has(action + ".beat"):
+				_sfx_play(champ, [action + ".beat"], center)
 		node.position = center
 		var mat: ShaderMaterial = node.material_override
 		mat.set_shader_parameter("progress", a.progress)
