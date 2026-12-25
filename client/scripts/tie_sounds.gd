@@ -7,6 +7,7 @@ extends Node
 ## its own, in the champion's `q.tie`, `w.tie` and `r.tie`.
 
 const Sfx := preload("res://scripts/sfx.gd")
+const AFTER := 0.08                       # seconds from the blow that ties to its note
 const ANSWER := 0.09                      # seconds from one end's note to the other's
 const ROUND := 0.075                      # and between people in a ring
 const PULSE := 0.7                        # shared hurt is heard this often at most, a thread
@@ -87,7 +88,7 @@ func _tell() -> void:
 			continue
 		var gap := ROUND if m[4].ends.size() > 2 else ANSWER
 		for i in m[4].ends.size():
-			_later(i * gap, m[1], key, m[4].ends[i] + LIFT, how, i)
+			_later(AFTER + i * gap, m[1], key, m[4].ends[i] + LIFT, how, i)
 
 
 ## Hurt that came along a thread (`take_combat_text`, `tied`): its two ends sound again, softly.
@@ -100,10 +101,13 @@ func passed(c: Dictionary, where: Callable) -> void:
 				on = t
 	if on.is_empty() or _t - float(_pulsed.get(on.id, -10.0)) < PULSE:
 		return
+	var mine: bool = on.owner == own_id.call()
+	if on.kind == "friend" and not (on.on_us or mine):
+		return   # others' friends share every small blow: too much to be told
 	if _pulsed.size() > 60:
 		_pulsed.clear()
 	_pulsed[on.id] = _t
-	var how := place("pulse", on.on_us, on.ours, on.owner == own_id.call())
+	var how := place("pulse", on.on_us, on.ours, mine)
 	var i := 0
 	for id in [on.b if c.target == on.a else on.a, c.target]:
 		var at = where.call(int(id)) if int(id) != 0 else null

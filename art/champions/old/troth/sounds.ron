@@ -8,17 +8,17 @@
     pack: "troth",
     sounds: [
         // ==== The threads (client/scripts/tie_sounds.gd) ========================================
-        (name: "tied", events: ["q.tie"], level: -21, room: (of: "tight", wet: -16), layers: [
+        (name: "tied", events: ["q.tie"], level: -19, room: (of: "tight", wet: -16), layers: [
             (pluck: (notes: [146.8], t60: 0.5, bright: 0.5, dull: 0.55, snap: 0.5)),
             (gain: -8, strike: (of: "hollow", size: 1.3, hard: 0.5, ring: 0.5)),
             (gain: -9, scrape: (of: "leather", size: 0.8, rate: [(0, 260), (0.06, 90)], over: 0.07, rough: 0.8)),
         ]),
-        (name: "bound", events: ["w.tie"], level: -23, room: (of: "tight", wet: -13), layers: [
+        (name: "bound", events: ["w.tie"], level: -21, room: (of: "tight", wet: -13), layers: [
             (low: [(0, 1500), (0.3, 700)], pluck: (notes: [110], t60: 0.7, bright: 0.25, dull: 0.6)),
             (at: 0.012, gain: -5, low: [(0, 900)], pluck: (notes: [110.6], t60: 0.6, bright: 0.2, dull: 0.7)),
             (gain: -7, strike: (of: "leather", size: 1.4, hard: 0.3)),
         ]),
-        (name: "banns_tie", events: ["r.tie"], level: -20, room: (of: "field", wet: -14), layers: [
+        (name: "banns_tie", events: ["r.tie"], level: -19, room: (of: "field", wet: -14), layers: [
             (pluck: (notes: [73.4], t60: 0.6, bright: 0.65, dull: 0.5, snap: 0.8)),
             (gain: -4, pluck: (notes: [146.8], t60: 0.4, bright: 0.4, dull: 0.6)),
             (gain: -7, strike: (of: "hollow", size: 2.2, hard: 0.6, ring: 0.5)),
@@ -157,6 +157,9 @@
             (thump: (from: 130, to: 42, fall: 0.05, t60: 0.36)),
             (gain: 1, whoosh: (of: "heavy", over: 0.7, peak: 0.15, speed: 1.5, size: 1.4)),
             (gain: -1, pluck: (notes: [73.4, 110], t60: 0.5, bright: 0.6, dull: 0.5, strum: 0.03, snap: 0.8)),
+            // The distaff's foot comes down behind the throw (frame 19; the throw is 9).
+            (at: 0.33, gain: -2, strike: (of: "hollow", size: 2.4, hard: 0.6, ring: 0.5)),
+            (at: 0.33, gain: -4, strike: (of: "earth", size: 1.8, hard: 0.5, rough: 0.8)),
             (at: 0.03, gain: -3, swell: [(0, 0), (0.7, -14)], scrape: (of: "leather", size: 1.3, rate: [(0, 330), (0.7, 130)], over: 0.72, rough: 0.8, grit: 0.4)),
         ]),
         (name: "banns_strike", events: ["r.impact"], level: -16, takes: 2, room: (of: "field", wet: -12), glue: 0.85, warm: 9, layers: [

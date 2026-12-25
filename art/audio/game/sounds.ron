@@ -113,7 +113,7 @@
 
         // Threads between people (`tie_sounds.gd`): the note both ends play, the knock of an end in the
         // ground, two creaks, the pull's warning, the pull, and the snap.
-        (name: "tie", events: ["*.tie"], level: -23, layers: [
+        (name: "tie", events: ["*.tie"], level: -21, layers: [
             (pluck: (notes: [110], t60: 0.45, bright: 0.45, dull: 0.6, snap: 0.4)),
             (gain: -5, strike: (of: "leather", size: 1.2, hard: 0.5)),
         ]),

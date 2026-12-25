@@ -63,7 +63,7 @@ Recipes are rendered **at build time** to Ogg Vorbis at 44.1 kHz.
 
 | | Rendered to Ogg | Synthesized at load |
 |---|---|---|
-| Download | About 6 MB for ten champions and the shared sounds (§5) | Almost nothing |
+| Download | About 6 MB for eleven champions and the shared sounds (§5) | Almost nothing |
 | Load | 170 sounds decode on a thread in 0.4 s (3 s in a debug build) | Many times that, on every machine |
 | Quality | Reverb and oversampling cost nothing at runtime | Limited by the slowest machine |
 | The same everywhere | The bytes are committed | Floating point differs by platform and compiler |
@@ -115,8 +115,8 @@ The measures catch what is wrong. They don't say that something is good.
   whoever left it. A guard's answer binds `detonate` (its burst), a lunge's hit `land`.
 - `looped` sounds have their end faded into their beginning by the build.
 
-**Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.7 and
-8.2 MB: a champion is 0.3 to 0.55, the game's bank 1.5, the library moves' 1.4 and the ambience 1.0.
+**Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.9 and
+8.7 MB: a champion is 0.3 to 0.55, the game's bank 1.6, the library moves' 1.4 and the ambience 1.0.
 
 The two differ because every Ogg Vorbis file opens with the same 3 to 4 KB of decoder tables, a third of all the
 bytes in sounds as short as ours. In the repository every sound is an ordinary `.ogg` that any program opens.
@@ -143,6 +143,7 @@ Each champion has materials, a register and a motif, so they're told apart in a 
 | **Marrow** | Dry bone, sinew, gravel, her own breath | Middle, brittle, uneven | Bones rattle together, then stand up |
 | **Lumen** | Water, breath, a bowed glass rim | Middle-high, soft edges, no crack | A wave drawing in and letting go |
 | **Ember** | Gas and flame, soot, a furnace's draught | Wide: a hiss on top, a body below | Air sucked in, then ignition |
+| **Troth** | Gut and hemp cord, a walnut spindle, linen, breath | Low-middle, dry, close | One plucked note, played by both ends of a thread |
 
 Three champions could be mistaken for one another in stone or metal, so each keeps to its own: Bastion *grinds* and
 is wet with frost, Cairn *knocks* and is dry, Rook *rings*. Marrow's bones are never struck like Cairn's stones: many
@@ -177,6 +178,11 @@ small ones, not one large one.
   under them: Q a roaring lance, W ground that surges each time it burns, for its 4 s, E the blast left behind. The
   third stoke is a soft ignition that everyone near hears: a warning to step back. The mark of W smoulders until it
   goes, heavier when white-hot. R: flame sucked inward when he steals; what he casts then sounds as its owner's.
+- **Troth.** Whoever is tied sounds: a pluck at one end, and the same pluck at the other a tenth of a second later. Q is
+  D3, the friend's cord a soft A2, the Banns D2, and none has any pitch spread, or it wouldn't be the same note. The
+  pair sounds again, softly, when the hurt of one reaches the other. Cord creaks at 60% of a thread's length and groans
+  at 85%; a snap is dry, with nothing after it. Haul winds up for half a second and breaks off where the pull begins.
+  The Banns: one drop of the knot, then a note for each person it ties. Her voice is only breath.
 
 **Tones are rationed.** Rook's bell and Lumen's glass rim may hold a pitch, and say so with `sings`. The others get
 theirs from noise and struck things. Rook's stays short of a second and a half except in his ultimate.
@@ -189,7 +195,9 @@ Champion events are `<action>.<phase>`: actions `attack q w e r d f passive`, an
 - `ready recast empower expire beat`: charges, recasts, empowered states, stacks reaching full; `beat` is also each
   tick of ground that goes on hurting;
 - `rise enter exit wall slam bounce split`: walls and tunnels, shots meeting terrain;
-- `swap hatch`: doubles and puppets.
+- `swap hatch`: doubles and puppets;
+- `tie nail taut strain haul pull snap`: threads between people. The bank has one of each, so any champion with
+  threads is heard.
 
 The client plays them with their effects through `_vfx_play`. Everything else is decided in
 `client/scripts/sounds.gd`, which watches the same facts the picture is drawn from:
@@ -209,6 +217,9 @@ The client plays them with their effects through `_vfx_play`. Everything else is
   thrower, or, if the champion binds one, a `start` at its mark (the throw is then its `fire`).
 - **A press can raise both `fire` and `release`.** Bind one: `release` for whatever is thrown or shot, `fire` for the
   rest. An event nobody binds falls back to the shared bank (`*.release`), except `fire`, which stays silent.
+- **Threads** are told once a moment by `tie_fx.gd` (`moment`) and placed by `client/scripts/tie_sounds.gd`: a thread
+  on you, or one you made, is on the Own bus, and an enemy's haul on you is a Warning. A haul of several threads is one
+  sound. An end you can't see is silent. Checked by `client/tests/tie_sounds_test.gd`.
 - **Buttons** all sound, without their panels knowing. Set the meta `sound` on a button for another
   event, or `""` for none. A control of ours does it with the signals `picked` and `refused`.
 

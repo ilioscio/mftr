@@ -165,12 +165,18 @@ func _run() -> void:
 	frames([thread(2, 3)])
 	game.sfx.heard = []
 	var where := func(id: int): return game.bodies[id].position
+	ts._t += 5.0
 	ts.passed({"target": 3}, where)
 	h = game.sfx.heard + frames([thread(2, 3)])
 	check(events(h) == ["Troth/*.tie", "Troth/*.tie"] and h[0][1] == 1.0 and h[1][1] == 2.0, "hurt that comes along a thread sounds at both ends")
 	game.sfx.heard = []
 	ts.passed({"target": 3}, where)
 	check(game.sfx.heard.is_empty(), "but not with every blow")
+	ts._t += 5.0
+	frames([thread(2, 3, {"kind": "friend"})])
+	game.sfx.heard = []
+	ts.passed({"target": 3}, where)
+	check(game.sfx.heard.is_empty() and ts._due.is_empty(), "nor for friends who aren't us")
 	# One end out of sight: only the one we see.
 	ends(false)
 	game.bodies[3].visible = false

@@ -435,6 +435,7 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/cairn/sounds.ron", "champions/old/cairn/export/cairn.sfx.ron"),
         ("champions/old/marrow/sounds.ron", "champions/old/marrow/export/marrow.sfx.ron"),
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
+        ("champions/old/troth/sounds.ron", "champions/old/troth/export/troth.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
         let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
