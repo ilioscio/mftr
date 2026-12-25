@@ -25,7 +25,7 @@ Champion(
             cooldown_ms: 6000,
             effect: Line(windup_ms: 250, speed: 2000, radius: 35, range: 1000, damage: (kind: Physical, base: 30, ad_ratio: 0.75), flight: (pierce: true, walls: Soar(cost: 0.2))),
             reaction: Poke,
-            per_rank: (damage: 28, cooldown_ms: 450),
+            per_rank: (damage: 26, cooldown_ms: 450),
             transforms: [Multishot, Echo, Wide],
             blurb: "An arrow through every enemy in its line. Over walls it rides the air, and that stretch costs hardly any of its range.",
         ),
