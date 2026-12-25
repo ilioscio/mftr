@@ -457,7 +457,16 @@ impl MissileBook {
             st(t_input - w * (t_input - t_interp))
         };
         for (&(cast_seq, shot), (m, turn)) in &self.predicted_own {
-            push(u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32), m, turn, Side::Own, own_display(m), None, false, false);
+            push(
+                u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32),
+                m,
+                turn,
+                Side::Own,
+                own_display(m),
+                None,
+                false,
+                false,
+            );
         }
         for (id, t) in &self.tracked {
             let server_end = t.end.map(|(e, tg)| (e, tg.is_some()));
