@@ -30,9 +30,10 @@ def main():
     genders = [argv[argv.index("--gender") + 1]] if "--gender" in argv else ["feminine", "masculine"]
     for gender in genders:
         name = f"{BUILD}_{gender}"
-        _, _, made = creator.build(gender, name, BUILD)
-        if "--only" in argv:
-            made = creator.replace_parts(os.path.join(HERE, f"{name}.blend"), argv[argv.index("--only") + 1].split(","), made)
+        only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else None
+        _, _, made = creator.build(gender, name, BUILD, only)
+        if only:
+            made = creator.replace_parts(os.path.join(HERE, f"{name}.blend"), only, made)
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, f"{name}.blend"), compress=True)
         if "--export" in argv:
             print(export.export(os.path.join(HERE, "export"), name, "base"))

@@ -347,6 +347,22 @@ func hush(v: AudioStreamPlayer3D, key: String) -> void:
 			v.stop())
 
 
+## Moves a sound that's playing to another bus and rank; false once it's over.
+func move(v: AudioStreamPlayer3D, key: String, bus: String, rank: int) -> bool:
+	if not still(v, key):
+		return false
+	v.bus = bus
+	v.set_meta("rank", rank)
+	if logging:
+		print("MFTR sound: %6.2f moved %s to %s" % [_log_time(), key, bus])
+	return true
+
+
+## Whether `v` is still playing `key`.
+func still(v: AudioStreamPlayer3D, key: String) -> bool:
+	return v != null and v.playing and v.get_meta("key", "") == key
+
+
 ## Fades the voice playing `key` that is nearest to `pos` (two of a champion can be in a match).
 func hush_near(key: String, pos: Vector3, tail := 0.0) -> void:
 	var best: AudioStreamPlayer3D = null

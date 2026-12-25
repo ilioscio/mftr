@@ -241,9 +241,14 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
 - **What you must not miss** has a bus of its own, which everything else dips under, and is said whatever drew it: a
   stun or a root on you always sounds (`cc.hard`), also when it comes from a dash or a grab rather than a shot or an
   area; your health falling below 30% is a heartbeat (`unit.low`), told once until you're back above 45%.
+- **An enemy's ultimate meant for you** is on that bus as well, from its first sound: while it's wound up at you (told from
+  how its caster stands, `_wound_at_us`), when its shot, beam, circle or wall reaches where you are, and from the moment
+  you walk or are thrown into one that has begun (`follow`). A stolen one counts as the thief's. A circle whose caster is
+  out of sight is heard where it lies.
 - **On a slow connection** the server tells you of a burst or a hit up to a round trip after it happened. It's shown and
   heard for its moment from when you're told (`effects.rs`, `missiles.rs`), unless it was already shown as foreseen.
-  Each shot hits, and each cast bursts, once on screen, however wrong the prediction was.
+  Each shot leaves the hand and hits, and each cast bursts, once on screen, however wrong the prediction was: what the
+  server confirms keeps the key it was predicted with.
 - **Voices:** 32 in the world and 10 flat. Each sound has a rank (step, minion, world, attack, ability,
   ultimate, vital; one more if it's yours). When voices run out, the least of rank, loudness and time left
   gives way, or the newcomer isn't started. One event holds at most four voices.
@@ -271,7 +276,7 @@ and play at -36 LUFS or below.
 
 `--sound-record FILE.wav` saves the mix and each bus by itself (`FILE.own.wav`…), and `--sound-log` prints every sound
 in the recording's own time. So each sound can be compared with everything else at the moment it starts. The log also
-names every sound that found no free voice. `--link NAME` (`typical`, `mid`, `rough`…) plays as over such a connection.
+names every sound that found no free voice. `--link NAME` (`typical`, `mid`, `rough`…, or a round trip in ms) plays as over such a connection.
 
 ## 8. Not done yet
 

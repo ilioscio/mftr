@@ -1,0 +1,16 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "back.cape",
+    slot: "back",
+    name: "Cape",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+    // Spring-bone chains (22 §4.5, BW6): three down the back from the chest, across the cape's
+    // width, carrying all of its hang.
+    chains: 3,
+    chain_turn: 180,
+    chain_arc: 70,
+    chain_from: "chest",
+    swing: 1.0,
+)
