@@ -258,7 +258,7 @@
                   effect: Line(windup_ms: 250, speed: 1550, radius: 45, range: 800, damage: (kind: Physical, base: 55, ad_ratio: 0.6)),
                   reaction: Poke, per_rank: (damage: 25, cooldown_ms: 700),
                   recast: (window_ms: 3000, gap_ms: 250, steps: [Dash(range: 300, speed: 1200)]),
-                  blurb: "Again within 3 s: a short dash toward the cursor."),
+                  blurb: "A flat shot that stops at the first enemy it hits. Again within 3 s: a short dash toward the cursor."),
         effects: [
             (phase: "release", kit: "flare", ramp: [(1.0, 1.0, 0.92), (1.0, 0.8, 0.5), (0.7, 0.45, 0.25)], count: 14, speed: 4.5),
             (phase: "projectile", kit: "wave", ramp: [(1.0, 1.0, 0.92), (1.0, 0.8, 0.5), (0.7, 0.45, 0.25)], count: 3, speed: 0.5, lifetime: 0.25),
@@ -300,7 +300,7 @@
                   effect: Effigy(count: 1, duration_ms: 4000, radius: 225, damage: (kind: Magic, base: 50, ap_ratio: 0.35), cc: Slow(pct: 40, ms: 1500)),
                   reaction: None, per_rank: (damage: 25, cooldown_ms: 1250),
                   riders: [Haste(pct: 15, duration_ms: 1500)],
-                  blurb: "The double keeps to the way you were walking. Turn off as you cast."),
+                  blurb: "Leaves a double that walks on the way you were going. It bursts when it falls, slowing whoever is near. You move faster for a moment: turn off as you cast."),
         effects: [
             (phase: "fire", kit: "motes", ramp: [(1.0, 1.0, 1.0), (0.75, 0.7, 1.0), (0.4, 0.32, 0.7)], count: 12, speed: 0.9, lifetime: 0.7),
             (phase: "rise", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.75, 0.7, 1.0), (0.4, 0.32, 0.7)], count: 5, size: 0.8, lifetime: 0.2),
@@ -318,7 +318,7 @@
                   effect: Support(shield: 40, duration_ms: 1500),
                   reaction: None, per_rank: (damage: 15, cooldown_ms: 1500),
                   riders: [Stealth(duration_ms: 1750, haste_pct: 25)],
-                  blurb: "Enemies only see you from close by, until you attack or cast."),
+                  blurb: "A small shield, and you're out of sight for a moment, moving faster. Enemies only see you from close by, until you attack or cast."),
         effects: [
             (phase: "fire", kit: "smoke", ramp: [(0.24, 0.22, 0.3), (0.14, 0.12, 0.2), (0.06, 0.06, 0.09)], count: 14, speed: 1.0, lifetime: 0.8),
             (phase: "fire", kit: "vortex", ramp: [(0.8, 0.75, 1.0), (0.45, 0.35, 0.8), (0.2, 0.15, 0.4)], count: 18, speed: 2.0, lifetime: 0.4),
@@ -349,7 +349,7 @@
                   effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 70, ap_ratio: 0.5)),
                   reaction: Burst, per_rank: (damage: 32, cooldown_ms: 500), transforms: [Echo, Wide],
                   empowered: Area(windup_ms: 350, range: 800, radius: 220, delay_ms: 1000, damage: (kind: Magic, base: 70, ap_ratio: 0.5), pulses: (count: 6, every_ms: 500, share: 0.2, cc: Slow(pct: 25, ms: 750))),
-                  blurb: "White-hot: wider, and it burns on for 3 s, slowing whoever stands in it."),
+                  blurb: "Lobs a burst that goes off after a moment. White-hot, it's wider, and the ground burns on for 3 s, slowing whoever stands in it."),
         effects: [
             (phase: "telegraph", kit: "flames", ramp: [(1.0, 0.95, 0.7), (1.0, 0.55, 0.15), (0.6, 0.2, 0.08)]),
             (phase: "release", kit: "flare", ramp: [(1.0, 0.95, 0.7), (1.0, 0.55, 0.15), (0.6, 0.2, 0.08)], count: 12, speed: 3.0),
@@ -371,7 +371,7 @@
                   effect: Effigy(range: 600, count: 1, duration_ms: 4000, radius: 200, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 30, ms: 1000)),
                   reaction: None, per_rank: (damage: 20, cooldown_ms: 1500),
                   recast: (window_ms: 4000, gap_ms: 400, steps: [Trade(range: 900)]),
-                  blurb: "Again within 4 s: trade places with it."),
+                  blurb: "Throws a double of you ahead. It stands there, and bursts when it falls. Again within 4 s: trade places with it."),
         effects: [
             (phase: "fire", kit: "flare", ramp: [(1.0, 0.98, 0.85), (0.9, 0.78, 0.45), (0.5, 0.4, 0.22)], count: 12, speed: 3.4),
             (phase: "rise", kit: "dust", ramp: [(0.62, 0.56, 0.46), (0.5, 0.46, 0.4), (0.38, 0.36, 0.33)], count: 12, speed: 1.8),
@@ -438,7 +438,7 @@
         ability: (name: "Steel Rain", cooldown_ms: 90000,
                   effect: Area(windup_ms: 400, range: 950, radius: 280, delay_ms: 1100, damage: (kind: Physical, base: 80, ad_ratio: 0.55), cc: Slow(pct: 30, ms: 1000), pulses: (count: 5, every_ms: 500, share: 0.35, cc: Slow(pct: 30, ms: 750))),
                   reaction: Burst, per_rank: (damage: 40, cooldown_ms: 12000), transforms: [Echo, Wide],
-                  blurb: "Keeps falling for 2.5 s."),
+                  blurb: "After a moment steel falls on the area, and goes on falling for 2.5 s, slowing whoever stays."),
         effects: [
             (phase: "release", kit: "flare", ramp: [(1.0, 1.0, 1.0), (0.7, 0.82, 1.0), (0.35, 0.42, 0.6)], count: 16, speed: 5.0),
             (phase: "telegraph", kit: "sigil", ramp: [(1.0, 1.0, 1.0), (0.7, 0.82, 1.0), (0.35, 0.42, 0.6)]),
