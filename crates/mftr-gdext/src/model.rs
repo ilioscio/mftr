@@ -138,9 +138,18 @@ impl ForgeQueue {
         Some(self.jobs.remove(i))
     }
 
+    /// Threads for what there is to do.
+    fn staff(&mut self) {
+        while self.alive < forges_at_once(forge_budget()).min(self.jobs.len()) {
+            self.alive += 1;
+            // Kept even once finished: only joining says a thread is out of our code.
+            WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(std::thread::spawn(forge_worker));
+        }
+    }
+
     /// One forge's own threads: its share of the budget.
     fn share_threads(&self) {
-        mftr_forge::finish::use_threads(forge_budget() / self.forging.max(1));
+        mftr_forge::threads::use_threads(forge_budget() / self.forging.max(1));
     }
 }
 
@@ -148,48 +157,38 @@ impl ForgeQueue {
 /// use meanwhile.
 fn forge_budget() -> usize {
     static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *BUDGET.get_or_init(|| budget_of(low::processors()))
+    *BUDGET.get_or_init(|| budget_of(processors()))
 }
 
 fn budget_of(processors: usize) -> usize {
     processors.saturating_sub(2).max(1)
 }
 
-/// What the system can do for threads that shouldn't be in anyone's way.
-mod low {
+/// How many champions are forged at once. A few, with several threads each: whoever is wanted
+/// first is then done long before the rest.
+fn forges_at_once(budget: usize) -> usize {
+    budget.div_ceil(6)
+}
+
+/// The processors this game may use.
+fn processors() -> usize {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
     #[cfg(windows)]
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetCurrentThread() -> isize;
-        fn SetThreadPriority(thread: isize, priority: i32) -> i32;
-        fn GetCurrentProcess() -> isize;
-        fn GetProcessAffinityMask(process: isize, ours: *mut usize, all: *mut usize) -> i32;
-    }
-
-    /// This thread gives way to the game's.
-    pub fn priority() {
-        #[cfg(windows)]
-        // SAFETY: a pseudo-handle to this very thread, and THREAD_PRIORITY_BELOW_NORMAL.
-        unsafe {
-            SetThreadPriority(GetCurrentThread(), -1);
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn GetProcessAffinityMask(process: isize, ours: *mut usize, all: *mut usize) -> i32;
+        }
+        let (mut ours, mut all) = (0usize, 0usize);
+        // SAFETY: a pseudo-handle to this process, and two masks of ours to fill.
+        let ok = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut ours, &mut all) };
+        // 0 on computers with several groups of processors: then nothing holds us to a few.
+        if ok != 0 && ours != 0 {
+            return n.min(ours.count_ones() as usize);
         }
     }
-
-    /// The processors this game may use.
-    pub fn processors() -> usize {
-        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
-        #[cfg(windows)]
-        {
-            let (mut ours, mut all) = (0usize, 0usize);
-            // SAFETY: a pseudo-handle to this process, and two masks of ours to fill.
-            let ok = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut ours, &mut all) };
-            // 0 on computers with several groups of processors: then nothing holds us to a few.
-            if ok != 0 && ours != 0 {
-                return n.min(ours.count_ones() as usize);
-            }
-        }
-        n
-    }
+    n
 }
 
 /// Forges started, by champion and champion file (a custom champion's file can differ from one
@@ -268,11 +267,7 @@ fn start_forge(art: &str, champion: &str) -> Option<Arc<ForgeSlot>> {
     };
     let mut q = queue();
     q.jobs.push(job);
-    if q.alive < forge_budget() {
-        q.alive += 1;
-        // Kept even once finished: only joining says a thread is out of our code.
-        WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(std::thread::spawn(forge_worker));
-    }
+    q.staff();
     Some(slot)
 }
 
@@ -289,7 +284,6 @@ fn official_recipe(art: &str, champion: &str) -> Option<String> {
 
 /// A forge's thread: one job after another, until there are none.
 fn forge_worker() {
-    low::priority();
     loop {
         let mut job = {
             let mut q = queue();
@@ -1222,6 +1216,7 @@ mod tests {
         let order: Vec<String> = std::iter::from_fn(|| q.next()).map(|j| j.champion).collect();
         assert_eq!(order, ["Lumen", "Vesper", "Rook", "Ember"], "the cache, then who's wanted, then the rest");
         assert_eq!([1, 2, 3, 4, 8, 16].map(budget_of), [1, 1, 1, 2, 6, 14], "threads left for the game");
+        assert_eq!([1, 2, 6, 14].map(forges_at_once), [1, 1, 1, 3]);
     }
 
     #[test]

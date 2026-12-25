@@ -26,6 +26,7 @@ pub mod paint;
 pub mod passives;
 pub mod recipe;
 pub mod sculpt;
+pub mod threads;
 pub mod wardrobe;
 
 use std::path::Path;
@@ -126,7 +127,7 @@ impl Catalog {
     /// `load`, given up (`STOPPED`) before the next file once `stop` is set.
     pub fn load_unless(art: &Path, stop: &AtomicBool) -> Result<Catalog, String> {
         going(stop)?;
-        let library = mftr_pack::load_file(&art.join("library/biped/export/biped_library.glb"))?;
+        // The files first, all of them at once; then what each one is for.
         let mut bases = Vec::new();
         for (build, gendered) in looks::BUILDS {
             let keys: Vec<String> = if gendered {
@@ -137,11 +138,6 @@ impl Catalog {
             for key in keys {
                 let path = art.join(format!("creator/{build}/export/{key}.glb"));
                 if path.exists() {
-                    going(stop)?;
-                    let base = mftr_pack::load_file(&path)?;
-                    if base.kind != "base" {
-                        return Err(format!("{}: not a creator base", path.display()));
-                    }
                     let list = path.with_extension("parts.ron");
                     let parts = if list.exists() {
                         let text = std::fs::read_to_string(&list).map_err(|e| e.to_string())?;
@@ -154,7 +150,7 @@ impl Catalog {
                     } else {
                         Vec::new()
                     };
-                    bases.push((key, base, parts));
+                    bases.push((key, path, parts));
                 }
             }
         }
@@ -168,10 +164,32 @@ impl Catalog {
             // champions the game now forges from their recipes, in the champion's folder for Bastion.
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
-                going(stop)?;
-                packs.push((c, mftr_pack::load_file(&path)?));
+                packs.push((c, path));
             }
         }
+        let mut files: Vec<(std::path::PathBuf, Result<Loaded, String>)> = bases
+            .iter()
+            .map(|b| b.1.clone())
+            .chain([art.join("library/biped/export/biped_library.glb")])
+            .chain(packs.iter().map(|p| p.1.clone()))
+            .map(|p| (p, Err(STOPPED.to_string())))
+            .collect();
+        threads::each(&mut files, |(path, loaded)| {
+            if going(stop).is_ok() {
+                *loaded = mftr_pack::load_file(path);
+            }
+        });
+        let mut files = files.into_iter();
+        let mut next = || files.next().expect("one for each").1;
+        let bases = bases
+            .into_iter()
+            .map(|(key, path, parts)| match next()? {
+                base if base.kind == "base" => Ok((key, base, parts)),
+                _ => Err(format!("{}: not a creator base", path.display())),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let library = next()?;
+        let packs = packs.into_iter().map(|(c, _)| Ok((c, next()?))).collect::<Result<Vec<_>, String>>()?;
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");

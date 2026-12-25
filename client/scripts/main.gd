@@ -6383,6 +6383,7 @@ var _lobby_sig := ""                      # the lobby as last drawn (rebuilt whe
 var _lobby_timer: Label
 var _last_lobby := {}                     # the lobby as last seen, for the loading screen
 var _bring_error := ""                    # why the file to bring couldn't be read here (D83)
+var _portraits_seen := 0                  # portraits rendered so far (rebuilds the scoreboard and the inspect window)
 
 
 const BOT_TIERS := Solo.TIERS
@@ -6865,6 +6866,7 @@ func _face_on(b: Button, champion: String) -> void:
 
 ## A portrait arrived: it goes in its place wherever it's awaited, and nothing else moves.
 func _on_portrait(champion: String) -> void:
+	_portraits_seen += 1
 	for face in get_tree().get_nodes_in_group("awaited_faces"):
 		var what: Array = face.get_meta("face")
 		if what[0] != champion:

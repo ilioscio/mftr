@@ -224,15 +224,6 @@ fn drift(p: V3, size: f32) -> f32 {
     sum
 }
 
-/// How many threads one forge's rays may use (`use_threads`).
-static THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4);
-
-/// Let each forge use `n` threads for its rays, from now on (4 at most, and to begin with). What
-/// it makes is the same with any number.
-pub fn use_threads(n: usize) {
-    THREADS.store(n.clamp(1, 4), std::sync::atomic::Ordering::Relaxed);
-}
-
 /// Give a forged `model`, at rest, its finish.
 pub fn apply(model: &mut Model) {
     let stuff: Vec<Option<Stuff>> = model
@@ -258,21 +249,12 @@ pub fn apply(model: &mut Model) {
     let rays = dome();
     for mesh in &mut model.meshes {
         let (mut spots, of) = spots(mesh);
-        // The rays are nearly all of the work: a share to each of a few threads, this one's
-        // among them.
-        let cast = |part: &mut [Spot]| {
-            for spot in part {
+        // The rays are nearly all of the work.
+        let mut parts: Vec<&mut [Spot]> = spots.chunks_mut(256).collect();
+        crate::threads::each(&mut parts, |part| {
+            for spot in part.iter_mut() {
                 spot.open = openness(&grid, &rays, spot.at, spot.normal);
             }
-        };
-        let share = spots.len().div_ceil(THREADS.load(std::sync::atomic::Ordering::Relaxed)).max(1);
-        std::thread::scope(|s| {
-            let mut parts = spots.chunks_mut(share);
-            let ours = parts.next();
-            for part in parts {
-                s.spawn(|| cast(part));
-            }
-            cast(ours.unwrap_or_default());
         });
         for (p, of) in mesh.iter_mut().zip(&of) {
             let Some(stuff) = p.material.and_then(|m| stuff.get(m).copied().flatten()) else { continue };
