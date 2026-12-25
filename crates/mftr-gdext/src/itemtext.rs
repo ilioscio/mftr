@@ -10,7 +10,8 @@ pub struct Line {
 }
 
 fn pct(v: f32) -> String {
-    format!("{}%", (v * 100.0).round())
+    // To a tenth: Searing burns 1.5%, not 2%.
+    format!("{}%", (v * 1000.0).round() / 10.0)
 }
 
 fn secs(ms: u64) -> String {
@@ -66,6 +67,34 @@ pub fn stats(it: &Item) -> Vec<Line> {
 pub fn passive(p: &Passive) -> Option<(&'static str, String)> {
     Some(match *p {
         Passive::None => return None,
+        Passive::Bedrock { cut, .. } => {
+            ("Bedrock", format!("Near any wall, your own stones included, you take {} less damage.", pct(cut)))
+        }
+        Passive::Shatter { base, per_level, shield } => (
+            "Shatter",
+            format!(
+                "Enemy champions you drive into a wall take {base} (+{per_level} per level) magic damage, and you gain a shield of {} of it.",
+                pct(shield)
+            ),
+        ),
+        Passive::Trajectory { near, far, amp } => (
+            "Trajectory",
+            format!(
+                "Your abilities deal more the farther away the target is, from {near} units up to {} more at {far}.",
+                pct(amp)
+            ),
+        ),
+        Passive::Ricochet { reach, share, more_at } => (
+            "Ricochet",
+            format!(
+                "Your basic attacks bounce to another enemy within {reach} units for {} of the damage{}.",
+                pct(share),
+                if more_at > 0 { format!(", and to one more from level {more_at}") } else { String::new() }
+            ),
+        ),
+        Passive::Vantage { reach, bonus } => {
+            ("Vantage", format!("Within {reach} units of a wall, your basic attacks reach {bonus} farther."))
+        }
         Passive::OnHitMagic { base, ap_ratio } if ap_ratio > 0.0 => {
             ("Arc", format!("Basic attacks deal {base} (+{} AP) magic damage.", pct(ap_ratio)))
         }
@@ -166,6 +195,42 @@ pub fn passive(p: &Passive) -> Option<(&'static str, String)> {
             format!(
                 "Life steal past full health becomes a shield of up to {base} (+{per_level} per level) for {}.",
                 secs(ms)
+            ),
+        ),
+        Passive::FromTheDark { base, bonus_ad, ms } => (
+            "From the Dark",
+            format!(
+                "Your first hit on a champion within {} of leaving stealth deals {base} (+{} bonus AD) more physical damage.",
+                secs(ms),
+                pct(bonus_ad)
+            ),
+        ),
+        Passive::Resonance { base, bonus_ad, stacks, ms } => (
+            "Resonance",
+            format!(
+                "Ability hits leave a ring on champions (up to {stacks}, for {}). Your next basic attack spends them for {base} (+{} bonus AD) physical damage each.",
+                secs(ms),
+                pct(bonus_ad)
+            ),
+        ),
+        Passive::Remains { most, ms, .. } => (
+            "Remains",
+            format!(
+                "Enemies that fall near you leave bones for {} (up to {most}). Enemy champions crush them by walking over them.",
+                secs(ms)
+            ),
+        ),
+        Passive::Motes { every_ms, heal, ability_power, .. } => (
+            "Motes",
+            format!(
+                "Every {} a mote of light appears near you. An ally who walks over it is healed for {heal}, and you gain {ability_power} ability power.",
+                secs(every_ms)
+            ),
+        ),
+        Passive::Furnace { stacks, .. } => (
+            "Furnace",
+            format!(
+                "Each Q, W and E stokes your furnace. After {stacks}, the next one is white-hot and does something else entirely."
             ),
         ),
         Passive::Warmth { max_hp, after_ms } => (
@@ -343,6 +408,43 @@ pub fn active(a: &Active) -> Option<(&'static str, String)> {
             ),
         ),
     })
+}
+
+/// The shop's stat filters an item answers to.
+pub fn tags(it: &Item) -> Vec<&'static str> {
+    let b = &it.bonus;
+    let has = |f: &dyn Fn(&Passive) -> bool| it.passives.iter().any(f);
+    [
+        (b.attack_damage > 0.0, "ad"),
+        (b.ability_power > 0.0 || b.ability_power_pct > 0.0, "ap"),
+        (b.attack_speed > 0.0, "as"),
+        (b.crit_chance > 0.0 || b.crit_damage > 0.0, "crit"),
+        (
+            b.lethality > 0.0
+                || b.armor_pen > 0.0
+                || b.magic_pen > 0.0
+                || b.magic_pen_pct > 0.0
+                || has(&|p| matches!(p, Passive::Sunder { .. } | Passive::Expose { .. })),
+            "pen",
+        ),
+        (b.life_steal > 0.0 || b.omnivamp > 0.0 || matches!(it.active, Active::Bloodletting { .. }), "lifesteal"),
+        (b.health > 0.0, "hp"),
+        (b.armor > 0.0, "armor"),
+        (b.magic_resist > 0.0, "mr"),
+        (b.ability_haste > 0.0, "haste"),
+        (
+            b.move_speed > 0.0
+                || b.move_speed_pct > 0.0
+                || has(&|p| matches!(p, Passive::Quicken { .. } | Passive::LightFeet { .. })),
+            "ms",
+        ),
+        (has(&|p| matches!(p, Passive::Wounds { .. } | Passive::Thorns { .. })), "wounds"),
+        (it.active.cooldown().is_some(), "active"),
+    ]
+    .into_iter()
+    .filter(|(yes, _)| *yes)
+    .map(|(_, tag)| tag)
+    .collect()
 }
 
 /// Every tooltip line: stats, passives, the active.

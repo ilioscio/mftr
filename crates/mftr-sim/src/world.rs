@@ -18,8 +18,8 @@
 //! announced (id 0) so the client can draw them at once.
 
 use crate::ability::{
-    Ability, Beam, Cc, DamageKind, Effect, LUNGE_PICK, LineSkillshot, Pulses, SLOTS, SUPPORT_PICK, TURRET_SHOT, Timing,
-    Transforms,
+    Ability, Beam, Cc, DamageKind, Effect, LUNGE_PICK, LineSkillshot, Pulses, Rider, SLOTS, SUPPORT_PICK, TURRET_SHOT,
+    Timing, Transforms, variant,
 };
 use crate::augments;
 use crate::champion::{AttackSpec, ChampionId, Stats};
@@ -27,6 +27,7 @@ use crate::collision::{Obstacle, choose_detour, constrained_move};
 use crate::gear::{self, Hitter};
 use crate::hash::{StateHasher, StateSink};
 use crate::items::{self, Active, INVENTORY, Passive};
+use crate::kit::{Kit, Summon, SummonKind};
 use crate::lane::{self, MatchState, Seen};
 use crate::map::{Map, MapId};
 use crate::math::{QPoint, Vec2};
@@ -34,6 +35,9 @@ use crate::projectile::first_contact;
 use crate::rng::Pcg32;
 use crate::time::{SUBTICKS, SUBTICKS_PER_SECOND, SimDuration, SimTime, SubTick, TICK_DT, Tick};
 use std::sync::Arc;
+
+mod geo;
+pub use geo::{DashMode, Impact, Sweep, wall_turn};
 
 #[cfg(test)]
 #[path = "world_horde_tests.rs"]
@@ -74,6 +78,8 @@ pub enum UnitKind {
     Monster,
     /// A ward (01 §8): vision for its team.
     Ward,
+    /// A unit a champion's kit made (`kit::Summon`): an effigy, a puppet, a soul.
+    Summon,
 }
 
 impl UnitKind {
@@ -97,6 +103,7 @@ impl UnitKind {
             6 => UnitKind::Relic,
             7 => UnitKind::Monster,
             8 => UnitKind::Ward,
+            9 => UnitKind::Summon,
             _ => return None,
         })
     }
@@ -145,6 +152,8 @@ pub struct Cast {
     pub seq: u32,
     /// The caster keeps moving while it winds up (`Timing::mobile`).
     pub mobile: bool,
+    /// Which of the ability's effects this is (`ability::variant`).
+    pub variant: u8,
 }
 
 /// After an ability fires (10 §4.1): rooted until `until`; nothing ends it before `hard_until`.
@@ -181,6 +190,10 @@ pub struct DashMove {
     pub strike: Option<(UnitId, u8)>,
     /// The landing's follow-through (10 §4.2; 0 for forced movement such as pulls).
     pub recover: SimDuration,
+    /// The strike's `ability::variant`.
+    pub variant: u8,
+    /// What it does about walls (25 §4.1).
+    pub mode: DashMode,
 }
 
 /// A champion's progression (M2): survives death and respawn.
@@ -251,6 +264,8 @@ pub struct Progress {
     pub trinket_charges: u8,
     pub trinket_ready: SimTime,
     pub sweep_until: SimTime,
+    /// Ability power gathered from motes of light (`Passive::Motes`).
+    pub light: u8,
 }
 
 /// One buy or sell: the inventory before it and the gold it changed.
@@ -307,6 +322,7 @@ impl Progress {
         trinket_charges: 0,
         trinket_ready: SimTime(0),
         sweep_until: SimTime(0),
+        light: 0,
     };
 
     pub fn hash_into(&self, h: &mut impl StateSink) {
@@ -356,6 +372,9 @@ impl Progress {
             h.write_u8(c);
         }
         h.write_u8(self.anvils);
+        if self.light > 0 {
+            h.write_u8(self.light);
+        }
         for n in [self.kills, self.deaths, self.assists, self.cs] {
             h.write_u32(n as u32);
         }
@@ -393,6 +412,7 @@ impl Progress {
             anvil: self.anvil,
             insight: self.insight_until.0 != 0,
             tally: self.gear.tally,
+            light: self.light,
         };
         (self.level, self.items, self.augments, growth)
     }
@@ -532,7 +552,7 @@ impl Path {
         &self.points[self.next as usize..self.len as usize]
     }
 
-    fn goal(&self) -> Option<Vec2> {
+    pub(crate) fn goal(&self) -> Option<Vec2> {
         (self.len > 0).then(|| self.points[self.len as usize - 1])
     }
 }
@@ -592,6 +612,8 @@ pub struct UnitState {
     /// The resource (01 §9): mana or energy spent (0 is a full pool), or rage built up
     /// (`champion::Resource`). Always 0 for a costless kit.
     pub resource: f32,
+    /// What the champion's kit is in the middle of (25): recasts, stealth, forms, rings.
+    pub kit: Kit,
 }
 
 /// A cast waiting to repeat (Echo): lines fly again from the caster's position then, areas land
@@ -603,6 +625,7 @@ pub struct EchoCast {
     pub point: Vec2,
     pub at: SimTime,
     pub seq: u32,
+    pub variant: u8,
 }
 
 impl UnitState {
@@ -639,7 +662,13 @@ impl UnitState {
             recall_until: SimTime(0),
             fx: crate::gear::Fx::NONE,
             resource: 0.0,
+            kit: Kit::NONE,
         }
+    }
+
+    /// Over walls and units right now (its end lands it, so the flag is exact).
+    pub fn flying(&self) -> bool {
+        self.kit.flying_until.0 != 0
     }
 
     /// Recalling right now.
@@ -674,6 +703,8 @@ impl UnitState {
     /// plan toward their target's position when the timeline next looks at it.
     fn route(&mut self, map: &Map) {
         self.path = match self.order {
+            // As the crow flies.
+            Order::MoveTo(q) | Order::AttackMove(q) if self.flying() => Path::from_points(&[q.to_vec2()]),
             Order::MoveTo(q) | Order::AttackMove(q) => Path::from_points(&map.find_path(self.pos, q.to_vec2())),
             Order::Idle | Order::Attack(_) => Path::EMPTY,
         };
@@ -685,7 +716,13 @@ impl UnitState {
     /// Movement speed at `at`, after item speed buffs and any slow (then the soft caps and
     /// floor, 02 §9).
     pub fn speed_at(&self, at: SimTime) -> f32 {
-        let (mul, flat) = self.fx.speed(at);
+        let (mut mul, flat) = self.fx.speed(at);
+        if self.kit.stealthed(at) {
+            mul += self.kit.stealth_haste as f32 / 100.0;
+        }
+        if self.kit.formed(at) {
+            mul += self.kit.form.speed_pct as f32 / 100.0;
+        }
         let slowed = self.slow > 0 && self.slowed_until > at;
         if !slowed && mul == 1.0 && flat == 0.0 {
             return self.move_speed;
@@ -711,6 +748,7 @@ impl UnitState {
             && self.dash.is_none()
             && self.stunned_until <= at
             && self.rooted_until <= at
+            && self.kit.ride == UnitId(0)
     }
 
     /// Whether `slot` could be cast at `at` (alive, not stunned, not busy, off cooldown).
@@ -721,11 +759,16 @@ impl UnitState {
             && self.cast.is_none()
             && self.dash.is_none()
             && self.stunned_until <= at
-            && self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at)
+            && !self.kit.held
+            && match (slot, self.kit.stolen) {
+                // A stolen ultimate: once, whatever R's own cooldown.
+                (3, Some(_)) => self.kit.loaded(at) || self.kit.stage_at(3, at) > 0,
+                _ => self.cooldowns.get(slot as usize).is_some_and(|c| *c <= at) || self.kit.stage_at(slot, at) > 0,
+            }
     }
 
     /// An attack windup cancelled by a new order resets the attack timer, with no damage (02 §7).
-    fn cancel_attack(&mut self, at: SimTime) {
+    pub(crate) fn cancel_attack(&mut self, at: SimTime) {
         if self.attack.take().is_some() {
             self.attack_ready_at = at;
         }
@@ -758,7 +801,7 @@ impl UnitState {
     }
 
     /// Face along `dir` (ignored when zero).
-    fn face(&mut self, dir: Vec2) {
+    pub(crate) fn face(&mut self, dir: Vec2) {
         let n = dir.normalize_or_zero();
         if n != Vec2::ZERO {
             self.facing = n;
@@ -814,8 +857,12 @@ impl UnitState {
             arrives = false;
             used = tau;
         }
-        let near = map.edges_within(self.pos, delta.length() + radius + 2.0);
-        let new_pos = constrained_move(self.pos, delta, radius, obstacles, &near);
+        let new_pos = if self.flying() {
+            if map.in_bounds(self.pos + delta, radius) { self.pos + delta } else { self.pos }
+        } else {
+            let near = map.edges_within(self.pos, delta.length() + radius + 2.0);
+            constrained_move(self.pos, delta, radius, obstacles, &near)
+        };
         let achieved = (new_pos - self.pos).length();
         self.pos = new_pos;
         if arrives && new_pos == target {
@@ -844,6 +891,9 @@ impl UnitState {
     /// One dash segment of `dt` seconds.
     fn dash_advance(&mut self, dt: f32, radius: f32, map: &Map) {
         let Some(d) = self.dash else { return };
+        if d.mode != DashMode::Slide {
+            return self.dash_through(d, dt, radius, map);
+        }
         let rest = d.to - self.pos;
         let len = rest.length();
         let step = d.speed * dt;
@@ -909,7 +959,7 @@ impl UnitState {
                 h.write_f32(c.point.y);
                 h.write_u64(c.fire_at.0);
                 h.write_u32(c.seq);
-                h.write_u8(c.mobile as u8);
+                h.write_u8(c.mobile as u8 | c.variant << 1);
             }
         }
         match self.attack {
@@ -937,8 +987,11 @@ impl UnitState {
                     Some((id, slot)) => {
                         h.write_u8(1);
                         h.write_u32(id.0);
-                        h.write_u8(slot);
+                        h.write_u8(slot | d.variant << 4);
                     }
+                }
+                if d.mode != DashMode::Slide {
+                    h.write_u8(0xD0 | d.mode as u8);
                 }
             }
         }
@@ -964,7 +1017,7 @@ impl UnitState {
             None => h.write_u8(0),
             Some(e) => {
                 h.write_u8(1);
-                h.write_u8(e.slot);
+                h.write_u8(e.slot | e.variant << 4);
                 h.write_f32(e.dir.x);
                 h.write_f32(e.dir.y);
                 h.write_f32(e.point.x);
@@ -1006,6 +1059,7 @@ impl UnitState {
         if self.resource != 0.0 {
             h.write_f32(self.resource);
         }
+        self.kit.hash_into(h);
     }
 }
 
@@ -1027,6 +1081,8 @@ pub enum Brain {
     Monster { camp: u8, home: QPoint },
     /// A ward: gone at `expires` (0: never).
     Ward { expires: SimTime },
+    /// A summon (`kit::summon_think`): fights near its owner or where it was sent.
+    Summon,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1063,11 +1119,20 @@ pub struct Unit {
     /// Damage from champions is multiplied by this (structures, late in a match: D55).
     /// Recomputed every tick; 1 for everything else.
     pub champion_damage_taken: f32,
+    /// What the mode makes of this champion's damage, dealt and taken (`champion::one_lane`).
+    pub mode_amp: (f32, f32),
     /// The level, items and augments `stats` and `attack` were computed for (champions:
     /// recomputed when any of them changes).
     pub stats_for: StatsKey,
-    /// In stasis (Encase, 18 §4): untargetable. Recomputed every tick from `state.fx`.
+    /// In stasis (Encase, 18 §4) or riding inside an ally (25): untargetable. Recomputed every
+    /// tick from `state`.
     pub encased: bool,
+    /// A wall is within the reach its passive asks for (Bedrock, Vantage). Recomputed every tick.
+    pub by_wall: bool,
+    /// What a kit's unit is (`UnitKind::Summon`).
+    pub summon: Option<Summon>,
+    /// The form `stats` and `attack` were computed for.
+    formed: bool,
 }
 
 impl Unit {
@@ -1077,6 +1142,9 @@ impl Unit {
         let st = &self.state;
         if !st.can_cast(at, slot) {
             return false;
+        }
+        if st.kit.stage_at(slot, at) > 0 {
+            return true; // a recast is paid for
         }
         let Some(r) = self.champion.map(|c| c.def().resource) else { return true };
         let cost = r.cost(slot);
@@ -1108,8 +1176,12 @@ impl Unit {
             ward: None,
             placed_by: None,
             champion_damage_taken: 1.0,
+            mode_amp: (1.0, 1.0),
             stats_for: (1, [0; INVENTORY], [0; augments::SLOTS], augments::Growth::NONE),
             encased: false,
+            by_wall: false,
+            summon: None,
+            formed: false,
         }
     }
 
@@ -1121,6 +1193,11 @@ impl Unit {
         {
             return Some(spell);
         }
+        if slot == 3
+            && let Some(from) = self.state.kit.stolen
+        {
+            return from.ability(3).map(crate::bonds::stolen);
+        }
         match (self.champion, self.kind) {
             (Some(c), _) => c.ability(slot),
             (None, UnitKind::RigTurret) if slot == 0 => Some(TURRET_SHOT),
@@ -1128,8 +1205,50 @@ impl Unit {
         }
     }
 
+    /// Which of `slot`'s effects a cast at `at` would be (`ability::variant`): the open recast
+    /// stage, on the beat or not, or the white-hot one when the furnace is full.
+    pub fn variant_at(&self, slot: u8, at: SimTime) -> u8 {
+        let kit = &self.state.kit;
+        let Some(a) = self.ability(slot) else { return variant::BASE };
+        let stage = kit.stage_at(slot, at);
+        if stage > 0 {
+            // `stage_from` is `gap` after the last cast.
+            let last = kit.stage_from[slot as usize].0.saturating_sub(a.recast.gap.0);
+            let since = at.0.saturating_sub(last);
+            let on_beat = a.recast.has_beat() && (a.recast.beat_from.0..=a.recast.beat_to.0).contains(&since);
+            return stage | if on_beat { variant::ON_BEAT } else { 0 };
+        }
+        let passive = self.champion.map_or(Passive::None, |c| c.def().passive);
+        if slot < 3 && a.empowered.is_some() && kit.white_hot(passive, at) { variant::EMPOWERED } else { variant::BASE }
+    }
+
+    /// The ability in `slot` as a cast at `at` would be: what aiming, bots and tooltips ask.
+    pub fn ability_now(&self, slot: u8, at: SimTime) -> Option<Ability> {
+        self.ability(slot).map(|a| a.at(self.variant_at(slot, at)))
+    }
+
+    /// The ability in `slot` as `variant` casts it.
+    pub fn ability_at(&self, slot: u8, variant: u8) -> Option<Ability> {
+        self.ability(slot).map(|a| a.at(variant))
+    }
+
+    /// What everything that picks targets takes it for: a double for a champion.
+    pub fn seeming(&self) -> UnitKind {
+        match self.summon {
+            Some(s) if s.kind == SummonKind::Effigy => UnitKind::Champion,
+            _ => self.kind,
+        }
+    }
+
     pub fn attack_spec(&self) -> Option<AttackSpec> {
-        self.attack
+        let mut a = self.attack?;
+        if self.by_wall
+            && let Some((Passive::Vantage { bonus, .. }, _)) =
+                gear::of(self).find(|p| matches!(p, Passive::Vantage { .. }))
+        {
+            a.range += bonus;
+        }
+        Some(a)
     }
 
     /// Champions: recompute stats and attack from the level and items in the progression
@@ -1138,10 +1257,14 @@ impl Unit {
     pub fn refresh_stats(&mut self) -> bool {
         let Some(c) = self.champion else { return false };
         let key = self.state.progress.stats_key();
-        if key == self.stats_for {
+        let formed = self.state.kit.form_until.0 != 0;
+        if key == self.stats_for && formed == self.formed {
             return false;
         }
-        let (stats, attack) = items::champion_stats(c.def(), &key);
+        let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
+        if formed {
+            shape(&self.state.kit.form, &mut stats, &mut attack);
+        }
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         if self.state.alive() {
             self.state.health =
@@ -1151,6 +1274,7 @@ impl Unit {
         self.attack = Some(attack);
         self.state.move_speed = stats.move_speed;
         self.stats_for = key;
+        self.formed = formed;
         true
     }
 
@@ -1159,7 +1283,12 @@ impl Unit {
     pub fn reset_stats(&mut self) {
         let Some(c) = self.champion else { return };
         let key = self.state.progress.stats_key();
-        let (stats, attack) = items::champion_stats(c.def(), &key);
+        let formed = self.state.kit.form_until.0 != 0;
+        let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
+        if formed {
+            shape(&self.state.kit.form, &mut stats, &mut attack);
+        }
+        self.formed = formed;
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         self.stats = stats;
         self.attack = Some(attack);
@@ -1173,7 +1302,19 @@ impl Unit {
             && self.state.alive()
             && !self.protected
             && !self.encased
+            && self.summon.is_none_or(|s| s.kind.solid())
     }
+}
+
+/// A form's changes to stats and the basic attack.
+fn shape(f: &crate::ability::FormSpec, stats: &mut Stats, attack: &mut AttackSpec) {
+    let up = |pct: u8| 1.0 + pct as f32 / 100.0;
+    stats.attack_damage *= up(f.attack_damage_pct);
+    let hide = up(f.resist_pct) - f.frail_pct as f32 / 100.0;
+    stats.armor *= hide;
+    stats.magic_resist *= hide;
+    attack.attack_speed *= up(f.attack_speed_pct);
+    attack.range += f.reach;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1262,18 +1403,46 @@ pub struct Missile {
     pub slot: u8,
     /// The item whose active fired it (0: an ability).
     pub item: u8,
+    /// Which of the ability's effects it is (`ability::variant`).
+    pub variant: u8,
+    /// Its arc (`flight::arc`): how far left it leans, and how that bends back (0: straight).
+    pub lean: f32,
+    pub bend: f32,
+    /// How many times this shot was sent on (off a wall, to the next enemy, split).
+    pub leg: u8,
+    /// Which time around: units hit on one pass can be hit again on the next.
+    pub pass: u8,
 }
 
 impl Missile {
+    fn life(&self) -> f32 {
+        crate::flight::time_to(self.spec.speed, self.spec.flight.accel, self.spec.range)
+    }
+
     pub fn end_at(&self) -> SimTime {
-        let life = (self.spec.range / self.spec.speed * SUBTICKS_PER_SECOND as f32) as u64;
-        SimTime(self.spawn_at.0 + life)
+        SimTime(self.spawn_at.0 + (self.life() * SUBTICKS_PER_SECOND as f32) as u64)
+    }
+
+    /// How far along its aim it has come at `t`.
+    pub fn travelled_at(&self, t: SimTime) -> f32 {
+        let s = t.secs_since(self.spawn_at).min(self.life());
+        crate::flight::travelled(self.spec.speed, self.spec.flight.accel, s)
+    }
+
+    /// Its speed once it has come `x` along.
+    pub fn speed_at(&self, x: f32) -> f32 {
+        let a = self.spec.flight.accel;
+        if a == 0.0 { self.spec.speed } else { (self.spec.speed * self.spec.speed + 2.0 * a * x).sqrt() }
     }
 
     /// Center position at `t`, clamped to the missile's lifetime.
     pub fn position_at(&self, t: SimTime) -> Vec2 {
-        let s = t.secs_since(self.spawn_at).min(self.spec.range / self.spec.speed);
-        self.origin + self.dir * (self.spec.speed * s)
+        self.origin + crate::flight::offset(self.dir, self.lean, self.bend, self.travelled_at(t))
+    }
+
+    /// Which way it flies at `t`.
+    pub fn heading_at(&self, t: SimTime) -> Vec2 {
+        crate::flight::heading(self.dir, self.lean, self.bend, self.travelled_at(t))
     }
 
     /// Earliest contact in `[a, b]` with a target moving linearly from `q0` (at `s0`) to `q1`
@@ -1310,6 +1479,8 @@ pub struct Area {
     pub pulses: Pulses,
     /// Detonated and now lingering: `detonate_at` is the next strike, `power` a strike's.
     pub lingering: bool,
+    /// Which of the ability's effects it is (`ability::variant`).
+    pub variant: u8,
 }
 
 impl Area {
@@ -1338,9 +1509,20 @@ pub struct Channel {
     pub slot: u8,
     /// Strikes made so far.
     pub strikes: u8,
+    pub variant: u8,
+    /// When `origin` is from: a recoiling caster flies backwards.
+    pub moved: SimTime,
 }
 
 impl Channel {
+    /// Where the beam comes from at `t`: its caster, flying backwards if it recoils.
+    pub fn origin_at(&self, t: SimTime) -> Vec2 {
+        if self.spec.recoil == 0.0 {
+            return self.origin;
+        }
+        self.origin - self.dir * (self.spec.recoil * t.min(self.end_at).secs_since(self.moved.min(t)))
+    }
+
     pub fn strike_at(&self, i: u8) -> SimTime {
         self.spawn_at.plus(SimDuration(self.spec.every.0 * i as u64))
     }
@@ -1382,6 +1564,8 @@ pub struct Bolt {
     pub power: f32,
     /// Physical for attacks; true for a turret's share-of-health shot at a minion.
     pub kind: DamageKind,
+    /// Bounces so far (`Passive::Ricochet`).
+    pub leg: u8,
 }
 
 /// A target a volley (owner, cast, echo or not) already hit.
@@ -1391,12 +1575,13 @@ pub struct VolleyHit {
     pub cast_seq: u32,
     pub echo: bool,
     pub target: UnitId,
+    pub pass: u8,
 }
 
 impl Missile {
     /// Which volley the missile belongs to: a volley hits each unit once.
-    pub fn volley(&self) -> (UnitId, u32, bool) {
-        (self.owner, self.cast_seq, self.shot >= augments::ECHO_SHOT)
+    pub fn volley(&self) -> (UnitId, u32, bool, u8) {
+        (self.owner, self.cast_seq, self.shot >= augments::ECHO_SHOT, self.pass)
     }
 }
 
@@ -1413,6 +1598,8 @@ pub enum DamageOrigin {
     Augment(u8),
     /// An enemy fountain.
     Fountain,
+    /// The source champion's own passive.
+    Passive,
 }
 
 /// Things that happened during a step, for the network layer and the client display.
@@ -1426,6 +1613,26 @@ pub enum SimEvent {
         point: Vec2,
         fire_at: SimTime,
         seq: u32,
+        /// Which of the ability's effects (`ability::variant`), so it looks and sounds its part.
+        variant: u8,
+    },
+    /// A guard blocked an ability whole (25): it answers from `unit`.
+    Blocked {
+        unit: UnitId,
+        at: SimTime,
+    },
+    /// `unit` and its effigy `with` traded places (told to their own side only).
+    Traded {
+        unit: UnitId,
+        with: UnitId,
+        at: SimTime,
+    },
+    /// A kit's unit is gone. The simulation says `Died`; viewers hear this instead
+    /// (`mask::Masks::event`), so nobody takes a double's end for a champion's.
+    Faded {
+        unit: UnitId,
+        kind: SummonKind,
+        at: SimTime,
     },
     /// In a world in prediction mode the id is 0.
     MissileSpawned(Missile),
@@ -1551,6 +1758,21 @@ pub enum SimEvent {
         from: SimTime,
         until: SimTime,
     },
+    /// A wall, tunnel or mirror was set in the world (25 §4.1); it works from its `from`. In a
+    /// world in prediction mode the id is 0.
+    FixturePlaced(crate::terrain::Fixture),
+    /// A fixture ended before its time.
+    FixtureGone {
+        id: u32,
+        at: SimTime,
+    },
+    /// `unit`, pushed by `by`, meets a wall at `at`.
+    Slammed {
+        unit: UnitId,
+        by: UnitId,
+        pos: Vec2,
+        at: SimTime,
+    },
 }
 
 pub const CHAMPION_MOVE_SPEED: f32 = 325.0;
@@ -1627,10 +1849,22 @@ struct Target {
     /// Attack range (tells minion types apart for turret shots).
     range: f32,
     max_health: f32,
+    /// A summon's kind and owner.
+    summon: Option<(SummonKind, UnitId)>,
+    champion: Option<ChampionId>,
 }
 
 /// Something that fired during phase 2, created in phase 3.
+#[derive(Clone)]
 enum Fired {
+    Fixture(crate::terrain::Fixture),
+    Sweep(Sweep),
+    /// The owner's missiles of this slot split where they are (`flight::Split`).
+    Split {
+        owner: UnitId,
+        slot: u8,
+        at: SimTime,
+    },
     Missile(Missile),
     Area(Area),
     Channel(Channel),
@@ -1673,6 +1907,66 @@ enum Fired {
         kind: crate::wards::WardKind,
         pos: Vec2,
         expires: SimTime,
+    },
+    /// A summon's blow, dealt in its owner's name.
+    Nip {
+        owner: UnitId,
+        slot: u8,
+        target: UnitId,
+        power: f32,
+        at: SimTime,
+    },
+    /// Effigies of the owner to set up (server).
+    Effigy {
+        owner: UnitId,
+        slot: u8,
+        spec: crate::ability::Effigy,
+        seq: u32,
+        from: Vec2,
+        center: Vec2,
+        dir: Vec2,
+        at: SimTime,
+    },
+    /// The owner's effigies cast along with it.
+    Mirror {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        point: Vec2,
+        fire_at: SimTime,
+        mobile: bool,
+        at: SimTime,
+    },
+    /// The owner's puppets leap to a point (server).
+    Strings {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        spec: crate::bonds::Strings,
+        point: Vec2,
+        at: SimTime,
+    },
+    /// An ally is called to the owner, or thrown on (server).
+    Call {
+        owner: UnitId,
+        target: UnitId,
+        hold: SimDuration,
+        at: SimTime,
+    },
+    Throw {
+        owner: UnitId,
+        slot: u8,
+        variant: u8,
+        spec: crate::bonds::Throw,
+        point: Vec2,
+        at: SimTime,
+    },
+    /// The owner took an effigy's place: the effigy goes to where the owner was.
+    Traded {
+        owner: UnitId,
+        with: UnitId,
+        to: Vec2,
+        at: SimTime,
     },
     /// Claim's true damage on its target.
     Claim {
@@ -1720,6 +2014,13 @@ pub struct World {
     rules: Rules,
     /// Clouds that hide their casters (`veil`).
     veils: Vec<crate::veil::Veil>,
+    /// Walls, tunnels and mirrors, and the map with the walls that stand (25 §4.1).
+    fixtures: Vec<crate::terrain::Fixture>,
+    terrain: crate::terrain::Terrain,
+    /// Strikes on their way, whom one cast's strikes hit, and pushes into walls.
+    sweeps: Vec<Sweep>,
+    swept: Vec<(UnitId, u32, UnitId)>,
+    impacts: Vec<Impact>,
 }
 
 impl World {
@@ -1742,6 +2043,11 @@ impl World {
             rules: Rules::SANDBOX,
             map: MapId::Open.shared(),
             veils: Vec::new(),
+            fixtures: Vec::new(),
+            terrain: Default::default(),
+            sweeps: Vec::new(),
+            swept: Vec::new(),
+            impacts: Vec::new(),
         }
     }
 
@@ -1818,6 +2124,9 @@ impl World {
         let mut u = Unit::champion(id, owner, team, champion, pos, pos, stats);
         u.state.progress = progress;
         u.reset_stats();
+        if self.map.layout.lanes.len() == 1 && !self.rules.horde {
+            u.mode_amp = crate::champion::one_lane(champion);
+        }
         self.units.push(u);
         id
     }
@@ -1829,6 +2138,22 @@ impl World {
         u.attack = Some(lane::minion_attack(kind));
         self.units.push(u);
         id
+    }
+
+    /// Light one of `owner`'s motes at `pos` now (demonstrations: a passive's own come when they come).
+    pub fn light_mote(&mut self, owner: UnitId, pos: Vec2) {
+        let Some(team) = self.unit(owner).map(|u| u.team) else { return };
+        let (id, now) = (self.next_id(), SimTime::end_of(self.tick));
+        self.units.push(crate::bonds::mote(id, team, pos, owner, now));
+    }
+
+    /// Heat `id`'s furnace all the way (demonstrations: three casts take a while).
+    pub fn stoke(&mut self, id: UnitId) {
+        let now = SimTime::end_of(self.tick);
+        let Some(u) = self.unit_mut(id) else { return };
+        if let Some(items::Passive::Furnace { stacks, ms }) = u.champion.map(|c| c.def().passive) {
+            (u.state.kit.heat, u.state.kit.heat_until) = (stacks, now.plus(SimDuration::from_millis(ms)));
+        }
     }
 
     /// The map's jungle camps (server): each spawns `jungle::FIRST_SPAWN` into the match and
@@ -1915,15 +2240,32 @@ impl World {
         }
     }
 
-    /// Reset for a new match after one ended: structures, relics and minions are replaced,
-    /// champions return to their spawn at full health (tick and unit ids keep counting).
-    pub fn restart_match(&mut self) {
-        self.units.retain(|u| u.kind == UnitKind::Champion);
-        self.missiles.clear();
+    /// Take everything off the map: units, and all that's in the air or on the ground.
+    pub fn clear_field(&mut self) {
+        let now = SimTime::end_of(self.tick);
+        self.units.clear();
+        self.events.extend(self.missiles.drain(..).map(|m| SimEvent::MissileExpired { id: m.id, at: now }));
         self.struck.clear();
         self.areas.clear();
         self.channels.clear();
         self.bolts.clear();
+        self.veils.clear();
+        self.sweeps.clear();
+        self.swept.clear();
+        self.impacts.clear();
+        // Walls end now, so that the map without them is put back in the next step.
+        for f in self.fixtures.iter_mut().filter(|f| f.until > now) {
+            f.until = now;
+            self.events.push(SimEvent::FixtureGone { id: f.id, at: now });
+        }
+    }
+
+    /// Reset for a new match after one ended: structures, relics and minions are replaced,
+    /// champions return to their spawn at full health (tick and unit ids keep counting).
+    pub fn restart_match(&mut self) {
+        let champions: Vec<Unit> = self.units.iter().filter(|u| u.kind == UnitKind::Champion).cloned().collect();
+        self.clear_field();
+        self.units = champions;
         for u in self.units.iter_mut() {
             let mut progress = self.rules.progress();
             progress.augment_seed = self.rng.next_u32();
@@ -2125,6 +2467,7 @@ impl World {
     /// apply to every unit.
     pub fn set_map(&mut self, map: Arc<Map>) {
         self.map = map;
+        self.terrain.reset();
     }
 
     /// Units `team` can't see (and so can't attack) from the next tick on.
@@ -2140,7 +2483,8 @@ impl World {
 
     /// Whether `unit` is hidden in its own veil now.
     pub fn veiled(&self, unit: &Unit) -> bool {
-        crate::veil::veiled(&self.veils, unit, SimTime::end_of(self.tick))
+        let now = SimTime::end_of(self.tick);
+        unit.state.kit.stealthed(now) || crate::veil::veiled(&self.veils, unit, now)
     }
 
     pub fn set_hidden(&mut self, team: Team, mut ids: Vec<UnitId>) {
@@ -2163,12 +2507,17 @@ impl World {
         cmds.sort_by_key(|c| (c.sub, c.player, c.seq));
         let prediction = self.prediction;
 
+        self.raise_terrain(s0);
+
         // Phase 0: lane minions that died are gone; respawns; structure protection; waves.
         self.units.retain(|u| {
             let expired = matches!(u.brain, Some(Brain::Ward { expires }) if expires.0 != 0 && expires <= s0);
             !expired
                 && (u.state.alive()
-                    || !matches!(u.brain, Some(Brain::Laner { .. } | Brain::Monster { .. } | Brain::Ward { .. })))
+                    || !matches!(
+                        u.brain,
+                        Some(Brain::Laner { .. } | Brain::Monster { .. } | Brain::Ward { .. } | Brain::Summon)
+                    ))
         });
         for u in self.units.iter_mut() {
             if u.state.respawn_at.is_some_and(|r| r <= s0) {
@@ -2191,11 +2540,12 @@ impl World {
                 augments::update_draft(&mut u.state.progress);
             }
             u.refresh_stats(); // level-ups, purchases and augments
-            u.encased = u.state.fx.encased(s0);
+            u.encased = u.state.fx.encased(s0) || u.state.kit.riding(s0);
             if u.state.progress.undo_len > 0 && !can_shop(u, &self.map, &self.rules) {
                 u.state.progress.undo_len = 0; // left the fountain: trades are final
             }
         }
+        self.mark_walls();
         lane::update_protection(&mut self.units);
         let secs = self.match_secs(SimTime::end_of(self.tick));
         lane::update_structure_amp(&mut self.units, secs, self.map.layout.backdoor);
@@ -2227,6 +2577,10 @@ impl World {
             game,
             rules,
             veils,
+            fixtures,
+            sweeps,
+            swept,
+            impacts,
             ..
         } = self;
         let first_event = events.len();
@@ -2269,11 +2623,15 @@ impl World {
                             aim = pos + to * (travel / len);
                         }
                     }
-                    let ctx = CastContext { roster: &[], hidden: &[], fired: &mut Vec::new() };
+                    let ctx = CastContext { roster: &[], hidden: &[], fixtures: &[], fired: &mut Vec::new() };
                     try_cast(unit, 0, aim, s0, 0, map, ctx, events);
                 }
                 _ => {}
             }
+        }
+        if !prediction {
+            crate::kit::think(units, hidden, map);
+            crate::bonds::heel(units, hidden, map);
         }
         if !prediction && !map.layout.lanes.is_empty() {
             let seen: Vec<Seen> = units.iter().filter(|u| u.state.alive()).map(Seen::of).collect();
@@ -2298,10 +2656,11 @@ impl World {
         }
 
         // Phase 2: per-unit timelines against start-of-tick positions (order-independent).
+        let kin = |u: &Unit| u.summon.map_or(u.id, |s| s.owner);
         let starts: Vec<(UnitId, UnitKind, Team, Obstacle)> = units
             .iter()
-            .filter(|u| u.collision_radius > 0.0 && u.state.alive() && u.state.dash.is_none())
-            .map(|u| (u.id, u.kind, u.team, Obstacle { pos: u.state.pos, radius: u.collision_radius }))
+            .filter(|u| u.collision_radius > 0.0 && u.state.alive() && u.state.dash.is_none() && !u.state.flying())
+            .map(|u| (kin(u), u.kind, u.team, Obstacle { pos: u.state.pos, radius: u.collision_radius }))
             .collect();
         let roster: Vec<Target> = units
             .iter()
@@ -2311,9 +2670,11 @@ impl World {
                 team: u.team,
                 pos: u.state.pos,
                 radius: u.gameplay_radius,
-                kind: u.kind,
+                kind: u.seeming(),
                 range: u.attack.map_or(0.0, |a| a.range),
                 max_health: u.stats.max_health,
+                summon: u.summon.map(|s| (s.kind, s.owner)),
+                champion: u.champion,
             })
             .collect();
         let start_pos: Vec<(UnitId, Vec2)> = units.iter().map(|u| (u.id, u.state.pos)).collect();
@@ -2327,17 +2688,24 @@ impl World {
                 // Commands while dead are dropped, except the ones that don't act in the world:
                 // ranking up, shopping, drafts, and setting up spells and items (as in LoL).
                 for c in mine.iter().filter(|c| works_while_dead(c.kind)) {
-                    let ctx = CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                    let ctx = CastContext {
+                        roster: &roster,
+                        hidden: &hidden[unit.team as usize],
+                        fixtures,
+                        fired: &mut fired,
+                    };
                     apply_command(unit, c, SimTime::at(k, c.sub), map, &rules, ctx, events);
                 }
                 continue;
             }
+            geo::enter_tunnels(unit, fixtures, s0, map, events);
             let here = unit.state.pos;
-            let (kind, team) = (unit.kind, unit.team);
+            // Summons and their owner walk through each other.
+            let (kind, team, own) = (unit.kind, unit.team, kin(unit));
             let obstacles: Vec<Obstacle> = starts
                 .iter()
                 .filter(|(id, k, t, o)| {
-                    *id != unit.id && blocks(kind, team, *k, *t) && (o.pos - here).length_sq() < BROADPHASE * BROADPHASE
+                    *id != own && blocks(kind, team, *k, *t) && (o.pos - here).length_sq() < BROADPHASE * BROADPHASE
                 })
                 .map(|(_, _, _, o)| *o)
                 .collect();
@@ -2348,7 +2716,7 @@ impl World {
             loop {
                 // Instants at `t`: windups and dashes ending, then commands.
                 if t > s0 {
-                    fire_due(unit, t, &roster, &mut fired, map);
+                    fire_due(unit, t, &roster, &mut fired, map, events);
                     unit.state.settle_recovery(t);
                     // The input buffer: a cast ordered while busy starts once the action ends.
                     let st = &unit.state;
@@ -2356,17 +2724,27 @@ impl World {
                         && st.cast.is_none()
                         && st.dash.is_none()
                         && !st.hard_locked(t)
+                        && st.kit.stage_opens(b.slot, t).is_none()
                     {
                         unit.state.buffered = None;
-                        let ctx =
-                            CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                        let ctx = CastContext {
+                            roster: &roster,
+                            hidden: &hidden[unit.team as usize],
+                            fixtures,
+                            fired: &mut fired,
+                        };
                         try_cast(unit, b.slot, b.target.to_vec2(), t, b.seq, map, ctx, events);
                     }
                 }
                 while let Some(c) = mine.get(next_cmd)
                     && SimTime::at(k, c.sub) == t
                 {
-                    let ctx = CastContext { roster: &roster, hidden: &hidden[unit.team as usize], fired: &mut fired };
+                    let ctx = CastContext {
+                        roster: &roster,
+                        hidden: &hidden[unit.team as usize],
+                        fixtures,
+                        fired: &mut fired,
+                    };
                     apply_command(unit, c, t, map, &rules, ctx, events);
                     next_cmd += 1;
                 }
@@ -2388,6 +2766,11 @@ impl World {
                     Some(st.rooted_until),
                     Some(st.slowed_until),
                     halt.map(|_| st.attack_ready_at),
+                    st.buffered.and_then(|b| st.kit.stage_opens(b.slot, t)),
+                    Some(st.kit.stealth_until),
+                    Some(st.kit.form_until),
+                    Some(st.kit.flying_until),
+                    Some(st.kit.brace_until),
                 ];
                 let mut next = waits.into_iter().flatten().filter(|w| *w > t && *w <= s1).min().unwrap_or(s1);
                 let span = next.0 - t.0;
@@ -2409,9 +2792,23 @@ impl World {
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
         }
 
+        crate::bonds::carry(units, s1, map);
+
         // Phase 3: effects.
         let mut melee: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();
         let mut direct: Vec<Fired> = Vec::new();
+        // Missiles from bodies that could be each other get their ids in the order of the ids
+        // enemies know them by: which came first tells nobody who's real (25 §4.7).
+        if units.iter().any(|u| u.state.kit.worn != UnitId(0)) {
+            let worn = |id: UnitId| units.iter().find(|u| u.id == id).map_or(id, crate::kit::worn_id);
+            let at: Vec<usize> = (0..fired.len()).filter(|&i| matches!(fired[i], Fired::Missile(_))).collect();
+            let mut shots: Vec<Fired> = at.iter().map(|&i| fired[i].clone()).collect();
+            shots.sort_by_key(|f| if let Fired::Missile(m) = f { worn(m.owner) } else { UnitId(0) });
+            for (i, f) in at.into_iter().zip(shots) {
+                fired[i] = f;
+            }
+        }
+        let mut splits: Vec<(UnitId, u8, SimTime)> = Vec::new();
         for f in fired {
             if let Fired::Melee { owner, target, power, at } = f {
                 melee.push((owner, target, power, at));
@@ -2423,9 +2820,74 @@ impl World {
                 }
                 continue;
             }
+            if let Fired::Sweep(s) = f {
+                if !prediction {
+                    sweeps.push(s);
+                }
+                continue;
+            }
+            if let Fired::Split { owner, slot, at } = f {
+                splits.push((owner, slot, at));
+                continue;
+            }
+            if let Fired::Effigy { owner, slot, spec, seq, from, center, dir, at } = f {
+                if !prediction {
+                    crate::kit::raise_effigies(
+                        units,
+                        next_unit,
+                        bolts,
+                        map,
+                        rng,
+                        owner,
+                        slot,
+                        &spec,
+                        seq,
+                        (from, center, dir),
+                        at,
+                        events,
+                    );
+                }
+                continue;
+            }
+            if let Fired::Mirror { owner, slot, variant, point, fire_at, mobile, at } = f {
+                if !prediction {
+                    let cast = Cast { slot, dir: Vec2::ZERO, point, fire_at, seq: 0, mobile, variant };
+                    crate::kit::mirror(units, owner, cast, at, s1, events);
+                }
+                continue;
+            }
+            if let Fired::Call { owner, target, hold, at } = f {
+                if !prediction {
+                    crate::bonds::call(units, owner, target, hold, at, map);
+                }
+                continue;
+            }
+            // What lands together lands as an area.
+            let f = match f {
+                Fired::Strings { owner, slot, variant, spec, point, at } => {
+                    let area = (!prediction)
+                        .then(|| crate::bonds::pull(units, owner, slot, variant, &spec, point, at, s1, map, events));
+                    let Some(a) = area.flatten() else { continue };
+                    Fired::Area(a)
+                }
+                Fired::Throw { owner, slot, variant, spec, point, at } => {
+                    let area = (!prediction)
+                        .then(|| crate::bonds::throw(units, owner, slot, variant, &spec, point, at, map, events));
+                    let Some(a) = area.flatten() else { continue };
+                    Fired::Area(a)
+                }
+                f => f,
+            };
+            if let Fired::Traded { owner, with, to, at } = f {
+                if !prediction {
+                    crate::kit::traded(units, bolts, owner, with, to, at, events);
+                }
+                continue;
+            }
             if matches!(
                 f,
                 Fired::Strike { .. }
+                    | Fired::Nip { .. }
                     | Fired::Support { .. }
                     | Fired::Claim { .. }
                     | Fired::ItemNova { .. }
@@ -2469,13 +2931,29 @@ impl World {
                         bolts.push(b);
                     }
                 }
-                Fired::Melee { .. }
+                Fired::Fixture(x) => {
+                    let x = crate::terrain::Fixture { id, ..x };
+                    events.push(SimEvent::FixturePlaced(x));
+                    if !prediction {
+                        fixtures.push(x);
+                    }
+                }
+                Fired::Sweep(_)
+                | Fired::Split { .. }
+                | Fired::Melee { .. }
+                | Fired::Nip { .. }
                 | Fired::Strike { .. }
                 | Fired::Support { .. }
                 | Fired::Claim { .. }
                 | Fired::ItemNova { .. }
                 | Fired::ItemSupport { .. }
-                | Fired::Ward { .. } => {}
+                | Fired::Ward { .. }
+                | Fired::Effigy { .. }
+                | Fired::Mirror { .. }
+                | Fired::Strings { .. }
+                | Fired::Call { .. }
+                | Fired::Throw { .. }
+                | Fired::Traded { .. } => {}
             }
         }
         if !prediction {
@@ -2488,12 +2966,29 @@ impl World {
                 }
             }
             on_hit(units, &landed, events);
-            let mut held = resolve_direct(units, &mut direct, rng, s1, events);
+            let mut held = resolve_direct(units, &mut direct, rng, s1, map, events);
+            let mut blasts: Vec<Area> = Vec::new();
             held.extend(resolve_effects(
-                units, missiles, areas, channels, bolts, struck, rng, &start_pos, s0, s1, events,
+                units,
+                missiles,
+                areas,
+                channels,
+                bolts,
+                struck,
+                rng,
+                &start_pos,
+                s0,
+                s1,
+                Ground { map, fixtures, hidden, sweeps, swept, next_missile, splits, blasts: &mut blasts },
+                events,
             ));
+            geo::resolve_impacts(units, impacts, first_event, s1, events);
             bulwark(units, &held, events);
             gear::after_damage(units, events, first_event);
+            crate::kit::after_damage(units, events, first_event);
+            crate::kit::unmask(units, hidden);
+            crate::kit::settle(units, areas, next_missile, events, first_event, s1);
+            crate::bonds::settle(units, next_unit, map, rng, &blasts, events, first_event, s0, s1);
             let had_winner = game.winner.is_some();
             crate::jungle::aggro(units, &events[first_event..], map);
             note_outcomes(units, game, &events[first_event..], s1);
@@ -2568,6 +3063,9 @@ impl World {
         }
         gear::tick(units, prediction, s0, s1, events);
         crate::veil::update(veils, &events[first_event..], s1);
+        for u in units.iter_mut() {
+            u.state.kit.expire(s1);
+        }
         for u in units.iter_mut().filter(|u| u.state.alive()) {
             let max = u.stats.max_health;
             if u.state.health < max && u.stats.health_regen > 0.0 {
@@ -2633,6 +3131,10 @@ impl World {
                     h.write_u8(7);
                     h.write_u64(expires.0);
                 }
+                Some(Brain::Summon) => h.write_u8(8),
+            }
+            if let Some(s) = u.summon {
+                s.hash_into(&mut h);
             }
             // Plateless turrets (every one before plating existed) hash as before.
             if u.plates > 0 {
@@ -2647,6 +3149,7 @@ impl World {
         }
         self.game.hash_into(&mut h);
         crate::veil::hash_into(&self.veils, &mut h);
+        geo::hash_world(self, &mut h);
         h.write_u32(self.next_missile);
         for m in &self.missiles {
             h.write_u32(m.id);
@@ -2658,6 +3161,14 @@ impl World {
             h.write_f32(m.power);
             h.write_f32(m.spec.radius);
             h.write_u8(m.shot);
+            // Straight, first-leg missiles hash as before.
+            if m.leg > 0 || !m.spec.flight.is_none() {
+                h.write_u8(m.leg);
+                h.write_u8(m.pass);
+                h.write_f32(m.lean);
+                h.write_f32(m.bend);
+                h.write_f32(m.spec.range);
+            }
         }
         for a in &self.areas {
             h.write_u32(a.id);
@@ -2728,6 +3239,9 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
     let atk = unit.attack_spec()?;
     let (me, my_team) = (unit.id, unit.team);
     let st = &mut unit.state;
+    if st.kit.ride != UnitId(0) {
+        return None; // light has no hands
+    }
     if let Some(w) = st.attack {
         // Winding up: rooted; keep facing the committed target.
         let target = roster.iter().find(|r| r.id == w.target)?;
@@ -2773,7 +3287,12 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
         && st.detour.is_none()
         && st.path.goal().is_none_or(|g| g.distance(target.pos) > REPATH_DISTANCE)
     {
-        st.path = Path::from_points(&map.find_path(st.pos, target.pos));
+        let straight = [target.pos];
+        st.path = if st.flying() {
+            Path::from_points(&straight)
+        } else {
+            Path::from_points(&map.find_path(st.pos, target.pos))
+        };
     }
     Some((target.pos, reach))
 }
@@ -2781,24 +3300,31 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
 /// Fire the line or area of the cast `c` at `t`, transformed by the caster's augments (06 §3:
 /// Multishot, Echo, Broadside, where the ability accepts them). An echo fires once more at
 /// reduced power. Returns whether the cast should echo.
-fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fired>) -> bool {
-    let Some(ability) = unit.ability(c.slot) else { return false };
+fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, map: &Map, fired: &mut Vec<Fired>) -> bool {
+    let Some(ability) = unit.ability_at(c.slot, c.variant) else { return false };
     let (id, team, stats) = (unit.id, unit.team, unit.stats);
     let bonus = ability.bonus_damage_at(unit.state.progress.ranks.get(c.slot as usize).copied().unwrap_or(1));
     let d = augments::delivery(&unit.state.progress.augments);
     let tf = ability.transforms;
     let wide = d.wide && tf.accepts(Transforms::WIDE.0);
     let fundamentals = c.slot < 3 && augments::mods(&unit.state.progress.augments).fundamentals;
-    let scale =
-        if echo { augments::ECHO_POWER } else { 1.0 } * if fundamentals { augments::FUNDAMENTALS_AMP } else { 1.0 };
+    // An effigy throws along with its owner, for a share.
+    let mirrored = if unit.summon.is_some() { crate::kit::mirror_share(&ability) } else { 1.0 };
+    let scale = mirrored
+        * if echo { augments::ECHO_POWER } else { 1.0 }
+        * if fundamentals { augments::FUNDAMENTALS_AMP } else { 1.0 }
+        * crate::kit::beat_amp(&ability, c.variant);
+    // A form's bank goes out with the ability that releases it.
+    let bank = if !echo && ability.has(|r| *r == Rider::Bank) { unit.state.kit.bank } else { 0.0 };
+    let grown = if unit.formed { 1.0 + unit.state.kit.form.wide_pct as f32 / 100.0 } else { 1.0 };
     let first_shot = if echo { augments::ECHO_SHOT } else { 0 };
     match ability.effect {
         Effect::Line(mut spec) => {
             if wide {
                 spec.radius *= augments::WIDE_LINE;
             }
-            let power = (spec.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale;
-            let base = Missile {
+            let power = (spec.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale + bank;
+            let mut base = Missile {
                 id: 0,
                 owner: id,
                 team,
@@ -2811,7 +3337,13 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 shot: first_shot,
                 slot: c.slot,
                 item: 0,
+                variant: c.variant,
+                lean: 0.0,
+                bend: 0.0,
+                leg: 0,
+                pass: 0,
             };
+            geo::launch(&mut base, c.point, map);
             fired.push(Fired::Missile(base));
             if d.multishot && tf.accepts(Transforms::MULTISHOT) {
                 // One to each side of the aim, 15° apart.
@@ -2823,7 +3355,7 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
             }
         }
         Effect::Area(a) => {
-            let radius = if wide { a.radius * augments::WIDE_AREA } else { a.radius };
+            let radius = if wide { a.radius * augments::WIDE_AREA } else { a.radius } * grown;
             fired.push(Fired::Area(Area {
                 id: 0,
                 owner: id,
@@ -2833,18 +3365,25 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 spawn_at: t,
                 detonate_at: t.plus(a.delay),
                 kind: a.damage.kind,
-                power: (a.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale,
+                power: (a.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale + bank,
                 cast_seq: c.seq,
                 cc: a.cc,
                 shot: first_shot,
                 slot: c.slot,
                 pulses: a.pulses,
                 lingering: false,
+                variant: c.variant,
             }));
         }
-        Effect::Beam(b) => {
+        Effect::Beam(mut b) => {
             if echo {
                 return false;
+            }
+            // Its recoil's true speed: over a wall the flight is as long as it needs to be.
+            if b.recoil > 0.0 {
+                let dist = b.recoil * secs(b.duration);
+                b.recoil =
+                    geo::plan_kick(map, unit.state.pos, c.dir, dist, Some(b.duration), unit.collision_radius, t).speed;
             }
             let total = (b.damage.raw(stats.attack_damage, stats.ability_power) + bonus) * scale;
             fired.push(Fired::Channel(Channel {
@@ -2860,10 +3399,17 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, fired: &mut Vec<Fir
                 cast_seq: c.seq,
                 slot: c.slot,
                 strikes: 0,
+                variant: c.variant,
+                moved: t,
             }));
             return false;
         }
-        _ => return false,
+        ref e => {
+            if !echo {
+                geo::deliver_geo(unit, e, &c, bonus, scale, grown, t, map, fired);
+            }
+            return false;
+        }
     }
     !echo && d.echo && tf.accepts(Transforms::ECHO)
 }
@@ -2875,9 +3421,32 @@ fn windup_end(t: SimTime, windup: SimDuration) -> SimTime {
     SimTime(t.0 + windup.0.max(1))
 }
 
+fn secs(d: SimDuration) -> f32 {
+    d.0 as f32 / SUBTICKS_PER_SECOND as f32
+}
+
 /// Windups, casts and dashes whose instant is `t`.
-fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fired>, map: &Map) {
+fn fire_due(
+    unit: &mut Unit,
+    t: SimTime,
+    roster: &[Target],
+    fired: &mut Vec<Fired>,
+    map: &Map,
+    events: &mut Vec<SimEvent>,
+) {
     let (id, team, stats) = (unit.id, unit.team, unit.stats);
+    if unit.state.kit.brace_until == t {
+        geo::unbrace(unit, t, fired);
+    }
+    if unit.state.kit.flying_until == t {
+        // Down on the nearest ground.
+        unit.state.kit.flying_until = SimTime(0);
+        if unit.state.dash.is_none() {
+            unit.state.settle_on(map, unit.collision_radius);
+        }
+        unit.state.detour = None;
+        unit.state.route(map);
+    }
     if let Some(c) = unit.state.cast
         && c.fire_at == t
     {
@@ -2888,14 +3457,24 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
             point: c.point,
             at: t.plus(SimDuration::from_millis(augments::ECHO_DELAY_MS)),
             seq: c.seq,
+            variant: c.variant,
         };
-        if deliver(unit, echo, t, false, fired) {
+        if deliver(unit, echo, t, false, map, fired) {
             unit.state.echo = Some(echo);
         }
         if unit.kind == UnitKind::Champion
-            && let Some(a) = unit.ability(c.slot)
+            && let Some(a) = unit.ability_at(c.slot, c.variant)
         {
+            if a.has(|r| *r == Rider::Bank) {
+                unit.state.kit.end_form();
+            }
+            for r in a.riders {
+                if let Rider::Form(f) = r {
+                    unit.state.kit.take_form(f, t);
+                }
+            }
             unit.state.start_recovery(a.timing(c.slot), t);
+            geo::after_fire(unit, &a.effect, c.dir, t, map, events);
         }
     }
     if let Some(e) = unit.state.echo
@@ -2903,13 +3482,15 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
     {
         unit.state.echo = None;
         if unit.state.alive() {
-            deliver(unit, e, t, true, fired);
+            deliver(unit, e, t, true, map, fired);
         }
     }
     if let Some(w) = unit.state.attack
         && w.fire_at == t
     {
         unit.state.attack = None;
+        let own = unit.champion.map_or(Passive::None, |c| c.def().passive);
+        unit.state.kit.show(own, t);
         if let Some(atk) = unit.attack_spec()
             && let Some(target) = roster.iter().find(|r| r.id == w.target)
         {
@@ -2921,6 +3502,17 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
                 target.range,
                 target.max_health,
             );
+            // A summon's blow is its owner's, for a share, with nothing on top.
+            if let Some(s) = unit.summon {
+                fired.push(Fired::Nip {
+                    owner: id,
+                    slot: s.slot,
+                    target: w.target,
+                    power: power * s.share_pct as f32 / 100.0,
+                    at: t,
+                });
+                return;
+            }
             let passives = gear::of(unit);
             // Spellblade (the augment's or an item's): an armed attack adds a share of the base
             // attack damage, and disarms.
@@ -2965,6 +3557,7 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
                     launched_at: t,
                     power,
                     kind: if share { DamageKind::True } else { DamageKind::Physical },
+                    leg: 0,
                 };
                 fired.push(Fired::Bolt(bolt));
                 // Fanfire: more bolts at the enemies nearest the target, for a share.
@@ -3004,17 +3597,24 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
                 fired.push(Fired::Strike { owner: id, slot, target, power, kind, cc: Cc::None, at: t, item });
             }
         } else if let Some((target, slot)) = d.strike
-            && let Some(a) = unit.ability(slot)
+            && let Some(a) = unit.ability_at(slot, d.variant)
             && let Effect::Lunge(l) = a.effect
         {
             let rank = unit.state.progress.ranks.get(slot as usize).copied().unwrap_or(1);
             let mut power = l.damage.raw(stats.attack_damage, stats.ability_power) + a.bonus_damage_at(rank);
+            power *= crate::kit::beat_amp(&a, d.variant);
             if slot < 3 && augments::mods(&unit.state.progress.augments).fundamentals {
                 power *= augments::FUNDAMENTALS_AMP;
             }
             fired.push(Fired::Strike { owner: id, slot, target, power, kind: l.damage.kind, cc: l.cc, at: t, item: 0 });
         }
         unit.state.dash = None;
+        if d.mode != DashMode::Slide && !unit.state.flying() {
+            unit.state.settle_on(map, unit.collision_radius);
+        }
+        if let Some((UnitId(0), slot)) = d.strike {
+            geo::hop_on(unit, slot, d.variant, t, roster);
+        }
         unit.state.detour = None;
         unit.state.route(map);
         let landing = Timing { follow_through: d.recover, ..Timing::NONE };
@@ -3027,6 +3627,7 @@ fn fire_due(unit: &mut Unit, t: SimTime, roster: &[Target], fired: &mut Vec<Fire
 struct CastContext<'a> {
     roster: &'a [Target],
     hidden: &'a [UnitId],
+    fixtures: &'a [crate::terrain::Fixture],
     fired: &'a mut Vec<Fired>,
 }
 
@@ -3061,7 +3662,9 @@ fn apply_command(
             st.cancel_attack(t);
             st.end_soft_recovery(t);
             st.buffered = None;
+            st.hop_off(q.to_vec2(), unit.collision_radius, map);
             st.set_order(Order::MoveTo(q), map);
+            geo::enter_tunnels(unit, ctx.fixtures, t, map, events);
         }
         CommandKind::AttackMove(q) => {
             st.cancel_attack(t);
@@ -3088,6 +3691,9 @@ fn apply_command(
             st.end_soft_recovery(t);
             st.buffered = None;
             st.set_order(Order::Idle, map);
+            if st.kit.held {
+                st.kit.end_ride(); // nobody is carried against their will
+            }
         }
         CommandKind::UseTrinket(q) if map.layout.wards && st.alive() && unit.kind == UnitKind::Champion => {
             use crate::wards::*;
@@ -3151,7 +3757,9 @@ fn apply_command(
         CommandKind::Cast { slot, target } => {
             // Abilities buffer (10 §4.2): a cast ordered during a windup, a dash or a hard
             // lock waits for it to end instead of being dropped.
-            if st.alive() && (st.cast.is_some() || st.dash.is_some() || st.hard_locked(t)) {
+            // A recast pressed a moment early waits for its stage the same way.
+            let early = st.kit.stage_opens(slot, t).is_some();
+            if st.alive() && (st.cast.is_some() || st.dash.is_some() || st.hard_locked(t) || early) {
                 st.buffered = Some(BufferedCast { slot, target, seq: c.seq });
             } else {
                 try_cast(unit, slot, target.to_vec2(), t, c.seq, map, ctx, events);
@@ -3217,13 +3825,26 @@ fn works_while_dead(kind: CommandKind) -> bool {
     )
 }
 
-/// Whether `unit` may shop now (01 §11, ARAM rule 06 §2): ranked matches only, while dead or
-/// inside its own fountain.
+/// How close to the middle of its own shop a champion can buy (D101): at the counter, or a few
+/// steps from it (the shop's foot is 380 u wide each way).
+pub const SHOP_REACH: f32 = 700.0;
+/// Where the simulation doesn't know the shop's place (maps from the editor), buying works this
+/// far around the fountain, on whose rim the shop stands.
+pub const SHOP_MARGIN: f32 = 350.0;
+
+/// Whether `unit` may shop now (01 §11, ARAM rule 06 §2): ranked matches only, while dead, inside
+/// its own fountain or at its own shop.
 pub fn can_shop(unit: &Unit, map: &Map, rules: &Rules) -> bool {
     rules.ranked
         && unit.kind == UnitKind::Champion
         && (!unit.state.alive()
-            || map.layout.fountains[unit.team as usize].is_some_and(|(c, r)| (unit.state.pos - c).length() <= r))
+            || map.layout.fountains[unit.team as usize].is_some_and(|(c, r)| {
+                let near = |p: Vec2, reach: f32| (unit.state.pos - p).length() <= reach;
+                match map.layout.shops[unit.team as usize] {
+                    Some(shop) => near(c, r) || near(shop, SHOP_REACH),
+                    None => near(c, r + SHOP_MARGIN),
+                }
+            }))
 }
 
 /// Buy or sell (stats follow at the next tick's recompute). Invalid requests do nothing.
@@ -3354,6 +3975,7 @@ pub const SURGE_BOLT: LineSkillshot = LineSkillshot {
     range: 750.0,
     damage: crate::ability::Damage::NONE,
     cc: Cc::None,
+    flight: crate::flight::Flight::NONE,
 };
 /// (cos, sin) of −40° to 40° in 10° steps: Surge's fan (no trigonometry in the sim).
 const FAN: [(f32, f32); 9] = [
@@ -3485,7 +4107,17 @@ fn use_item(
             let to = st.pos + dir * dist;
             let end_at = SimTime(t.0 + ((dist / PLUNGE_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
             let strike = Some((victim.id, ITEM_STRIKE + slot));
-            st.dash = Some(DashMove { dir, to, speed: PLUNGE_SPEED, end_at, strike, recover: SimDuration(0) });
+            let recover = SimDuration(0);
+            st.dash = Some(DashMove {
+                dir,
+                to,
+                speed: PLUNGE_SPEED,
+                end_at,
+                strike,
+                recover,
+                variant: 0,
+                mode: DashMode::Slide,
+            });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: uid, from: st.pos, to, at: t, end_at });
@@ -3528,6 +4160,11 @@ fn use_item(
                     shot: i,
                     slot: 0,
                     item: id,
+                    variant: 0,
+                    lean: 0.0,
+                    bend: 0.0,
+                    leg: 0,
+                    pass: 0,
                 }));
             }
             let radius = unit.collision_radius;
@@ -3536,7 +4173,16 @@ fn use_item(
             let to = blink_landing(map, here, dir, dash, radius);
             let dist = (to - here).length();
             let end_at = SimTime(t.0 + ((dist / SURGE_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash = Some(DashMove { dir, to, speed: SURGE_SPEED, end_at, strike: None, recover: SimDuration(0) });
+            st.dash = Some(DashMove {
+                dir,
+                to,
+                speed: SURGE_SPEED,
+                end_at,
+                strike: None,
+                recover: SimDuration(0),
+                variant: 0,
+                mode: DashMode::Slide,
+            });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: uid, from: here, to, at: t, end_at });
@@ -3562,6 +4208,7 @@ fn use_item(
                     r.team == team
                         && r.id != uid
                         && r.kind == UnitKind::Champion
+                        && r.summon.is_none()
                         && (r.pos - here).length() <= range + r.radius
                         && (r.pos - aim).length() <= SUPPORT_PICK + r.radius
                 })
@@ -3590,7 +4237,14 @@ fn try_cast(
     ctx: CastContext,
     events: &mut Vec<SimEvent>,
 ) {
-    let Some(ability) = unit.ability(slot) else { return };
+    let variant = unit.variant_at(slot, t);
+    let Some(ability) = unit.ability_at(slot, variant) else { return };
+    let stage = unit.state.kit.stage_at(slot, t);
+    // What a release releases: the ability it follows.
+    let base = unit.ability(slot).map(|a| a.effect);
+    let mut release = false;
+    let thieved = slot == 3 && unit.state.kit.stolen.is_some();
+    let own = unit.champion.map_or(Passive::None, |c| c.def().passive);
     let mods = augments::mods(&unit.state.progress.augments);
     let passives = gear::of(unit);
     let grown = match passives.find(|p| matches!(p, Passive::Hatchling(_))) {
@@ -3610,13 +4264,23 @@ fn try_cast(
     if !st.can_cast(t, slot) {
         return;
     }
-    let cost = resource.cost(slot);
+    if st.kit.ride != UnitId(0)
+        && matches!(
+            ability.effect,
+            Effect::Dash(_) | Effect::Lunge(_) | Effect::Blink(_) | Effect::Trade(_) | Effect::Effigy(_)
+        )
+    {
+        st.kit.end_ride(); // going somewhere on one's own feet
+    }
+    let cost = if stage > 0 { 0.0 } else { resource.cost(slot) }; // a recast is paid for
     if cost > 0.0 && resource.available(st.resource, st.health, st.progress.level) < cost {
         return;
     }
     let to = target - st.pos;
     let dir = to.normalize_or_zero();
     let len = to.length();
+    // When the cast's effect happens: recast windows and beats count from then.
+    let mut done_at = t;
     match ability.effect {
         Effect::Line(spec) => {
             if dir == Vec2::ZERO {
@@ -3625,8 +4289,9 @@ fn try_cast(
             st.cancel_attack(t);
             st.face(dir);
             let fire_at = windup_end(t, spec.windup);
-            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
         }
         Effect::Beam(b) => {
             if dir == Vec2::ZERO {
@@ -3635,26 +4300,30 @@ fn try_cast(
             st.cancel_attack(t);
             st.face(dir);
             let fire_at = windup_end(t, b.windup);
-            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
         }
         Effect::Area(a) => {
             st.cancel_attack(t);
             let point = if len > a.range { st.pos + dir * a.range } else { target };
             st.face(dir);
             let fire_at = windup_end(t, a.windup);
-            st.cast = Some(Cast { slot, dir, point, fire_at, seq, mobile: timing.mobile });
-            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point, fire_at, seq });
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point, fire_at, seq, variant });
         }
         Effect::Dash(d) => {
             if dir == Vec2::ZERO || st.rooted_until > t {
                 return;
             }
             st.cancel_attack(t);
-            let dist = len.min(d.range);
-            let to = st.pos + dir * dist;
-            let end_at = SimTime(t.0 + ((dist / d.speed * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash = Some(DashMove { dir, to, speed: d.speed, end_at, strike: None, recover: timing.follow_through });
+            let mv = geo::plan_dash(map, st.pos, dir, len, &d, radius, t);
+            let (to, end_at) = (mv.to, mv.end_at);
+            done_at = end_at;
+            // A hop remembers what it is: what it lands beside opens the next (`fire_due`).
+            let strike = d.hop.then_some((UnitId(0), slot));
+            st.dash = Some(DashMove { recover: timing.follow_through, strike, variant, ..mv });
             st.face(dir);
             st.detour = None;
             events.push(SimEvent::Dashed { unit: id, from: st.pos, to, at: t, end_at });
@@ -3669,6 +4338,59 @@ fn try_cast(
                 });
             }
         }
+        Effect::Strike(s) => {
+            if dir == Vec2::ZERO {
+                return;
+            }
+            st.cancel_attack(t);
+            st.face(dir);
+            let fire_at = windup_end(t, s.windup);
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
+            if s.step > 0.0 && s.windup.0 > 1 && st.rooted_until <= t {
+                // Into the blow: there just before it falls.
+                let end_at = SimTime(fire_at.0 - 1);
+                let speed = s.step / secs(SimDuration(end_at.0 - t.0));
+                st.dash = Some(DashMove::to(dir, st.pos + dir * s.step, speed, end_at));
+                st.detour = None;
+            }
+        }
+        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) => {
+            if dir == Vec2::ZERO {
+                return;
+            }
+            let (windup, range) = match ability.effect {
+                Effect::Raise(r) if r.along => (r.windup, f32::MAX),
+                Effect::Raise(r) => (r.windup, r.range),
+                Effect::Passage(p) => (p.windup, p.range),
+                Effect::Mirror(m) => (m.windup, m.range),
+                _ => return,
+            };
+            st.cancel_attack(t);
+            st.face(dir);
+            let point = if len > range { st.pos + dir * range } else { target };
+            let fire_at = windup_end(t, windup);
+            done_at = fire_at;
+            st.cast = Some(Cast { slot, dir, point, fire_at, seq, mobile: timing.mobile, variant });
+            events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point, fire_at, seq, variant });
+        }
+        Effect::Mist(m) => {
+            let point = if len > m.range { st.pos + dir * m.range } else { target };
+            let mut clouds =
+                crate::terrain::contour(map, point, m.reach, m.clouds as usize, m.gap, radius.max(m.radius * 0.4));
+            if clouds.is_empty() {
+                clouds.push(point);
+            }
+            for center in clouds {
+                let until = t.plus(m.duration);
+                events.push(SimEvent::Veiled { unit: id, team, center, radius: m.radius, from: t, until });
+            }
+        }
+        Effect::Brace(b) => {
+            let k = &mut st.kit;
+            (k.brace_until, k.brace_slot, k.stored) = (t.plus(b.duration), slot, 0.0);
+        }
         Effect::Lunge(l) => {
             if st.rooted_until > t {
                 return;
@@ -3679,7 +4401,7 @@ fn try_cast(
                 .iter()
                 .filter(|r| {
                     r.team != team
-                        && matches!(r.kind, UnitKind::Champion | UnitKind::Minion)
+                        && matches!(r.kind, UnitKind::Champion | UnitKind::Minion | UnitKind::Summon)
                         && !ctx.hidden.contains(&r.id)
                         && (r.pos - st.pos).length() <= l.range + r.radius
                         && (r.pos - target).length() <= LUNGE_PICK + r.radius
@@ -3694,6 +4416,7 @@ fn try_cast(
             let dist = (to_victim.length() - victim.radius - gameplay_radius * 0.5).max(0.0);
             let to = st.pos + dir * dist;
             let end_at = SimTime(t.0 + ((dist / l.speed * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
+            done_at = end_at;
             st.dash = Some(DashMove {
                 dir,
                 to,
@@ -3701,6 +4424,8 @@ fn try_cast(
                 end_at,
                 strike: Some((victim.id, slot)),
                 recover: timing.follow_through,
+                variant,
+                mode: DashMode::Slide,
             });
             st.face(dir);
             st.detour = None;
@@ -3716,6 +4441,7 @@ fn try_cast(
                         r.team == team
                             && r.id != id
                             && r.kind == UnitKind::Champion
+                            && r.summon.is_none()
                             && (r.pos - st.pos).length() <= sup.range + r.radius
                             && (r.pos - target).length() <= SUPPORT_PICK + r.radius
                     })
@@ -3760,12 +4486,163 @@ fn try_cast(
             st.stuck = 0;
             st.route(map);
             events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            if b.left.some() {
+                let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+                let l = b.left;
+                ctx.fired.push(Fired::Area(Area {
+                    id: 0,
+                    owner: id,
+                    team,
+                    center: from,
+                    radius: l.radius,
+                    spawn_at: t,
+                    detonate_at: windup_end(t, l.delay),
+                    kind: l.damage.kind,
+                    power: l.damage.raw(stats.attack_damage, stats.ability_power) + ability.bonus_damage_at(rank),
+                    cast_seq: seq,
+                    cc: l.cc,
+                    shot: 0,
+                    slot,
+                    pulses: Pulses::NONE,
+                    lingering: false,
+                    variant,
+                }));
+            }
+        }
+        Effect::Strings(s) => {
+            let point = if len > s.range { st.pos + dir * s.range } else { target };
+            let any = ctx.roster.iter().any(|r| {
+                matches!(r.summon, Some((SummonKind::Puppet | SummonKind::Risen, o)) if o == id)
+                    && r.pos.distance(point) <= s.reach
+            });
+            if !any {
+                return;
+            }
+            st.face(dir);
+            done_at = t.plus(s.delay);
+            ctx.fired.push(Fired::Strings { owner: id, slot, variant, spec: s, point, at: t });
+        }
+        Effect::Ride(r) => {
+            let near = |a: &&Target| (a.pos - target).length() <= crate::bonds::PICK + a.radius;
+            let Some(a) = ally_near(ctx.roster, id, team, st.pos, target, r.range).filter(near) else { return };
+            st.cancel_attack(t);
+            st.set_order(Order::Idle, map);
+            (st.kit.ride, st.kit.ride_until, st.kit.held) = (a.id, t.plus(r.duration), false);
+            if r.shield > 0.0 {
+                let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+                let raw = r.shield + r.shield_ap * stats.ability_power + ability.bonus_damage_at(rank);
+                ctx.fired.push(Fired::Support {
+                    owner: id,
+                    target: a.id,
+                    heal: 0.0,
+                    heal_missing: 0.0,
+                    shield: raw * (1.0 + stats.heal_power),
+                    until: t.plus(r.duration),
+                    at: t,
+                });
+            }
+        }
+        Effect::Call(c) => {
+            let Some(a) = ally_near(ctx.roster, id, team, st.pos, target, c.range) else { return };
+            let flight = a.pos.distance(st.pos) / crate::bonds::CARRY_SPEED;
+            done_at = t.plus(SimDuration((flight * SUBTICKS_PER_SECOND as f32) as u64));
+            ctx.fired.push(Fired::Call { owner: id, target: a.id, hold: c.hold, at: t });
+        }
+        Effect::Throw(s) => {
+            st.face(dir);
+            ctx.fired.push(Fired::Throw { owner: id, slot, variant, spec: s, point: target, at: t });
+        }
+        Effect::Steal(s) => {
+            // The visible enemy champion nearest the cursor who has something to take.
+            let (robbed, until) = (st.kit.robbed, st.kit.robbed_until);
+            let pick = ctx
+                .roster
+                .iter()
+                .filter(|r| {
+                    r.team != team
+                        && r.kind == UnitKind::Champion
+                        && !ctx.hidden.contains(&r.id)
+                        && !(r.id == robbed && until > t)
+                        && (r.pos - st.pos).length() <= s.range + r.radius
+                        && (r.pos - target).length() <= crate::bonds::PICK + r.radius
+                        && r.champion.and_then(|c| c.ability(3)).is_some_and(|a| !matches!(a.effect, Effect::Steal(_)))
+                })
+                .min_by(|a, b| {
+                    (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id))
+                });
+            let Some(v) = pick else { return };
+            st.face((v.pos - st.pos).normalize_or_zero());
+            let k = &mut st.kit;
+            (k.stolen, k.stolen_until, k.spent) = (v.champion, t.plus(s.keep), false);
+            (k.robbed, k.robbed_until) = (v.id, t.plus(s.again));
         }
         Effect::Shield(s) => {
             st.shield = s.amount;
             st.shield_until = t.plus(s.duration);
             events.push(SimEvent::Shielded { unit: id, amount: s.amount, at: t, until: st.shield_until });
         }
+        Effect::Guard(g) => {
+            let k = &mut st.kit;
+            (k.guard_until, k.guard_slot, k.guard_variant) = (t.plus(g.duration), slot, variant);
+        }
+        Effect::Form(f) => {
+            st.kit.take_form(f, t);
+            if f.flying {
+                st.route(map); // straight there now
+            }
+        }
+        Effect::Effigy(e) => {
+            let from = st.pos;
+            let mut center = from;
+            let dir = if dir == Vec2::ZERO { st.facing } else { dir };
+            if e.scatter > 0.0 {
+                // A ring of them, the caster somewhere in it: only its own client knows where.
+                st.cancel_attack(t);
+                center = crate::kit::ring_center(map, from, target, e.range, radius);
+                let n = e.count + 1;
+                st.pos = crate::kit::ring_place(map, center, dir, e.scatter, n, crate::kit::own_place(seq, n), radius);
+                st.detour = None;
+                st.stuck = 0;
+                st.set_order(Order::Idle, map);
+                events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            }
+            ctx.fired.push(Fired::Effigy { owner: id, slot, spec: e, seq, from, center, dir, at: t });
+        }
+        Effect::Trade(tr) => {
+            // One's own effigy nearest the cursor.
+            let pick = ctx
+                .roster
+                .iter()
+                .filter(|r| r.summon == Some((SummonKind::Effigy, id)) && (r.pos - st.pos).length() <= tr.range)
+                .min_by(|a, b| {
+                    (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id))
+                });
+            let Some(e) = pick else { return };
+            st.cancel_attack(t);
+            let from = st.pos;
+            st.pos = e.pos;
+            st.detour = None;
+            st.stuck = 0;
+            st.set_order(Order::Idle, map);
+            st.kit.from_the_dark(own, t);
+            ctx.fired.push(Fired::Traded { owner: id, with: e.id, to: from, at: t });
+            events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+        }
+        Effect::Release => match base {
+            Some(Effect::Brace(_)) => release = true,
+            Some(Effect::Ride(r)) => {
+                let from = st.pos;
+                st.kit.end_ride();
+                st.pos = blink_landing(map, from, dir, len.min(r.step), radius);
+                st.detour = None;
+                st.stuck = 0;
+                events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
+            }
+            Some(Effect::Line(s)) if s.flight.split.range > 0.0 => {
+                ctx.fired.push(Fired::Split { owner: id, slot, at: t });
+            }
+            _ => {}
+        },
         Effect::Claim(c) => {
             // The visible monster or enemy minion closest to the cursor, in range; none, no cast.
             let pick = ctx
@@ -3802,11 +4679,84 @@ fn try_cast(
             | Effect::Dash(_)
             | Effect::Lunge(_)
             | Effect::Claim(_)
+            | Effect::Mist(_)
+            | Effect::Brace(_)
+            | Effect::Guard(_)
+            | Effect::Form(_)
+            | Effect::Effigy(_)
+            | Effect::Trade(_)
+            | Effect::Strings(_)
+            | Effect::Ride(_)
+            | Effect::Call(_)
+            | Effect::Throw(_)
+            | Effect::Steal(_)
+            | Effect::Release
     ) {
-        events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq });
+        events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq, variant });
     }
     // A new cast ends any follow-through still running (10 §4.1).
     st.recovery = None;
+    // Casting shows an unseen caster, unless it's trading places with its double.
+    if !matches!(ability.effect, Effect::Trade(_)) {
+        st.kit.show(own, t);
+    }
+    for r in ability.riders {
+        // Riders on casting belong to the cast itself, not to its recasts.
+        match r {
+            Rider::Stealth { duration, haste_pct } if stage == 0 => {
+                (st.kit.stealth_until, st.kit.stealth_haste) = (t.plus(duration), haste_pct);
+            }
+            Rider::Haste { pct, duration } if stage == 0 => {
+                st.fx.hasten(pct, t.plus(duration), 0, t);
+            }
+            Rider::Mirror { .. } => {
+                let mobile = timing.mobile;
+                ctx.fired.push(Fired::Mirror {
+                    owner: id,
+                    slot,
+                    variant,
+                    point: target,
+                    fire_at: done_at,
+                    mobile,
+                    at: t,
+                });
+            }
+            _ => {}
+        }
+    }
+    // Follow-up casts: the next stage opens, or the last one closes the ability.
+    let hops = matches!(ability.effect, Effect::Dash(d) if d.hop);
+    if hops {
+        st.kit.close_recast(slot); // the landing opens the next (`geo::hop_on`)
+    } else if slot < 4 && ability.recast.count() > 0 {
+        let next = stage + 1;
+        if next <= ability.recast.count() && variant::effect(variant) != variant::EMPOWERED {
+            st.kit.open_recast(slot, next, done_at.plus(ability.recast.gap), done_at.plus(ability.recast.window));
+        } else {
+            st.kit.close_recast(slot);
+        }
+    }
+    // The furnace: a white-hot cast empties it, any other Q, W or E stokes it.
+    if let Passive::Furnace { stacks, ms } = own
+        && slot < 3
+        && stage == 0
+    {
+        let hot = variant::effect(variant) == variant::EMPOWERED;
+        st.kit.heat = if hot { 0 } else { (st.kit.heat + 1).min(stacks) };
+        st.kit.heat_until = if hot { SimTime(0) } else { t.plus(SimDuration::from_millis(ms)) };
+    }
+    if stage > 0 {
+        if release {
+            geo::unbrace(unit, t, ctx.fired);
+        }
+        return; // paid for, and the cooldown already runs
+    }
+    if thieved {
+        // Cast once; what it still does (recasts, a form, what's in the air) remembers whose it is.
+        st.kit.spent = true;
+        st.kit.stolen_until = t.plus(crate::bonds::SPENT_FOR);
+        return;
+    }
     let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
     let mut cooldown = ability.cooldown_at(rank);
     if slot < 4 && haste > 0.0 {
@@ -3836,9 +4786,18 @@ fn try_cast(
     }
 }
 
+/// The allied champion nearest `target` within `range` of `from`.
+fn ally_near(roster: &[Target], me: UnitId, team: Team, from: Vec2, target: Vec2, range: f32) -> Option<&Target> {
+    roster
+        .iter()
+        .filter(|r| r.team == team && r.id != me && r.kind == UnitKind::Champion && r.summon.is_none())
+        .filter(|r| (r.pos - from).length() <= range + r.radius)
+        .min_by(|a, b| (a.pos - target).length_sq().total_cmp(&(b.pos - target).length_sq()).then(a.id.cmp(&b.id)))
+}
+
 /// Where a blink toward `dir` lands: the farthest walkable, in-bounds point on the line, so a
 /// blink can cross a thin wall but never ends inside one.
-fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Vec2 {
+pub(crate) fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Vec2 {
     let mut d = dist;
     loop {
         let p = from + dir * d;
@@ -3849,6 +4808,27 @@ fn blink_landing(map: &Map, from: Vec2, dir: Vec2, dist: f32, radius: f32) -> Ve
             return from;
         }
         d = (d - 10.0).max(0.0);
+    }
+}
+
+/// The ground effects play out on, and what they add to it.
+struct Ground<'a> {
+    map: &'a Map,
+    fixtures: &'a mut Vec<crate::terrain::Fixture>,
+    hidden: &'a [Vec<UnitId>; 3],
+    sweeps: &'a mut Vec<Sweep>,
+    swept: &'a mut Vec<(UnitId, u32, UnitId)>,
+    next_missile: &'a mut u32,
+    /// Splits asked for: whose missiles of which slot, and when.
+    splits: Vec<(UnitId, u8, SimTime)>,
+    /// Areas that went off this tick, for what they wake (`bonds::settle`).
+    blasts: &'a mut Vec<Area>,
+}
+
+impl Ground<'_> {
+    fn id(&mut self) -> u32 {
+        *self.next_missile += 1;
+        *self.next_missile - 1
     }
 }
 
@@ -3866,8 +4846,10 @@ fn resolve_effects(
     start_pos: &[(UnitId, Vec2)],
     s0: SimTime,
     s1: SimTime,
+    mut ground: Ground,
     events: &mut Vec<SimEvent>,
 ) -> Vec<(UnitId, SimTime)> {
+    let map = ground.map;
     let mut held: Vec<(UnitId, SimTime)> = Vec::new();
     // Skillshots and areas hit units, not structures (those take attacks only).
     let motion: Vec<(UnitId, Team, f32, Vec2, Vec2)> = units
@@ -3880,46 +4862,121 @@ fn resolve_effects(
         .collect();
     let positions: Vec<(UnitId, Vec2)> = units.iter().map(|u| (u.id, u.state.pos)).collect();
     let pos_of = |id: UnitId| positions.iter().find(|(i, _)| *i == id).map(|(_, p)| *p);
-    missiles.retain(|m| {
+    // In order; what a missile turns into (25 §4.2) flies on at once, in the same tick.
+    let mut queue: Vec<Missile> = std::mem::take(missiles);
+    queue.reverse();
+    while let Some(m) = queue.pop() {
         let a = m.spawn_at.max(s0);
-        let b = m.end_at().min(s1);
+        let mut b = m.end_at().min(s1);
         let volley = m.volley();
+        let flight = m.spec.flight;
+        let mut snag = geo::snag(&m, a, b, map, ground.fixtures);
+        if flight.split.range > 0.0
+            && let Some(&(.., at)) =
+                ground.splits.iter().find(|&&(o, slot, at)| o == m.owner && slot == m.slot && at >= a && at <= b)
+            && snag.is_none_or(|(t, _)| at < t)
+        {
+            snag = Some((at, geo::Snag::Asked));
+        }
+        if let Some((at, _)) = snag {
+            b = at;
+        }
         let mut hits: Vec<(SimTime, UnitId)> = motion
             .iter()
             .filter(|&&(id, team, ..)| team != m.team && id != m.owner)
-            .filter(|&&(id, ..)| !struck.iter().any(|h| (h.owner, h.cast_seq, h.echo) == volley && h.target == id))
+            .filter(|&&(id, ..)| {
+                !struck.iter().any(|h| (h.owner, h.cast_seq, h.echo, h.pass) == volley && h.target == id)
+            })
             .filter_map(|&(id, _, r, q0, q1)| m.first_hit(a, b, s0, q0, q1, r).map(|at| (at, id)))
             .collect();
         hits.sort();
-        // The earliest contact with a unit that is still alive (an earlier effect this tick may
-        // have killed the first candidate).
-        let hit = hits.into_iter().find(|(_, id)| units.iter().any(|u| u.id == *id && u.targetable()));
-        if let Some((at, target)) = hit {
-            struck.push(VolleyHit { owner: volley.0, cast_seq: volley.1, echo: volley.2, target });
-            events.push(SimEvent::MissileHit { id: m.id, target, at });
-            let from = pos_of(m.owner).unwrap_or(m.origin);
-            let amp = damage_amp(units, m.owner, target, true, rng);
-            let by = Hitter::find(units, m.owner, at);
-            let origin = if m.item != 0 { DamageOrigin::Item(m.item) } else { DamageOrigin::Ability(m.slot) };
-            if let Some(u) = units.iter_mut().find(|u| u.id == target) {
-                if apply_cc(u, m.spec.cc, at, from, s1, events) {
-                    held.push((m.owner, at));
+        if let Some(heal) = crate::bonds::mend(units, m.owner, m.slot, m.variant) {
+            for u in units.iter_mut() {
+                let ally = u.kind == UnitKind::Champion && u.team == m.team && u.id != m.owner && u.targetable();
+                if !ally || struck.iter().any(|h| (h.owner, h.cast_seq, h.echo, h.pass) == volley && h.target == u.id) {
+                    continue;
                 }
-                let dealt = deal_damage(u, &by, origin, m.power * amp, m.spec.damage.kind, at, events);
-                if m.item == 0 {
-                    after_ability_hit(units, m.owner, target, dealt, at, events);
+                let q0 = start_pos.iter().find(|(id, _)| *id == u.id).map_or(u.state.pos, |(_, p)| *p);
+                if let Some(at) = m.first_hit(a, b, s0, q0, u.state.pos, u.gameplay_radius) {
+                    struck.push(VolleyHit {
+                        owner: volley.0,
+                        cast_seq: volley.1,
+                        echo: volley.2,
+                        target: u.id,
+                        pass: volley.3,
+                    });
+                    gear::heal(u, heal, at, events);
                 }
             }
-            return false;
         }
-        if m.end_at() <= s1 {
-            events.push(SimEvent::MissileExpired { id: m.id, at: m.end_at() });
-            return false;
+        let mut end: Option<(SimTime, geo::End)> = None;
+        for (at, target) in hits {
+            // Still alive (an earlier effect this tick may have killed it).
+            if !units.iter().any(|u| u.id == target && u.targetable()) {
+                continue;
+            }
+            struck.push(VolleyHit { owner: volley.0, cast_seq: volley.1, echo: volley.2, target, pass: volley.3 });
+            if !flight.pierce {
+                events.push(SimEvent::MissileHit { id: m.id, target, at });
+                end = Some((at, geo::End::Hit(target)));
+            }
+            // One that bursts on a hit deals its damage in the burst.
+            if flight.pierce || flight.burst.radius <= 0.0 {
+                let from = if matches!(m.spec.cc, Cc::Push { .. }) {
+                    m.position_at(at) - m.heading_at(at) * 200.0
+                } else {
+                    pos_of(m.owner).unwrap_or(m.origin)
+                };
+                let amp = damage_amp(units, m.owner, target, true, rng);
+                let by = Hitter::find(units, m.owner, at);
+                let origin = if m.item != 0 { DamageOrigin::Item(m.item) } else { DamageOrigin::Ability(m.slot) };
+                if let Some(u) = units.iter_mut().find(|u| u.id == target)
+                    && !guarded(u, at, events)
+                {
+                    if apply_cc(u, m.spec.cc, m.owner, at, from, s1, map, events) {
+                        held.push((m.owner, at));
+                    }
+                    let dealt = deal_damage(u, &by, origin, m.power * amp, m.spec.damage.kind, at, events);
+                    if m.item == 0 {
+                        after_ability_hit(units, m.owner, target, dealt, at, events);
+                    }
+                }
+            }
+            if end.is_some() {
+                break;
+            }
         }
-        true
-    });
+        if end.is_none() {
+            if let Some((at, what)) = snag {
+                events.push(SimEvent::MissileExpired { id: m.id, at });
+                end = Some((at, geo::End::Snag(what)));
+            } else if m.end_at() <= s1 {
+                events.push(SimEvent::MissileExpired { id: m.id, at: m.end_at() });
+                end = Some((m.end_at(), geo::End::Spent));
+            }
+        }
+        let Some((at, end)) = end else {
+            missiles.push(m);
+            continue;
+        };
+        if flight.is_none() && !matches!(end, geo::End::Snag(_)) {
+            continue;
+        }
+        let p = m.position_at(at);
+        let (born, burst) =
+            geo::aftermath(&m, p, at, end, units, ground.fixtures, ground.hidden, struck, map, s1, events);
+        let born: Vec<Missile> = born.into_iter().map(|n| Missile { id: ground.id(), ..n }).collect();
+        events.extend(born.iter().map(|n| SimEvent::MissileSpawned(*n)));
+        queue.extend(born.into_iter().rev());
+        if let Some(a) = burst {
+            let a = Area { id: ground.id(), ..a };
+            events.push(SimEvent::AreaSpawned(a));
+            areas.push(a);
+        }
+    }
+    held.extend(geo::resolve_sweeps(units, ground.sweeps, ground.swept, &motion, rng, s0, s1, map, events));
     // A volley's hits matter only while some of its missiles still fly.
-    struck.retain(|h| missiles.iter().any(|m| m.volley() == (h.owner, h.cast_seq, h.echo)));
+    struck.retain(|h| missiles.iter().any(|m| m.volley() == (h.owner, h.cast_seq, h.echo, h.pass)));
     areas.retain_mut(|a| {
         if a.detonate_at > s1 {
             return true;
@@ -3927,6 +4984,7 @@ fn resolve_effects(
         let frac = (a.detonate_at.0.saturating_sub(s0.0)) as f32 / SUBTICKS as f32;
         if !a.lingering {
             events.push(SimEvent::AreaDetonated { id: a.id, at: a.detonate_at });
+            ground.blasts.push(*a);
         }
         for &(id, team, r, q0, q1) in &motion {
             let reach = a.radius + r;
@@ -3934,7 +4992,10 @@ fn resolve_effects(
                 let amp = damage_amp(units, a.owner, id, true, rng);
                 let by = Hitter::find(units, a.owner, a.detonate_at);
                 let Some(u) = units.iter_mut().find(|u| u.id == id) else { continue };
-                if apply_cc(u, a.cc, a.detonate_at, a.center, s1, events) {
+                if guarded(u, a.detonate_at, events) {
+                    continue;
+                }
+                if apply_cc(u, a.cc, a.owner, a.detonate_at, a.center, s1, map, events) {
                     held.push((a.owner, a.detonate_at));
                 }
                 let dealt =
@@ -3969,12 +5030,16 @@ fn resolve_effects(
                 return false;
             }
             let frac = (at.0.saturating_sub(s0.0)) as f32 / SUBTICKS as f32;
+            c.origin = c.origin_at(at);
+            c.moved = at;
             let candidates = motion.iter().map(|&(id, team, r, q0, q1)| (id, team, r, q0.lerp(q1, frac)));
             if let Some((target, _)) = c.first_on_beam(candidates) {
                 let amp = damage_amp(units, c.owner, target, true, rng);
                 let by = Hitter::find(units, c.owner, at);
-                if let Some(u) = units.iter_mut().find(|u| u.id == target) {
-                    if apply_cc(u, c.spec.cc, at, c.origin, s1, events) {
+                if let Some(u) = units.iter_mut().find(|u| u.id == target)
+                    && !guarded(u, at, events)
+                {
+                    if apply_cc(u, c.spec.cc, c.owner, at, c.origin, s1, map, events) {
                         held.push((c.owner, at));
                     }
                     let dealt = deal_damage(
@@ -3993,6 +5058,7 @@ fn resolve_effects(
         }
     });
     let mut landed: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();
+    let mut bounced: Vec<Bolt> = Vec::new();
     bolts.retain_mut(|b| {
         if !units.iter().any(|u| u.id == b.target && u.targetable()) {
             events.push(SimEvent::AttackLanded { id: b.id, target: b.target, at: s1, hit: false });
@@ -4007,7 +5073,11 @@ fn resolve_effects(
         if gap <= step {
             let at = SimTime(from.0 + (gap / b.speed * SUBTICKS_PER_SECOND as f32) as u64).min(s1);
             events.push(SimEvent::AttackLanded { id: b.id, target: b.target, at, hit: true });
-            if let Some(dealt) = land_attack(units, b.owner, b.target, b.power, b.kind, at, rng, events) {
+            bounced.extend(geo::ricochet(units, b, at, ground.hidden));
+            // A bounce is damage only: on-hit effects belong to the shot itself.
+            if let Some(dealt) = land_attack(units, b.owner, b.target, b.power, b.kind, at, rng, events)
+                && b.leg == 0
+            {
                 landed.push((b.owner, b.target, dealt, at));
             }
             return false;
@@ -4015,6 +5085,11 @@ fn resolve_effects(
         b.pos += to.normalize_or_zero() * step;
         true
     });
+    for b in bounced {
+        let b = Bolt { id: ground.id(), ..b };
+        events.push(SimEvent::AttackLaunched(b));
+        bolts.push(b);
+    }
     on_hit(units, &landed, events);
     held
 }
@@ -4243,14 +5318,33 @@ fn tenacious(d: SimDuration, t: f32) -> SimDuration {
 /// Crowd control on `u` at `at` (`from`: where a pull drags it toward). Forced movement starts
 /// with the next tick (`s1`): units only move during phase 2. Tenacity shortens stuns, roots and
 /// slows, slow resistance weakens slows (02 §9). Returns whether it immobilized a champion.
-fn apply_cc(u: &mut Unit, cc: Cc, at: SimTime, from: Vec2, s1: SimTime, events: &mut Vec<SimEvent>) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn apply_cc(
+    u: &mut Unit,
+    cc: Cc,
+    by: UnitId,
+    at: SimTime,
+    from: Vec2,
+    s1: SimTime,
+    map: &Map,
+    events: &mut Vec<SimEvent>,
+) -> bool {
     if !u.targetable() {
         return false;
     }
     let (tenacity, slow_resist) = (u.stats.tenacity, u.stats.slow_resist);
     let champion = u.kind == UnitKind::Champion;
+    let radius = u.collision_radius;
     let st = &mut u.state;
     st.recall_until = SimTime(0);
+    if cc.is_hard()
+        && !matches!(cc, Cc::Root(_))
+        && st.dash.is_some_and(|d| matches!(d.mode, DashMode::Recoil | DashMode::Ride))
+    {
+        // Knocked out of it, onto the nearest ground.
+        st.dash = None;
+        st.settle_on(map, radius);
+    }
     let hard_stop = |st: &mut UnitState, until: SimTime| {
         st.stunned_until = st.stunned_until.max(until);
         st.cast = None; // hard CC interrupts casts, attacks, follow-throughs and the buffer
@@ -4281,12 +5375,27 @@ fn apply_cc(u: &mut Unit, cc: Cc, at: SimTime, from: Vec2, s1: SimTime, events: 
             let to = from + dir * stop as f32;
             let dist = len - stop as f32;
             let end_at = SimTime(s1.0 + ((dist / PULL_SPEED * SUBTICKS_PER_SECOND as f32).ceil() as u64).max(1));
-            st.dash =
-                Some(DashMove { dir: -dir, to, speed: PULL_SPEED, end_at, strike: None, recover: SimDuration(0) });
+            let mode = DashMode::over(map, st.pos, radius);
+            st.dash = Some(DashMove { mode, ..DashMove::to(-dir, to, PULL_SPEED, end_at) });
             st.detour = None;
             hard_stop(st, end_at);
             st.fx.airborne_until = st.fx.airborne_until.max(end_at);
             events.push(SimEvent::Dashed { unit: u.id, from: st.pos, to, at, end_at });
+        }
+        Cc::Push { distance, wall, through } => {
+            if u.kind.is_structure() {
+                return false;
+            }
+            let (dash, slammed) = geo::plan_push(st, radius, from, distance as f32, through, s1, map);
+            let end_at = dash.end_at;
+            st.dash = Some(dash);
+            st.detour = None;
+            hard_stop(st, if slammed { end_at.plus(tenacious(wall, tenacity)) } else { end_at });
+            st.fx.airborne_until = st.fx.airborne_until.max(end_at);
+            events.push(SimEvent::Dashed { unit: u.id, from: st.pos, to: dash.to, at, end_at });
+            if slammed {
+                events.push(SimEvent::Slammed { unit: u.id, by, pos: dash.to + dash.dir * radius, at: end_at });
+            }
         }
     }
     champion && cc.is_hard()
@@ -4335,7 +5444,10 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
         return 1.0;
     }
     // Structures take more from champions late in a match (D55).
-    let mut amp = t.champion_damage_taken;
+    let mut amp = t.champion_damage_taken * o.mode_amp.0 * t.mode_amp.1;
+    if ability {
+        amp *= geo::distance_amp(o, t);
+    }
     if o.gameplay_radius < CHAMPION_GAMEPLAY_RADIUS && t.gameplay_radius > o.gameplay_radius {
         amp *= augments::PEBBLE_AMP;
     }
@@ -4357,6 +5469,17 @@ fn damage_amp(units: &[Unit], owner: UnitId, target: UnitId, ability: bool, rng:
     amp
 }
 
+/// A guard (25) takes the ability that would touch `u` whole, and is spent; what it answers
+/// comes at the end of the tick (`kit::settle`).
+fn guarded(u: &mut Unit, at: SimTime, events: &mut Vec<SimEvent>) -> bool {
+    if !u.state.kit.guarding(at) || !u.targetable() {
+        return false;
+    }
+    u.state.kit.guard_until = SimTime(0);
+    events.push(SimEvent::Blocked { unit: u.id, at });
+    true
+}
+
 /// How fast a pull drags its target.
 pub const PULL_SPEED: f32 = 1800.0;
 
@@ -4367,11 +5490,13 @@ fn resolve_direct(
     direct: &mut [Fired],
     rng: &mut Pcg32,
     s1: SimTime,
+    map: &Map,
     events: &mut Vec<SimEvent>,
 ) -> Vec<(UnitId, SimTime)> {
     let mut held = Vec::new();
     let at_of = |f: &Fired| match f {
         Fired::Strike { at, owner, .. }
+        | Fired::Nip { at, owner, .. }
         | Fired::Support { at, owner, .. }
         | Fired::Claim { at, owner, .. }
         | Fired::ItemNova { at, owner, .. }
@@ -4381,6 +5506,12 @@ fn resolve_direct(
     direct.sort_by_key(at_of);
     for f in direct.iter() {
         match *f {
+            Fired::Nip { owner, slot, target, power, at } => {
+                let by = Hitter { id: owner, ..Hitter::find(units, crate::kit::credit(units, owner), at) };
+                if let Some(u) = units.iter_mut().find(|u| u.id == target) {
+                    deal_damage(u, &by, DamageOrigin::Ability(slot), power, DamageKind::Physical, at, events);
+                }
+            }
             Fired::Strike { owner, slot, target, power, kind, cc, at, item } => {
                 let power = power * damage_amp(units, owner, target, true, rng);
                 let by = Hitter::find(units, owner, at);
@@ -4391,8 +5522,8 @@ fn resolve_direct(
                 };
                 if let (Some((p, r)), Some(u)) = (from, units.iter_mut().find(|u| u.id == target)) {
                     // Still within reach on arrival (it may have dashed or blinked away).
-                    if (u.state.pos - p).length() <= r + u.gameplay_radius + STRIKE_SLACK {
-                        if apply_cc(u, cc, at, p, s1, events) {
+                    if (u.state.pos - p).length() <= r + u.gameplay_radius + STRIKE_SLACK && !guarded(u, at, events) {
+                        if apply_cc(u, cc, owner, at, p, s1, map, events) {
                             held.push((owner, at));
                         }
                         let origin = if item != 0 { DamageOrigin::Item(item) } else { DamageOrigin::Ability(slot) };
@@ -4425,7 +5556,7 @@ fn resolve_direct(
                     let raw = FLINT_BASE + FLINT_MAX_HP * u.stats.max_health;
                     deal_damage(u, &by, DamageOrigin::Ability(5), raw, DamageKind::True, at, events);
                     let slow = Cc::Slow { pct: FLINT_SLOW, duration: SimDuration::from_millis(FLINT_SLOW_MS) };
-                    apply_cc(u, slow, at, Vec2::ZERO, s1, events);
+                    apply_cc(u, slow, owner, at, Vec2::ZERO, s1, map, events);
                     continue;
                 }
                 deal_damage(u, &by, DamageOrigin::Ability(5), power, DamageKind::True, at, events);
@@ -4462,7 +5593,7 @@ fn resolve_direct(
                     gear::tithe(o, at, events);
                 }
             }
-            Fired::ItemNova { owner, item, at } => item_nova(units, owner, item, at, s1, events),
+            Fired::ItemNova { owner, item, at } => item_nova(units, owner, item, at, s1, map, events),
             Fired::ItemSupport { owner, target, item, at } => {
                 let Some(Active::Absolve { heal, heal_missing, speed, ms, .. }) = items::item(item).map(|i| i.active)
                 else {
@@ -4500,7 +5631,15 @@ fn absolve(u: &mut Unit, heal: f32, heal_missing: f32, speed: u8, ms: u64, at: S
 
 /// The part of a self-centered item active that touches others (server): Reaping Arc's and
 /// Bloodletting's damage (and Bloodletting's heal), Quake's slow, Embrace's shields on allies.
-fn item_nova(units: &mut [Unit], owner: UnitId, item: u8, at: SimTime, s1: SimTime, events: &mut Vec<SimEvent>) {
+fn item_nova(
+    units: &mut [Unit],
+    owner: UnitId,
+    item: u8,
+    at: SimTime,
+    s1: SimTime,
+    map: &Map,
+    events: &mut Vec<SimEvent>,
+) {
     let Some(active) = items::item(item).map(|i| i.active) else { return };
     let Some(o) = units.iter().find(|u| u.id == owner && u.state.alive()) else { return };
     let (team, pos, ad, level, by) =
@@ -4533,7 +5672,16 @@ fn item_nova(units: &mut [Unit], owner: UnitId, item: u8, at: SimTime, s1: SimTi
         Active::Quake { radius, slow, ms, .. } => {
             for id in around(radius, false) {
                 if let Some(u) = units.iter_mut().find(|u| u.id == id) {
-                    apply_cc(u, Cc::Slow { pct: slow, duration: SimDuration::from_millis(ms) }, at, pos, s1, events);
+                    apply_cc(
+                        u,
+                        Cc::Slow { pct: slow, duration: SimDuration::from_millis(ms) },
+                        owner,
+                        at,
+                        pos,
+                        s1,
+                        map,
+                        events,
+                    );
                 }
             }
         }
@@ -4623,6 +5771,9 @@ fn damage_with(
         }
         return 1.0;
     }
+    if let Some(s) = u.summon {
+        amount *= s.frail_pct as f32 / 100.0;
+    }
     let rally = if u.kind == UnitKind::Champion {
         match gear::of(u).find(|p| matches!(p, Passive::Rally { .. })) {
             Some((Passive::Rally { shield, bonus_hp, threshold, duration_ms, cooldown_ms }, _)) => {
@@ -4633,6 +5784,7 @@ fn damage_with(
     } else {
         None
     };
+    let braced = u.state.kit.bracing(at).then(|| u.ability(u.state.kit.brace_slot).map(|a| a.effect)).flatten();
     let st = &mut u.state;
     let mut absorbed = 0.0;
     if st.shield > 0.0 && st.shield_until > at {
@@ -4643,6 +5795,9 @@ fn damage_with(
     st.health -= amount;
     events.push(SimEvent::Damage { source, target: u.id, origin, kind, amount, absorbed, crit, at });
     let dealt = amount + absorbed;
+    if let Some(crate::ability::Effect::Brace(b)) = braced {
+        st.kit.stored = (st.kit.stored + dealt * b.stored).min(b.cap);
+    }
     if dealt > 0.0 {
         st.recall_until = SimTime(0);
     }
@@ -4667,11 +5822,18 @@ fn damage_with(
         let respawn_at = match u.kind {
             UnitKind::Champion => at.plus(respawn_time(st.progress.level)),
             UnitKind::Gatehouse => at.plus(lane::GATEHOUSE_RESPAWN),
-            UnitKind::Turret | UnitKind::Base => SimTime(u64::MAX), // destroyed for good
+            // Destroyed, or gone, for good.
+            UnitKind::Turret | UnitKind::Base | UnitKind::Summon => SimTime(u64::MAX),
             _ => at.plus(MINION_RESPAWN),
         };
-        *st =
-            UnitState { respawn_at: Some(respawn_at), progress: st.progress, ..UnitState::new(st.pos, st.move_speed) };
+        // Enemies go on knowing the body by the id they knew; a doom outlives it (`bonds::settle`).
+        let kit = Kit { worn: st.kit.worn, doom_by: st.kit.doom_by, doom_until: st.kit.doom_until, ..Kit::NONE };
+        *st = UnitState {
+            respawn_at: Some(respawn_at),
+            progress: st.progress,
+            kit,
+            ..UnitState::new(st.pos, st.move_speed)
+        };
         events.push(SimEvent::Died { unit: u.id, killer: source, at, respawn_at });
     }
     dealt
@@ -4684,6 +5846,7 @@ fn note_outcomes(units: &[Unit], game: &mut MatchState, events: &[SimEvent], s1:
     for e in events {
         match *e {
             SimEvent::Damage { source, target, at, .. } => {
+                let source = crate::kit::credit(units, source);
                 if let (Some((UnitKind::Champion, a)), Some((UnitKind::Champion, v))) = (kind(source), kind(target))
                     && a != v
                 {
@@ -4712,6 +5875,7 @@ fn rewards(units: &mut [Unit], game: &MatchState, tick_events: &[SimEvent], even
     let mut pay: Vec<(UnitId, f32, u32, SimTime)> = Vec::new();
     for e in tick_events {
         let SimEvent::Died { unit, killer, at, .. } = *e else { continue };
+        let killer = crate::kit::credit(units, killer);
         let Some(victim) = units.iter().find(|u| u.id == unit) else { continue };
         let (vteam, vpos) = (victim.team, victim.state.pos);
         let enemy_champ = |id: UnitId| {
@@ -5017,6 +6181,7 @@ fn update_stuck(state: &mut UnitState, desired: f32, achieved: f32, radius: f32,
 mod tests {
     use super::*;
     use crate::ability::Cc;
+    use crate::classic;
     use crate::lane;
     use crate::map::bridge_point;
     use crate::time::SUBTICKS;
@@ -5049,7 +6214,7 @@ mod tests {
     #[test]
     fn moves_at_constant_speed_and_stops_at_target() {
         let mut w = World::new(1);
-        let id = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let id = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (2000.0, 1000.0))]);
         let x = w.unit(id).unwrap().state.pos.x;
         assert!((x - (1000.0 + 325.0 / 30.0)).abs() < 1e-3, "{x}");
@@ -5074,7 +6239,7 @@ mod tests {
             Vec2::new(1000.0, 1000.0),
             Some(Brain::Laner { lane: 0, next: 0 }),
         );
-        let champ = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1300.0, 1000.0));
+        let champ = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1300.0, 1000.0));
         let foe = w.spawn_minion(MinionKind::Melee, Team::Red, Vec2::new(1400.0, 1000.0), None);
         let map = w.map().clone();
         let seen = |w: &World| w.units().iter().map(Seen::of).collect::<Vec<_>>();
@@ -5126,7 +6291,7 @@ mod tests {
     #[test]
     fn subtick_command_moves_only_for_the_rest_of_the_tick() {
         let mut w = World::new(1);
-        let id = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let id = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, SUBTICKS / 2, (2000.0, 1000.0))]);
         let x = w.unit(id).unwrap().state.pos.x;
         assert!((x - (1000.0 + 325.0 / 60.0)).abs() < 1e-3, "{x}");
@@ -5135,7 +6300,7 @@ mod tests {
     #[test]
     fn commands_for_other_ticks_are_ignored() {
         let mut w = World::new(1);
-        let id = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let id = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 5, 0, (2000.0, 1000.0))]);
         assert_eq!(w.unit(id).unwrap().state.order, Order::Idle);
     }
@@ -5144,7 +6309,7 @@ mod tests {
     fn champion_walks_around_a_minion_clump() {
         let mut w = World::new(1);
         clump(&mut w, Vec2::new(1500.0, 1000.0), 2);
-        let id = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let id = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (2000.0, 1000.0))]);
         let mut min_gap = f32::INFINITY;
         for _ in 0..300 {
@@ -5164,7 +6329,7 @@ mod tests {
     fn clicking_into_a_clump_stops_at_its_edge() {
         let mut w = World::new(1);
         clump(&mut w, Vec2::new(1500.0, 1000.0), 2);
-        let id = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let id = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (1500.0, 1000.0))]); // the clump's center
         for _ in 0..200 {
             w.step(&[]);
@@ -5192,12 +6357,29 @@ mod tests {
 
     /// R03: walking at a standing champion, ally or enemy, stops at contact and then paths
     /// around it to the far side.
+    /// One lane has its own factors for a champion's damage (`champion::one_lane`); Classic none.
+    #[test]
+    fn one_lane_modes_tune_a_champions_damage() {
+        let amps = |map: MapId, rules: Rules| {
+            let mut w = World::new(1);
+            w.set_map(map.shared());
+            w.set_rules(rules);
+            let at = w.map().layout.champion_spawn[0];
+            let b = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, at);
+            let v = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, at);
+            let mut rng = Pcg32::new(1, 1);
+            (damage_amp(&w.units, b, v, true, &mut rng), damage_amp(&w.units, v, b, false, &mut rng))
+        };
+        assert_eq!(amps(MapId::Bridge, Rules::ARAM), crate::champion::one_lane(ChampionId::Bastion));
+        assert_eq!(amps(MapId::Crossroads, Rules::CLASSIC), (1.0, 1.0));
+    }
+
     #[test]
     fn champions_path_around_allied_and_enemy_champions() {
         for other_team in [Team::Blue, Team::Red] {
             let mut w = World::new(1);
-            let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
-            let other = w.spawn_champion(PlayerId(1), other_team, ChampionId::Ember, Vec2::new(1200.0, 1000.0)); // in the way
+            let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
+            let other = w.spawn_champion(PlayerId(1), other_team, classic::ember(), Vec2::new(1200.0, 1000.0)); // in the way
             w.step(&[cmd(0, 1, 1, 0, (1400.0, 1000.0))]);
             let (mut max_dev, mut min_gap) = (0.0f32, f32::INFINITY);
             for _ in 0..90 {
@@ -5219,8 +6401,8 @@ mod tests {
     #[test]
     fn partial_world_replay_is_bit_exact() {
         let mut full = World::new(7);
-        let a = full.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(500.0, 500.0));
-        full.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(7000.0, 7000.0));
+        let a = full.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(500.0, 500.0));
+        full.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(7000.0, 7000.0));
         let mut rng = Pcg32::new(99, 1);
         let mut cmds = Vec::new();
         for i in 0..300u32 {
@@ -5253,7 +6435,7 @@ mod tests {
         let a = QPoint::from_vec2(Vec2::new(1200.0, 700.0));
         let b = QPoint::from_vec2(Vec2::new(1200.0, 1300.0));
         full.spawn_minion(MinionKind::Siege, Team::Blue, a.to_vec2(), Some(Brain::Patrol { a, b, toward_b: true }));
-        let me = full.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let me = full.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         let mut rng = Pcg32::new(5, 5);
         for k in 1..=600u32 {
             let tick_cmds: Vec<Command> = if rng.next_u32().is_multiple_of(9) {
@@ -5303,7 +6485,7 @@ mod tests {
     #[test]
     fn cast_roots_for_the_windup_then_resumes_the_move() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (3000.0, 1000.0)), cast(0, 2, 1, 32, (1000.0, 3000.0))]);
         let ev = w.take_events();
         let fire_at = match ev[0] {
@@ -5331,8 +6513,8 @@ mod tests {
     #[test]
     fn missile_hits_and_stuns_a_stationary_enemy() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1800.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1800.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 3, (1800.0, 1000.0))]); // Binding Sigil
         let ev = run_until_quiet(&mut w, 40);
         let hit = ev.iter().find_map(|e| match e {
@@ -5344,7 +6526,7 @@ mod tests {
         // Contact when the gap is 60 + 65 = 125 u: 675 u at 1300 u/s after the 0.3 s windup.
         let expected = 576.0 + 675.0 / 1300.0 * 1920.0;
         assert!((at.0 as f32 - expected).abs() <= 1.0, "{} vs {expected}", at.0);
-        let Effect::Line(sigil) = ChampionId::Ember.def().abilities[3].effect else { panic!() };
+        let Effect::Line(sigil) = classic::ember().def().abilities[3].effect else { panic!() };
         let Cc::Stun(stun) = sigil.cc else { panic!() };
         let e = w.unit(enemy).unwrap().state;
         assert_eq!(e.stunned_until, at.plus(stun));
@@ -5361,8 +6543,8 @@ mod tests {
     #[test]
     fn grapple_pulls_its_target_in() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, Vec2::new(1700.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::bastion(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), Vec2::new(1700.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 0, (1700.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 60);
         assert!(ev.iter().any(|e| matches!(e, SimEvent::MissileHit { target, .. } if *target == enemy)));
@@ -5379,10 +6561,10 @@ mod tests {
     #[test]
     fn upheaval_knocks_up_everyone_inside() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, Vec2::new(1000.0, 1000.0));
-        let a = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1000.0));
-        let b = w.spawn_champion(PlayerId(2), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1200.0));
-        let out = w.spawn_champion(PlayerId(3), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1700.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::bastion(), Vec2::new(1000.0, 1000.0));
+        let a = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1500.0, 1000.0));
+        let b = w.spawn_champion(PlayerId(2), Team::Red, classic::ember(), Vec2::new(1500.0, 1200.0));
+        let out = w.spawn_champion(PlayerId(3), Team::Red, classic::ember(), Vec2::new(1500.0, 1700.0));
         w.step(&[cast_slot(0, 1, 1, 0, 3, (1500.0, 1100.0))]);
         let ev = run_until_quiet(&mut w, 50);
         let at = ev
@@ -5402,8 +6584,8 @@ mod tests {
     #[test]
     fn lull_slows_its_target() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1600.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::lumen(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1600.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 2, (1600.0, 1000.0))]);
         run_until_quiet(&mut w, 20);
         let st = w.unit(enemy).unwrap().state;
@@ -5426,8 +6608,8 @@ mod tests {
     #[test]
     fn support_heals_and_shields_the_ally_near_the_cursor() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, Vec2::new(1000.0, 1000.0));
-        let ally = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, Vec2::new(1500.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::lumen(), Vec2::new(1000.0, 1000.0));
+        let ally = w.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), Vec2::new(1500.0, 1000.0));
         w.unit_mut(ally).unwrap().state.health = 300.0;
         w.unit_mut(me).unwrap().state.health = 300.0;
         w.step(&[cast_slot(0, 1, 1, 0, 0, (1520.0, 1050.0)), cast_slot(0, 2, 1, 1, 1, (1500.0, 1000.0))]);
@@ -5441,7 +6623,7 @@ mod tests {
         ));
         // Cursor far from any ally: the caster.
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Rook, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::rook(), Vec2::new(1000.0, 1000.0));
         w.unit_mut(me).unwrap().state.health = 250.0;
         w.step(&[cast_slot(0, 1, 1, 0, 1, (3000.0, 3000.0))]);
         // Second Wind: 40 + 12% of the 400 missing.
@@ -5462,8 +6644,8 @@ mod tests {
     #[test]
     fn lunges_strike_on_arrival_and_need_a_target() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Shade, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::shade(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1500.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 0, (1200.0, 1500.0))]);
         assert_eq!(w.unit(me).unwrap().state.cooldowns[0], SimTime(0), "no enemy near the cursor");
         w.step(&[cast_slot(0, 2, 2, 0, 0, (1550.0, 1050.0))]);
@@ -5481,9 +6663,9 @@ mod tests {
     #[test]
     fn melee_attacks_and_novas() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Rook, Vec2::new(1000.0, 1000.0));
-        let a = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1200.0, 1000.0));
-        let b = w.spawn_champion(PlayerId(2), Team::Red, ChampionId::Ember, Vec2::new(1000.0, 1250.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::rook(), Vec2::new(1000.0, 1000.0));
+        let a = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1200.0, 1000.0));
+        let b = w.spawn_champion(PlayerId(2), Team::Red, classic::ember(), Vec2::new(1000.0, 1250.0));
         w.step(&[attack(0, 1, 1, a)]);
         let ev = run_until_quiet(&mut w, 30);
         let hits = damage_to(&ev, a);
@@ -5503,8 +6685,8 @@ mod tests {
     fn walking_out_in_time_dodges_and_too_late_is_hit() {
         for (react_tick, expect_hit) in [(6u32, false), (20u32, true)] {
             let mut w = World::new(1);
-            w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
-            w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1800.0, 1000.0));
+            w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
+            w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1800.0, 1000.0));
             let mut ev = Vec::new();
             for k in 1..=45u32 {
                 let mut c = Vec::new();
@@ -5525,10 +6707,10 @@ mod tests {
     #[test]
     fn an_enemy_minion_in_the_way_takes_the_skillshot() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         let minion = w.spawn_minion(MinionKind::Caster, Team::Red, Vec2::new(1400.0, 1010.0), None);
         w.spawn_minion(MinionKind::Caster, Team::Blue, Vec2::new(1200.0, 1000.0), None); // allied: ignored
-        w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1800.0, 1000.0));
+        w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1800.0, 1000.0));
         w.step(&[cast(0, 1, 1, 0, (1800.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 40);
         let targets: Vec<UnitId> = ev
@@ -5544,7 +6726,7 @@ mod tests {
     #[test]
     fn cooldown_blocks_recast_and_expired_missiles_report() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.step(&[cast(0, 1, 1, 0, (2000.0, 1000.0))]);
         w.step(&[cast(0, 2, 2, 0, (2000.0, 1000.0))]); // on cooldown (and still casting)
         let ev = run_until_quiet(&mut w, 60);
@@ -5559,8 +6741,8 @@ mod tests {
     fn turret_shoots_the_nearest_enemy_champion() {
         let mut w = World::new(1);
         w.spawn_rig_turret(Team::Red, Vec2::new(1000.0, 1000.0), 1100);
-        let target = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1600.0, 1000.0));
-        w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1300.0, 1000.0)); // ally of the turret
+        let target = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1600.0, 1000.0));
+        w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1300.0, 1000.0)); // ally of the turret
         let ev = run_until_quiet(&mut w, 40);
         assert!(ev.iter().any(|e| matches!(e, SimEvent::MissileHit { target: t, .. } if *t == target)));
     }
@@ -5569,7 +6751,7 @@ mod tests {
     #[test]
     fn prediction_without_missiles_matches_the_caster() {
         let mut full = World::new(9);
-        let me = full.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let me = full.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         full.spawn_rig_turret(Team::Red, Vec2::new(5000.0, 5000.0), 1100); // out of range
         let mut predicted = World::from_units(full.tick(), vec![full.unit(me).unwrap().clone()]);
         predicted.set_prediction_mode(true);
@@ -5616,8 +6798,8 @@ mod tests {
     #[test]
     fn basic_attacks_chase_wind_up_and_hit_on_the_timer() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1900.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1900.0, 1000.0));
         w.step(&[attack(0, 1, 1, enemy)]);
         let mut ev = w.take_events();
         ev.extend(run_until_quiet(&mut w, 150)); // 5 s
@@ -5642,8 +6824,8 @@ mod tests {
     #[test]
     fn moving_during_the_windup_cancels_the_attack() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1500.0, 1000.0));
         w.step(&[attack(0, 1, 1, enemy)]);
         assert!(w.unit(UnitId(1)).unwrap().state.attack.is_some(), "in range: winds up at once");
         w.step(&[cmd(0, 2, 2, 0, (900.0, 1000.0))]); // windup is 0.225 s: still winding up
@@ -5685,11 +6867,11 @@ mod tests {
     #[test]
     fn facing_follows_the_path_the_attack_target_and_the_aim() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (1000.0, 2000.0))]);
         assert_eq!(state(&w, me).facing, Vec2::new(0.0, 1.0), "walking: faces the path");
 
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1400.0, 1033.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1400.0, 1033.0));
         w.step(&[attack(0, 2, 2, enemy)]);
         let st = state(&w, me);
         assert!(st.attack.is_some());
@@ -5704,7 +6886,7 @@ mod tests {
     fn an_idle_caster_holds_the_follow_through_and_a_move_cuts_it() {
         for cut in [false, true] {
             let mut w = World::new(1);
-            let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+            let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
             let ev = step_events(&mut w, &[cast_slot(0, 1, 1, 0, 0, (2000.0, 1000.0))]);
             let (_, fire_at) = cast_started(&ev, 0).unwrap();
             run_while(&mut w, me, 30, |s| s.cast.is_some());
@@ -5730,7 +6912,7 @@ mod tests {
     #[test]
     fn a_caster_walking_on_skips_the_follow_through() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         w.step(&[cmd(0, 1, 1, 0, (3000.0, 1000.0))]);
         w.step(&[cast_slot(0, 2, 2, 0, 0, (1000.0, 2000.0))]);
         run_while(&mut w, me, 30, |s| s.cast.is_some());
@@ -5745,8 +6927,8 @@ mod tests {
         // When does the first attack start after a cast, with and without the move-cancel?
         let first_attack = |cancel: bool| {
             let mut w = World::new(1);
-            let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-            let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1450.0, 1000.0));
+            let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+            let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1450.0, 1000.0));
             w.step(&[cast_slot(0, 1, 1, 0, 0, (2000.0, 1000.0))]);
             w.step(&[attack(0, 2, 2, enemy)]); // during the windup: the attack order waits
             run_while(&mut w, me, 30, |s| s.cast.is_some());
@@ -5775,7 +6957,7 @@ mod tests {
     fn casts_during_a_windup_or_a_dash_are_buffered() {
         // Q during W's windup starts the moment W fires.
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let ev = step_events(&mut w, &[cast_slot(0, 1, 1, 0, 1, (1500.0, 1000.0))]);
         let (_, w_fires) = cast_started(&ev, 1).unwrap();
         let ev = step_events(&mut w, &[cast_slot(0, 2, 2, 0, 0, (2000.0, 1000.0))]);
@@ -5787,7 +6969,7 @@ mod tests {
 
         // Q during Tumble (the dash) starts on landing.
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let ev = step_events(&mut w, &[cast_slot(0, 1, 1, 0, 2, (1300.0, 1000.0))]);
         let lands = ev.iter().find_map(|e| match *e {
             SimEvent::Dashed { end_at, .. } => Some(end_at),
@@ -5800,7 +6982,7 @@ mod tests {
 
         // A newer order replaces the buffered cast (one slot, the latest wins).
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 1, (1500.0, 1000.0))]);
         w.step(&[cast_slot(0, 2, 2, 0, 0, (2000.0, 1000.0)), cmd(0, 3, 2, 10, (1000.0, 1500.0))]);
         let ev = run_until_quiet(&mut w, 15);
@@ -5810,7 +6992,7 @@ mod tests {
     #[test]
     fn an_ultimate_hard_locks_then_releases_to_buffered_orders() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let ev = step_events(&mut w, &[cast_slot(0, 1, 1, 0, 3, (2000.0, 1000.0))]);
         let (_, fires) = cast_started(&ev, 3).unwrap();
         run_while(&mut w, me, 30, |s| s.cast.is_some());
@@ -5831,20 +7013,29 @@ mod tests {
     #[test]
     fn stuns_clear_the_buffer_and_the_follow_through() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 1, (1500.0, 1000.0))]);
         w.step(&[cast_slot(0, 2, 2, 0, 0, (2000.0, 1000.0))]);
         let s1 = SimTime::end_of(w.tick());
         let u = w.unit_mut(me).unwrap();
-        apply_cc(u, Cc::Stun(SimDuration::from_millis(500)), s1, Vec2::ZERO, s1, &mut Vec::new());
+        apply_cc(
+            u,
+            Cc::Stun(SimDuration::from_millis(500)),
+            UnitId(0),
+            s1,
+            Vec2::ZERO,
+            s1,
+            &MapId::Open.shared(),
+            &mut Vec::new(),
+        );
         assert!(u.state.buffered.is_none() && u.state.recovery.is_none() && u.state.cast.is_none());
     }
 
     #[test]
     fn attacks_are_counted_for_their_animation() {
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1450.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1450.0, 1000.0));
         w.step(&[attack(0, 1, 1, enemy)]);
         assert_eq!(state(&w, me).attacks, 1);
         run_until_quiet(&mut w, 80); // every 1.25 s (0.8 per second): two more in 2.67 s
@@ -5854,7 +7045,7 @@ mod tests {
     #[test]
     fn attack_move_attacks_the_nearest_enemy_in_range() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let near = w.spawn_minion(MinionKind::Caster, Team::Red, Vec2::new(1700.0, 1100.0), None);
         let far = w.spawn_minion(MinionKind::Caster, Team::Red, Vec2::new(1900.0, 900.0), None);
         w.spawn_minion(MinionKind::Caster, Team::Blue, Vec2::new(1400.0, 1000.0), None); // ally: ignored
@@ -5876,8 +7067,8 @@ mod tests {
     fn delayed_area_hits_who_stays_and_misses_who_walks_out() {
         for (walk, expect_hit) in [(false, true), (true, false)] {
             let mut w = World::new(1);
-            w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
-            let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1700.0, 1000.0));
+            w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
+            let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1700.0, 1000.0));
             w.step(&[cast_slot(0, 1, 1, 0, 1, (1700.0, 1000.0))]); // Cinder Bloom on the target
             let mut ev = w.take_events();
             for k in 2..=60 {
@@ -5898,7 +7089,7 @@ mod tests {
     #[test]
     fn dash_ignores_units_and_blink_crosses_a_thin_wall() {
         let mut w = World::new(1);
-        let v = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let v = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         clump(&mut w, Vec2::new(1160.0, 1000.0), 1); // right in the dash path
         w.step(&[cast_slot(0, 1, 1, 0, 2, (2000.0, 1000.0))]); // Tumble: 325 u at 1000 u/s
         // A10: a dash announces its slot as an instant cast, so clients pick its clips.
@@ -5912,7 +7103,7 @@ mod tests {
         assert!(s.dash.is_none() && (s.pos.x - 1325.0).abs() < 0.01 && s.pos.y == 1000.0, "{:?}", s.pos);
 
         let mut w = arena_world(1);
-        let e = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(2300.0, 1200.0));
+        let e = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(2300.0, 1200.0));
         w.step(&[cast_slot(0, 1, 1, 0, 4, (2900.0, 1200.0))]); // Blink 400 u over the 80 u wall
         let s = w.unit(e).unwrap().state;
         assert_eq!(s.pos, Vec2::new(2700.0, 1200.0));
@@ -5922,7 +7113,7 @@ mod tests {
         ));
         assert!(s.cooldowns[4] > SimTime(0));
         // Into the wall: lands short of it, never inside.
-        let e2 = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Ember, Vec2::new(2100.0, 1000.0));
+        let e2 = w.spawn_champion(PlayerId(1), Team::Blue, classic::ember(), Vec2::new(2100.0, 1000.0));
         w.step(&[cast_slot(1, 2, 2, 0, 4, (2420.0, 1000.0))]);
         let p = w.unit(e2).unwrap().state.pos;
         assert!(w.map().walkable(p, CHAMPION_COLLISION_RADIUS) && p.x < 2380.0 && p.x > 2300.0, "{p:?}");
@@ -5931,8 +7122,8 @@ mod tests {
     #[test]
     fn barrier_absorbs_damage_then_expires() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1800.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1800.0, 1000.0));
         w.step(&[cast(0, 1, 1, 0, (1800.0, 1000.0)), cast_slot(1, 2, 1, 0, 5, (1800.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 30);
         let lance = 118.0 * 100.0 / 130.0;
@@ -5954,8 +7145,8 @@ mod tests {
     #[test]
     fn veil_step_hides_its_caster() {
         let mut w = World::new(1);
-        let shade = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Shade, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, Vec2::new(1500.0, 1000.0));
+        let shade = w.spawn_champion(PlayerId(0), Team::Blue, classic::shade(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), Vec2::new(1500.0, 1000.0));
         w.step(&[attack(1, 1, 1, shade)]);
         w.step(&[cast_slot(0, 1, 2, 0, 2, (600.0, 1000.0))]); // Veil Step
         let ev = w.take_events();
@@ -5989,8 +7180,8 @@ mod tests {
     #[test]
     fn root_stops_movement_but_not_attacks() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, Vec2::new(1580.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), Vec2::new(1580.0, 1000.0));
         let me = UnitId(1);
         w.step(&[cast_slot(0, 1, 1, 0, 3, (1580.0, 1000.0))]); // Snare Net
         let ev = run_until_quiet(&mut w, 30);
@@ -6007,7 +7198,7 @@ mod tests {
     #[test]
     fn units_die_and_respawn_at_home_with_full_health() {
         let mut w = World::new(1);
-        w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let minion = w.spawn_minion(MinionKind::Caster, Team::Red, Vec2::new(1500.0, 1000.0), None);
         w.step(&[attack(0, 1, 1, minion)]);
         let ev = run_until_quiet(&mut w, 200);
@@ -6032,14 +7223,14 @@ mod tests {
     /// it only knows as proxies.
     #[test]
     fn prediction_matches_through_the_whole_kit_and_attacks() {
-        for champ in ChampionId::ALL {
+        for champ in classic::all().into_iter().chain(ChampionId::ALL) {
             let mut full = arena_world(12);
             let me = full.spawn_champion(PlayerId(0), Team::Blue, champ, Vec2::new(1000.0, 3300.0));
             for i in 0..4 {
                 full.spawn_minion(MinionKind::Siege, Team::Red, Vec2::new(1300.0 + 350.0 * i as f32, 3100.0), None);
             }
             // An ally for heals and shields to pick (M2 slice 4).
-            full.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, Vec2::new(1500.0, 3450.0));
+            full.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), Vec2::new(1500.0, 3450.0));
             let mut rng = Pcg32::new(4, 4);
             for k in 1..=2400u32 {
                 let mut c = Vec::new();
@@ -6076,10 +7267,22 @@ mod tests {
                 let mut predicted = World::from_units(full.tick(), vec![own]);
                 predicted.set_map(MapId::Arena.shared());
                 predicted.set_prediction_mode(true);
+                predicted.set_fixtures(full.fixtures().to_vec());
                 predicted.replace_others(me, proxies);
                 predicted.step(&c);
+                // A mote walked over is the server's to give, like damage is.
+                let motes = |w: &World| {
+                    let is = |u: &&Unit| u.state.alive() && u.summon.is_some_and(|s| s.kind == SummonKind::Mote);
+                    w.units().iter().filter(is).count()
+                };
+                let lit = motes(&full);
                 full.step(&c);
                 full.take_events();
+                if motes(&full) < lit {
+                    let given = full.unit(me).unwrap().state;
+                    let st = &mut predicted.unit_mut(me).unwrap().state;
+                    (st.fx, st.health) = (given.fx, given.health);
+                }
                 assert!(
                     predicted.unit(me).unwrap().state.bits_eq(&full.unit(me).unwrap().state),
                     "{champ:?} tick {k}\n{:?}\n{:?}",
@@ -6133,10 +7336,9 @@ mod tests {
     #[test]
     fn turrets_answer_a_champion_attacking_an_allied_champion() {
         let mut w = bridge_world();
-        let ally =
-            w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, bridge_point(Vec2::new(4700.0, 1500.0)));
+        let ally = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), bridge_point(Vec2::new(4700.0, 1500.0)));
         let enemy =
-            w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, bridge_point(Vec2::new(5300.0, 1500.0)));
+            w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), bridge_point(Vec2::new(5300.0, 1500.0)));
         w.step(&[attack(1, 1, 1, ally)]);
         let mut ev = w.take_events();
         ev.extend(run_until_quiet(&mut w, 90));
@@ -6175,7 +7377,7 @@ mod tests {
     #[test]
     fn a_push_destroys_structures_in_order_and_ends_the_match() {
         let mut w = bridge_world();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(450.0, 1500.0)));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), bridge_point(Vec2::new(450.0, 1500.0)));
         {
             let u = w.unit_mut(me).unwrap();
             u.stats.attack_damage = 900.0;
@@ -6247,7 +7449,7 @@ mod tests {
     fn relics_heal_and_respawn_and_the_bridge_fountain_does_not_heal() {
         let mut w = bridge_world();
         let relic = w.units().iter().find(|u| u.kind == UnitKind::Relic).unwrap().clone();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, relic.state.pos + Vec2::new(-200.0, 0.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), relic.state.pos + Vec2::new(-200.0, 0.0));
         w.unit_mut(me).unwrap().state.health = 100.0;
         w.step(&[cmd(0, 1, 1, 0, (relic.state.pos.x + 200.0, relic.state.pos.y))]);
         let ev = run_until_quiet(&mut w, 30);
@@ -6273,7 +7475,7 @@ mod tests {
         let mut w = World::new(5);
         w.set_map(Arc::new(map));
         w.start_match();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, bridge_point(Vec2::new(400.0, 1500.0)));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), bridge_point(Vec2::new(400.0, 1500.0)));
         w.unit_mut(me).unwrap().state.health = 100.0;
         run_until_quiet(&mut w, 30);
         let hp = w.unit(me).unwrap().state.health;
@@ -6300,7 +7502,7 @@ mod tests {
     #[test]
     fn the_dead_rank_up_but_stay_put() {
         let mut w = ranked_world();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(400.0, 1500.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(400.0, 1500.0));
         let points = w.unit(me).unwrap().state.progress.points;
         assert!(points > 0);
         w.unit_mut(me).unwrap().state.respawn_at = Some(SimTime::end_of(Tick(200)));
@@ -6322,7 +7524,7 @@ mod tests {
     fn mayhem_drafts_augments_into_the_stat_stack() {
         let mut w = World::new(2);
         w.set_rules(Rules::MAYHEM);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::bastion(), Vec2::new(1000.0, 1000.0));
         let before = w.unit(me).unwrap().stats;
         w.step(&[]);
         let offer = w.unit(me).unwrap().state.progress.offer;
@@ -6334,7 +7536,7 @@ mod tests {
         assert_eq!(u.state.progress.augments, [offer[2], 0, 0, 0]);
         assert_eq!(u.state.progress.offer, [0; augments::CHOICES]);
         let expected = items::champion_stats(
-            ChampionId::Bastion.def(),
+            classic::bastion().def(),
             &(3, [0; INVENTORY], [offer[2], 0, 0, 0], augments::Growth::NONE),
         )
         .0;
@@ -6342,7 +7544,7 @@ mod tests {
         assert_ne!(u.stats, before, "every Silver augment changes some stat");
 
         let mut plain = ranked_world();
-        let other = plain.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, Vec2::new(1000.0, 1000.0));
+        let other = plain.spawn_champion(PlayerId(0), Team::Blue, classic::bastion(), Vec2::new(1000.0, 1000.0));
         plain.step(&[]);
         plain.step(&[pick(1, 2, CommandKind::PickAugment(0)), pick(2, 2, CommandKind::RerollAugment(0))]);
         let p = plain.unit(other).unwrap().state.progress;
@@ -6354,7 +7556,7 @@ mod tests {
         let mut w = World::new(5);
         w.set_rules(Rules::MAYHEM);
         let me = w.spawn_champion(PlayerId(0), Team::Blue, champion, Vec2::new(1000.0, 1000.0));
-        let them = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Bastion, enemy_at);
+        let them = w.spawn_champion(PlayerId(1), Team::Red, classic::bastion(), enemy_at);
         for id in [me, them] {
             let p = &mut w.unit_mut(id).unwrap().state.progress;
             p.augments = augments;
@@ -6369,7 +7571,7 @@ mod tests {
     /// cross the target, but a volley hits each enemy once.
     #[test]
     fn multishot_fires_a_spread_that_hits_each_enemy_once() {
-        let (mut w, _, them) = augmented([24, 0, 0, 0], ChampionId::Ember, Vec2::new(1150.0, 1000.0));
+        let (mut w, _, them) = augmented([24, 0, 0, 0], classic::ember(), Vec2::new(1150.0, 1000.0));
         w.step(&[cast(0, 1, 1, 0, (2000.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 60);
         let spawned: Vec<Missile> = ev
@@ -6392,7 +7594,7 @@ mod tests {
     /// Broadside line is 50% wider. Bastion's pull accepts Broadside but not Multishot or Echo.
     #[test]
     fn echo_repeats_and_broadside_widens() {
-        let (mut w, _, _) = augmented([25, 26, 0, 0], ChampionId::Ember, Vec2::new(4000.0, 4000.0));
+        let (mut w, _, _) = augmented([25, 26, 0, 0], classic::ember(), Vec2::new(4000.0, 4000.0));
         w.step(&[cast(0, 1, 1, 0, (2000.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 60);
         let spawned: Vec<Missile> = ev
@@ -6407,12 +7609,11 @@ mod tests {
         assert_eq!(echo.shot, augments::ECHO_SHOT);
         assert_eq!(echo.spawn_at.0 - first.spawn_at.0, 750 * SUBTICKS_PER_SECOND / 1000);
         assert!((echo.power - first.power * augments::ECHO_POWER).abs() < 1e-3);
-        let Effect::Line(lance) = ChampionId::Ember.def().abilities[0].effect else { panic!() };
+        let Effect::Line(lance) = classic::ember().def().abilities[0].effect else { panic!() };
         assert_eq!(first.spec.radius, lance.radius * augments::WIDE_LINE);
 
-        let (mut w, _, _) = augmented([24, 25, 26, 0], ChampionId::Bastion, Vec2::new(4000.0, 4000.0));
-        let pull =
-            ChampionId::Bastion.def().abilities.iter().position(|a| matches!(a.effect, Effect::Line(_))).unwrap();
+        let (mut w, _, _) = augmented([24, 25, 26, 0], classic::bastion(), Vec2::new(4000.0, 4000.0));
+        let pull = classic::bastion().def().abilities.iter().position(|a| matches!(a.effect, Effect::Line(_))).unwrap();
         w.step(&[cast_slot(0, 1, 1, 0, pull as u8, (2000.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 60);
         let spawned: Vec<Missile> = ev
@@ -6423,7 +7624,7 @@ mod tests {
             })
             .collect();
         assert_eq!(spawned.len(), 1, "the pull fires once");
-        let Effect::Line(hook) = ChampionId::Bastion.def().abilities[pull].effect else { panic!() };
+        let Effect::Line(hook) = classic::bastion().def().abilities[pull].effect else { panic!() };
         assert_eq!(spawned[0].spec.radius, hook.radius * augments::WIDE_LINE);
     }
 
@@ -6443,8 +7644,8 @@ mod tests {
     ) -> f32 {
         let mut w = World::new(9);
         w.set_rules(Rules::MAYHEM);
-        let target = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Bastion, Vec2::new(2000.0, 1000.0));
-        let shooter = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1000.0, 1000.0 + offset));
+        let target = w.spawn_champion(PlayerId(0), Team::Blue, classic::bastion(), Vec2::new(2000.0, 1000.0));
+        let shooter = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1000.0, 1000.0 + offset));
         for (id, augments) in [(target, target_augments), (shooter, shooter_augments)] {
             let p = &mut w.unit_mut(id).unwrap().state.progress;
             p.augments = augments;
@@ -6478,7 +7679,7 @@ mod tests {
     /// A red Quill at (1000, 1000) with every ability at rank 1, and blue `targets`.
     fn quill_and(targets: &[(ChampionId, Vec2)]) -> (World, UnitId, Vec<UnitId>) {
         let mut w = World::new(9);
-        let quill = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Quill, Vec2::new(1000.0, 1000.0));
+        let quill = w.spawn_champion(PlayerId(1), Team::Red, classic::quill(), Vec2::new(1000.0, 1000.0));
         let ids = targets
             .iter()
             .enumerate()
@@ -6494,12 +7695,12 @@ mod tests {
     #[test]
     fn quills_beam_strikes_only_the_first_enemy_through_the_channel() {
         let (mut w, quill, ids) = quill_and(&[
-            (ChampionId::Bastion, Vec2::new(1600.0, 1000.0)),
-            (ChampionId::Ember, Vec2::new(2000.0, 1020.0)),
+            (classic::bastion(), Vec2::new(1600.0, 1000.0)),
+            (classic::ember(), Vec2::new(2000.0, 1020.0)),
         ]);
         w.step(&[cast_slot(1, 1, 2, 0, 3, (3000.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 30 * 4);
-        let Effect::Beam(b) = ChampionId::Quill.def().abilities[3].effect else { panic!() };
+        let Effect::Beam(b) = classic::quill().def().abilities[3].effect else { panic!() };
         let first = hits(&ev, quill, ids[0]);
         assert_eq!(first.len(), b.strikes() as usize, "{first:?}");
         assert!(first.windows(2).all(|p| (p[0] - p[1]).abs() < 1e-3), "equal strikes: {first:?}");
@@ -6519,7 +7720,7 @@ mod tests {
     #[test]
     fn a_stun_interrupts_the_beam_and_a_root_does_not() {
         let strikes = |cc: Cc| {
-            let (mut w, quill, ids) = quill_and(&[(ChampionId::Bastion, Vec2::new(1600.0, 1000.0))]);
+            let (mut w, quill, ids) = quill_and(&[(classic::bastion(), Vec2::new(1600.0, 1000.0))]);
             w.step(&[cast_slot(1, 1, 2, 0, 3, (3000.0, 1000.0))]);
             let mut ev = Vec::new();
             while w.channels().is_empty() {
@@ -6533,7 +7734,7 @@ mod tests {
             }
             let now = SimTime::end_of(w.tick());
             let mut sink = Vec::new();
-            apply_cc(w.unit_mut(quill).unwrap(), cc, now, Vec2::ZERO, now, &mut sink);
+            apply_cc(w.unit_mut(quill).unwrap(), cc, UnitId(0), now, Vec2::ZERO, now, &MapId::Open.shared(), &mut sink);
             ev.extend(run_until_quiet(&mut w, 30 * 3));
             let interrupted = ev.iter().any(|e| matches!(e, SimEvent::BeamInterrupted { .. }));
             (hits(&ev, quill, ids[0]).len(), interrupted)
@@ -6549,8 +7750,8 @@ mod tests {
     #[test]
     fn wrens_hail_lingers_and_strikes_again() {
         let mut w = World::new(9);
-        let wren = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Wren, Vec2::new(1000.0, 1000.0));
-        let target = w.spawn_champion(PlayerId(2), Team::Blue, ChampionId::Bastion, Vec2::new(1600.0, 1000.0));
+        let wren = w.spawn_champion(PlayerId(1), Team::Red, classic::wren(), Vec2::new(1000.0, 1000.0));
+        let target = w.spawn_champion(PlayerId(2), Team::Blue, classic::bastion(), Vec2::new(1600.0, 1000.0));
         w.unit_mut(wren).unwrap().state.progress.ranks = [1; 4];
         w.step(&[]);
         w.step(&[cast_slot(1, 1, 2, 0, 3, (1600.0, 1000.0))]);
@@ -6575,7 +7776,7 @@ mod tests {
         let cooldowns = |rules: Rules| {
             let mut w = World::new(5);
             w.set_rules(rules);
-            let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+            let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
             {
                 let p = &mut w.unit_mut(me).unwrap().state.progress;
                 (p.level, p.ranks) = (11, [1; 4]);
@@ -6627,7 +7828,7 @@ mod tests {
     /// Spellcrit crits about one ability hit in four, and never a basic attack.
     #[test]
     fn spellcrit_crits_abilities_only() {
-        let (w, me, them) = augmented([52, 0, 0, 0], ChampionId::Ember, Vec2::new(1400.0, 1000.0));
+        let (w, me, them) = augmented([52, 0, 0, 0], classic::ember(), Vec2::new(1400.0, 1000.0));
         let mut rng = Pcg32::new(1, 2);
         let amps: Vec<f32> = (0..400).map(|_| damage_amp(&w.units, me, them, true, &mut rng)).collect();
         assert!(amps.iter().all(|a| *a == 1.0 || *a == augments::SPELLCRIT_AMP));
@@ -6639,12 +7840,12 @@ mod tests {
     /// Fundamentals has no ultimate; an augment spell replaces F.
     #[test]
     fn fundamentals_refuses_r_and_spells_replace_f() {
-        let (mut w, me, _) = augmented([54, 0, 0, 0], ChampionId::Ember, Vec2::new(4000.0, 4000.0));
+        let (mut w, me, _) = augmented([54, 0, 0, 0], classic::ember(), Vec2::new(4000.0, 4000.0));
         w.step(&[cast_slot(0, 1, 1, 0, 3, (1500.0, 1000.0))]);
         let u = w.unit(me).unwrap();
         assert!(u.state.cast.is_none() && u.state.cooldowns[3] == SimTime(0), "R is refused");
 
-        let (mut w, me, _) = augmented([48, 0, 0, 0], ChampionId::Ember, Vec2::new(4000.0, 4000.0));
+        let (mut w, me, _) = augmented([48, 0, 0, 0], classic::ember(), Vec2::new(4000.0, 4000.0));
         assert_eq!(w.unit(me).unwrap().ability(5), Some(augments::VAULT));
         w.step(&[cast_slot(0, 1, 1, 0, 5, (1500.0, 1000.0))]);
         let ev = run_until_quiet(&mut w, 30);
@@ -6654,7 +7855,7 @@ mod tests {
     /// Stormcall (a nova on F) knocks up enemies around you, and you keep moving after it.
     #[test]
     fn stormcall_leaves_you_in_control() {
-        for champ in [ChampionId::Shade, ChampionId::Ember] {
+        for champ in [classic::shade(), classic::ember()] {
             let (mut w, me, them) = augmented([56, 0, 0, 0], champ, Vec2::new(1200.0, 1000.0));
             w.step(&[cast_slot(0, 1, 1, 0, 5, (1500.0, 1000.0))]);
             let ev = run_until_quiet(&mut w, 30);
@@ -6674,7 +7875,7 @@ mod tests {
 
     /// The power of the first bolt `champion` (holding `augments`) attacks with, after its Q.
     fn bolt_after_q(augments: [u8; 4]) -> f32 {
-        let (mut w, _, them) = augmented(augments, ChampionId::Ember, Vec2::new(1400.0, 1000.0));
+        let (mut w, _, them) = augmented(augments, classic::ember(), Vec2::new(1400.0, 1000.0));
         w.step(&[cast(0, 1, 1, 0, (1000.0, 2000.0))]);
         run_until_quiet(&mut w, 20);
         let tick = w.tick().0 + 1;
@@ -6692,23 +7893,23 @@ mod tests {
     #[test]
     fn spellblade_charges_the_next_attack() {
         let (plain, blade) = (bolt_after_q([0; 4]), bolt_after_q([42, 0, 0, 0]));
-        let base = ChampionId::Ember.def().stats_at(11).attack_damage;
+        let base = classic::ember().def().stats_at(11).attack_damage;
         assert!((blade - plain - base).abs() < 1e-3, "{plain} → {blade} (base {base})");
     }
 
     /// Close Quarters turns a ranged attack into a melee strike; Sharpshooter adds range.
     #[test]
     fn close_quarters_and_sharpshooter_change_the_attack() {
-        let ranged = ChampionId::Ember.def().attack;
-        let (mut w, me, _) = augmented([53, 0, 0, 0], ChampionId::Ember, Vec2::new(4000.0, 4000.0));
+        let ranged = classic::ember().def().attack;
+        let (mut w, me, _) = augmented([53, 0, 0, 0], classic::ember(), Vec2::new(4000.0, 4000.0));
         w.step(&[]);
         let a = w.unit(me).unwrap().attack.unwrap();
         assert_eq!((a.range, a.bolt_speed), (augments::CLOSE_QUARTERS_RANGE, 0.0));
-        let (mut w, me, _) = augmented([47, 0, 0, 0], ChampionId::Ember, Vec2::new(4000.0, 4000.0));
+        let (mut w, me, _) = augmented([47, 0, 0, 0], classic::ember(), Vec2::new(4000.0, 4000.0));
         w.step(&[]);
         assert_eq!(w.unit(me).unwrap().attack.unwrap().range, ranged.range + augments::SHARPSHOOTER_RANGE);
 
-        let (mut w, me, them) = augmented([53, 0, 0, 0], ChampionId::Ember, Vec2::new(1150.0, 1000.0));
+        let (mut w, me, them) = augmented([53, 0, 0, 0], classic::ember(), Vec2::new(1150.0, 1000.0));
         w.step(&[]);
         w.step(&[attack(0, 1, 2, them)]);
         let ev = run_until_quiet(&mut w, 40);
@@ -6721,7 +7922,7 @@ mod tests {
     /// Spellhunger stacks ability power on champion hits; Spell Vamp heals from ability damage.
     #[test]
     fn spellhunger_and_spell_vamp_feed_on_ability_hits() {
-        let (mut w, me, them) = augmented([41, 44, 0, 0], ChampionId::Ember, Vec2::new(1400.0, 1000.0));
+        let (mut w, me, them) = augmented([41, 44, 0, 0], classic::ember(), Vec2::new(1400.0, 1000.0));
         let ap = w.unit(me).unwrap().stats.ability_power;
         let half = w.unit(me).unwrap().stats.max_health * 0.5;
         w.unit_mut(me).unwrap().state.health = half;
@@ -6753,7 +7954,7 @@ mod tests {
     /// Thorns returns a share of a champion's attack damage as magic damage.
     #[test]
     fn thorns_reflect_attacks() {
-        let (mut w, me, them) = augmented([0; 4], ChampionId::Ember, Vec2::new(1400.0, 1000.0));
+        let (mut w, me, them) = augmented([0; 4], classic::ember(), Vec2::new(1400.0, 1000.0));
         w.unit_mut(them).unwrap().state.progress.augments = [46, 0, 0, 0];
         w.step(&[attack(0, 1, 1, them)]);
         let ev = run_until_quiet(&mut w, 60);
@@ -6785,7 +7986,7 @@ mod tests {
     /// Q, W and E.
     #[test]
     fn takedowns_reset_cooldowns_and_complete_chaos() {
-        let (mut w, me, them) = augmented([45, 55, 0, 0], ChampionId::Ember, Vec2::new(1400.0, 1000.0));
+        let (mut w, me, them) = augmented([45, 55, 0, 0], classic::ember(), Vec2::new(1400.0, 1000.0));
         w.step(&[]);
         let before = w.unit(me).unwrap().stats;
         {
@@ -6810,10 +8011,10 @@ mod tests {
     /// the stats; collision with walls and units keeps the champion size.
     #[test]
     fn titan_and_pebble_change_hitboxes_honestly() {
-        let (mut w, titan, pebble) = augmented([27, 0, 0, 0], ChampionId::Bastion, Vec2::new(3000.0, 3000.0));
+        let (mut w, titan, pebble) = augmented([27, 0, 0, 0], classic::bastion(), Vec2::new(3000.0, 3000.0));
         w.unit_mut(pebble).unwrap().state.progress.augments = [28, 0, 0, 0];
         let plain =
-            items::champion_stats(ChampionId::Bastion.def(), &(11, [0; INVENTORY], [0; 4], augments::Growth::NONE)).0;
+            items::champion_stats(classic::bastion().def(), &(11, [0; INVENTORY], [0; 4], augments::Growth::NONE)).0;
         w.step(&[]);
         let (t, p) = (w.unit(titan).unwrap(), w.unit(pebble).unwrap());
         assert_eq!(t.gameplay_radius, CHAMPION_GAMEPLAY_RADIUS * augments::TITAN_SCALE);
@@ -6837,7 +8038,7 @@ mod tests {
     /// champion's seed and the respawn instant (so prediction rolls the same).
     #[test]
     fn unstable_experiment_rerolls_at_each_respawn() {
-        let (mut w, me, _) = augmented([0; 4], ChampionId::Rook, Vec2::new(3000.0, 3000.0));
+        let (mut w, me, _) = augmented([0; 4], classic::rook(), Vec2::new(3000.0, 3000.0));
         {
             let p = &mut w.unit_mut(me).unwrap().state.progress;
             p.drafted = 1;
@@ -6873,7 +8074,7 @@ mod tests {
     #[test]
     fn abilities_are_learned_with_points_and_gated_by_level() {
         let mut w = ranked_world();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         assert_eq!(w.unit(me).unwrap().state.progress.points, 3, "ARAM starts at level 3");
         w.step(&[cast(0, 1, 1, 0, (2000.0, 1000.0))]);
         assert!(w.take_events().is_empty(), "Q not learned yet");
@@ -6885,7 +8086,7 @@ mod tests {
         w.step(&[cast(0, 6, 5, 0, (2000.0, 1000.0))]);
         let ev = w.take_events();
         assert!(matches!(ev[0], SimEvent::CastStarted { slot: 0, .. }));
-        let q = ChampionId::Ember.def().abilities[0];
+        let q = classic::ember().def().abilities[0];
         assert_eq!(w.unit(me).unwrap().state.cooldowns[0], SimTime::at(Tick(5), SubTick::START).plus(q.cooldown_at(2)));
     }
 
@@ -6901,7 +8102,7 @@ mod tests {
         let fountain = bridge_point(Vec2::new(400.0, 1500.0));
         let mut aram = ranked_world();
         aram.set_map(MapId::Bridge.shared());
-        let plain = aram.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, fountain);
+        let plain = aram.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), fountain);
         aram.unit_mut(plain).unwrap().state.progress.level = 12;
         aram.step(&[shop(0, 1, 1, CommandKind::BuyAnvil)]);
         assert_eq!(aram.unit(plain).unwrap().state.progress.anvils, 0, "no anvils in plain ARAM");
@@ -6909,7 +8110,7 @@ mod tests {
         let mut w = World::new(9);
         w.set_rules(Rules::MAYHEM);
         w.set_map(MapId::Bridge.shared());
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, fountain);
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), fountain);
         w.unit_mut(me).unwrap().state.progress.drafted = augments::SLOTS as u8; // no drafts
         w.step(&[shop(0, 1, 1, CommandKind::BuyAnvil)]);
         assert_eq!(w.unit(me).unwrap().state.progress.anvils, 0, "not before level 9");
@@ -6940,7 +8141,7 @@ mod tests {
         let mut w = ranked_world();
         w.set_map(MapId::Bridge.shared());
         let fountain = bridge_point(Vec2::new(400.0, 1500.0));
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, fountain);
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), fountain);
         w.step(&[shop(0, 1, 1, CommandKind::Buy(HEALTH_POTION)), shop(0, 2, 1, CommandKind::Buy(HEALTH_POTION))]);
         w.step(&[shop(0, 3, 2, CommandKind::Buy(REFILLABLE_FLASK)), shop(0, 4, 2, CommandKind::Buy(REFILLABLE_FLASK))]);
         let p = w.unit(me).unwrap().state.progress;
@@ -6951,7 +8152,7 @@ mod tests {
         // potion added on top of health regeneration.
         let lane = bridge_point(Vec2::new(4000.0, 1500.0));
         let twin =
-            w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(4000.0, 1700.0)));
+            w.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), bridge_point(Vec2::new(4000.0, 1700.0)));
         for (id, pos) in [(me, lane), (twin, bridge_point(Vec2::new(4000.0, 1700.0)))] {
             let u = w.unit_mut(id).unwrap();
             u.state.pos = pos;
@@ -6980,6 +8181,31 @@ mod tests {
         assert_eq!(w.unit(me).unwrap().state.progress.items[0], 0);
     }
 
+    /// The shop's one-click purchase of an item whose parts we hold deeper down (18 §2.1): the
+    /// steps, sent together, take exactly the price it showed, and undoing them all gives
+    /// everything back.
+    #[test]
+    fn a_purchase_through_a_part_costs_what_the_shop_showed() {
+        use crate::items::*;
+        let mut w = ranked_world();
+        w.set_map(MapId::Bridge.shared());
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(400.0, 1500.0)));
+        w.unit_mut(me).unwrap().state.progress.gold = 5000.0;
+        w.step(&[shop(0, 1, 1, CommandKind::Buy(LONG_KNIFE))]);
+        let before = w.unit(me).unwrap().state.progress;
+        let price = crate::shopping::remaining(DUSKFANG, &before.items);
+        let steps = crate::shopping::purchases(DUSKFANG, &before.items);
+        assert_eq!(steps, [WHETTED_KRIS, DUSKFANG]);
+        w.step(&[shop(0, 2, 2, CommandKind::Buy(steps[0])), shop(0, 3, 2, CommandKind::Buy(steps[1]))]);
+        let p = w.unit(me).unwrap().state.progress;
+        assert_eq!(p.items, [DUSKFANG, 0, 0, 0, 0, 0]);
+        assert!((p.gold - (before.gold + 4.0 * TICK_DT - price)).abs() < 1e-2, "{} for {price}", before.gold - p.gold);
+        w.step(&[shop(0, 4, 3, CommandKind::Undo), shop(0, 5, 3, CommandKind::Undo)]);
+        let q = w.unit(me).unwrap().state.progress;
+        assert_eq!(q.items, before.items);
+        assert!((q.gold - (before.gold + 2.0 * 4.0 * TICK_DT)).abs() < 1e-2);
+    }
+
     /// M2 slice 3: buying only in the own fountain or while dead; recipes consume components
     /// and cost the difference; selling refunds 70%; stats follow the next tick.
     #[test]
@@ -6987,7 +8213,7 @@ mod tests {
         use crate::items::*;
         let mut w = ranked_world();
         w.set_map(MapId::Bridge.shared());
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(400.0, 1500.0)));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), bridge_point(Vec2::new(400.0, 1500.0)));
         let ad = w.unit(me).unwrap().stats.attack_damage;
         w.step(&[shop(0, 1, 1, CommandKind::Buy(LONG_KNIFE))]);
         w.step(&[]);
@@ -7020,6 +8246,24 @@ mod tests {
         w.step(&[shop(0, 12, 8, CommandKind::Undo), shop(0, 13, 8, CommandKind::Undo)]);
         let q = w.unit(me).unwrap().state.progress;
         assert_eq!((q.items, q.undo_len), ([LEECH_FANG, 0, 0, 0, 0, 0], 0), "the sale undone; nothing more");
+        // Beside the shop, off the fountain, trading works too; a few steps on, it doesn't. Only at
+        // our own.
+        let shop_at = w.map.layout.shops[0].unwrap();
+        let (fountain, r) = w.map.layout.fountains[0].unwrap();
+        let away = (shop_at - fountain) * (1.0 / shop_at.distance(fountain));
+        let side = Vec2::new(-away.y, away.x);
+        let beside = shop_at + side * (SHOP_REACH - 5.0);
+        assert!(beside.distance(fountain) > r, "off the fountain");
+        let can = |w: &World| can_shop(w.unit(me).unwrap(), &w.map, &w.rules);
+        let back = w.unit(me).unwrap().state;
+        w.unit_mut(me).unwrap().state.respawn_at = None;
+        w.unit_mut(me).unwrap().state.pos = beside;
+        assert!(can(&w));
+        w.unit_mut(me).unwrap().state.pos = shop_at + side * (SHOP_REACH + 5.0);
+        assert!(!can(&w));
+        w.unit_mut(me).unwrap().state.pos = w.map.layout.shops[1].unwrap();
+        assert!(!can(&w), "the enemy's shop sells us nothing");
+        w.unit_mut(me).unwrap().state = back;
         // Trades are final once the shop closes.
         w.step(&[shop(0, 14, 9, CommandKind::Sell(0))]);
         assert_eq!(w.unit(me).unwrap().state.progress.undo_len, 1);
@@ -7030,7 +8274,7 @@ mod tests {
         assert_eq!((q.items, q.undo_len), ([0; INVENTORY], 0));
         // Not ranked: no shop at all.
         let mut sandbox = World::new(3);
-        let me = sandbox.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(400.0, 1500.0));
+        let me = sandbox.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(400.0, 1500.0));
         sandbox.unit_mut(me).unwrap().state.progress.gold = 5000.0;
         sandbox.step(&[shop(0, 1, 1, CommandKind::Buy(LONG_KNIFE))]);
         assert_eq!(sandbox.unit(me).unwrap().state.progress.items, [0; INVENTORY]);
@@ -7043,7 +8287,7 @@ mod tests {
         use crate::items::*;
         let mut w = ranked_world();
         w.set_map(MapId::Bridge.shared());
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, bridge_point(Vec2::new(400.0, 1500.0)));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), bridge_point(Vec2::new(400.0, 1500.0)));
         w.step(&[shop(0, 1, 1, CommandKind::Buy(LONG_KNIFE)), shop(0, 2, 1, CommandKind::Buy(HEALTH_POTION))]);
         let p = w.unit(me).unwrap().state.progress;
         assert_eq!((p.items, p.charges), ([LONG_KNIFE, HEALTH_POTION, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0]));
@@ -7068,8 +8312,8 @@ mod tests {
     fn items_change_combat_numbers_exactly() {
         use crate::items::*;
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(1500.0, 1000.0));
         {
             let u = w.unit_mut(me).unwrap();
             u.state.progress.items = [LEECH_FANG, QUICK_DAGGER, ARC_TEMPEST, 0, 0, 0];
@@ -7112,19 +8356,19 @@ mod tests {
 
         // Haste: Ember's Q with a Focus Charm (10 haste) recharges in 100/110 of the time.
         let mut w = World::new(1);
-        let ember = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1000.0));
+        let ember = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(1000.0, 1000.0));
         w.unit_mut(ember).unwrap().state.progress.items[0] = FOCUS_CHARM;
         w.step(&[]);
         w.step(&[cast(0, 1, 2, 0, (2000.0, 1000.0))]);
-        let q = ChampionId::Ember.def().abilities[0].cooldown_at(1);
+        let q = classic::ember().def().abilities[0].cooldown_at(1);
         let expect = SimDuration((q.0 as f64 * 100.0 / 110.0).round() as u64);
         assert_eq!(w.unit(ember).unwrap().state.cooldowns[0], SimTime::at(Tick(2), SubTick::START).plus(expect));
 
         // Rally: dropping under 30% grants 150 + 60% of the 400 bonus health as a shield once,
         // then it is on cooldown.
         let mut w = World::new(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, Vec2::new(1500.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), Vec2::new(1500.0, 1000.0));
         w.unit_mut(me).unwrap().state.progress.items[0] = LIONHEART_TALISMAN;
         w.step(&[]);
         let max = w.unit(me).unwrap().stats.max_health;
@@ -7140,9 +8384,9 @@ mod tests {
     #[test]
     fn last_hits_pay_gold_and_nearby_champions_share_experience() {
         let mut w = ranked_world();
-        let a = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let b = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Ember, Vec2::new(1000.0, 1300.0));
-        let far = w.spawn_champion(PlayerId(2), Team::Blue, ChampionId::Ember, Vec2::new(5000.0, 5000.0));
+        let a = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let b = w.spawn_champion(PlayerId(1), Team::Blue, classic::ember(), Vec2::new(1000.0, 1300.0));
+        let far = w.spawn_champion(PlayerId(2), Team::Blue, classic::ember(), Vec2::new(5000.0, 5000.0));
         let minion = w.spawn_minion(MinionKind::Caster, Team::Red, Vec2::new(1500.0, 1000.0), None);
         w.step(&[attack(0, 1, 1, minion)]);
         let ev = run_until_quiet(&mut w, 200);
@@ -7167,7 +8411,7 @@ mod tests {
         gain_xp(&mut p, xp_to_next(3) + 10);
         assert_eq!((p.level, p.xp, p.points), (4, 10, 4));
         let mut w = ranked_world();
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
         let before = w.unit(me).unwrap().clone();
         w.unit_mut(me).unwrap().state.progress.level = 10;
         w.step(&[]);
@@ -7180,15 +8424,15 @@ mod tests {
 
     #[allow(non_snake_case)]
     fn VESPER_STATS_AT_10() -> crate::champion::Stats {
-        crate::champion::ChampionId::Vesper.def().stats_at(10)
+        classic::vesper().def().stats_at(10)
     }
 
     #[test]
     fn champion_kills_pay_bounty_and_assists() {
         let mut w = ranked_world();
-        let a = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1000.0));
-        let b = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, Vec2::new(1000.0, 1300.0));
-        let victim = w.spawn_champion(PlayerId(2), Team::Red, ChampionId::Ember, Vec2::new(1500.0, 1150.0));
+        let a = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1000.0));
+        let b = w.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), Vec2::new(1000.0, 1300.0));
+        let victim = w.spawn_champion(PlayerId(2), Team::Red, classic::ember(), Vec2::new(1500.0, 1150.0));
         w.unit_mut(victim).unwrap().state.health = 150.0;
         w.step(&[attack(0, 1, 1, victim), attack(1, 2, 1, victim)]);
         let ev = run_until_quiet(&mut w, 90);
@@ -7236,9 +8480,9 @@ mod tests {
         let mut w = crossroads_world();
         let mid = crate::map::crossroads_point(7000.0, 7000.0);
         let home = w.map().layout.champion_spawn[Team::Blue as usize];
-        let a = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, mid);
-        let b = w.spawn_champion(PlayerId(2), Team::Blue, ChampionId::Vesper, mid + Vec2::new(0.0, 300.0));
-        let c = w.spawn_champion(PlayerId(4), Team::Blue, ChampionId::Vesper, mid + Vec2::new(300.0, 0.0));
+        let a = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), mid);
+        let b = w.spawn_champion(PlayerId(2), Team::Blue, classic::vesper(), mid + Vec2::new(0.0, 300.0));
+        let c = w.spawn_champion(PlayerId(4), Team::Blue, classic::vesper(), mid + Vec2::new(300.0, 0.0));
         w.step(&[
             shop(0, 1, 1, CommandKind::Recall),
             shop(2, 1, 1, CommandKind::Recall),
@@ -7246,7 +8490,7 @@ mod tests {
         ]);
         assert!(w.unit(a).unwrap().state.recalling());
         // B walks off after 2 s; C is shot by an enemy that shows up.
-        let enemy = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, mid + Vec2::new(600.0, 0.0));
+        let enemy = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), mid + Vec2::new(600.0, 0.0));
         let k = w.tick().0 + 60;
         let mut blinked = false;
         for _ in 0..(crate::time::TICK_HZ * 9) {
@@ -7286,7 +8530,7 @@ mod tests {
         assert_eq!(plated.iter().filter(|&&p| p == lane::PLATES).count(), 6, "the six outer turrets: {plated:?}");
         assert_eq!(plated.iter().filter(|&&p| p == 0).count(), plated.len() - 6);
         // A red champion hits it, just above 80% health, with no minions around.
-        let red = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, pos + Vec2::new(0.0, -450.0));
+        let red = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), pos + Vec2::new(0.0, -450.0));
         {
             let t = w.unit_mut(turret).unwrap();
             t.attack = None;
@@ -7341,7 +8585,7 @@ mod tests {
         let layout = w.map().layout.clone();
         let warden = layout.camps.iter().position(|c| c.kind == CampKind::Warden).unwrap();
         let camp = layout.camps[warden];
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, camp.pos + camp.facing * 450.0);
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), camp.pos + camp.facing * 450.0);
         w.unit_mut(me).unwrap().state.progress.spell_f = SPELL_CLAIM;
         let boss =
             w.units().iter().find(|u| u.monster == Some(MonsterKind::Warden) && u.state.pos == camp.pos).unwrap().id;
@@ -7412,7 +8656,7 @@ mod tests {
         let mut w = crossroads_world();
         let spot = |dx: f32, dy: f32| crate::map::crossroads_point(dx, dy);
         let (here, far) = (spot(950.0, 7000.0), spot(950.0, 6400.0));
-        let blue = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, here);
+        let blue = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), here);
         assert_eq!(w.unit(blue).unwrap().state.progress.trinket_charges, 1);
         let k = w.tick().0 + 1;
         w.step(&[shop(0, 1, k, CommandKind::UseTrinket(QPoint::from_vec2(far)))]);
@@ -7423,7 +8667,7 @@ mod tests {
         w.unit_mut(blue).unwrap().state.pos = spot(950.0, 9500.0);
         let beyond = spot(950.0, 5700.0);
         assert!(Vision::of(&w, Team::Blue).sees(w.map(), beyond));
-        let red = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, spot(1300.0, 6200.0));
+        let red = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), spot(1300.0, 6200.0));
         let seen_by_red = |w: &World| Vision::of(w, Team::Red).sees_unit(w.map(), w.unit(ward.0).unwrap());
         assert!(!seen_by_red(&w), "stealthed");
         // A red control ward reveals it and blinds it.
@@ -7491,7 +8735,7 @@ mod tests {
         use crate::ability::{SPELL_BARRIER, SPELL_CLAIM};
         let mut w = crossroads_world();
         let home = w.map().layout.champion_spawn[0];
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Vesper, home);
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::vesper(), home);
         w.step(&[shop(0, 1, 1, CommandKind::ChooseSpell(SPELL_CLAIM))]);
         let u = w.unit(me).unwrap();
         assert_eq!((u.state.progress.spell_f, u.ability(5).map(|a| a.name)), (SPELL_CLAIM, Some("Claim")));
@@ -7510,7 +8754,7 @@ mod tests {
     #[test]
     fn champion_paths_around_a_wall_and_never_enters_one() {
         let mut w = arena_world(1);
-        let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(2200.0, 1200.0));
+        let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(2200.0, 1200.0));
         w.step(&[cmd(0, 1, 1, 0, (2700.0, 1200.0))]); // straight line crosses the long wall
         let map = w.map().clone();
         for _ in 0..600 {
@@ -7529,8 +8773,8 @@ mod tests {
     fn prediction_with_map_matches_the_server() {
         let mut full = arena_world(4);
         clump(&mut full, Vec2::new(1200.0, 1200.0), 1);
-        let me = full.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, Vec2::new(2000.0, 2000.0));
-        full.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, Vec2::new(2200.0, 2100.0));
+        let me = full.spawn_champion(PlayerId(0), Team::Blue, classic::ember(), Vec2::new(2000.0, 2000.0));
+        full.spawn_champion(PlayerId(1), Team::Red, classic::ember(), Vec2::new(2200.0, 2100.0));
         let mut rng = Pcg32::new(8, 8);
         for k in 1..=1500u32 {
             let mut c = Vec::new();
@@ -7563,7 +8807,7 @@ mod tests {
         let mut w = arena_world(0xA4E7A);
         for p in 0..6u8 {
             let team = if p % 2 == 0 { Team::Blue } else { Team::Red };
-            w.spawn_champion(PlayerId(p), team, ChampionId::Ember, Vec2::new(600.0 + p as f32 * 500.0, 3300.0));
+            w.spawn_champion(PlayerId(p), team, classic::ember(), Vec2::new(600.0 + p as f32 * 500.0, 3300.0));
         }
         clump(&mut w, Vec2::new(1200.0, 1200.0), 1);
         let mut rng = Pcg32::new(77, 7);
@@ -7598,7 +8842,7 @@ mod tests {
             w.spawn_champion(
                 PlayerId(p),
                 team,
-                ChampionId::ALL[p as usize],
+                classic::all()[p as usize],
                 home + Vec2::new(0.0, 60.0 * p as f32 - 150.0),
             );
         }
@@ -7657,7 +8901,7 @@ mod tests {
         for p in 0..10u8 {
             let team = if p < 5 { Team::Blue } else { Team::Red };
             let x = 500.0 + p as f32 * 1300.0;
-            w.spawn_champion(PlayerId(p), team, ChampionId::ALL[p as usize % 2], Vec2::new(x, 7000.0));
+            w.spawn_champion(PlayerId(p), team, classic::all()[p as usize % 2], Vec2::new(x, 7000.0));
         }
         for i in 0..4 {
             clump(&mut w, Vec2::new(2000.0 + 3000.0 * i as f32, 5000.0), 2);
@@ -7670,8 +8914,8 @@ mod tests {
             w.spawn_rig_turret(Team::Red, Vec2::new(1500.0 + 3500.0 * i as f32, 7600.0), 1100);
         }
         // A duelling pair that only attacks each other: deaths and respawns in the hash.
-        let duel_a = w.spawn_champion(PlayerId(10), Team::Blue, ChampionId::Vesper, Vec2::new(7000.0, 12_000.0));
-        let duel_b = w.spawn_champion(PlayerId(11), Team::Red, ChampionId::Ember, Vec2::new(7400.0, 12_000.0));
+        let duel_a = w.spawn_champion(PlayerId(10), Team::Blue, classic::vesper(), Vec2::new(7000.0, 12_000.0));
+        let duel_b = w.spawn_champion(PlayerId(11), Team::Red, classic::ember(), Vec2::new(7400.0, 12_000.0));
         let mut rng = Pcg32::new(2024, 7);
         let mut seen = [0u32; 6];
         let mut seq = 0;

@@ -120,6 +120,10 @@ pub struct Layout {
     pub champion_spawn: [Vec2; 2],
     /// Fountain circles (center, radius) per team.
     pub fountains: [Option<(Vec2, f32)>; 2],
+    /// Where each team's shop stands (19 §4), on the game's own maps. The client finds the place
+    /// and draws it; `client/tests/shop_spots_test.gd` checks that these are the same. `None` on
+    /// other maps: the simulation doesn't know where the client puts the shop there.
+    pub shops: [Option<Vec2>; 2],
     /// Whether a fountain heals its team. Not on The Bridge: ARAM has no fountain healing after
     /// you leave base (06 §2), and a champion only gets hurt after leaving and respawns whole.
     pub fountain_heals: bool,
@@ -281,6 +285,75 @@ impl Map {
             }
         }
         map.nearest_open = nearest;
+        map
+    }
+
+    /// This map with `extra` walls standing on it (25 §4.1: raised stone). Everything that asks
+    /// the map (walking, paths, sight, blinks) then respects them. The navigation grid is
+    /// patched around them, not rebuilt: about the cost of copying the map.
+    pub fn with_walls(&self, extra: &[Vec<Vec2>]) -> Map {
+        let mut map = self.clone();
+        let mut shut: Vec<usize> = Vec::new();
+        for w in extra {
+            let (lo, hi) = w.iter().fold((w[0], w[0]), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+            map.walls.push(w.clone());
+            map.wall_boxes.push((lo, hi));
+            for i in 0..w.len() {
+                let (a, b) = (w[i], w[(i + 1) % w.len()]);
+                let id = map.edges.len() as u32;
+                map.edges.push((a, b));
+                let cells: Vec<usize> = map.buckets_along(a, b, 0.0).collect();
+                for c in cells {
+                    map.edge_cells[c].push(id);
+                }
+            }
+            let pad = NAV_CLEARANCE + NAV_CELL;
+            let cell = |v: f32, n: usize| ((v / NAV_CELL).floor().max(0.0) as usize).min(n.max(1) - 1);
+            for y in cell(lo.y - pad, map.grid_h)..=cell(hi.y + pad, map.grid_h) {
+                for x in cell(lo.x - pad, map.grid_w)..=cell(hi.x + pad, map.grid_w) {
+                    let i = y * map.grid_w + x;
+                    if !map.blocked[i]
+                        && (point_in_polygon(map.cell_center(i), w)
+                            || (0..w.len()).any(|k| {
+                                dist_point_segment(map.cell_center(i), w[k], w[(k + 1) % w.len()]) < NAV_CLEARANCE
+                            }))
+                    {
+                        map.blocked[i] = true;
+                        shut.push(i);
+                    }
+                }
+            }
+        }
+        if shut.is_empty() {
+            return map;
+        }
+        // Cells whose nearest open cell just closed look for a new one, breadth-first from the
+        // ones around them that still have theirs.
+        let blocked = &map.blocked;
+        let mut stale: Vec<usize> = Vec::new();
+        for (i, n) in map.nearest_open.iter_mut().enumerate() {
+            if *n != u32::MAX && blocked[*n as usize] {
+                *n = u32::MAX;
+                stale.push(i);
+            }
+        }
+        let mut queue = std::collections::VecDeque::new();
+        for &i in &stale {
+            if map.neighbors4(i).any(|n| map.nearest_open[n] != u32::MAX) {
+                queue.push_back(i);
+            }
+        }
+        while let Some(i) = queue.pop_front() {
+            if map.nearest_open[i] != u32::MAX {
+                continue;
+            }
+            let near = map.neighbors4(i).map(|n| map.nearest_open[n]).find(|&n| n != u32::MAX);
+            if let Some(near) = near {
+                map.nearest_open[i] = near;
+                let next: Vec<usize> = map.neighbors4(i).filter(|&n| map.nearest_open[n] == u32::MAX).collect();
+                queue.extend(next);
+            }
+        }
         map
     }
 

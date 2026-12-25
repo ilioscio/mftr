@@ -74,14 +74,15 @@ fn typical_hit(a: &mftr_sim::ability::Ability) -> f32 {
 pub fn power(u: &Unit, now: SimTime, known: bool, ready: impl Fn(u8) -> bool) -> Power {
     let st = &u.state;
     let mut p = Power {
-        hp: st.health + if st.shield_until > now { st.shield } else { 0.0 },
-        max_hp: u.stats.max_health,
+        // What champions have to deal to kill it, in a mode that changes what it takes.
+        hp: (st.health + if st.shield_until > now { st.shield } else { 0.0 }) / u.mode_amp.1,
+        max_hp: u.stats.max_health / u.mode_amp.1,
         armor: u.stats.armor,
         mr: u.stats.magic_resist,
         ..Power::default()
     };
     if let Some(a) = u.attack {
-        p.dps.phys += u.stats.attack_damage * a.attack_speed;
+        p.dps.phys += u.stats.attack_damage * a.attack_speed * u.mode_amp.0;
         p.range = a.range;
     }
     if u.champion.is_none() {
@@ -89,12 +90,17 @@ pub fn power(u: &Unit, now: SimTime, known: bool, ready: impl Fn(u8) -> bool) ->
     }
     let haste = 100.0 / (100.0 + u.stats.ability_haste);
     for slot in 0..4u8 {
-        let Some(a) = u.ability(slot) else { continue };
+        let Some(a) = crate::hooks::apparent(u, slot, now) else { continue };
         let rank = kit::rank(u, slot, known);
         if rank == 0 {
             continue;
         }
-        let (kind, raw) = kit::raw_damage(&a, u, rank);
+        let (kind, mut raw) = kit::raw_damage(&a, u, rank);
+        // What follows it on the same button, less for every chance to walk away.
+        for (i, e) in a.recast.steps.iter().flatten().enumerate() {
+            let next = mftr_sim::ability::Ability { effect: *e, ..a };
+            raw += kit::raw_damage(&next, u, rank).1 * 0.7f32.powi(i as i32 + 1);
+        }
         let hit = typical_hit(&a);
         let cd = (a.cooldown_at(rank).0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32 * haste).max(1.0);
         p.dps.add(kind, raw * hit / cd);

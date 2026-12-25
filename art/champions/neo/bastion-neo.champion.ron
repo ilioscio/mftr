@@ -4,12 +4,11 @@
 // A stone guardian: a block of a helm, boulder shoulders above it and boulder fists.
 // The kit is a copy of crates/mftr-sim/champions/bastion.ron (a test checks they match); the
 // hand-made model in this folder stays what the game shows until the owner prefers this one.
-// Bastion: Tank / engage (melee).
-// Tank / engage: a pull to start fights, a slowing stomp, a self shield, and a big delayed
-// knock-up to lock a group down.
+// Bastion: Tank. He throws people at walls, and one of them through.
+// Its hook and how it plays: docs/design/25-champion-kits.md §3.
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
-// numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
-// milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
+// numbers are rank 1, and `per_rank` adds to them each rank. Durations are in milliseconds. The
+// format is in `crates/mftr-sim/src/data.rs`.
 Champion(
     format: 0,
     looks: (
@@ -25,39 +24,53 @@ Champion(
     ),
     name: "Bastion-neo",
     class: Tank,
-    stats: (max_health: 680, health_regen: 1.8, armor: 36, magic_resist: 32, attack_damage: 62, move_speed: 335),
+    about: (
+        hook: "He throws people at walls, and one of them through.",
+        difficulty: 2,
+        passive: "Shatter",
+        passive_text: "Enemy champions he drives into a wall take magic damage, and its cold hardens into a shield for him.",
+        playing: ["Get on the far side of somebody, then punch them toward a wall.", "No enemy to hook? The chain pulls you to a wall instead.", "Brace just before the big hit, and give it back.", "Breakthrough takes one enemy away from their whole team."],
+        against: ["Fight him in the open, away from walls.", "Keep a minion between you and the chain.", "Do not feed his brace: wait two seconds.", "Unbound he has a third less armor: turn on him."],
+    ),
+    stats: (max_health: 665, health_regen: 1.8, armor: 36, magic_resist: 31, attack_damage: 62, move_speed: 330),
     growth: (max_health: 110, health_regen: 0.08, armor: 4.8, magic_resist: 1.8, attack_damage: 3.5),
     attack: (range: 150, attack_speed: 0.65, windup_fraction: 0.3),
+    passive: Shatter(base: 40, per_level: 9, shield: 1.3),
     abilities: [
         (
-            name: "Grapple",
-            cooldown_ms: 14000,
-            effect: Line(windup_ms: 350, speed: 1500, radius: 60, range: 900, damage: (kind: Magic, base: 80, ap_ratio: 0.5), cc: Pull(to: 150)),
+            name: "Chainhook",
+            cooldown_ms: 15000,
+            effect: Line(windup_ms: 350, speed: 1500, radius: 60, range: 900, damage: (kind: Magic, base: 90, ap_ratio: 0.5), cc: Pull(to: 150), flight: (walls: Stop, grapple: true)),
             reaction: HardCc,
-            per_rank: (damage: 40, cooldown_ms: 1000),
+            per_rank: (damage: 50, cooldown_ms: 1200),
             transforms: [Wide],
+            blurb: "Throws a chain that drags the first enemy to you. If it meets a wall first, it drags you to the wall.",
         ),
         (
-            name: "Bulwark",
-            cooldown_ms: 12000,
-            effect: Support(shield: 140, duration_ms: 3000),
+            name: "Rimeguard",
+            cooldown_ms: 14000,
+            effect: Brace(duration_ms: 2000, reduction: 40, stored: 0.8, cap: 350, radius: 300, damage: (kind: Magic, base: 60, ap_ratio: 0.3), cc: Slow(pct: 30, ms: 1250)),
             reaction: None,
-            per_rank: (damage: 30, cooldown_ms: 1000),
+            per_rank: (damage: 35, cooldown_ms: 800),
+            recast: (window_ms: 2000, gap_ms: 300, steps: [Release()]),
+            blurb: "Braces: you take less damage and store what gets through. Press again, or wait, to burst it out around you with a slow.",
         ),
         (
-            name: "Tremor",
-            cooldown_ms: 8000,
-            effect: Area(windup_ms: 250, radius: 300, damage: (kind: Magic, base: 60, ap_ratio: 0.4), cc: Slow(pct: 40, ms: 1500)),
-            reaction: None,
-            per_rank: (damage: 30, cooldown_ms: 500),
-        ),
-        (
-            name: "Upheaval",
-            cooldown_ms: 80000,
-            effect: Area(windup_ms: 250, range: 650, radius: 250, delay_ms: 1150, damage: (kind: Magic, base: 150, ap_ratio: 0.6), cc: Knockup(ms: 1000)),
+            name: "Haymaker",
+            cooldown_ms: 11000,
+            effect: Strike(windup_ms: 460, shape: Rect(to: 280, half_width: 65), damage: (kind: Magic, base: 85, ap_ratio: 0.4), cc: Push(distance: 325, wall_ms: 900), step: 60),
             reaction: HardCc,
-            per_rank: (damage: 100, cooldown_ms: 15000),
-            transforms: [Echo, Wide],
+            per_rank: (damage: 45, cooldown_ms: 700),
+            blurb: "A heavy punch that knocks enemies back. Whoever hits a wall is stunned.",
+        ),
+        (
+            name: "Breakthrough",
+            cooldown_ms: 90000,
+            effect: Strike(windup_ms: 650, shape: Rect(to: 380, half_width: 90), damage: (kind: Magic, base: 130, ap_ratio: 0.6), cc: Push(distance: 800, through: true), step: 100, first: true, follow: true),
+            reaction: HardCc,
+            per_rank: (damage: 90, cooldown_ms: 15000),
+            riders: [Form(duration_ms: 8000, attack_damage_pct: 25, attack_speed_pct: 30, speed_pct: 15, frail_pct: 33)],
+            blurb: "Winds up, then punches the first champion through any wall and follows. For 8 seconds after you are Unbound: faster and stronger, but with less armor.",
         ),
     ],
 )

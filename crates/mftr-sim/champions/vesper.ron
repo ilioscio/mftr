@@ -1,45 +1,57 @@
-// Vesper: Marksman.
+// Vesper: Marksman. Walls are hers: she shoots over them, hides along them, skims them, and flies.
+// Its hook and how it plays: docs/design/25-champion-kits.md §3.
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
-// numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
-// milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
+// numbers are rank 1, and `per_rank` adds to them each rank. Durations are in milliseconds. The
+// format is in `crates/mftr-sim/src/data.rs`.
 Champion(
     format: 0,
     name: "Vesper",
     class: Marksman,
-    stats: (max_health: 620, health_regen: 1.4, armor: 28, magic_resist: 30, attack_damage: 61, move_speed: 325),
-    growth: (max_health: 96, health_regen: 0.08, armor: 4.4, magic_resist: 1.3, attack_damage: 3.2),
-    attack: (range: 525, attack_speed: 0.8, windup_fraction: 0.18, bolt_speed: 2200),
+    about: (
+        hook: "Walls are hers: she shoots over them, hides along them, skims them, and flies.",
+        difficulty: 2,
+        passive: "Vantage",
+        passive_text: "Close to a wall, her basic attacks reach 50 units farther.",
+        playing: ["Over walls Thermal flies five times as far for its range.", "Mist follows the wall nearest your cursor: plan your hiding place.", "Dash into a wall to skim along it, around corners.", "Know where you will land before the flight ends."],
+        against: ["Fight her away from walls.", "The mist is in plain sight: throw things into it.", "Keep your stun for when she flies.", "When her flight ends she has no way out."],
+    ),
+    stats: (max_health: 590, health_regen: 1.4, armor: 28, magic_resist: 30, attack_damage: 50, move_speed: 325),
+    growth: (max_health: 96, health_regen: 0.08, armor: 4.4, magic_resist: 1.3, attack_damage: 1.5),
+    attack: (range: 500, attack_speed: 0.58, windup_fraction: 0.1305, bolt_speed: 2200),
+    passive: Vantage(reach: 200, bonus: 50),
     abilities: [
         (
-            name: "Longshot",
-            cooldown_ms: 5000,
-            effect: Line(windup_ms: 250, speed: 2000, radius: 30, range: 1150, damage: (kind: Physical, base: 40, ad_ratio: 0.9)),
+            name: "Thermal",
+            cooldown_ms: 6000,
+            effect: Line(windup_ms: 250, speed: 2000, radius: 35, range: 1000, damage: (kind: Physical, base: 30, ad_ratio: 0.75), flight: (pierce: true, walls: Soar(cost: 0.2))),
             reaction: Poke,
-            per_rank: (damage: 35, cooldown_ms: 400),
+            per_rank: (damage: 28, cooldown_ms: 450),
             transforms: [Multishot, Echo, Wide],
+            blurb: "An arrow through every enemy in its line. Over walls it rides the air, and that stretch costs hardly any of its range.",
         ),
         (
-            name: "Shrapnel Charge",
-            cooldown_ms: 10000,
-            effect: Area(windup_ms: 250, range: 850, radius: 200, delay_ms: 1000, damage: (kind: Physical, base: 50, ad_ratio: 0.8)),
-            reaction: Burst,
-            per_rank: (damage: 30, cooldown_ms: 600),
-            transforms: [Echo, Wide],
-        ),
-        (
-            name: "Tumble",
-            cooldown_ms: 9000,
-            effect: Dash(range: 325, speed: 1000),
+            name: "Duskline",
+            cooldown_ms: 16000,
+            effect: Mist(range: 700, reach: 350, clouds: 5, gap: 190, radius: 170, duration_ms: 5000),
             reaction: None,
-            per_rank: (cooldown_ms: 600),
+            per_rank: (cooldown_ms: 1200),
+            blurb: "Mist runs along the wall nearest your cursor. Inside it enemies cannot see you until you attack or cast.",
         ),
         (
-            name: "Snare Net",
-            cooldown_ms: 20000,
-            effect: Line(windup_ms: 250, speed: 1200, radius: 70, range: 1000, damage: (kind: Physical, base: 60, ad_ratio: 0.5), cc: Root(ms: 1500)),
-            reaction: HardCc,
-            per_rank: (damage: 60, cooldown_ms: 2000),
-            transforms: [Multishot, Echo, Wide],
+            name: "Skim",
+            cooldown_ms: 12000,
+            effect: Dash(range: 325, speed: 1050, skim: 975),
+            reaction: None,
+            per_rank: (cooldown_ms: 900),
+            blurb: "A dash. If it meets a wall you skim along it, around its corners, up to three times as far.",
+        ),
+        (
+            name: "On the Wing",
+            cooldown_ms: 90000,
+            effect: Form(duration_ms: 6000, reach: 50, attack_damage_pct: 0, attack_speed_pct: 15, speed_pct: 15, flying: 1),
+            reaction: None,
+            per_rank: (cooldown_ms: 15000),
+            blurb: "For 6 seconds you fly: over walls and units, faster, and with longer reach.",
         ),
     ],
 )

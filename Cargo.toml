@@ -10,10 +10,11 @@ members = [
     "crates/mftr-pack",
     "crates/mftr-bots",
     "crates/mftr-forge",
+    "crates/mftr-synth",
 ]
 
 [workspace.package]
-version = "0.24.0"
+version = "0.25.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 rust-version = "1.88"
@@ -26,6 +27,7 @@ mftr-server = { path = "crates/mftr-server" }
 mftr-pack = { path = "crates/mftr-pack" }
 mftr-bots = { path = "crates/mftr-bots" }
 mftr-forge = { path = "crates/mftr-forge" }
+mftr-synth = { path = "crates/mftr-synth" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -45,6 +47,13 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.mftr-pack]
+opt-level = 2
+
+[profile.dev.package.mftr-synth]
+opt-level = 3
+
+# The painted materials and the ground's bakes (15 §3) run at every start.
+[profile.dev.package.mftr-client]
 opt-level = 2
 
 [profile.release]

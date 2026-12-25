@@ -2,6 +2,7 @@
 //! act on hits, the support quest, Tally, and prediction of our own actives.
 
 use super::*;
+use crate::classic;
 use crate::items::*;
 
 fn command(player: u8, seq: u32, tick: u32, kind: CommandKind) -> Command {
@@ -51,14 +52,14 @@ fn close(a: f32, b: f32) {
 /// 02 §4 with items: percent and flat magic penetration, lethality by level.
 #[test]
 fn penetration_follows_the_order() {
-    let (w, me, them) = duel(ChampionId::Ember, &[HOLLOW_SCEPTER, SPELLSTRIDERS], ChampionId::Vesper);
+    let (w, me, them) = duel(classic::ember(), &[HOLLOW_SCEPTER, SPELLSTRIDERS], classic::vesper());
     let by = Hitter::of(w.unit(me).unwrap(), SimTime(0));
     let t = w.unit(them).unwrap();
     // 30 MR × (1 − 40%) = 18, less the boots' flat penetration.
     let flat = item(SPELLSTRIDERS).unwrap().bonus.magic_pen;
     let mr = (18.0 - flat).max(0.0);
     close(gear::mitigate(t, &by, 100.0, DamageKind::Magic, false, SimTime(0)), 100.0 * 100.0 / (100.0 + mr));
-    let (w, me, them) = duel(ChampionId::Vesper, &[WHETTED_KRIS], ChampionId::Ember);
+    let (w, me, them) = duel(classic::vesper(), &[WHETTED_KRIS], classic::ember());
     let by = Hitter::of(w.unit(me).unwrap(), SimTime(0));
     let armor = 22.0 - 10.0 * (0.6 + 0.4 / 18.0);
     close(
@@ -71,7 +72,7 @@ fn penetration_follows_the_order() {
 #[test]
 fn crits_multiply_attacks_and_are_flagged() {
     let inv = [STARSTEEL_BLADE, FORTUNES_DIE, FORTUNES_DIE, FORTUNES_DIE, FORTUNES_DIE, FORTUNES_DIE];
-    let (mut w, me, them) = duel(ChampionId::Vesper, &inv, ChampionId::Ember);
+    let (mut w, me, them) = duel(classic::vesper(), &inv, classic::ember());
     assert_eq!(w.unit(me).unwrap().stats.crit_chance, 1.0);
     w.step(&[command(0, 1, 2, CommandKind::Attack(them))]);
     let hits = damage_on(&run(&mut w, 90), them);
@@ -86,7 +87,7 @@ fn crits_multiply_attacks_and_are_flagged() {
 /// Wounds: a Barbed Hook's attacks cut the target's healing by 25% for 3 s.
 #[test]
 fn wounds_cut_healing() {
-    let (mut w, me, them) = duel(ChampionId::Vesper, &[BARBED_HOOK], ChampionId::Ember);
+    let (mut w, me, them) = duel(classic::vesper(), &[BARBED_HOOK], classic::ember());
     w.step(&[command(0, 1, 2, CommandKind::Attack(them))]);
     run(&mut w, 60);
     let t = w.unit(them).unwrap();
@@ -99,24 +100,34 @@ fn wounds_cut_healing() {
 /// Tenacity shortens stuns, roots and slows (not knock-ups); slow resistance weakens slows.
 #[test]
 fn tenacity_and_slow_resistance() {
-    let (mut w, me, _) = duel(ChampionId::Ember, &[STALWART_SABATONS, SWIFT_BOOTS], ChampionId::Vesper);
+    let (mut w, me, _) = duel(classic::ember(), &[STALWART_SABATONS, SWIFT_BOOTS], classic::vesper());
     // Two pairs of boots don't add stats (the first counts), but tenacity is the Sabatons'.
+    let map = w.map().clone();
     let u = w.unit_mut(me).unwrap();
     assert!((u.stats.tenacity - 0.3).abs() < 1e-6);
     let t = SimTime(1000);
-    apply_cc(u, Cc::Stun(SimDuration::from_millis(1000)), t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(u, Cc::Stun(SimDuration::from_millis(1000)), UnitId(0), t, Vec2::ZERO, t, &map, &mut Vec::new());
     assert_eq!(u.state.stunned_until, t.plus(SimDuration::from_millis(700)));
-    apply_cc(u, Cc::Knockup(SimDuration::from_millis(1000)), t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(u, Cc::Knockup(SimDuration::from_millis(1000)), UnitId(0), t, Vec2::ZERO, t, &map, &mut Vec::new());
     assert_eq!(u.state.stunned_until, t.plus(SimDuration::from_millis(1000)));
     u.stats.slow_resist = 0.25;
-    apply_cc(u, Cc::Slow { pct: 40, duration: SimDuration::from_millis(1000) }, t, Vec2::ZERO, t, &mut Vec::new());
+    apply_cc(
+        u,
+        Cc::Slow { pct: 40, duration: SimDuration::from_millis(1000) },
+        UnitId(0),
+        t,
+        Vec2::ZERO,
+        t,
+        &map,
+        &mut Vec::new(),
+    );
     assert_eq!(u.state.slow, 30);
 }
 
 /// Encase: untargetable and still for 2.5 s; attacks in flight miss; then back to normal.
 #[test]
 fn encase_is_a_stasis() {
-    let (mut w, me, them) = duel(ChampionId::Ember, &[AMBER_RELIQUARY], ChampionId::Vesper);
+    let (mut w, me, them) = duel(classic::ember(), &[AMBER_RELIQUARY], classic::vesper());
     w.step(&[command(1, 1, 2, CommandKind::Attack(me))]);
     run(&mut w, 40);
     let use_at = w.tick().0 + 1;
@@ -145,7 +156,7 @@ fn encase_is_a_stasis() {
 /// Reaping Arc: damages enemies around the user and resets the attack timer; Quake slows.
 #[test]
 fn self_centered_actives_reach_enemies_around() {
-    let (mut w, me, them) = duel(ChampionId::Rook, &[REAPING_CLEAVER, STONEWALL_AEGIS], ChampionId::Ember);
+    let (mut w, me, them) = duel(classic::rook(), &[REAPING_CLEAVER, STONEWALL_AEGIS], classic::ember());
     w.unit_mut(them).unwrap().state.pos = Vec2::new(1300.0, 1000.0);
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::UseItem(0)), command(0, 2, k, CommandKind::UseItem(1))]);
@@ -161,7 +172,7 @@ fn self_centered_actives_reach_enemies_around() {
 /// Plunge: a dash onto the enemy champion near the cursor, a strike, then a mark.
 #[test]
 fn plunge_dashes_strikes_and_marks() {
-    let (mut w, me, them) = duel(ChampionId::Shade, &[SHRIKEBLADE], ChampionId::Ember);
+    let (mut w, me, them) = duel(classic::shade(), &[SHRIKEBLADE], classic::ember());
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::UseItemAt { slot: 0, target: at(1500.0, 1000.0) })]);
     assert!(w.unit(me).unwrap().state.dash.is_some());
@@ -171,7 +182,7 @@ fn plunge_dashes_strikes_and_marks() {
     let fx = w.unit(them).unwrap().state.fx;
     assert_eq!((fx.mark_by, fx.mark_amp), (me, 15));
     // Nobody near the cursor: no dash, no cooldown.
-    let (mut w, me, _) = duel(ChampionId::Shade, &[SHRIKEBLADE], ChampionId::Ember);
+    let (mut w, me, _) = duel(classic::shade(), &[SHRIKEBLADE], classic::ember());
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::UseItemAt { slot: 0, target: at(1000.0, 3000.0) })]);
     assert!(w.unit(me).unwrap().state.dash.is_none());
@@ -181,7 +192,7 @@ fn plunge_dashes_strikes_and_marks() {
 /// Surge: a dash and a fan of five bolts; an enemy is hit once.
 #[test]
 fn surge_dashes_and_fires_a_fan() {
-    let (mut w, me, them) = duel(ChampionId::Ember, &[WINDSTRIDE_BELT], ChampionId::Vesper);
+    let (mut w, me, them) = duel(classic::ember(), &[WINDSTRIDE_BELT], classic::vesper());
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::UseItemAt { slot: 0, target: at(1500.0, 1000.0) })]);
     let ev = w.take_events();
@@ -196,8 +207,8 @@ fn surge_dashes_and_fires_a_fan() {
 #[test]
 fn support_actives_protect_allies() {
     let mut w = World::new(3);
-    let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, Vec2::new(1000.0, 1000.0));
-    let ally = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, Vec2::new(1300.0, 1000.0));
+    let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::lumen(), Vec2::new(1000.0, 1000.0));
+    let ally = w.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), Vec2::new(1300.0, 1000.0));
     w.unit_mut(me).unwrap().state.progress.items[..2].copy_from_slice(&[KINSHIP_LOCKET, PURIFYING_CHALICE]);
     w.step(&[]);
     let k = w.tick().0 + 1;
@@ -217,7 +228,7 @@ fn support_actives_protect_allies() {
 /// Spellblade: an ability arms the next attack; Cleave splashes melee attacks.
 #[test]
 fn spellblade_and_cleave() {
-    let (mut w, me, them) = duel(ChampionId::Rook, &[RUNED_HILT, SPLITTING_AXE], ChampionId::Ember);
+    let (mut w, me, them) = duel(classic::rook(), &[RUNED_HILT, SPLITTING_AXE], classic::ember());
     let other = w.spawn_minion(MinionKind::Melee, Team::Red, Vec2::new(1350.0, 1080.0), None);
     w.unit_mut(them).unwrap().state.pos = Vec2::new(1250.0, 1000.0);
     // Q, then attack: the first hit carries Spellblade.
@@ -245,10 +256,10 @@ fn a_champions_own_passive_acts_on_its_hits() {
     let def = crate::champion::ChampionDef {
         name: "Innate Test",
         passive: Passive::OnHitMagic { base: 30.0, ap_ratio: 0.0 },
-        ..*ChampionId::Rook.def()
+        ..*classic::rook().def()
     };
     let id = ChampionId::register(def).unwrap();
-    let (mut w, me, them) = duel(id, &[], ChampionId::Ember);
+    let (mut w, me, them) = duel(id, &[], classic::ember());
     w.unit_mut(them).unwrap().state.pos = Vec2::new(1150.0, 1000.0);
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::Attack(them))]);
@@ -256,7 +267,7 @@ fn a_champions_own_passive_acts_on_its_hits() {
     let hits = damage_on(&ev, them);
     assert!(hits.iter().any(|h| h.2 == DamageOrigin::Item(INNATE) && (h.0 - 30.0).abs() < 15.0), "{hits:?}");
     // Rook himself has none.
-    let (mut w, _, them) = duel(ChampionId::Rook, &[], ChampionId::Ember);
+    let (mut w, _, them) = duel(classic::rook(), &[], classic::ember());
     w.unit_mut(them).unwrap().state.pos = Vec2::new(1150.0, 1000.0);
     let k = w.tick().0 + 1;
     w.step(&[command(0, 1, k, CommandKind::Attack(them))]);
@@ -275,9 +286,8 @@ fn resources_pay_for_casts() {
         w.take_events().iter().any(|e| matches!(e, SimEvent::CastStarted { slot: 0, .. }))
     };
     let mana = Resource { kind: ResourceKind::Mana, max: 100.0, regen: 2.0, costs: [60.0, 0.0, 0.0, 0.0] };
-    let id =
-        ChampionId::register(ChampionDef { name: "Mana Test", resource: mana, ..*ChampionId::Rook.def() }).unwrap();
-    let (mut w, me, _) = duel(id, &[], ChampionId::Ember);
+    let id = ChampionId::register(ChampionDef { name: "Mana Test", resource: mana, ..*classic::rook().def() }).unwrap();
+    let (mut w, me, _) = duel(id, &[], classic::ember());
     w.unit_mut(me).unwrap().state.progress.ranks = [1; 4];
     assert!(cast_q(&mut w, 1));
     run(&mut w, 10);
@@ -291,9 +301,8 @@ fn resources_pay_for_casts() {
     assert!(w.unit(me).unwrap().state.resource < spent - 3.0);
 
     let rage = Resource { kind: ResourceKind::Rage, max: 100.0, regen: 10.0, costs: [30.0, 0.0, 0.0, 0.0] };
-    let id =
-        ChampionId::register(ChampionDef { name: "Rage Test", resource: rage, ..*ChampionId::Rook.def() }).unwrap();
-    let (mut w, me, them) = duel(id, &[], ChampionId::Ember);
+    let id = ChampionId::register(ChampionDef { name: "Rage Test", resource: rage, ..*classic::rook().def() }).unwrap();
+    let (mut w, me, them) = duel(id, &[], classic::ember());
     w.unit_mut(me).unwrap().state.progress.ranks = [1; 4];
     assert!(!cast_q(&mut w, 1), "no rage yet");
     w.unit_mut(them).unwrap().state.pos = Vec2::new(1150.0, 1000.0);
@@ -304,8 +313,8 @@ fn resources_pay_for_casts() {
 
     let blood = Resource { kind: ResourceKind::Health, max: 0.0, regen: 0.0, costs: [80.0, 0.0, 0.0, 0.0] };
     let id =
-        ChampionId::register(ChampionDef { name: "Blood Test", resource: blood, ..*ChampionId::Rook.def() }).unwrap();
-    let (mut w, me, _) = duel(id, &[], ChampionId::Ember);
+        ChampionId::register(ChampionDef { name: "Blood Test", resource: blood, ..*classic::rook().def() }).unwrap();
+    let (mut w, me, _) = duel(id, &[], classic::ember());
     w.unit_mut(me).unwrap().state.progress.ranks = [1; 4];
     let before = w.unit(me).unwrap().state.health;
     assert!(cast_q(&mut w, 1));
@@ -319,8 +328,8 @@ fn the_pilgrims_quest() {
     let mut w = World::new(3);
     w.set_map(MapId::Crossroads.shared());
     w.set_rules(Rules::CLASSIC);
-    let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, Vec2::new(3000.0, 3000.0));
-    let them = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Vesper, Vec2::new(3400.0, 3000.0));
+    let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::lumen(), Vec2::new(3000.0, 3000.0));
+    let them = w.spawn_champion(PlayerId(1), Team::Red, classic::vesper(), Vec2::new(3400.0, 3000.0));
     w.unit_mut(me).unwrap().state.progress.items[0] = PILGRIMS_LEDGER;
     w.step(&[]);
     w.step(&[command(0, 1, w.tick().0 + 1, CommandKind::Attack(them))]);
@@ -345,8 +354,8 @@ fn healing_an_ally_pays_tithe() {
     let mut w = World::new(3);
     w.set_map(MapId::Crossroads.shared());
     w.set_rules(Rules::CLASSIC);
-    let me = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, Vec2::new(3000.0, 3000.0));
-    let ally = w.spawn_champion(PlayerId(1), Team::Blue, ChampionId::Vesper, Vec2::new(3300.0, 3000.0));
+    let me = w.spawn_champion(PlayerId(0), Team::Blue, classic::lumen(), Vec2::new(3000.0, 3000.0));
+    let ally = w.spawn_champion(PlayerId(1), Team::Blue, classic::vesper(), Vec2::new(3300.0, 3000.0));
     w.unit_mut(me).unwrap().state.progress.items[0] = PILGRIMS_LEDGER;
     w.unit_mut(me).unwrap().state.progress.ranks = [1; 4];
     w.step(&[]);
@@ -364,7 +373,7 @@ fn healing_an_ally_pays_tithe() {
 /// Tally stacks on takedowns.
 #[test]
 fn tally_stacks_ability_power() {
-    let (mut w, me, them) = duel(ChampionId::Ember, &[TALLY_CHARM], ChampionId::Vesper);
+    let (mut w, me, them) = duel(classic::ember(), &[TALLY_CHARM], classic::vesper());
     w.set_rules(Rules::ARAM);
     let base = w.unit(me).unwrap().stats.ability_power;
     w.unit_mut(them).unwrap().state.health = 1.0;
@@ -378,8 +387,8 @@ fn tally_stacks_ability_power() {
 #[test]
 fn prediction_matches_with_item_actives() {
     for (champ, inv) in [
-        (ChampionId::Shade, [VEILRUNNER_DAGGER, AMBER_RELIQUARY, WINDSTRIDE_BELT, STONESKIN_WARD, 0, 0]),
-        (ChampionId::Rook, [REAPING_CLEAVER, THREEFOLD_BRAND, KINSHIP_LOCKET, PURIFYING_CHALICE, 0, 0]),
+        (classic::shade(), [VEILRUNNER_DAGGER, AMBER_RELIQUARY, WINDSTRIDE_BELT, STONESKIN_WARD, 0, 0]),
+        (classic::rook(), [REAPING_CLEAVER, THREEFOLD_BRAND, KINSHIP_LOCKET, PURIFYING_CHALICE, 0, 0]),
     ] {
         let mut full = World::new(12);
         full.set_map(MapId::Arena.shared());

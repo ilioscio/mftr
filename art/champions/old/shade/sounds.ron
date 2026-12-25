@@ -1,53 +1,110 @@
-// Shade's sounds (A10): shadow and steel. Quick blade swishes and thin metallic slices, a
-// hushed rush of air for each step through the shadows, Fan of Blades' whirling ring of steel,
-// and Execution's rising hiss and heavy, ringing strike. Footsteps, death and respawn come from
-// the library. A recipe for `mftr-tools sfx build`.
+// Shade's sounds (docs 25 §3.6, 26 §5): cloth, straw, thin steel, cold breath.
+// Register: quiet, dry, above the voice. Motif: a breath in, and the cut comes out of the silence.
+// Four of him can throw at once, so the sickle is thin and has no tail. What only his own side may
+// know (the double stepping out, the trade) the client plays only for them; nothing here has to.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "shade",
     sounds: [
-        (name: "swish", events: ["attack.cast"], volume: 0.3, pitch: 0.1, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.04, 0.02, 0.08), gain: 0.8, lowpass: (2000.0, 7000.0), highpass: 600.0),
+        (name: "draws", events: ["attack.cast"], level: -37, pitch: 0.08, takes: 3, layers: [
+            (whoosh: (of: "cloth", over: 0.16, peak: 0.6, size: 0.6)),
         ]),
-        (name: "slice_1", events: ["attack.fire"], volume: 0.5, pitch: 0.08, layers: [
-            (wave: "metal", freq: (4200.0, 3600.0), env: (0.0, 0.01, 0.1), gain: 0.4),
-            (wave: "noise", freq: (9000.0, 3000.0), env: (0.0, 0.01, 0.06), gain: 0.6, highpass: 2000.0),
-            (wave: "sine", freq: (220.0, 110.0), env: (0.0, 0.0, 0.05), gain: 0.4),
+        (name: "cuts", events: ["attack.fire", "attack.impact"], level: -25, pitch: 0.06, takes: 4, layers: [
+            (whoosh: (of: "blade", over: 0.13, peak: 0.25, speed: 1.4, size: 0.8)),
+            (at: 0.02, gain: 0, strike: (of: "blade", size: 0.9, hard: 0.8, ring: 0.16, rough: 0.6)),
+            (at: 0.02, gain: 0, strike: (of: "flesh", size: 0.9, hard: 0.7)),
+            (at: 0.03, gain: -6, scrape: (of: "leather", size: 0.6, rate: [(0, 420), (0.07, 180)], over: 0.08, rough: 1.0)),
         ]),
-        (name: "slice_2", events: ["attack.fire"], volume: 0.5, pitch: 0.08, layers: [
-            (wave: "metal", freq: (3800.0, 3200.0), env: (0.0, 0.01, 0.11), gain: 0.4),
-            (wave: "noise", freq: (8000.0, 2600.0), env: (0.0, 0.012, 0.06), gain: 0.6, highpass: 2000.0),
-            (wave: "sine", freq: (200.0, 100.0), env: (0.0, 0.0, 0.05), gain: 0.4),
+
+        // Q, Crossing Sickle: a breath in through cloth; the blade leaves; the cut.
+        (name: "breath_in", events: ["q.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (env: (0.18, 0.03, 0.03), noise: (band: [(0, 900), (0.24, 2100)], q: 1.1, color: "pink", gust: (0.25, 14))),
+            (gain: -4, whoosh: (of: "cloth", over: 0.25, peak: 0.8, size: 0.7)),
         ]),
-        (name: "shadow_rush", events: ["q.start", "e.start"], volume: 0.4, pitch: 0.08, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.02, 0.05, 0.18), gain: 0.8, lowpass: (900.0, 3000.0), highpass: 250.0),
-            (wave: "sine", freq: (180.0, 90.0), env: (0.02, 0.05, 0.15), gain: 0.2),
+        (name: "sickle", events: ["q.release"], level: -24, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.7, hard: 0.8)),
+            (whoosh: (of: "blade", over: 0.12, peak: 0.3, speed: 1.3)),
+            (at: 0.09, gain: -4, whoosh: (of: "blade", over: 0.11, peak: 0.5, speed: 1.2)),
+            (at: 0.18, gain: -8, whoosh: (of: "blade", over: 0.11, peak: 0.5, speed: 1.1)),
+            (at: 0.27, gain: -13, whoosh: (of: "blade", over: 0.1, peak: 0.5, speed: 1.0)),
         ]),
-        (name: "strike", events: ["q.land"], volume: 0.55, pitch: 0.06, crush: (bits: 10, hold: 1), layers: [
-            (wave: "metal", freq: (3600.0, 3000.0), env: (0.0, 0.02, 0.15), gain: 0.45),
-            (wave: "noise", freq: (7000.0, 1500.0), env: (0.0, 0.01, 0.08), gain: 0.6, lowpass: (8000.0, 2000.0)),
-            (wave: "sine", freq: (160.0, 60.0), env: (0.0, 0.01, 0.1), gain: 0.7, punch: 0.6),
+        (name: "sickle_bites", events: ["q.impact"], level: -22, pitch: 0.06, takes: 3, glue: 0.85, warm: 0.45, layers: [
+            (strike: (of: "blade", size: 1.2, hard: 0.9, ring: 0.14, rough: 0.7)),
+            (gain: 1, strike: (of: "flesh", size: 1.2, hard: 0.7)),
+            (at: 0.01, gain: -3, scrape: (of: "leather", size: 0.8, rate: [(0, 500), (0.1, 160)], over: 0.11, rough: 1.0)),
         ]),
-        (name: "veil_land", events: ["e.land"], volume: 0.35, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.03, 0.15), gain: 0.6, lowpass: (2000.0, 600.0)),
+
+        // W, Shadow Double: he's gone in a breath; the double falls apart in straw and cold; trading
+        // places is cloth snapping through and shut.
+        (name: "slips_out", events: ["w.cast", "w.rise"], level: -30, takes: 2, room: (of: "ether", wet: -14), layers: [
+            (reverse: true, env: (0.02, 0.04, 0.3), noise: (band: [(0, 2400), (0.3, 700)], q: 0.8, color: "pink", gust: (0.4, 20))),
+            (at: 0.26, gain: -2, whoosh: (of: "cloth", over: 0.16, peak: 0.2, size: 0.7)),
         ]),
-        (name: "fan", events: ["w.detonate"], volume: 0.6, crush: (bits: 9, hold: 1), layers: [
-            (wave: "metal", freq: (4000.0, 2600.0), env: (0.0, 0.05, 0.25), gain: 0.45, vibrato: (1.0, 20.0)),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.08, 0.2), gain: 0.6, lowpass: (6000.0, 1500.0), highpass: 800.0),
-            (wave: "metal", freq: (3000.0, 2400.0), env: (0.0, 0.02, 0.15), gain: 0.3, delay: 0.06),
+        (name: "straw_bursts", events: ["w.detonate", "r.detonate"], level: -20, pitch: 0.04, takes: 2, room: (of: "field", wet: -15), layers: [
+            (gain: 1, grains: (of: "hollow", count: 90, size: (0.12, 0.4), over: 0.35, hard: 0.9, ring: 0.2)),
+            (gain: 1, env: (0.003, 0.03, 0.4), noise: (band: [(0, 3200), (0.15, 1300), (0.5, 420)], q: 0.6, color: "pink", gust: (0.5, 30))),
+            (gain: 0, thump: (from: 170, to: 56, fall: 0.03, t60: 0.18)),
+            (gain: -5, strike: (of: "leather", size: 1.8, hard: 0.8)),
         ]),
-        (name: "execution_rise", events: ["r.start"], volume: 0.5, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.05, 0.1, 0.15), gain: 0.7, lowpass: (600.0, 4500.0), highpass: 300.0),
-            (wave: "saw", freq: (160.0, 320.0), env: (0.05, 0.1, 0.1), gain: 0.25, lowpass: (800.0, 2000.0)),
+        (name: "fades", events: ["w.expire"], level: -31, takes: 2, layers: [
+            (env: (0.03, 0.05, 0.35), noise: (band: [(0, 1500), (0.4, 420)], q: 0.8, color: "pink", gust: (0.6, 24))),
+            (gain: -6, grains: (of: "hollow", count: 24, size: (0.1, 0.25), over: 0.35, hard: 0.8, ring: 0.2)),
         ]),
-        (name: "execution", events: ["r.land"], volume: 0.75, crush: (bits: 8, hold: 2), echo: (delay: 0.09, feedback: 0.3), layers: [
-            (wave: "metal", freq: (3200.0, 2200.0), env: (0.0, 0.03, 0.35), gain: 0.5),
-            (wave: "sine", freq: (130.0, 40.0), env: (0.0, 0.03, 0.3), gain: 1.0, punch: 1.0),
-            (wave: "noise", freq: (6000.0, 800.0), env: (0.0, 0.02, 0.2), gain: 0.6, lowpass: (6000.0, 800.0)),
+        (name: "trades", events: ["w2.swap", "r2.swap"], level: -22, takes: 2, room: (of: "ether", wet: -13), layers: [
+            (reverse: true, gain: -1, env: (0.01, 0.02, 0.13), noise: (band: [(0, 3000), (0.14, 900)], q: 0.8, color: "pink")),
+            (at: 0.13, gain: 2, strike: (of: "leather", size: 1.6, hard: 0.9)),
+            (at: 0.13, gain: 0, thump: (from: 200, to: 60, fall: 0.03, t60: 0.2)),
+            (at: 0.14, gain: 0, whoosh: (of: "cloth", over: 0.3, peak: 0.12, size: 1.1, speed: 1.4)),
         ]),
-        (name: "blade_spin", events: ["unit.emote"], volume: 0.35, layers: [
-            (wave: "metal", freq: (3000.0, 3000.0), env: (0.0, 0.01, 0.06), gain: 0.4),
-            (wave: "metal", freq: (3300.0, 3300.0), env: (0.0, 0.01, 0.06), gain: 0.4, delay: 0.25),
-            (wave: "metal", freq: (3600.0, 3600.0), env: (0.0, 0.01, 0.08), gain: 0.4, delay: 0.5),
+
+        // E, Veil Step: cloth pulled through a doorway; the dark settles where he stops.
+        (name: "veil_step", events: ["e.start"], level: -25, pitch: 0.05, takes: 2, layers: [
+            (whoosh: (of: "cloth", over: 0.32, peak: 0.3, speed: 1.5)),
+            (gain: -3, whoosh: (of: "body", over: 0.3, peak: 0.35, speed: 1.5, size: 0.8)),
+        ]),
+        (name: "veil_opens", events: ["e.land"], level: -24, takes: 2, stereo: true, room: (of: "ether", wet: -10), layers: [
+            (strike: (of: "leather", size: 1.5, hard: 0.6)),
+            (gain: 1, env: (0.05, 0.12, 0.8), noise: (band: [(0, 1100), (0.3, 520), (0.9, 230)], q: 0.8, color: "pink", gust: (0.5, 7), wide: true)),
+            (gain: -3, thump: (from: 105, to: 48, fall: 0.06, t60: 0.3)),
+        ]),
+
+        // R, Four in the Field: a hush where he stood; then one, two, three, four.
+        (name: "hush", events: ["r.start"], level: -19, stereo: true, room: (of: "ether", wet: -9), layers: [
+            (reverse: true, env: (0.01, 0.05, 0.5), noise: (band: [(0, 2600), (0.5, 380)], q: 0.8, color: "pink", gust: (0.4, 9), wide: true)),
+            (at: 0.02, gain: -2, strike: (of: "drum", size: 1.5, hard: 0.2, ring: 0.7)),
+            (at: 0.5, gain: 2, strike: (of: "leather", size: 2.4, hard: 0.8)),
+            (at: 0.5, gain: 3, thump: (from: 120, to: 40, fall: 0.06, t60: 0.5)),
+            (at: 0.51, gain: 0, whoosh: (of: "cloth", over: 0.5, peak: 0.1, size: 1.6, speed: 1.5)),
+        ]),
+        (name: "one_of_four", events: ["r.rise"], level: -25, pitch: 0.09, takes: 4, layers: [
+            (whoosh: (of: "cloth", over: 0.24, peak: 0.2, speed: 1.4)),
+            (gain: -2, strike: (of: "earth", size: 0.8, hard: 0.5)),
+            (at: 0.02, gain: -8, grains: (of: "hollow", count: 14, size: (0.1, 0.25), over: 0.18, hard: 0.8, ring: 0.2)),
+        ]),
+
+        // Passive, From the Dark: a cold bite, close.
+        (name: "from_the_dark", events: ["passive.impact"], level: -19, pitch: 0.03, takes: 2, room: (of: "tight", wet: -15), glue: 0.85, warm: 0.45, layers: [
+            (strike: (of: "blade", size: 1.8, hard: 1.0, ring: 0.14, rough: 0.5)),
+            (gain: 2, strike: (of: "flesh", size: 1.6, hard: 0.8)),
+            (gain: 1, thump: (from: 210, to: 52, fall: 0.03, t60: 0.22)),
+            (at: 0.02, gain: -4, grains: (of: "ice", count: 26, size: (0.25, 0.9), over: 0.25, hard: 0.8, ring: 0.5)),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -43, pitch: 0.09, takes: 4, layers: [
+            (strike: (of: "leather", size: 0.8, hard: 0.2)),
+            (gain: -5, env: (0.01, 0.02, 0.06), noise: (band: [(0, 1300), (0.07, 600)], q: 0.6, color: "pink")),
+        ]),
+        (name: "blade_turns", events: ["unit.emote"], level: -28, layers: [
+            (whoosh: (of: "blade", over: 0.14, peak: 0.5)),
+            (at: 0.15, gain: -1, whoosh: (of: "blade", over: 0.13, peak: 0.5, speed: 1.1)),
+            (at: 0.29, gain: 0, whoosh: (of: "blade", over: 0.12, peak: 0.5, speed: 1.2)),
+            (at: 0.42, gain: 0, strike: (of: "leather", size: 0.8, hard: 0.8)),
+        ]),
+        (name: "comes_undone", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -10), layers: [
+            (env: (0.03, 0.12, 0.45), throat: (pitch: [(0, 128), (0.5, 84)], mouth: [(0, "eh"), (0.5, "oh")], size: 0.95, breath: 0.95, rough: 0.5)),
+            (at: 0.35, gain: 0, whoosh: (of: "cloth", over: 0.5, peak: 0.3, size: 1.5)),
+            (at: 0.6, gain: 1, strike: (of: "flesh", size: 1.8, hard: 0.4)),
+            (at: 0.62, gain: -4, strike: (of: "blade", size: 1.3, hard: 0.7, ring: 0.3, rough: 0.9)),
         ]),
     ],
 )

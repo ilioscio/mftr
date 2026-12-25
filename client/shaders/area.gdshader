@@ -143,7 +143,7 @@ void fragment() {
 		c = mix(color, color * 0.25, m);
 	}
 	if (detonated > 0.0) {
-		c = mix(c, vec3(1.0, 0.95, 0.8), 0.6);
+		c = mix(c, vec3(1.0, 0.95, 0.8), 0.6 * detonated);
 		a = max(a, 0.85 * detonated);
 	}
 	vec3 rim = mix(edge_color, mix(vec3(1.0), rim_color, hard_cc), (0.35 + 0.55 * hard_cc));

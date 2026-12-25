@@ -44,6 +44,7 @@ impl Tier {
 }
 
 /// What an augment does beyond its stat bonus.
+#[allow(clippy::large_enum_variant)] // a few dozen of them in a static table, and `Copy`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
     None,
@@ -128,10 +129,11 @@ const fn ms(v: u64) -> SimDuration {
 pub const VAULT: Ability = Ability {
     name: "Vault",
     cooldown: ms(25_000),
-    effect: Shape::Dash(Dash { range: 550.0, speed: 1400.0, veil: crate::veil::VeilSpec::NONE }),
+    effect: Shape::Dash(Dash::plain(550.0, 1400.0)),
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Stormcall (replaces F): a telegraphed nova that knocks up everyone around you.
@@ -150,6 +152,7 @@ pub const STORMCALL: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// Mend (replaces F): heal an ally near the cursor, or yourself.
@@ -168,6 +171,7 @@ pub const MEND: Ability = Ability {
     reaction: ReactionClass::None,
     per_rank: RankScaling::NONE,
     transforms: Transforms::NONE,
+    ..Ability::PLAIN
 };
 
 /// What a champion's augments have built up, for the stat stack: the Unstable roll,
@@ -185,6 +189,8 @@ pub struct Growth {
     pub insight: bool,
     /// Tally stacks (an item's, 18 §5).
     pub tally: u8,
+    /// Ability power from motes of light (a champion's passive, 25).
+    pub light: u8,
 }
 
 impl Growth {
@@ -196,6 +202,7 @@ impl Growth {
         anvil: [0; 8],
         insight: false,
         tally: 0,
+        light: 0,
     };
 }
 

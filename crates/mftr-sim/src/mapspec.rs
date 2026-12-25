@@ -924,6 +924,11 @@ pub fn build(spec: &MapSpec, id: MapId) -> Map {
         wave_spawn,
         champion_spawn: [home, red(home)],
         fountains: [Some((fountain, fountain_radius)), Some((red(fountain), fountain_radius))],
+        shops: match id {
+            MapId::Bridge | MapId::HordeBridge => [Some(Vec2::new(954.74, 8545.79)), Some(Vec2::new(8976.47, 388.57))],
+            MapId::Crossroads => [Some(Vec2::new(247.87, 13028.45)), Some(Vec2::new(13547.87, -271.55))],
+            _ => [None; 2],
+        },
         fountain_heals: !aram,
         placements,
         pacing: if aram { Pacing::Aram } else { Pacing::Classic },

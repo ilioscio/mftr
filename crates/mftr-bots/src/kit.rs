@@ -179,10 +179,11 @@ pub fn use_of(a: &Ability) -> Use {
     match a.effect {
         Effect::Line(l) => Use {
             damage: true,
-            hard_cc: hard(l.cc),
-            slow: slow(l.cc),
+            hard_cc: hard(l.cc) || hard(l.flight.burst.cc),
+            slow: slow(l.cc) || slow(l.flight.burst.cc),
             skillshot: true,
-            blocked_by_units: true,
+            // A pierce goes through; one that bursts or forks wants the front line.
+            blocked_by_units: !l.flight.pierce,
             ..Use::default()
         },
         Effect::Area(ar) => Use {
@@ -201,6 +202,19 @@ pub fn use_of(a: &Ability) -> Use {
         Effect::Shield(_) => Use { sustain: true, ..Use::default() },
         Effect::Support(s) => Use { sustain: true, ally: s.range > 0.0, ..Use::default() },
         Effect::Claim(_) => Use { damage: true, ..Use::default() },
+        Effect::Strike(s) => Use {
+            damage: true,
+            hard_cc: hard(s.cc) || s.sweet.is_some_and(|w| hard(w.cc)),
+            slow: slow(s.cc),
+            skillshot: true,
+            ..Use::default()
+        },
+        Effect::Brace(_) => Use { sustain: true, ..Use::default() },
+        // Terrain has its own plays (`ground`).
+        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => Use::default(),
+        // The new shapes (25) have their own plays (`hooks`); as plain uses they do nothing.
+        Effect::Guard(_) | Effect::Form(_) | Effect::Effigy(_) | Effect::Trade(_) | Effect::Release => Use::default(),
+        Effect::Strings(_) | Effect::Ride(_) | Effect::Call(_) | Effect::Throw(_) | Effect::Steal(_) => Use::default(),
     }
 }
 
@@ -208,7 +222,15 @@ pub fn use_of(a: &Ability) -> Use {
 /// areas and beams).
 pub fn reach(a: &Ability) -> f32 {
     match a.effect {
+        Effect::Line(l) if l.flight.accel > 0.0 => l.range.min(1100.0), // a long roll is easy to leave
         Effect::Line(l) => l.range,
+        Effect::Strike(s) => s.reach(),
+        Effect::Raise(r) if r.along => r.length,
+        Effect::Raise(r) => r.range,
+        Effect::Passage(p) => p.range,
+        Effect::Mirror(m) => m.range,
+        Effect::Mist(m) => m.range,
+        Effect::Brace(b) => b.radius,
         Effect::Area(ar) if ar.range == 0.0 => ar.radius,
         Effect::Area(ar) => ar.range + ar.radius * 0.5,
         Effect::Beam(b) => b.range,
@@ -218,6 +240,14 @@ pub fn reach(a: &Ability) -> f32 {
         Effect::Support(s) => s.range,
         Effect::Shield(_) => 0.0,
         Effect::Claim(c) => c.range,
+        Effect::Effigy(e) => e.range,
+        Effect::Trade(t) => t.range,
+        Effect::Strings(s) => s.range + s.radius * 0.5,
+        Effect::Ride(r) => r.range,
+        Effect::Call(k) => k.range,
+        Effect::Throw(t) => t.range + t.radius * 0.5,
+        Effect::Steal(s) => s.range,
+        Effect::Guard(_) | Effect::Form(_) | Effect::Release => 0.0,
     }
 }
 
@@ -225,10 +255,14 @@ pub fn reach(a: &Ability) -> f32 {
 pub fn impact_time(a: &Ability, dist: f32) -> f32 {
     let s = |d: mftr_sim::SimDuration| d.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
     match a.effect {
-        Effect::Line(l) => s(l.windup) + dist / l.speed.max(1.0),
+        Effect::Line(l) => s(l.windup) + mftr_sim::flight::time_to(l.speed.max(1.0), l.flight.accel, dist),
+        Effect::Strike(st) => s(st.windup),
+        Effect::Raise(r) => s(r.windup) + s(r.delay),
         Effect::Area(ar) => s(ar.windup) + s(ar.delay),
         Effect::Beam(b) => s(b.windup),
         Effect::Lunge(l) => dist / l.speed.max(1.0),
+        Effect::Strings(st) => s(st.delay),
+        Effect::Throw(t) => t.airtime(dist),
         _ => 0.0,
     }
 }
@@ -237,6 +271,8 @@ pub fn impact_time(a: &Ability, dist: f32) -> f32 {
 pub fn width(a: &Ability) -> f32 {
     match a.effect {
         Effect::Line(l) => l.radius,
+        Effect::Strike(s) => s.shape.half_width(),
+        Effect::Raise(r) => r.radius,
         Effect::Area(ar) => ar.radius,
         Effect::Beam(b) => b.radius,
         _ => 0.0,
@@ -246,7 +282,10 @@ pub fn width(a: &Ability) -> f32 {
 /// The ability's hard crowd control, in seconds (pulls count as half a second).
 pub fn cc_seconds(a: &Ability) -> f32 {
     let cc = match a.effect {
+        Effect::Line(l) if l.flight.burst.cc.is_hard() => l.flight.burst.cc,
         Effect::Line(l) => l.cc,
+        Effect::Strike(s) => s.sweet.map(|w| w.cc).filter(|c| c.is_hard()).unwrap_or(s.cc),
+        Effect::Raise(r) => r.cc,
         Effect::Area(ar) => ar.cc,
         Effect::Beam(b) => b.cc,
         Effect::Lunge(l) => l.cc,
@@ -256,6 +295,7 @@ pub fn cc_seconds(a: &Ability) -> f32 {
     match cc {
         Cc::Stun(d) | Cc::Root(d) | Cc::Knockup(d) => s(d),
         Cc::Pull(_) => 0.5,
+        Cc::Push { distance, .. } => distance as f32 / 1500.0,
         _ => 0.0,
     }
 }
@@ -282,10 +322,30 @@ pub fn rank(u: &Unit, slot: u8, known: bool) -> u8 {
 /// `rank`: its strike, plus half of a lingering area's or beam's further strikes (targets walk
 /// out of them).
 pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
+    let (kind, raw) = kit_damage(a, caster, rank);
+    (kind, raw * caster.mode_amp.0)
+}
+
+/// [`raw_damage`] before what the mode makes of it.
+fn kit_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
     let (ad, ap) = (caster.stats.attack_damage, caster.stats.ability_power);
     let bonus = a.bonus_damage_at(rank);
     match a.effect {
-        Effect::Line(l) => (l.damage.kind, l.damage.raw(ad, ap) + bonus),
+        Effect::Line(l) => {
+            let f = l.flight;
+            let share = if f.burst.radius <= 0.0 {
+                1.0
+            } else if f.pierce {
+                1.0 + 0.5 * f.burst.share
+            } else {
+                f.burst.share
+            };
+            (l.damage.kind, (l.damage.raw(ad, ap) + bonus) * share)
+        }
+        Effect::Strike(s) => (s.damage.kind, s.damage.raw(ad, ap) + bonus),
+        Effect::Raise(r) if r.damage != mftr_sim::ability::Damage::NONE => {
+            (r.damage.kind, r.damage.raw(ad, ap) + bonus)
+        }
         Effect::Area(ar) => {
             let strike = ar.damage.raw(ad, ap) + bonus;
             (ar.damage.kind, strike * (1.0 + 0.5 * ar.pulses.count as f32 * ar.pulses.share))
@@ -302,6 +362,7 @@ pub fn raw_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
 
 /// `raw` damage of `kind` after `target`'s resistances.
 pub fn mitigated(kind: DamageKind, raw: f32, target: &Unit) -> f32 {
+    let raw = raw * target.mode_amp.1;
     match kind {
         DamageKind::Physical => raw * resist_multiplier(target.stats.armor),
         DamageKind::Magic => raw * resist_multiplier(target.stats.magic_resist),
@@ -311,7 +372,7 @@ pub fn mitigated(kind: DamageKind, raw: f32, target: &Unit) -> f32 {
 
 /// A basic attack's damage on `target` (physical; on-hit passives aside).
 pub fn attack_damage(attacker: &Unit, target: &Unit) -> f32 {
-    attacker.stats.attack_damage * resist_multiplier(target.stats.armor)
+    attacker.stats.attack_damage * attacker.mode_amp.0 * target.mode_amp.1 * resist_multiplier(target.stats.armor)
 }
 
 /// How long `u` can't move from `now` (hard crowd control, a wind-up, a channel, a recall).
@@ -414,7 +475,7 @@ mod tests {
         assert!(!roles.iter().enumerate().any(|(i, r)| i != 3 && *r == Role::Mid));
     }
 
-    /// Cairn's Monolith (a delayed knock-up around himself) only lands on what stands near him,
+    /// A delayed knock-up around the caster only lands on what stands near him,
     /// however it's aimed.
     #[test]
     fn a_delayed_nova_lands_only_near_the_caster() {
@@ -426,7 +487,16 @@ mod tests {
         let far =
             w.spawn_champion(mftr_sim::PlayerId(2), mftr_sim::Team::Red, ChampionId::Vesper, Vec2::new(5800.0, 5000.0));
         let (me, near, far) = (w.unit(cairn).unwrap(), w.unit(near).unwrap(), w.unit(far).unwrap());
-        let monolith = me.ability(3).unwrap();
+        let area = mftr_sim::ability::DelayedArea {
+            windup: mftr_sim::SimDuration::from_millis(250),
+            range: 0.0,
+            radius: 400.0,
+            delay: mftr_sim::SimDuration::from_millis(750),
+            damage: mftr_sim::ability::Damage::NONE,
+            cc: Cc::Knockup(mftr_sim::SimDuration::from_millis(1000)),
+            pulses: mftr_sim::ability::Pulses::NONE,
+        };
+        let monolith = Ability { effect: Effect::Area(area), ..me.ability(3).unwrap() };
         assert!(use_of(&monolith).nova && use_of(&monolith).skillshot);
         assert!(hit_chance(&monolith, me, near, mftr_sim::SimTime(0), false) > 0.5);
         assert_eq!(hit_chance(&monolith, me, far, mftr_sim::SimTime(0), false), 0.0);

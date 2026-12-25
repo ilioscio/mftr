@@ -139,6 +139,41 @@ pub enum Hatchling {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Passive {
     None,
+    /// Champions' own (25). The first ability or attack that hurts a champion within `ms` of
+    /// coming out of stealth, or of trading places with an effigy, hits harder.
+    FromTheDark {
+        base: f32,
+        bonus_ad: f32,
+        ms: u64,
+    },
+    /// Abilities leave enemy champions ringing (up to `stacks`); a basic attack on one spends
+    /// the rings, each for `base + bonus_ad × bonus AD` physical damage.
+    Resonance {
+        base: f32,
+        bonus_ad: f32,
+        stacks: u8,
+        ms: u64,
+    },
+    /// Enemies that die within `radius` leave their bones, up to `most` at a time.
+    Remains {
+        radius: f32,
+        most: u8,
+        ms: u64,
+    },
+    /// Motes of light drift down near the holder every so often: whoever of its team touches
+    /// one is healed and hastened, and the holder keeps `ability_power` for each.
+    Motes {
+        every_ms: u64,
+        heal: f32,
+        ability_power: f32,
+        most: u16,
+    },
+    /// Every Q, W and E stokes the furnace; at `stacks` the next one is white-hot
+    /// (`Ability::empowered`).
+    Furnace {
+        stacks: u8,
+        ms: u64,
+    },
     /// Basic attacks deal extra magic damage: `base + ap_ratio × AP`.
     OnHitMagic {
         base: f32,
@@ -268,10 +303,40 @@ pub enum Passive {
     Quest,
     /// A jungle hatchling (18 §7).
     Hatchling(Hatchling),
+    /// Within `reach` of a wall, the holder takes `cut` less damage (25 §3.1).
+    Bedrock {
+        reach: f32,
+        cut: f32,
+    },
+    /// Enemy champions the holder pushes into a wall take `base + per_level` magic damage, and
+    /// `shield` of it shields the holder (25 §3.2).
+    Shatter {
+        base: f32,
+        per_level: f32,
+        shield: f32,
+    },
+    /// Abilities deal up to `amp` more to targets `near` to `far` away (25 §3.3).
+    Trajectory {
+        near: f32,
+        far: f32,
+        amp: f32,
+    },
+    /// Basic attacks bounce to the nearest other enemy within `reach` for `share` of the damage,
+    /// once more from level `more_at` (0: never) (25 §3.4).
+    Ricochet {
+        reach: f32,
+        share: f32,
+        more_at: u8,
+    },
+    /// Within `reach` of a wall, basic attacks reach `bonus` farther (25 §3.5).
+    Vantage {
+        reach: f32,
+        bonus: f32,
+    },
 }
 
 /// Kinds of unique passives (one of each counts).
-pub const PASSIVE_KINDS: usize = 26;
+pub const PASSIVE_KINDS: usize = 36;
 
 impl Passive {
     /// Its kind (an index below `PASSIVE_KINDS`), `None` for no passive.
@@ -304,6 +369,16 @@ impl Passive {
             Passive::Tally { .. } => 23,
             Passive::Quest => 24,
             Passive::Hatchling(_) => 25,
+            Passive::FromTheDark { .. } => 26,
+            Passive::Resonance { .. } => 27,
+            Passive::Remains { .. } => 28,
+            Passive::Motes { .. } => 29,
+            Passive::Furnace { .. } => 30,
+            Passive::Bedrock { .. } => 31,
+            Passive::Shatter { .. } => 32,
+            Passive::Trajectory { .. } => 33,
+            Passive::Ricochet { .. } => 34,
+            Passive::Vantage { .. } => 35,
         })
     }
 
@@ -333,6 +408,15 @@ impl Passive {
             Passive::Bulwark { shield, .. } => shield,
             Passive::Tally { ap, .. } => ap,
             Passive::Quest | Passive::Hatchling(_) | Passive::None => 0.0,
+            Passive::FromTheDark { base, .. } | Passive::Resonance { base, .. } => base,
+            Passive::Remains { radius, .. } => radius,
+            Passive::Motes { heal, .. } => heal,
+            Passive::Furnace { stacks, .. } => stacks as f32,
+            Passive::Bedrock { cut, .. } => cut,
+            Passive::Shatter { base, .. } => base,
+            Passive::Trajectory { amp, .. } => amp,
+            Passive::Ricochet { share, .. } => share,
+            Passive::Vantage { bonus, .. } => bonus,
         }
     }
 }
@@ -1253,16 +1337,26 @@ pub fn price(id: u8, inventory: &[u8; INVENTORY]) -> Option<(f32, Vec<usize>)> {
 /// one of each legendary; the quest's items on maps with wards, a lantern once the quest is
 /// done; the Astrolabe only from the quest.
 pub fn may_buy(id: u8, after: &[u8; INVENTORY], shopper: Shopper) -> bool {
-    let Some(it) = item(id) else { return false };
+    refusal(id, after, shopper).is_none()
+}
+
+/// Why `may_buy` says no, in the shop's words (`None`: it says yes).
+pub fn refusal(id: u8, after: &[u8; INVENTORY], shopper: Shopper) -> Option<&'static str> {
+    let Some(it) = item(id) else { return Some("Not for sale") };
     let held = |pred: &dyn Fn(&Item) -> bool| after.iter().filter_map(|i| item(*i)).any(pred);
     match it.tier {
-        Tier::Starter | Tier::Boots | Tier::Support | Tier::Jungle if held(&|o| o.tier == it.tier) => false,
-        Tier::Legendary if held(&|o| o.id == id) => false,
-        Tier::Jungle if !shopper.claim => false,
-        Tier::Support if !shopper.wards => false,
-        _ if id == PILGRIMS_ASTROLABE => false,
-        _ if it.recipe.contains(&PILGRIMS_ASTROLABE) => shopper.quest >= quest::DONE,
-        _ => true,
+        Tier::Starter if held(&|o| o.tier == it.tier) => Some("Only one starter at a time"),
+        Tier::Boots if held(&|o| o.tier == it.tier) => Some("Only one pair of boots"),
+        Tier::Support if held(&|o| o.tier == it.tier) => Some("Only one support item"),
+        Tier::Jungle if held(&|o| o.tier == it.tier) => Some("Only one hatchling"),
+        Tier::Legendary if held(&|o| o.id == id) => Some("You already have one"),
+        Tier::Jungle if !shopper.claim => Some("Needs Claim as your F spell"),
+        Tier::Support if !shopper.wards => Some("No wards on this map"),
+        _ if id == PILGRIMS_ASTROLABE => Some("Earned by the Pilgrim's quest"),
+        _ if it.recipe.contains(&PILGRIMS_ASTROLABE) && shopper.quest < quest::DONE => {
+            Some("Finish the Pilgrim's quest first")
+        }
+        _ => None,
     }
 }
 
@@ -1469,10 +1563,11 @@ pub fn apply_items(
 /// A champion's stats and basic attack for its level, items and augments.
 pub fn champion_stats(def: &ChampionDef, key: &crate::world::StatsKey) -> (Stats, AttackSpec) {
     let (level, inventory, augments, growth) = key;
-    let (stats, attack_speed) =
+    let (mut stats, attack_speed) =
         apply_items(def.stats_at(*level), def.attack.attack_speed, inventory, augments, *growth);
     let mut attack = AttackSpec { attack_speed, ..def.attack };
     let ranged = attack.bolt_speed > 0.0;
+    stats.ability_power += growth.light as f32;
     for a in crate::augments::held(augments) {
         match a.effect {
             // Close Quarters: the ranged attack becomes a melee strike.
@@ -1737,13 +1832,8 @@ mod tests {
     fn attack_speed_caps_and_boots_dont_stack() {
         let inv = [ARC_TEMPEST, ARC_TEMPEST, GALE_SABER, BATTLE_BOOTS, ARC_BOW, ARC_BOW];
         // +185% attack speed: 0.8 → 2.28; from a 1.0 base it would be 2.85, capped at 2.5.
-        let (s, attack_speed) = apply_items(
-            ChampionId::Vesper.def().stats,
-            ChampionId::Vesper.def().attack.attack_speed,
-            &inv,
-            &[0; 4],
-            crate::augments::Growth::NONE,
-        );
+        let (s, attack_speed) =
+            apply_items(ChampionId::Vesper.def().stats, 0.8, &inv, &[0; 4], crate::augments::Growth::NONE);
         assert!((attack_speed - 2.28).abs() < 1e-4, "{attack_speed}");
         assert_eq!(
             apply_items(ChampionId::Vesper.def().stats, 1.0, &inv, &[0; 4], crate::augments::Growth::NONE).1,

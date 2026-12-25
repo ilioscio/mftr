@@ -64,6 +64,22 @@ A spectator picks a queue too and watches its busiest instance.
   champion back as it is then.
 - When a match ends and champion select starts again, dropped players' seats are freed.
 
+**What the player sees** (`client/scripts/lifeline.gd`). The server lets go of a silent player without
+a word, so the client watches the silence itself. After 3 s without a packet it says "Connection lost,
+trying again…", with Leave; after 5 s it starts over in a fresh scene and connects with the match's
+token, without a goodbye (which would give the seat up). After 25 s of that it goes back to the menu and
+says why. Only time in which the client was listening counts, so a freeze of its own isn't mistaken for
+the server's.
+
+**Joining waits for the champions.** An update means that every champion is forged again, which takes
+several seconds. The forge screen covers that, and nothing is joined before it's done, however
+the join was started. In a match nothing waits for a forge: a champion somebody has just brought is drawn as the
+template until its own model is there. Before this, the first match after an update began with one frame
+of 6 to 11 s (measured, debug build), and past 10 s the server had let the player go.
+
+`client/tests/connection_test.gd` plays all of it with real servers: a match on an empty forge cache, a
+champion not built yet, a freeze of 12 s and the way back to the same champion, and a server that stops.
+
 ## 5. Instances
 
 - An instance is what one server process ran before: a match, its bots, champion select, its
@@ -153,3 +169,85 @@ What it means:
 - **Capacity:** per core, about 150 ARAM matches or 70 Classic ones (with networking, which
   about doubles the in-process cost, against the 33 ms tick). Bandwidth: 85 KB/s per match
   (0.7 Mbit/s), so a 100 Mbit/s uplink carries about 140 matches. On a small VPS, bandwidth or the default `--max-matches 32` comes first.
+
+## 9. Play vs bots: the player's own server
+
+**Play** on the home screen ([27](27-front-end.md)) starts a match on the player's own computer, as
+last chosen, in one click; **Change** picks the mode (ARAM, Mayhem, Hyper, Classic, Horde), the map (the
+mode's own, or one saved in the map editor), the bots' tier and the champion (any mode, random,
+or one from the creator). There is no single-player engine: the client starts the same
+`mftr-server` (D87), hidden, and joins it like any other. It ships beside the game in every
+client package.
+
+```
+mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit --pick
+            --max-matches 1 --workers 1 --player-champions on --champion-budget off
+```
+
+- **Reachable by nobody else.** `--local` listens on 127.0.0.1 alone, so nothing on the network
+  sees it and Windows' firewall doesn't ask. The system picks a free port, so nothing it could
+  be using is ever taken, and two games can run at once. The key is made for the run; the server
+  prints `local 127.0.0.1:PORT#FINGERPRINT`, and the client joins with that key pinned.
+- **It can't outlive the game.** The client holds the write end of the server's standard input,
+  and the server ends when that closes. The operating system closes it however the client ends:
+  leaving the match, quitting, a crash, a kill. A thread of its own waits for it, so a busy
+  server ends too. When told to stop, the client also waits for it to be gone (milliseconds),
+  and kills it after 1.5 s.
+- **If the server dies**, the client notices at once, goes back to the menu, says so, and offers
+  the server's log (`match-server.log` in the game's data folder, replaced on every start).
+- **No second champion select.** The player has chosen already: the client takes the champion
+  and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
+  be picked in the all-random modes. If the server refuses the choice (a champion file with a
+  problem), champion select opens and says why.
+- **When the match ends**, the client shows how it went on a page of its own, with Play again, and
+  the server stops. It isn't remembered as a server, and has no seat to come back to.
+
+The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
+champion, opened and closed often.
+
+## 10. Host for friends
+
+**Host for friends** ([27](27-front-end.md)) is §9's server with a door to the home network (D100). The
+player picks the mode, the map, the bots' tier and whether friends play together (co-op) or against
+each other (versus), and presses Host. Their own game joins at once and stays in champion select with
+the address to give, while friends arrive.
+
+```
+mftr-server --home --bind 0.0.0.0:7777 --key <user data>/host.key --modes aram-coop [--map FILE]
+            --bot-tier recruit --pick --max-matches 1 --workers 1 --player-champions on
+```
+
+- **Nothing listens until Host is pressed**, and it ends as in §9, with the game's hold on its standard
+  input: Stop hosting, leaving, quitting, a crash, a kill. Everyone in it is told first (`Closing`), so
+  friends read that the host stopped instead of waiting out a lost connection. While it runs, champion
+  select and the match's menu show it with **Stop hosting**, and the match has a line at the top left.
+- **Only the home network is heard.** The server looks at where a datagram comes from before anything
+  else, and drops it unread unless that's loopback, a private IPv4 address (10/8, 172.16/12,
+  192.168/16), link-local (169.254/16, fe80::/10) or a unique local IPv6 one (fc00::/7). A port the
+  router forwards, or a public address of the computer's own, opens nothing. What this can't tell
+  apart: a router or tunnel that replaces the sender's address with its own private one, and
+  strangers on a shared network such as a café's. There is no join password, as servers have none.
+- **The key and the encryption are those of any server** (D40). The key is kept (`host.key`), because
+  friends' games remember it.
+- **The match waits for the host.** There's no countdown until the host is ready; then the others have
+  the usual minute. The host is the player who connects from the computer itself. Friends may also
+  join later, in a bot's place (§3). After a match everyone is back in champion select.
+- **The address** is the one the system uses towards the rest of the network, asked of the system
+  without sending anything. Virtual adapters (WSL, virtual machines) have private addresses too, so
+  with several there's a list, that one first.
+- **Friends' games find it.** While the Join page is open it asks the network by broadcast every 1.5 s,
+  on ports 7777 to 7780, and lists what answers: the mode, the map, how many are there, and whether the
+  version fits. Only a server that hosts for friends answers, only to the home network, and never
+  with more bytes than the question had, so it can't be used to flood anybody. The answer names
+  neither the computer nor the player. It isn't trusted: joining checks the key as ever.
+- **When it doesn't work, it says why.** A taken port: said, and Host uses the next one. Another version:
+  as on any server, with the button to update. No answer at a home address: the three usual reasons
+  (not hosting now, not the same network, the host's firewall).
+- **Windows' firewall** asks the host the first time. The page says so and what to answer. MFTR never
+  changes a firewall rule or asks for administrator rights. Refusing or closing the question
+  leaves a rule that blocks the server, and Windows doesn't ask again; [hosting.md](../hosting.md)
+  says how to undo it.
+
+Tests: the address ranges, the gate, the question and its answer, waiting for the host, a taken port,
+the goodbye and the kept key (`mftr-net`, `mftr-server`), and all of it through the real client with a
+friend (`client/tests/hosting_test.gd`), kept to loopback.

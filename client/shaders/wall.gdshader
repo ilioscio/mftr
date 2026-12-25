@@ -34,43 +34,50 @@ void fragment() {
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	vec3 n = abs(wn);
-	vec2 p = n.y > 0.6 ? world_pos.xz : (n.x > n.z ? world_pos.zy : world_pos.xy);
-	// The noise's footprints, taken here: derivatives can't be inside the branches below.
-	WP P = WP(p, dFdx(p), dFdy(p));
 	vec2 pt = world_pos.xz;
-	WP PT = WP(pt, dFdx(pt), dFdy(pt));
 	vec3 c;
 	if (wn.y > 0.85 && world_pos.y > height - 0.02) {
 		// The top is the ground's grass: the forest stands on it. Meters in from the edge decide
 		// the lip and the gloom. (Most of the cliffs on screen are tops: the rock below isn't
 		// drawn under them.)
+		float footprint = w_footprint(pt);
+		vec4 broad = w_macro(pt, 6.5, footprint);
+		vec4 fine = w_macro(pt + 11.0, 1.4, footprint);
 		float inside = 3.0;
 		if (control_on) {
-			vec2 warp = vec2(w_fbm(w_at(PT, 0.3, vec2(0.0))) - 0.5, w_fbm(w_at(PT, 0.3, vec2(9.0))) - 0.5) * 1.6;
+			vec2 warp = (broad.gb - 0.5) * 1.1 + (fine.rg - 0.5) * 0.5;
 			inside = clamp(1.0 - textureLod(control, (pt + warp) / map_size, 0.0).a * 2.0, 0.0, 1.0) * 10.0;
 		}
-		float gloom = smoothstep(0.6, 3.0, inside) * 0.85;
-		c = grass_color(PT, w_grain(PT, 14.0), gloom);
-		float lip = 1.0 - smoothstep(0.35, 0.9, inside + (w_fbm(w_at(PT, 2.0, vec2(0.0))) - 0.5) * 0.4);
-		c *= 1.0 + lip * 0.12;
+		float gloom = smoothstep(0.6, 3.0, inside) * 0.8;
+		float tufts;
+		c = grass_color(pt, footprint, broad, fine, gloom, tufts);
+		// The lip catches the light where the turf rolls over the drop.
+		float lip = 1.0 - smoothstep(0.2, 0.9, inside + (fine.b - 0.5) * 0.5);
+		c *= 1.0 + lip * 0.22;
+		vec2 shade = w_shade(pt);
+		c *= mix(vec3(0.5, 0.56, 0.66), vec3(1.0), shade.r);
+		cloud_sun *= mix(1.0, 0.3 + 0.7 * shade.g, baked_sun);
 	} else {
-		float f = w_fbm(w_at(P, 1.7, vec2(0.0)));
-		float strata = smoothstep(0.42, 0.58, fract(world_pos.y * 2.2 + f * 0.8));
-		c = mix(rock_dark, rock, smoothstep(0.25, 0.75, f));
-		c *= 0.82 + 0.22 * strata;
-		// Crevices: dark cracks in cells across the face (low detail: none).
-		if (world_detail >= 1) {
-			vec2 cr = w_cells(p * 1.6 + 3.0);
-			c *= 1.0 - (1.0 - smoothstep(0.02, 0.07, cr.x)) * 0.45;
-		}
-		// Darker toward the foot (occlusion where it meets the ground).
-		c *= 0.6 + 0.4 * smoothstep(0.0, 0.8, world_pos.y);
-		// Moss: down from the top edge, and over any ledge (faces looking up).
-		float top_moss = smoothstep(height - 0.35, height - 0.05, world_pos.y + (w_fbm(w_at(P, 2.3, vec2(0.0))) - 0.5) * 0.4);
+		// The face: painted blocks, along the wall and up it.
+		vec2 p = n.y > 0.6 ? pt : vec2(n.x > n.z ? world_pos.z : world_pos.x, -world_pos.y);
+		float footprint = w_footprint(p);
+		vec4 r = w_paint(p * 1.25, W_ROCK, footprint + 0.32);
+		vec4 fine = w_macro(p, 1.8, footprint);
+		float tone = r.r + (fine.r - 0.5) * 0.3;
+		c = mix(rock_dark, rock, smoothstep(0.12, 0.72, tone));
+		c *= (0.6 + 0.75 * r.r) * (0.62 + 0.38 * r.b);
+		// Lighter and warmer toward the top, where the sky reaches; dark and cool at the foot.
+		float up = clamp(world_pos.y / height, 0.0, 1.0);
+		c *= mix(vec3(0.5, 0.54, 0.64), vec3(1.2, 1.16, 1.08), smoothstep(0.0, 0.95, up));
+		// Moss: turf hanging over the top edge in tongues, over any ledge (faces looking up), and
+		// on the blocks' own shoulders.
+		float hang = smoothstep(height - 0.5, height - 0.12, world_pos.y + (fine.g - 0.5) * 0.75);
 		float ledge = smoothstep(0.45, 0.8, wn.y) * step(world_pos.y, height - 0.05);
-		float mossy = clamp(top_moss * 0.75 + ledge * 0.85, 0.0, 1.0);
+		float shoulder = r.g * smoothstep(0.45, 0.7, fine.b);
+		float mossy = clamp(hang + ledge * 0.9 + shoulder * 0.7, 0.0, 1.0);
 		if (mossy > 0.0) {
-			c = mix(c, moss * (0.85 + 0.3 * w_fbm(w_at(P, 3.0, vec2(0.0)))), mossy);
+			vec4 g = w_paint(p, snow_ground > 0.5 ? W_SNOW : W_GRASS, footprint);
+			c = mix(c, moss * (0.5 + 1.0 * g.r), smoothstep(0.35, 0.6, mossy + (g.a - 0.5) * 0.35));
 		}
 	}
 	c = w_soak(c, wetness);

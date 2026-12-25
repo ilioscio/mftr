@@ -80,7 +80,14 @@ pub struct Memory {
     /// Where each enemy champion was when the team last lost sight of it near a lane (for
     /// "enemy missing" calls): id, lane, when.
     pub vanished: Vec<(UnitId, Option<usize>, SimTime)>,
+    /// Enemy doubles in the world, and when the team first saw each (0: not yet).
+    doubles: Vec<(UnitId, SimTime)>,
 }
+
+/// How long a double passes for its champion in the team's sight: a moment for one that only
+/// walks on and swings, longer in a ring of them, all throwing the same blades.
+const FOOLED_S: f32 = 1.8;
+const FOOLED_RING_S: f32 = 3.5;
 
 impl Memory {
     pub fn new(team: Team) -> Self {
@@ -92,6 +99,7 @@ impl Memory {
             wards: Vec::new(),
             damage: Vec::new(),
             vanished: Vec::new(),
+            doubles: Vec::new(),
         }
     }
 
@@ -103,6 +111,13 @@ impl Memory {
         let hidden = world.hidden(team);
         let visible = |id: UnitId| hidden.binary_search(&id).is_err();
         let map = world.map();
+        // Doubles (25 §4.7): when each was first seen.
+        self.doubles.retain(|(id, _)| world.unit(*id).is_some_and(|u| u.state.alive()));
+        for u in world.units().iter().filter(|u| u.team != team && is_double(u) && u.state.alive() && visible(u.id)) {
+            if !self.doubles.iter().any(|(id, _)| *id == u.id) {
+                self.doubles.push((u.id, now));
+            }
+        }
         // Enemy champions.
         for u in world.units().iter().filter(|u| u.kind == UnitKind::Champion && u.team != team) {
             let Some(champion) = u.champion else { continue };
@@ -130,13 +145,21 @@ impl Memory {
                     self.enemies.len() - 1
                 }
             };
+            // Whoever goes by its id is it, as far as anyone can tell: a double that walks on
+            // while the champion slips out of sight.
+            let stand_in = self.doubles.iter().find_map(|(id, at)| {
+                let d = world.unit(*id)?;
+                let same = mftr_sim::kit::worn_id(d) == u.id && now.secs_since(*at) < FOOLED_S;
+                (same && visible(*id)).then_some(d)
+            });
+            let body = if u.state.alive() && !visible(u.id) { stand_in.unwrap_or(u) } else { u };
             let s = &mut self.enemies[i];
             s.jungler = u.state.progress.spell_f == mftr_sim::ability::SPELL_CLAIM;
             let was_visible = s.visible;
-            s.visible = u.state.alive() && visible(u.id);
+            s.visible = u.state.alive() && visible(body.id);
             if s.visible {
-                s.pos = u.state.pos;
-                s.vel = velocity(u, now);
+                s.pos = body.state.pos;
+                s.vel = velocity(body, now);
                 s.seen_at = now;
                 s.health = u.state.health;
                 s.max_health = u.stats.max_health;
@@ -213,7 +236,7 @@ impl Memory {
                 live.push((k, Some((c.owner, c.spawn_at))));
             }
         }
-        for u in world.units().iter().filter(|u| enemy(u.team) && u.kind == UnitKind::Champion && visible(u.id)) {
+        for u in world.units().iter().filter(|u| enemy(u.team) && u.seeming() == UnitKind::Champion && visible(u.id)) {
             if let Some(c) = u.state.cast {
                 live.push((ThreatKey::Windup(u.id, c.fire_at), None));
             }
@@ -284,6 +307,16 @@ impl Memory {
         });
     }
 
+    /// Whether the team still takes `u` for the champion it's a double of.
+    pub fn fooled_by(&self, u: &Unit, now: SimTime) -> bool {
+        if !is_double(u) {
+            return false;
+        }
+        let ring = self.doubles.len() > 1;
+        let at = self.doubles.iter().find(|(id, _)| *id == u.id).map_or(now, |(_, at)| *at);
+        now.secs_since(at) < if ring { FOOLED_RING_S } else { FOOLED_S }
+    }
+
     /// When a threat was first seen (None: not seen, or gone).
     pub fn first_seen(&self, key: ThreatKey) -> Option<SimTime> {
         self.threats.iter().find(|(k, ..)| *k == key).map(|(_, t, _)| *t)
@@ -309,6 +342,9 @@ impl Memory {
         };
         if !tracked {
             return true;
+        }
+        if slot == 3 && u.state.kit.loaded(now) {
+            return true; // somebody else's, there over its head
         }
         let Some(s) = self.enemy(u.id) else { return true };
         let at = s.cast_at[slot as usize % SLOTS];
@@ -422,6 +458,10 @@ pub fn velocity(u: &Unit, now: SimTime) -> Vec2 {
         Some(h) => (h - u.state.pos).normalize_or_zero() * u.state.speed_at(now),
         None => Vec2::ZERO,
     }
+}
+
+fn is_double(u: &Unit) -> bool {
+    u.summon.is_some_and(|s| s.kind == mftr_sim::kit::SummonKind::Effigy)
 }
 
 #[cfg(test)]

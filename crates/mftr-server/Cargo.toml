@@ -13,5 +13,9 @@ mftr-bots.workspace = true
 # The looks reader, so a champion file a player brings is checked whole (D83).
 mftr-forge.workspace = true
 
+# The tests start the binary as the game does (`mftr_client::localserver`).
+[dev-dependencies]
+mftr-client.workspace = true
+
 [lints]
 workspace = true

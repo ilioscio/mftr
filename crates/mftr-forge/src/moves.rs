@@ -57,6 +57,65 @@ pub fn ability_of(id: &str) -> Option<mftr_sim::ability::Ability> {
     Some(c.def().abilities[j])
 }
 
+/// A library move that shows `effect`, if there's one: what a file saved with an official move
+/// plays once that champion's ability became something else (25).
+fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'static str> {
+    use mftr_sim::ability::{DamageKind::Physical, Effect};
+    Some(match (effect, ultimate) {
+        (Effect::Line(_), true) => "lib.earthsplitter",
+        (Effect::Area(_), true) => "lib.meteor_call",
+        (Effect::Beam(_), true) => "lib.lance_of_light",
+        (_, true) => return None,
+        (Effect::Area(a), _) if a.range > 0.0 => "lib.storm_call",
+        (Effect::Area(a), _) => {
+            if a.damage.kind == Physical {
+                "lib.whirlwind"
+            } else {
+                "lib.frost_nova"
+            }
+        }
+        (Effect::Line(l), _) => {
+            if l.damage.kind == Physical {
+                "lib.knife_fan"
+            } else {
+                "lib.arcane_bolt"
+            }
+        }
+        (Effect::Support(s), _) => {
+            if s.range > 0.0 {
+                "lib.benediction"
+            } else {
+                "lib.battle_cry"
+            }
+        }
+        (Effect::Shield(_), _) => "lib.riposte",
+        (Effect::Lunge(_), _) => "lib.shoulder_charge",
+        (Effect::Dash(_), _) => "lib.leap_strike",
+        (Effect::Blink(_), _) => "lib.shadow_step",
+        _ => return None,
+    })
+}
+
+impl Moves {
+    /// The moves of a file as they should be played today: where an official champion's ability has
+    /// become another shape since (its clip a guard now, the file's ability still a heal), a library
+    /// move of the file's shape stands in. Its numbers are the file's own either way.
+    pub fn kept_up(&mut self, kit: &mftr_sim::champion::ChampionDef) {
+        for (i, slot) in ["q", "w", "e", "r"].into_iter().enumerate() {
+            let id = self.get(slot).to_string();
+            if crate::libmoves::get(&id).is_some() {
+                continue;
+            }
+            let (effect, Some(now)) = (&kit.abilities[i].effect, ability_of(&id)) else { continue };
+            if std::mem::discriminant(effect) != std::mem::discriminant(&now.effect)
+                && let Some(lib) = stand_in(effect, slot == "r")
+            {
+                self.set(slot, lib);
+            }
+        }
+    }
+}
+
 /// Whether a move may go in `slot`: the attack's moves are attacks; abilities go in any of
 /// Q W E R, but ultimates only in R and R only takes ultimates (their numbers are an ultimate's).
 /// Library moves (`lib.*`, `libmoves`) are abilities, ultimates or not.
@@ -107,7 +166,7 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
 }
 
 /// The official champion packs, by champion (loaded with the catalog when present).
-pub struct Packs(pub Vec<(ChampionId, Loaded)>);
+pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>);
 
 impl Packs {
     pub fn get(&self, c: ChampionId) -> Option<&Loaded> {
@@ -125,7 +184,7 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
     use mftr_sim::ability::Effect;
     match effect {
         Effect::Area(a) if a.range == 0.0 => &["nova", "slam"],
-        Effect::Area(_) => &["slam"],
+        Effect::Area(_) | Effect::Strike(_) | Effect::Raise(_) => &["slam"],
         Effect::Lunge(_) => &["pounce"],
         Effect::Dash(_) => &["dash"],
         Effect::Line(_) => &["bolt", "howl"],
@@ -133,7 +192,15 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Shield(_) => &["guard", "howl"],
         Effect::Support(_) => &["empower", "howl"],
         Effect::Blink(_) => &["blink", "howl"],
-        Effect::Claim(_) => &["howl"],
+        Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => &["empower", "howl"],
+        Effect::Brace(_) => &["guard", "howl"],
+        Effect::Guard(_) => &["guard", "howl"],
+        Effect::Form(_) => &["empower", "howl"],
+        Effect::Effigy(_) | Effect::Trade(_) => &["blink", "howl"],
+        Effect::Strings(_) | Effect::Throw(_) => &["slam"],
+        Effect::Ride(_) | Effect::Call(_) => &["empower", "howl"],
+        Effect::Steal(_) => &["beam", "howl"],
+        Effect::Claim(_) | Effect::Release => &["howl"],
     }
 }
 
@@ -185,7 +252,15 @@ pub fn own_clips(
 }
 
 fn is_ability_clip(name: &str) -> bool {
-    ["q", "w", "e", "r"].iter().any(|s| name == *s || name.starts_with(&format!("{s}_")))
+    ["q", "w", "e", "r"].iter().any(|s| of_slot(name, s).is_some())
+}
+
+/// What follows `slot` in the name of one of its clips or actions: its later stage (`2`–`4`,
+/// `variant::action`), a dash's part (`_start`), both, or nothing.
+fn of_slot<'a>(name: &'a str, slot: &str) -> Option<&'a str> {
+    let rest = name.strip_prefix(slot)?;
+    let part = rest.strip_prefix(['2', '3', '4']).unwrap_or(rest);
+    (part.is_empty() || part.starts_with('_')).then_some(rest)
 }
 
 /// The clip names (and their sidecar entries) that `moves` gives the model: the stance from the
@@ -238,9 +313,7 @@ pub fn clips(
         let (c, from) = parse(id).ok_or(format!("`{id}` isn't a move"))?;
         let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog", c.def().name))?;
         for a in &pack.model.animations {
-            let suffix =
-                if a.name == from { Some("") } else { a.name.strip_prefix(from).filter(|r| r.starts_with('_')) };
-            if let Some(rest) = suffix {
+            if let Some(rest) = of_slot(&a.name, from) {
                 take(pack, &a.name.clone(), &format!("{slot}{rest}"));
             }
         }
@@ -271,7 +344,10 @@ fn sidecar_clip(c: &mftr_pack::pose::Clip, name: &str) -> mftr_pack::sidecar::Cl
 /// Rename an event's action: `q.release` from `w` → `w.release`.
 fn rename(event: &str, from: &str, to: &str) -> Option<String> {
     let (action, phase) = event.split_once('.')?;
-    (action == from).then(|| format!("{to}.{phase}"))
+    if from == "attack" || to == "attack" {
+        return (action == from).then(|| format!("{to}.{phase}"));
+    }
+    of_slot(action, from).map(|stage| format!("{to}{stage}.{phase}"))
 }
 
 /// A color in the signature hue: colored ramps (not whites, greys or blacks) turn to `hue`,
@@ -308,7 +384,7 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
         let Some((c, from)) = parse(moves.get(slot)) else { continue };
         let Some(file) = packs.get(c).and_then(|p| p.vfx.as_ref()) else { continue };
         for e in &file.effects {
-            let event = if slot == "attack" && e.event.starts_with("*.") {
+            let event = if slot == "attack" && (e.event.starts_with("*.") || e.event.starts_with("passive.")) {
                 Some(e.event.clone())
             } else {
                 rename(&e.event, from, slot)
@@ -324,19 +400,40 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     vfx::VfxFile { effects: out }
 }
 
+/// A bank sound of library move `id` (`<id>.<phase>`), on `slot`.
+fn of_move(s: &sfx::Sound, id: &str, slot: &str) -> Option<sfx::Sound> {
+    let phase =
+        |e: &String| e.strip_prefix(id.trim_start_matches("lib."))?.strip_prefix('.').map(|p| format!("{slot}.{p}"));
+    let events: Vec<String> = s.spec.events.iter().filter_map(phase).collect();
+    (!events.is_empty()).then(|| {
+        let mut s = s.clone();
+        s.spec.events = events;
+        s
+    })
+}
+
 /// The sounds the moves bring, their events renamed for their slots; the stance's unit sounds
-/// (footsteps, death, recall, emotes) too.
+/// (footsteps, death, recall, emotes) and its passive's too.
 pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
     let mut out = Vec::new();
     for slot in SLOTS {
-        // A library move sounds like the official move it names.
+        // A library move's own sounds (26 §4); without any, it sounds like the official move it
+        // names. The stance's unit sounds come only with an official attack.
+        if let Some(m) = crate::libmoves::get(moves.get(slot)) {
+            let own: Vec<_> = packs.1.iter().filter_map(|s| of_move(s, &m.id, slot)).collect();
+            if !own.is_empty() {
+                out.extend(own);
+                continue;
+            }
+        }
         let id = crate::libmoves::get(moves.get(slot)).map_or(moves.get(slot), |m| m.sounds_like.as_str());
         let Some((c, from)) = parse(id) else { continue };
         let Some(pack) = packs.get(c) else { continue };
         for s in &pack.sounds {
             let mut events: Vec<String> = s.spec.events.iter().filter_map(|e| rename(e, from, slot)).collect();
             if slot == "attack" {
-                events.extend(s.spec.events.iter().filter(|e| e.starts_with("unit.") || e.starts_with("cc.")).cloned());
+                let whose = ["unit.", "cc.", "passive."]; // no slot's own: they come with the stance
+                events.extend(s.spec.events.iter().filter(|e| whose.iter().any(|w| e.starts_with(w))).cloned());
             }
             if !events.is_empty() {
                 let mut s = s.clone();
@@ -366,8 +463,32 @@ mod tests {
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
         assert_eq!(rename("q.release", "q", "w").as_deref(), Some("w.release"));
         assert_eq!(rename("w.release", "q", "w"), None);
+        assert_eq!(rename("q3.fire", "q", "e").as_deref(), Some("e3.fire"));
+        assert!(is_ability_clip("q2") && is_ability_clip("e2_land") && !is_ability_clip("recall"));
         let red = rehue((0.2, 0.9, 0.8), 0);
         assert!(red.0 > red.1 && red.0 > red.2, "{red:?}");
         assert_eq!(rehue((1.0, 1.0, 1.0), 120), (1.0, 1.0, 1.0));
+    }
+
+    /// Champions made before the redesign (25) keep their abilities and play clips that fit them.
+    #[test]
+    fn old_champions_play_moves_of_their_own_shape() {
+        let read = |name: &str| {
+            let path = format!("{}/../../art/champions/examples/{name}.champion.ron", env!("CARGO_MANIFEST_DIR"));
+            crate::recipe::Recipe::from_text(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let grumble = read("grumble");
+        for (i, slot) in ["q", "w", "e"].into_iter().enumerate() {
+            let shown = ability_of(grumble.moves().get(slot)).unwrap().effect;
+            assert_eq!(
+                std::mem::discriminant(&shown),
+                std::mem::discriminant(&grumble.kit.abilities[i].effect),
+                "{slot}: {}",
+                grumble.moves().get(slot)
+            );
+        }
+        for name in ["gearback", "hollow_warden", "stormwarden", "thornmaw", "venomcoil"] {
+            println!("{name}: {:?}", read(name).moves().ids);
+        }
     }
 }

@@ -55,8 +55,9 @@ pub enum ActionKind {
     /// Basic attacks started (the sim's counter): picks `attack_1` … `attack_4`, or alternates
     /// `attack_1` / `attack_2` for a pack with only those.
     Attack { variant: u8 },
-    /// Ability slot 0–5.
-    Cast { slot: u8 },
+    /// Ability slot 0–5, cast as `variant` (`ability::variant`: a recast's stages, the empowered
+    /// one), whose clip is `q2`, `q3` or `q4`; without one it plays the slot's.
+    Cast { slot: u8, variant: u8 },
     /// Keep playing whatever action is showing (a follow-through whose action the drive no
     /// longer knows, e.g. after a cast fired). Nothing if none is.
     Continue,
@@ -105,6 +106,10 @@ pub struct Drive {
     pub dead: bool,
     /// Took a hit this frame: units with a `flinch` clip (minions, 10 §5.4) play it.
     pub hit: bool,
+    /// Stands ready while idle, as just after a fight: a form is on (25).
+    pub ready: bool,
+    /// In the air over walls and units (25).
+    pub flying: bool,
     pub action: Option<Action>,
 }
 
@@ -138,6 +143,8 @@ pub struct Animator {
     idle_ready: Option<usize>,
     fidgets: Vec<usize>,
     walk: Option<usize>,
+    /// Held in the air, moving or not (25: a form that flies); a pack without it runs on air.
+    fly: Option<usize>,
     run: Option<usize>,
     run_fast: Option<usize>,
     /// The kit's dash clips per slot: `(slot, <slot>_start, <slot>_travel, <slot>_land)`.
@@ -174,6 +181,9 @@ pub struct Animator {
     pub events: Vec<AnimEvent>,
     /// Events raised between updates (a pulse), released by the next one.
     pending: Vec<AnimEvent>,
+    /// The action last seen fired, while its follow-through lasts: a pulse in the middle of it is
+    /// neither cut off by the rest of it nor followed by a second `Fire`.
+    followed: Option<ActionKind>,
     /// The pose shown last, and a buffer for the layers going into it.
     shown: Pose,
     layer: Pose,
@@ -209,6 +219,7 @@ impl Animator {
             idle_ready: lib.clip("idle_ready"),
             fidgets: ["idle_fidget_1", "idle_fidget_2"].iter().filter_map(|n| lib.clip(n)).collect(),
             walk: lib.clip("walk"),
+            fly: lib.clip("fly"),
             run: lib.clip("run"),
             run_fast: lib.clip("run_fast"),
             dashes,
@@ -234,6 +245,7 @@ impl Animator {
             next_fidget: 0,
             events: Vec::new(),
             pending: Vec::new(),
+            followed: None,
             shown: Pose::new(),
             layer: Pose::new(),
             ease: Vec::new(),
@@ -259,9 +271,9 @@ impl Animator {
                 };
                 lib.clip(own).or(lib.clip("attack_1")).or(lib.clip("attack_melee_alt"))
             }
-            ActionKind::Cast { slot } => {
-                let own = ["q", "w", "e", "r"].get(slot as usize).and_then(|s| lib.clip(s));
-                own.or(lib.clip("cast_utility"))
+            ActionKind::Cast { slot, variant } => {
+                let own = |v: u8| lib.clip(mftr_sim::ability::variant::action(slot, v));
+                own(variant).or_else(|| own(0)).or(lib.clip("cast_utility"))
             }
             ActionKind::Continue => None,
         }
@@ -464,6 +476,15 @@ impl Animator {
     }
 
     fn locomotion(&mut self, lib: &Library, d: &Drive, dt: f32) -> Loco {
+        if d.flying
+            && !d.dashing
+            && let Some(c) = self.fly
+        {
+            self.move_w = approach(self.move_w, 1.0, dt / LOCO_BLEND);
+            self.loco_phase = (self.loco_phase + dt / lib.clips[c].length.max(1e-3)).fract();
+            self.loco = (Some(c), Some(c));
+            return (Some(c), Some((c, self.loco_phase * lib.clips[c].length)));
+        }
         let moving = d.dashing || d.speed >= MOVING;
         self.move_w = approach(self.move_w, if moving { 1.0 } else { 0.0 }, dt / LOCO_BLEND);
         // run_fast above the midpoint between the two cycles' stride speeds (haste, 10 §5.1).
@@ -498,7 +519,7 @@ impl Animator {
                 }
             }
         }
-        if d.action.is_some() {
+        if d.action.is_some() || d.ready {
             self.ready_left = READY_FOR;
         } else {
             self.ready_left = (self.ready_left - dt).max(0.0);
@@ -518,13 +539,17 @@ impl Animator {
                 _ => None,
             };
         }
+        if want.is_none_or(|a| a.phase == Phase::Windup || Some(a.kind) != self.followed) {
+            self.followed = None;
+        }
+        let over = self.followed;
         // A pulse plays to its end unless a new action, a stun or death takes over.
         if let Some(p) = &mut self.action
             && p.pulse
             && !p.leaving
             && !d.dead
             && !d.stunned
-            && want.is_none_or(|a| Some(a.kind) == p.kind)
+            && want.is_none_or(|a| Some(a.kind) == p.kind || Some(a.kind) == over)
         {
             let end = lib.clips[p.clip].end();
             p.time = (p.time + dt).min(end);
@@ -577,9 +602,16 @@ impl Animator {
                 };
                 if !p.fired && before < c.fire() && p.time >= c.fire() {
                     p.fired = true;
+                    if self.followed == Some(a.kind) {
+                        self.action = Some(p);
+                        return;
+                    }
                     self.events.push(AnimEvent::Fire(a.kind));
                 }
                 p.weight = 1.0;
+                if p.fired && a.phase == Phase::FollowThrough {
+                    self.followed = Some(a.kind);
+                }
                 self.action = Some(p);
             }
             None => {

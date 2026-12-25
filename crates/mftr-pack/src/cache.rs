@@ -18,7 +18,7 @@ use crate::vfx::{Effect, VfxFile};
 
 const MAGIC: &[u8; 8] = b"MFTRFRG\0";
 /// Bump whenever what's written changes shape: older files are then refused and rebuilt.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// FNV-1a 64 of `bytes` (the checksum, and a cheap key hash for callers).
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
@@ -274,6 +274,7 @@ fn sound(w: &mut W, s: &Sound) {
     w.vec(&s.spec.events, |w, e| w.str(e));
     w.f32(s.spec.volume);
     w.f32(s.spec.pitch);
+    w.u8(u8::from(s.spec.looped));
     w.u32(s.rate);
     w.u8(s.channels);
     w.vec(&s.pcm, |w, x| w.0.extend_from_slice(&x.to_le_bytes()));
@@ -459,13 +460,19 @@ fn read_effect(r: &mut R) -> Res<Effect> {
 
 fn read_sound(r: &mut R) -> Res<Sound> {
     Ok(Sound {
-        spec: SoundSpec { name: r.str()?, events: r.vec(|r| r.str())?, volume: r.f32()?, pitch: r.f32()? },
+        spec: SoundSpec {
+            name: r.str()?,
+            events: r.vec(|r| r.str())?,
+            volume: r.f32()?,
+            pitch: r.f32()?,
+            looped: r.u8()? != 0,
+        },
         rate: r.u32()?,
         channels: r.u8()?,
-        pcm: r.vec(|r| {
+        pcm: Arc::new(r.vec(|r| {
             let b = r.take(2)?;
             Ok(i16::from_le_bytes([b[0], b[1]]))
-        })?,
+        })?),
     })
 }
 

@@ -1,8 +1,7 @@
-// Vesper's VFX (A4b, 14 §4): teal. Her arrows leave the string in a teal flare and fly as bright
-// teal shafts; hits land with a white star and teal sparks; Longshot's release cracks like a
-// whip; the shrapnel bomb bursts in teal and smoke; her roll kicks up dust; the net flies teal
-// and snaps shut in a ring. Instances of the client's VFX kit (05 §5.1); hand-authored next to
-// the export; validated by `mftr-tools pack validate`.
+// Vesper's VFX (14 §4, 25 §3.5): teal on the wind. Thermal is a bright shaft with a whip-crack off the
+// string; Duskline breathes out along the wall; Skim leaves a stream of air behind her; she takes
+// wing in a rising swirl. Instances of the client's VFX kit (05 §5.1); hand-authored next to the
+// export; validated by `mftr-tools pack validate`.
 (
     effects: [
         // Basic attack.
@@ -11,30 +10,33 @@
         (event: "attack.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.55, 0.98, 0.92), (0.14, 0.62, 0.58)], count: 5, size: 0.7),
         (event: "attack.impact", kit: "burst", ramp: [(0.92, 1.0, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 10, speed: 3.0),
 
-        // Q Longshot: a stronger flare, a whip-crack smear off the bow, a bigger hit.
-        (event: "q.release", kit: "flare", ramp: [(1.0, 1.0, 1.0), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 16, speed: 4.5),
-        (event: "q.release", kit: "slash", ramp: [(1.0, 1.0, 1.0), (0.46, 0.98, 0.90), (0.10, 0.56, 0.52)], count: 18, size: 0.6, arc: 60, lifetime: 0.1),
-        (event: "q.projectile", kit: "arrow", ramp: [(1.0, 1.0, 1.0), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)]),
-        (event: "q.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.55, 0.98, 0.92), (0.14, 0.62, 0.58)], count: 8),
-        (event: "q.impact", kit: "burst", ramp: [(1.0, 1.0, 1.0), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 16, speed: 4.0),
+        // Q Thermal.
+        (event: "q.release", kit: "flare", ramp: [(1.00, 1.00, 1.00), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 16, speed: 4.5),
+        (event: "q.release", kit: "slash", ramp: [(1.00, 1.00, 1.00), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 18, size: 0.6, arc: 60, lifetime: 0.1),
+        (event: "q.projectile", kit: "arrow", ramp: [(1.00, 1.00, 1.00), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)]),
+        (event: "q.impact", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.55, 0.98, 0.92), (0.14, 0.62, 0.58)], count: 8),
+        (event: "q.impact", kit: "burst", ramp: [(1.00, 1.00, 1.00), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 14, speed: 4.0),
+        (event: "q.wall", kit: "burst", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 10, speed: 2.4),
 
-        // W Shrapnel Charge: a cracked teal indicator where it will land; the lobbed bomb, then a
-        // teal burst, a shock to its edge, smoke.
-        (event: "w.telegraph", kit: "cracks", ramp: [(0.70, 1.0, 0.94), (0.10, 0.44, 0.40)]),
-        (event: "w.projectile", kit: "lob", ramp: [(0.40, 0.96, 0.88), (0.30, 0.22, 0.14)]),
-        (event: "w.detonate", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.55, 0.98, 0.92), (0.14, 0.62, 0.58)], count: 8, size: 1.3),
-        (event: "w.detonate", kit: "burst", ramp: [(1.0, 1.0, 0.94), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52), (0.32, 0.30, 0.28)], count: 24, speed: 4.5),
-        (event: "w.detonate", kit: "shock", ramp: [(0.90, 1.0, 0.96), (0.36, 0.92, 0.84), (0.10, 0.50, 0.46)]),
-        (event: "w.detonate", kit: "dust", ramp: [(0.52, 0.50, 0.46), (0.42, 0.40, 0.37), (0.32, 0.31, 0.29)], count: 12, speed: 1.6),
+        // W Duskline: the mist rises cloud by cloud, and thins away.
+        (event: "w.fire", kit: "smoke", ramp: [(0.56, 0.72, 0.74), (0.32, 0.46, 0.52), (0.18, 0.26, 0.32)], count: 8, speed: 0.8),
+        (event: "w.rise", kit: "smoke", ramp: [(0.56, 0.72, 0.74), (0.32, 0.46, 0.52), (0.18, 0.26, 0.32)], count: 12, speed: 0.9, size: 1.4),
+        (event: "w.rise", kit: "motes", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 10, speed: 0.5),
+        (event: "w.expire", kit: "smoke", ramp: [(0.56, 0.72, 0.74), (0.32, 0.46, 0.52), (0.18, 0.26, 0.32)], count: 8, speed: 0.6),
 
-        // E Tumble: dust kicked up into and out of the roll.
-        (event: "e.start", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 10, speed: 1.4),
+        // E Skim: a rush of air, streaming off her as long as she goes; sparks where she takes the wall.
+        (event: "e.start", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 10, speed: 1.6),
+        (event: "e.start", kit: "flare", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 10, speed: 2.4),
+        (event: "e.travel", kit: "flare", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 4, speed: 0.5, lifetime: 0.45),
+        (event: "e.wall", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 8),
         (event: "e.land", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 12, speed: 1.6),
 
-        // R Snare Net: a flare off the throw, the teal net, a ring and sparks where it snaps.
-        (event: "r.release", kit: "flare", ramp: [(0.92, 1.0, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 12, speed: 2.4),
-        (event: "r.projectile", kit: "net", ramp: [(0.50, 0.98, 0.90), (0.14, 0.62, 0.58)]),
-        (event: "r.impact", kit: "ring", ramp: [(0.92, 1.0, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], speed: 1.2),
-        (event: "r.impact", kit: "burst", ramp: [(0.92, 1.0, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 14, speed: 2.8),
+        // R On the Wing: the air turns under her, up she goes; feathers of light when it ends.
+        (event: "r.fire", kit: "vortex", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 30, speed: 3.0, lifetime: 0.7),
+        (event: "r.fire", kit: "ring", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], speed: 1.6),
+        (event: "r.empower", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.50, 0.98, 0.90), (0.12, 0.60, 0.56)], count: 10, size: 1.4),
+        (event: "r.empower", kit: "flare", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 22, speed: 3.2),
+        (event: "r.expire", kit: "flare", ramp: [(0.92, 1.00, 0.98), (0.40, 0.96, 0.88), (0.10, 0.56, 0.52)], count: 16, speed: 1.6),
+        (event: "r.expire", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 10, speed: 1.4),
     ],
 )

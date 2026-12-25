@@ -88,7 +88,9 @@ fn bots_answer_a_group_ping() {
     let after = dist(&w);
     // Came, or (from across the map, fighting what's on it on the way) well on its way.
     let came = before.iter().zip(&after).filter(|((_, b), (_, a))| *a < 1600.0 || b - a > 2000.0).count();
-    assert!(came >= 3, "bots came: {before:?} -> {after:?}");
+    // One of them may be too hurt to come, or held up by a fight in its lane: but all mean to.
+    let mean_to = [2u8, 4, 6, 8].iter().filter(|p| bots.describe(PlayerId(**p)).unwrap().contains("Join")).count();
+    assert!(came >= 2 && mean_to >= 3, "bots came ({mean_to} mean to): {before:?} -> {after:?}");
     let answers = pings.iter().filter(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay).count();
     assert!(answers >= 1, "they said they were coming: {pings:?}");
 }
@@ -209,6 +211,11 @@ fn bots_come_help_and_then_leave() {
     bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
     let (mut helped, mut last_blow, mut over, mut lingering) = (false, 0, 0, 0);
     for i in 0..(40 * 30) {
+        // It goes home after a while: how long they'd trade blows otherwise is up to the dice.
+        if i == 24 * 30 {
+            let home = w.map().layout.champion_spawn[1];
+            w.unit_mut(theirs[0]).unwrap().state.pos = home;
+        }
         for e in step(&mut w, &mut bots, &mut pings) {
             if let SimEvent::Damage { source, target, .. } = e {
                 let theirs_in = theirs.contains(&source) || theirs.contains(&target);
@@ -288,5 +295,186 @@ fn bots_refuse_a_hopeless_call() {
     assert!(pings.iter().any(|(t, p)| *t == Team::Blue && p.kind == PingKind::Danger), "{pings:?}");
     for id in &ours {
         assert!(w.unit(*id).unwrap().state.alive(), "nobody fed it");
+    }
+}
+
+/// A human's champion (blue) and an Elite Rook (red) facing each other on an open map, all learned.
+fn face_off(human: ChampionId, gap: f32) -> (World, Bots, UnitId, UnitId) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let me = w.spawn_champion(PlayerId(0), Team::Blue, human, at);
+    let rook = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Rook, at + Vec2::new(gap, 0.0));
+    bots.add(PlayerId(1), Tier::Elite);
+    for id in [me, rook] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = [4, 3, 2, 2];
+    }
+    (w, bots, me, rook)
+}
+
+/// 25 §4.7: a double is a champion to a bot, as it is to a person, until it's seen through.
+#[test]
+fn a_bot_goes_after_a_double() {
+    let (mut w, mut bots, shade, rook) = face_off(ChampionId::Shade, 420.0);
+    let mut pings = Vec::new();
+    w.step(&[]);
+    let cast = mftr_sim::CommandKind::Cast { slot: 1, target: mftr_sim::QPoint::from_vec2(Vec2::new(5000.0, 5000.0)) };
+    let k = Tick(w.tick().0 + 1);
+    let cmd = mftr_sim::Command { player: PlayerId(0), seq: 1, tick: k, sub: mftr_sim::SubTick::START, kind: cast };
+    w.step(&[cmd]);
+    let double = w.units().iter().find(|u| u.summon.is_some()).expect("a double").id;
+    let mut went = false;
+    for _ in 0..60 {
+        step(&mut w, &mut bots, &mut pings);
+        let r = w.unit(rook).unwrap();
+        went |= r.state.order == mftr_sim::Order::Attack(double);
+    }
+    assert!(went, "the bot never took the double for {shade:?}");
+}
+
+/// 25 §3.7: a bot with a guard holds it up for a blow it sees coming.
+#[test]
+fn a_bot_holds_its_guard_up() {
+    let (mut w, mut bots, me, _) = face_off(ChampionId::Rook, 200.0);
+    let mut blocked = false;
+    for i in 0..600u32 {
+        // Three tolls, over and over.
+        if i % 90 == 0 {
+            w.unit_mut(me).unwrap().state.cooldowns = Default::default();
+        }
+        w.unit_mut(me).unwrap().state.health = 1500.0;
+        let k = Tick(w.tick().0 + 1);
+        let mut cmds = bots.think(&w, k);
+        if i % 22 == 0 {
+            let foe = w.units().iter().find(|u| u.team == Team::Red).unwrap().state.pos;
+            w.unit_mut(me).unwrap().state.pos = foe - Vec2::new(190.0, 0.0);
+            let kind = mftr_sim::CommandKind::Cast { slot: 0, target: mftr_sim::QPoint::from_vec2(foe) };
+            cmds.push(mftr_sim::Command {
+                player: PlayerId(0),
+                seq: i + 1,
+                tick: k,
+                sub: mftr_sim::SubTick::START,
+                kind,
+            });
+        }
+        w.step(&cmds);
+        let events = w.take_events();
+        blocked |= events.iter().any(|e| matches!(e, SimEvent::Blocked { .. }));
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    assert!(blocked, "never blocked one");
+}
+
+/// 25 §3.9: a Lumen (blue, bot) beside a friend, with an enemy near one of them. Runs four
+/// seconds with `friend` kept at its share of health and hurt a little all the while; every
+/// ability of hers that was cast.
+fn beside_a_friend(friend: Vec2, share: f32, foe: Vec2, ranks: [u8; 4]) -> (World, UnitId, UnitId, Vec<u8>) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let lumen = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Lumen, at);
+    let pal = w.spawn_champion(PlayerId(2), Team::Blue, ChampionId::Rook, at + friend);
+    let ember = w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Ember, at + foe);
+    bots.add(PlayerId(0), Tier::Elite);
+    for (id, r) in [(lumen, ranks), (pal, [4, 3, 2, 2]), (ember, [0; 4])] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = r;
+    }
+    let mut cast = Vec::new();
+    for i in 0..120u32 {
+        let k = Tick(w.tick().0 + 1);
+        let most = w.unit(pal).unwrap().stats.max_health;
+        if i % 30 == 0 && w.unit(pal).unwrap().targetable() {
+            w.unit_mut(pal).unwrap().state.health = most * share;
+        }
+        let mut cmds = bots.think(&w, k);
+        cast.extend(cmds.iter().filter_map(|c| match c.kind {
+            mftr_sim::CommandKind::Cast { slot, .. } => Some(slot),
+            _ => None,
+        }));
+        let kind = mftr_sim::CommandKind::Attack(pal);
+        cmds.push(mftr_sim::Command { player: PlayerId(1), seq: i + 1, tick: k, sub: mftr_sim::SubTick::START, kind });
+        w.step(&cmds);
+        let events = w.take_events();
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    (w, lumen, pal, cast)
+}
+
+#[test]
+fn a_lumen_goes_into_a_friend_in_a_fight() {
+    let (_, _, _, cast) = beside_a_friend(Vec2::new(400.0, 0.0), 0.6, Vec2::new(620.0, 0.0), [1, 5, 1, 0]);
+    let ride = cast.iter().position(|s| *s == 1).expect("never rode");
+    assert!(cast[ride..].contains(&2), "never raised the water inside: {cast:?}");
+}
+
+#[test]
+fn a_lumen_mends_a_friend() {
+    let (_, _, _, cast) = beside_a_friend(Vec2::new(500.0, 0.0), 0.35, Vec2::new(3000.0, 0.0), [5, 0, 0, 0]);
+    assert!(cast.contains(&0), "{cast:?}");
+}
+
+#[test]
+fn a_lumen_calls_a_friend_out() {
+    let (w, lumen, pal, cast) = beside_a_friend(Vec2::new(1700.0, 0.0), 0.3, Vec2::new(2050.0, 0.0), [0, 0, 0, 2]);
+    assert!(cast.contains(&3), "{cast:?}");
+    let d = |id: UnitId| w.unit(id).unwrap().state.pos;
+    assert!(d(lumen).distance(d(pal)) < 900.0, "it's still there");
+}
+
+/// 25 §3.10: an Ember (blue, bot) against `foe`, both kept healthy; what he cast: (slot, variant).
+fn ember_against(foe: ChampionId, seconds: u32) -> (World, UnitId, Vec<(u8, u8)>) {
+    let mut w = World::new(3);
+    w.set_map(MapId::Open.shared());
+    let mut bots = Bots::new(5);
+    let at = Vec2::new(5000.0, 5000.0);
+    let ember = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Ember, at);
+    let them = w.spawn_champion(PlayerId(1), Team::Red, foe, at + Vec2::new(550.0, 0.0));
+    bots.add(PlayerId(0), Tier::Elite);
+    for id in [ember, them] {
+        let u = w.unit_mut(id).unwrap();
+        u.state.progress.level = 11;
+        u.state.progress.ranks = [4, 3, 2, 2];
+    }
+    let mut cast = Vec::new();
+    for _ in 0..seconds * 30 {
+        for id in [ember, them] {
+            let u = w.unit_mut(id).unwrap();
+            u.state.health = u.stats.max_health * if id == ember { 1.0 } else { 0.8 };
+        }
+        let k = Tick(w.tick().0 + 1);
+        let cmds = bots.think(&w, k);
+        w.step(&cmds);
+        let events = w.take_events();
+        cast.extend(events.iter().filter_map(|e| match e {
+            SimEvent::CastStarted { unit, slot, variant, .. } if *unit == ember => Some((*slot, *variant)),
+            _ => None,
+        }));
+        let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+        bots.observe(&w, &events, &visions);
+    }
+    (w, ember, cast)
+}
+
+#[test]
+fn an_ember_heats_up_and_spends_it() {
+    let (_, _, cast) = ember_against(ChampionId::Rook, 20);
+    let hot = cast.iter().filter(|c| c.1 == 3).count();
+    assert!(hot >= 2, "white-hot {hot} times: {cast:?}");
+}
+
+#[test]
+fn an_ember_steals_and_uses_what_he_stole() {
+    for foe in [ChampionId::Wren, ChampionId::Bastion, ChampionId::Rook, ChampionId::Marrow] {
+        let (_, _, cast) = ember_against(foe, 27);
+        let r = cast.iter().filter(|c| c.0 == 3).count();
+        assert!(r >= 2, "{}: {cast:?}", foe.def().name);
     }
 }

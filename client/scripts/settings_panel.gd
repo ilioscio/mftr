@@ -164,7 +164,9 @@ func _audio_tab() -> Control:
 	_row(g, "Effects", _slider(settings.effects_volume, 0, 100, func(v): settings.effects_volume = v, "%"),
 		"Abilities, attacks, impacts and footsteps.")
 	_row(g, "Interface", _slider(settings.interface_volume, 0, 100, func(v): settings.interface_volume = v, "%"),
-		"The victory and defeat fanfare, and other interface sounds.")
+		"Buttons, the shop, pings, kills and the end of the match.")
+	_row(g, "Ambience", _slider(settings.ambience_volume, 0, 100, func(v): settings.ambience_volume = v, "%"),
+		"Wind, rain and thunder.")
 	_row(g, "Mute in the background", _check(settings.mute_in_background, func(v): settings.mute_in_background = v),
 		"Silence the game while its window isn't focused.")
 	return g
@@ -301,10 +303,24 @@ func _start_rebind(action: String) -> void:
 
 
 func _refresh_bindings() -> void:
-	for action in _bind_buttons:
+	var used := {}                          # key -> the actions it's bound to
+	for b in settings.BINDINGS:
+		for key in String(settings.binding(b[0])).split(" / "):
+			if key != "None":
+				used[key] = used.get(key, []) + [b[1]]
+	for b in settings.BINDINGS:
+		var action: String = b[0]
 		var btn: Button = _bind_buttons[action]
 		btn.text = "press a key…" if action == _waiting else settings.binding(action)
 		btn.modulate = Color(1.0, 0.85, 0.4) if action == _waiting else Color.WHITE
+		var also := []
+		for key in String(settings.binding(action)).split(" / "):
+			also.append_array(used.get(key, []).filter(func(l): return l != b[1]))
+		btn.tooltip_text = "" if also.is_empty() else "Also: %s. One key can't do both." % ", ".join(also)
+		if also.is_empty():
+			btn.remove_theme_color_override("font_color")
+		else:
+			btn.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
 
 
 func _input(event: InputEvent) -> void:

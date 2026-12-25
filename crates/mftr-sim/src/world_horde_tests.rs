@@ -1,4 +1,5 @@
 use super::*;
+use crate::classic;
 use crate::horde::{GOAL, Wave};
 
 fn world() -> World {
@@ -6,7 +7,7 @@ fn world() -> World {
     w.set_map(MapId::HordeBridge.shared());
     w.set_rules(Rules::HORDE);
     w.start_match();
-    for (i, champion) in ChampionId::ALL[..5].iter().enumerate() {
+    for (i, champion) in classic::all()[..5].iter().enumerate() {
         w.spawn_champion(PlayerId(2 * i as u8), Team::Blue, *champion, w.map.layout.champion_spawn[0]);
     }
     w

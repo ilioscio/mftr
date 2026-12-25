@@ -63,7 +63,7 @@ Godot has the same trap. Its native resources (`.tscn`, `.tres`, `.res`, `.scn`)
 `mftr-pack` validates the file with the model. A broken VFX file fails the pack.
 
 ### 3.2 Sound files
-`<id>.sfx.ron` sits next to `<id>.glb` and binds events to the Ogg Vorbis files in `sfx/`. It is optional: without it, a pack plays the shared library's sounds. First-party packs generate it from a recipe (05 §7.1); a community pack may write it by hand.
+`<id>.sfx.ron` sits next to `<id>.glb` and binds events to the Ogg Vorbis files in `sfx/`. It is optional: without it, a pack plays the game's own bank of sounds ([26 §4](26-audio.md#4-banks-and-packs)). First-party packs generate it from a recipe (26 §2); a community pack may write it by hand.
 
 ```ron
 (sounds: [
@@ -75,12 +75,13 @@ Godot has the same trap. Its native resources (`.tscn`, `.tres`, `.res`, `.scn`)
 
 - `name` is the file `sfx/<name>.ogg`: 1–32 characters from `a–z`, `0–9` and `_`, unique within the pack.
 - `events` are any of:
-  - the VFX events (§3.1), with the extra phase `cast`;
+  - `<action>.<phase>`, with the actions and phases of [26 §6](26-audio.md#6-events);
   - `unit.<foot|death|respawn|recall|emote>`;
   - `cc.hard`;
   - `match.<victory|defeat>`.
 - `volume` is 0–1.
 - `pitch` is the random spread per play, 0–0.25.
+- `looped: true` marks a sound made to repeat without a seam.
 - Up to 4 sounds may share an event, as variants.
 
 Every file is decoded by lewton when the pack is validated. Before any samples are allocated, the validator checks the file size, channels, sample rate and length (read from the last Ogg page). The pack fails if `sfx/` holds an `.ogg` that no sound names, or any other file.

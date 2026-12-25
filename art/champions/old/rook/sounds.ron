@@ -1,77 +1,148 @@
-// Rook's sounds (A6): weight. Grunting windups, a stone maul that lands with a thud and a crunch
-// (two variants), a low whooshing Cleave, a chest-drum and a long breath for Second Wind, a
-// heavy Lunge landing, and Shockwave's rising rumble, boom and rolling crack. Footsteps, death and
-// respawn come from the library. A recipe for `mftr-tools sfx build` (export/rook.sfx.ron,
-// export/sfx/*.ogg); the synth is documented in crates/mftr-tools/src/sfx.rs.
+// Rook's sounds (docs 25 §3.7, 26 §5): a cast bell with a stone maul inside it, iron, leather.
+// Register: low-middle, with the only long tails in the game. Motif: the toll. Off the beat the
+// bell is muffled, a hand laid on it; on the beat it's let ring, so the ear learns the rhythm.
+// Tuned low in D minor (D, F, A), a bell's own inharmonic partials over it: never a pure tone.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
 (
     pack: "rook",
     sounds: [
-        // Basic attack: a heavy swing, then the maul lands (two variants).
-        (name: "swing", events: ["attack.cast"], volume: 0.35, pitch: 0.06, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.12, 0.05, 0.18), gain: 0.9, lowpass: (500.0, 1800.0), highpass: 120.0),
+        (name: "heaves", events: ["attack.cast"], level: -32, pitch: 0.06, takes: 3, layers: [
+            (whoosh: (of: "heavy", over: 0.32, peak: 0.75, speed: 1.0)),
+            (gain: -3, scrape: (of: "leather", size: 1.6, rate: [(0, 90), (0.16, 40)], over: 0.18, rough: 0.9)),
         ]),
-        (name: "maul_1", events: ["attack.fire"], volume: 0.6, pitch: 0.06, crush: (bits: 9, hold: 2), layers: [
-            (wave: "sine", freq: (120.0, 42.0), env: (0.0, 0.02, 0.22), gain: 1.0, punch: 0.8),
-            (wave: "noise", freq: (5000.0, 900.0), env: (0.0, 0.01, 0.12), gain: 0.7, lowpass: (4000.0, 900.0)),
-            (wave: "noise", freq: (900.0, 300.0), env: (0.0, 0.03, 0.18), gain: 0.35, highpass: 600.0, delay: 0.02),
-        ]),
-        (name: "maul_2", events: ["attack.fire"], volume: 0.6, pitch: 0.06, crush: (bits: 9, hold: 2), layers: [
-            (wave: "sine", freq: (110.0, 38.0), env: (0.0, 0.025, 0.24), gain: 1.0, punch: 0.9),
-            (wave: "noise", freq: (4500.0, 800.0), env: (0.0, 0.012, 0.13), gain: 0.7, lowpass: (3600.0, 800.0)),
-            (wave: "noise", freq: (800.0, 260.0), env: (0.0, 0.03, 0.2), gain: 0.35, highpass: 600.0, delay: 0.025),
+        (name: "maul", events: ["attack.fire", "attack.impact"], level: -22, tilt: (-3, 7), pitch: 0.04, takes: 3, room: (of: "field", wet: -16), glue: 0.85, warm: 4, layers: [
+            (strike: (of: "stone", size: 2.6, hard: 0.6, rough: 0.4)),
+            (gain: -2, thump: (from: 150, to: 50, fall: 0.03, t60: 0.22)),
+            (gain: -7, strike: (of: "bell", note: 146.8, hard: 0.45, ring: 0.14)),
         ]),
 
-        // Q Cleave: a low spinning whoosh and a thud as the ring lands.
-        (name: "cleave", events: ["q.cast"], volume: 0.5, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.08, 0.15, 0.2), gain: 0.9, lowpass: (400.0, 2400.0), highpass: 100.0),
-            (wave: "saw", freq: (55.0, 80.0), env: (0.08, 0.15, 0.2), gain: 0.3, vibrato: (2.0, 8.0), lowpass: (600.0, 900.0)),
+        // Q, Three Tolls: the same muffled bell struck three ways, each higher and heavier.
+        (name: "grips", events: ["q.cast", "q2.cast", "q3.cast"], level: -35, pitch: 0.05, takes: 2, layers: [
+            (strike: (of: "leather", size: 1.5, hard: 0.5)),
+            (gain: -3, scrape: (of: "leather", size: 1.4, rate: [(0, 80), (0.12, 36)], over: 0.13, rough: 0.9)),
         ]),
-        (name: "cleave_hit", events: ["q.detonate"], volume: 0.6, pitch: 0.05, crush: (bits: 9, hold: 2), layers: [
-            (wave: "sine", freq: (95.0, 40.0), env: (0.0, 0.03, 0.3), gain: 1.0, punch: 0.7),
-            (wave: "noise", freq: (3000.0, 500.0), env: (0.0, 0.05, 0.3), gain: 0.6, lowpass: (3000.0, 500.0)),
+        (name: "swings", events: ["q.start", "q2.start"], level: -28, pitch: 0.04, takes: 2, layers: [
+            (whoosh: (of: "heavy", over: 0.3, peak: 0.8, speed: 1.2)),
+            (gain: -6, strike: (of: "leather", size: 1.6, hard: 0.5)),
         ]),
-
-        // W Second Wind: two drum-like chest thumps, then a long breath.
-        (name: "second_wind", events: ["w.fire"], volume: 0.5, layers: [
-            (wave: "sine", freq: (85.0, 60.0), env: (0.0, 0.01, 0.12), gain: 1.0, punch: 0.6),
-            (wave: "sine", freq: (85.0, 60.0), env: (0.0, 0.01, 0.12), gain: 0.9, punch: 0.6, delay: 0.16),
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.25, 0.3, 0.45), gain: 0.35, lowpass: (900.0, 1600.0), highpass: 300.0, delay: 0.3),
-            (wave: "sine", freq: (330.0, 495.0), env: (0.2, 0.2, 0.4), gain: 0.18, delay: 0.32, vibrato: (0.3, 5.0)),
+        (name: "toll_one", events: ["q.fire"], level: -20, tilt: (-5, 8), pitch: 0.015, takes: 2, room: (of: "field", wet: -14), sings: "a muffled bell, his motif", glue: 0.85, warm: 6, layers: [
+            (strike: (of: "stone", size: 3.2, hard: 0.6, rough: 0.5)),
+            (gain: 0, strike: (of: "bell", note: 146.8, hard: 0.5, ring: 0.16)),
+            (gain: 1, whoosh: (of: "heavy", over: 0.4, peak: 0.15, speed: 1.6)),
+            (gain: -4, thump: (from: 140, to: 50, fall: 0.03, t60: 0.24)),
         ]),
-
-        // E Lunge: a grunting launch, a heavy landing.
-        (name: "lunge", events: ["e.start"], volume: 0.45, pitch: 0.05, layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.03, 0.08, 0.2), gain: 0.9, lowpass: (600.0, 2800.0), highpass: 150.0),
+        (name: "toll_two", events: ["q2.fire"], level: -20, tilt: (-5, 8), pitch: 0.015, takes: 2, room: (of: "field", wet: -14), sings: "a muffled bell, his motif", glue: 0.85, warm: 6, layers: [
+            (strike: (of: "stone", size: 2.8, hard: 0.7, rough: 0.5)),
+            (gain: 1, strike: (of: "bell", note: 174.6, hard: 0.55, ring: 0.16)),
+            (gain: 0, whoosh: (of: "staff", over: 0.34, peak: 0.12, speed: 1.6)),
+            (gain: -4, thump: (from: 155, to: 54, fall: 0.03, t60: 0.22)),
         ]),
-        (name: "lunge_land", events: ["e.land"], volume: 0.65, pitch: 0.04, crush: (bits: 9, hold: 2), layers: [
-            (wave: "sine", freq: (100.0, 35.0), env: (0.0, 0.03, 0.3), gain: 1.0, punch: 1.0),
-            (wave: "noise", freq: (3500.0, 600.0), env: (0.0, 0.04, 0.22), gain: 0.6, lowpass: (3200.0, 600.0)),
+        (name: "overhead_up", events: ["q3.start"], level: -26, takes: 1, layers: [
+            (whoosh: (of: "heavy", over: 0.6, peak: 0.85, speed: 1.2, size: 1.3)),
+            (gain: -3, scrape: (of: "leather", size: 1.8, rate: [(0, 110), (0.45, 34)], over: 0.48, rough: 0.9)),
+            (at: 0.12, gain: -5, env: (0.08, 0.12, 0.2), throat: (pitch: [(0, 92), (0.35, 120)], mouth: [(0, "mm"), (0.3, "uh")], size: 1.35, breath: 0.4, rough: 0.7)),
         ]),
-
-        // R Shockwave: a rising rumble, the boom, a rolling crack along the line.
-        (name: "shock_rise", events: ["r.cast"], volume: 0.45, layers: [
-            (wave: "noise", freq: (300.0, 900.0), env: (0.3, 0.1, 0.05), gain: 0.7, lowpass: (300.0, 1200.0)),
-            (wave: "saw", freq: (45.0, 70.0), env: (0.3, 0.1, 0.05), gain: 0.4, lowpass: (400.0, 700.0)),
+        (name: "toll_three", events: ["q3.fire"], level: -17, tilt: (-4, 6), pitch: 0.01, takes: 2, stereo: true, room: (of: "field", wet: -11), sings: "a muffled bell, his motif", glue: 0.85, warm: 6, layers: [
+            (strike: (of: "stone", size: 4.5, hard: 0.7, rough: 0.9)),
+            (gain: 2, strike: (of: "bell", note: 220, hard: 0.6, ring: 0.2)),
+            (gain: 2, boom: (size: 0.8, crack: 0.5, bright: 0.4, rumble: 0.6)),
+            (at: 0.03, gain: -5, grains: (of: "stone", count: 34, size: (0.12, 1.0), over: 0.6, bounce: 0.4, ring: 0.6)),
         ]),
-        (name: "shock_boom", events: ["r.fire"], volume: 0.85, crush: (bits: 8, hold: 2), echo: (delay: 0.11, feedback: 0.35), layers: [
-            (wave: "sine", freq: (80.0, 28.0), env: (0.0, 0.06, 0.7), gain: 1.0, punch: 1.0),
-            (wave: "noise", freq: (2500.0, 250.0), env: (0.0, 0.08, 0.8), gain: 0.9, lowpass: (5000.0, 300.0), drive: 0.6),
-            (wave: "metal", freq: (2200.0, 900.0), env: (0.0, 0.02, 0.3), gain: 0.25),
+        // On the beat: the hand comes off the bell.
+        (name: "on_the_beat", events: ["q.beat"], level: -19, tilt: (-6, 9), takes: 2, stereo: true, room: (of: "hall", wet: -11), sings: "the bell let ring: the reward for the rhythm", glue: 0.85, warm: 5, layers: [
+            (strike: (of: "bell", note: 146.8, hard: 0.95, ring: 0.62, rough: 0.1)),
+            (gain: -3, strike: (of: "bell", note: 293.7, hard: 0.7, ring: 0.35)),
+            (gain: -4, strike: (of: "iron", size: 1.6, hard: 0.9, ring: 0.3)),
         ]),
-        (name: "shock_roll", events: ["r.release"], volume: 0.5, layers: [
-            (wave: "noise", freq: (600.0, 200.0), env: (0.05, 0.4, 0.3), gain: 0.8, lowpass: (1500.0, 500.0)),
-            (wave: "sine", freq: (60.0, 45.0), env: (0.05, 0.4, 0.3), gain: 0.5, vibrato: (1.0, 11.0)),
-        ]),
-        (name: "shock_hit", events: ["r.impact"], volume: 0.55, pitch: 0.05, crush: (bits: 9, hold: 1), layers: [
-            (wave: "noise", freq: (22050.0, 22050.0), env: (0.0, 0.0, 0.05), gain: 0.9, highpass: 1200.0),
-            (wave: "sine", freq: (140.0, 50.0), env: (0.0, 0.02, 0.18), gain: 0.9, punch: 0.6),
+        (name: "lands_on", events: ["q.impact", "q2.impact", "q3.impact"], level: -23, tilt: (-4, 7), pitch: 0.05, takes: 2, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "flesh", size: 1.9, hard: 0.6)),
+            (gain: -3, strike: (of: "plate", size: 1.4, hard: 0.6, ring: 0.12, rough: 0.6)),
         ]),
 
-        // Emote: a drummed rhythm on his breastplate (no in-game trigger yet).
-        (name: "plate_drum", events: ["unit.emote"], volume: 0.45, layers: [
-            (wave: "metal", freq: (900.0, 900.0), env: (0.0, 0.02, 0.12), gain: 0.5),
-            (wave: "metal", freq: (900.0, 900.0), env: (0.0, 0.02, 0.12), gain: 0.5, delay: 0.2),
-            (wave: "metal", freq: (1100.0, 1100.0), env: (0.0, 0.02, 0.2), gain: 0.6, delay: 0.32),
+        // W, Counter-Toll: the maul goes up and the bell hums, held (it's broken off by the
+        // answer); then the biggest single stroke he has.
+        (name: "holds", events: ["w.fire"], level: -24, takes: 1, room: (of: "hall", wet: -14), sings: "a bell humming, for the 0.9 s he holds it", layers: [
+            (gain: 0, strike: (of: "leather", size: 1.6, hard: 0.6)),
+            (gain: -1, strike: (of: "iron", size: 2.4, hard: 0.6, ring: 0.3)),
+            (gain: 1, swell: [(0, -10), (0.3, 0), (0.75, 0), (0.95, -16)], env: (0.1, 0.55, 0.25), tone: (of: "hum", notes: [73.4, 87.3], detune: 14, vibrato: (0.12, 6))),
+            (gain: -6, env: (0.2, 0.4, 0.3), noise: (band: [(0, 220), (0.9, 320)], q: 1.6, color: "pink", gust: (0.4, 9))),
+        ]),
+        (name: "bell_answers", events: ["w.detonate"], level: -15, tilt: (-6, 9), stereo: true, room: (of: "canyon", wet: -9), sings: "the bell answers, let ring", glue: 0.85, warm: 7, layers: [
+            (strike: (of: "bell", note: 146.8, hard: 0.8, ring: 0.75, rough: 0.2)),
+            (gain: -3, strike: (of: "bell", note: 220, hard: 0.7, ring: 0.45)),
+            (gain: 2, boom: (size: 1.2, crack: 0.7, bright: 0.45, rumble: 0.6)),
+            (gain: -1, strike: (of: "iron", size: 3.5, hard: 0.9, ring: 0.4, rough: 0.6)),
+        ]),
+
+        // E, Follow the Weight: the weight goes, the chain of it drags him after; both land.
+        (name: "follows", events: ["e.start"], level: -23, pitch: 0.04, takes: 2, layers: [
+            (whoosh: (of: "heavy", over: 0.4, peak: 0.3, speed: 1.6)),
+            (gain: -3, grains: (of: "iron", count: 14, size: (0.8, 1.6), over: 0.24, ring: 0.3, clump: 0.5)),
+            (gain: -4, env: (0.02, 0.08, 0.12), throat: (pitch: [(0, 118), (0.2, 92)], mouth: [(0, "uh"), (0.2, "oh")], size: 1.35, breath: 0.45, rough: 0.8)),
+        ]),
+        (name: "weight_lands", events: ["e.land"], level: -19, tilt: (-5, 8), pitch: 0.03, takes: 2, room: (of: "field", wet: -13), glue: 0.85, warm: 7, layers: [
+            (strike: (of: "stone", size: 3.8, hard: 0.65, rough: 0.8)),
+            (gain: -4, thump: (from: 130, to: 42, fall: 0.05, t60: 0.34)),
+            (gain: -4, strike: (of: "bell", note: 146.8, hard: 0.5, ring: 0.14)),
+            (at: 0.02, gain: -5, strike: (of: "plate", size: 1.8, hard: 0.6, ring: 0.14, rough: 0.8)),
+        ]),
+
+        // R, The Great Bell: a tower's bell set swinging; Knell drags it back and lets it all go
+        // in one toll along the ground; the bell grows small again.
+        (name: "great_bell", events: ["r.empower"], level: -17, tilt: (-4, 8), stereo: true, room: (of: "canyon", wet: -9), sings: "the tower bell wakes", glue: 0.85, warm: 5, layers: [
+            (strike: (of: "bell", note: 73.4, hard: 0.55, ring: 0.8, bloom: 0.12)),
+            (gain: 0, strike: (of: "iron", size: 5, hard: 0.6, ring: 0.6, rough: 0.7)),
+            (gain: 1, thump: (from: 85, to: 34, fall: 0.1, t60: 0.7)),
+            (gain: -3, scrape: (of: "iron", size: 4, rate: [(0, 30), (0.5, 120)], over: 0.55, rough: 0.9, ring: 0.4)),
+        ]),
+        (name: "knell_drawn", events: ["r2.cast"], level: -21, stereo: true, room: (of: "canyon", wet: -13), layers: [
+            (swell: [(0, -16), (0.5, 0)], env: (0.4, 0.08, 0.06), noise: (band: [(0, 80), (0.5, 210)], q: 0.9, color: "brown", gust: (0.4, 12), wide: true)),
+            (gain: 0, whoosh: (of: "heavy", over: 0.55, peak: 0.88, speed: 1.4, size: 1.5)),
+            (reverse: true, gain: -8, env: (0.0, 0.02, 0.45), strike: (of: "iron", size: 4, hard: 0.5, ring: 1.0)),
+        ]),
+        (name: "knell", events: ["r2.fire"], level: -14, tilt: (-5, 9), stereo: true, room: (of: "canyon", wet: -8), sings: "one low toll", glue: 0.85, warm: 8, layers: [
+            (strike: (of: "bell", note: 73.4, hard: 0.75, ring: 0.8)),
+            (gain: 3, boom: (size: 1.7, crack: 0.7, bright: 0.45, rumble: 1.0)),
+            (gain: 0, strike: (of: "stone", size: 7, hard: 0.7, rough: 0.9)),
+        ]),
+        (name: "knell_rolls", events: ["r2.release"], level: -21, stereo: true, layers: [
+            (at: 0.05, gain: 0, env: (0.05, 0.4, 0.5), noise: (band: [(0, 340), (0.8, 110)], q: 0.8, color: "brown", gust: (0.6, 22), wide: true)),
+            (at: 0.05, gain: -5, grains: (of: "stone", count: 70, size: (0.12, 1.1), over: 0.9, shape: "even", bounce: 0.35, ring: 0.55, wide: 1.0)),
+        ]),
+        (name: "knell_hits", events: ["r2.impact"], level: -19, tilt: (-6, 9), pitch: 0.03, takes: 2, room: (of: "field", wet: -13), glue: 0.85, warm: 8, layers: [
+            (gain: -3, thump: (from: 120, to: 40, fall: 0.05, t60: 0.36)),
+            (gain: 0, strike: (of: "flesh", size: 2.4, hard: 0.6)),
+            (gain: -3, strike: (of: "bell", note: 146.8, hard: 0.6, ring: 0.16)),
+        ]),
+        (name: "bell_shrinks", events: ["r.expire"], level: -27, room: (of: "hall", wet: -13), layers: [
+            (strike: (of: "iron", size: 3, hard: 0.45, ring: 0.4, rough: 0.6)),
+            (gain: -1, scrape: (of: "iron", size: 2.6, rate: [(0, 90), (0.35, 26)], over: 0.38, rough: 0.9, ring: 0.4)),
+        ]),
+
+        // Passive, Resonance: the rings on them let go together.
+        (name: "rings_spent", events: ["passive.impact"], level: -21, tilt: (-5, 9), pitch: 0.01, takes: 2, room: (of: "hall", wet: -14), sings: "the rings let go, a short low chord", glue: 0.85, warm: 6, layers: [
+            (strike: (of: "bell", note: 146.8, hard: 0.6, ring: 0.3)),
+            (gain: -2, strike: (of: "bell", note: 174.6, hard: 0.6, ring: 0.25)),
+            (gain: -3, strike: (of: "bell", note: 220, hard: 0.6, ring: 0.22)),
+            (gain: 1, strike: (of: "flesh", size: 1.8, hard: 0.7)),
+            (gain: -4, thump: (from: 160, to: 52, fall: 0.03, t60: 0.2)),
+        ]),
+
+        (name: "step", events: ["unit.foot"], level: -37, pitch: 0.07, takes: 4, layers: [
+            (strike: (of: "earth", size: 1.5, hard: 0.45, rough: 0.8)),
+            (at: 0.015, gain: -8, strike: (of: "plate", size: 0.9, hard: 0.5, ring: 0.08, rough: 0.9)),
+        ]),
+        (name: "drums_plate", events: ["unit.emote"], level: -25, room: (of: "field", wet: -15), layers: [
+            (strike: (of: "plate", size: 2.0, hard: 0.5, ring: 0.16, rough: 0.5)),
+            (at: 0.19, strike: (of: "plate", size: 2.0, hard: 0.5, ring: 0.16, rough: 0.5)),
+            (at: 0.42, gain: 0, env: (0.03, 0.12, 0.2), throat: (pitch: [(0, 104), (0.3, 80)], mouth: [(0, "uh"), (0.3, "mm")], size: 1.35, breath: 0.4, rough: 0.7)),
+        ]),
+        (name: "last_toll", events: ["unit.death"], level: -17, stereo: true, room: (of: "canyon", wet: -10), sings: "his bell, once, falling", layers: [
+            (env: (0.03, 0.2, 0.35), throat: (pitch: [(0, 112), (0.5, 62)], mouth: [(0, "ah"), (0.5, "oh")], size: 1.35, breath: 0.5, rough: 0.8)),
+            (at: 0.5, gain: 2, strike: (of: "bell", note: 130.8, hard: 0.5, ring: 0.5)),
+            (at: 0.5, gain: 1, strike: (of: "stone", size: 4.5, hard: 0.6, rough: 0.9)),
+            (at: 0.5, gain: 1, thump: (from: 110, to: 40, fall: 0.05, t60: 0.4)),
+            (at: 0.68, gain: -2, strike: (of: "plate", size: 2.6, hard: 0.5, ring: 0.25, rough: 1.0)),
         ]),
     ],
 )

@@ -1,9 +1,6 @@
-// Wren's VFX (A4b, 14 §4): lime. His bolts leave the crossbow in a lime spark and fly as bright
-// lime bolts; Ricochet goes off with a heavy flash and smear and flies as a fat lime bolt; the
-// caltrops' indicator is spiked and they land in a scatter of lime sparks; Pounce lands with
-// cracks and a star; Hail of Arrows marks its area with arrowheads, then arrows keep falling
-// across it for seconds. Instances of the client's VFX kit (05 §5.1); hand-authored
-// next to the export; validated by `mftr-tools pack validate`.
+// Wren's VFX (14 §4, 25 §3.4): lime, with the gold of whatever he has picked up. Every bounce is a
+// spark you can follow: off a wall, off the trinket, off the last one it hit. Instances of the client's
+// VFX kit (05 §5.1); hand-authored next to the export; validated by `mftr-tools pack validate`.
 (
     effects: [
         // Basic attack.
@@ -11,38 +8,46 @@
         (event: "attack.projectile", kit: "bolt", ramp: [(0.92, 1.0, 0.70), (0.66, 1.0, 0.20), (0.30, 0.50, 0.05)]),
         (event: "attack.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.80, 1.0, 0.44), (0.44, 0.70, 0.10)], count: 5, size: 0.7),
         (event: "attack.impact", kit: "burst", ramp: [(0.96, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 10, speed: 2.8),
+        (event: "attack.bounce", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.80, 1.00, 0.44), (0.44, 0.70, 0.10)], count: 4, size: 0.6),
 
-        // Q Ricochet: a muzzle flash, a heavy smear and smoke off the crossbow; a fat lime bolt;
-        // a hard hit with cracks.
-        (event: "q.release", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.86, 1.0, 0.50), (0.44, 0.70, 0.10)], count: 10, size: 1.4),
-        (event: "q.release", kit: "flare", ramp: [(1.0, 1.0, 0.92), (0.74, 1.0, 0.30), (0.36, 0.58, 0.06)], count: 22, speed: 5.0),
-        (event: "q.release", kit: "slash", ramp: [(1.0, 1.0, 0.92), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 22, size: 0.9, arc: 80, lifetime: 0.14),
-        (event: "q.release", kit: "dust", ramp: [(0.62, 0.62, 0.52), (0.46, 0.46, 0.40), (0.32, 0.32, 0.30)], count: 10, speed: 1.2, lifetime: 0.7),
-        (event: "q.projectile", kit: "bolt", ramp: [(1.0, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 3, speed: 0.6, lifetime: 0.3),
-        (event: "q.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.80, 1.0, 0.44), (0.44, 0.70, 0.10)], count: 8, size: 1.2),
-        (event: "q.impact", kit: "burst", ramp: [(0.96, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 16, speed: 4.0),
-        (event: "q.impact", kit: "crack", ramp: [(0.86, 1.0, 0.56), (0.56, 0.90, 0.16), (0.26, 0.44, 0.05), (0.22, 0.20, 0.16)], count: 4, size: 0.8, lifetime: 0.8),
+        // Q Bank Shot: a hard muzzle flash; a star and chips of stone off every wall.
+        (event: "q.release", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.80, 1.00, 0.44), (0.44, 0.70, 0.10)], count: 8, size: 1.1),
+        (event: "q.release", kit: "flare", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 16, speed: 4.6),
+        (event: "q.projectile", kit: "bolt", ramp: [(1.00, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 3, speed: 0.6, lifetime: 0.3),
+        (event: "q.bounce", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.80, 1.00, 0.44), (0.44, 0.70, 0.10)], count: 10, size: 1.3),
+        (event: "q.bounce", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 16, speed: 4.8, lifetime: 0.35),
+        (event: "q.bounce", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 6, speed: 1.4),
+        (event: "q.wall", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 10, speed: 2.6),
+        (event: "q.wall", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 8, speed: 1.2),
+        (event: "q.impact", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.80, 1.00, 0.44), (0.44, 0.70, 0.10)], count: 8, size: 1.2),
+        (event: "q.impact", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 16, speed: 4.0),
 
-        // W Caltrops: a spiked lime indicator.
-        (event: "w.telegraph", kit: "stars", ramp: [(0.86, 1.0, 0.56), (0.28, 0.46, 0.05)]),
-        (event: "w.projectile", kit: "lob", ramp: [(0.70, 1.0, 0.24), (0.30, 0.22, 0.12)]),
-        (event: "w.detonate", kit: "burst", ramp: [(0.96, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06), (0.36, 0.34, 0.30)], count: 20, speed: 3.2),
-        (event: "w.detonate", kit: "shock", ramp: [(0.92, 1.0, 0.76), (0.66, 1.0, 0.20), (0.30, 0.50, 0.05)]),
-        (event: "w.detonate", kit: "ring", ramp: [(0.92, 1.0, 0.76), (0.66, 1.0, 0.20), (0.30, 0.50, 0.05)], speed: 1.0),
+        // W Shiny: a glint of gold where it hangs, and a bright ring whenever a bolt finds it.
+        (event: "w.fire", kit: "flare", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 10, speed: 2.4),
+        (event: "w.telegraph", kit: "stars", ramp: [(1.00, 0.92, 0.56), (0.52, 0.40, 0.08)]),
+        (event: "w.rise", kit: "flash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 8, size: 1.1),
+        (event: "w.rise", kit: "flare", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 14, speed: 2.4),
+        (event: "w.bounce", kit: "flash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 12, size: 1.6),
+        (event: "w.bounce", kit: "ring", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], speed: 1.6),
+        (event: "w.bounce", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 16, speed: 4.4),
+        (event: "w.expire", kit: "flare", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 10, speed: 1.2),
 
-        // E Pounce: dust off the spring; on all fours: cracks, a star, dust.
-        (event: "e.start", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 10, speed: 1.4),
-        (event: "e.land", kit: "flash", ramp: [(1.0, 1.0, 1.0), (0.80, 1.0, 0.44), (0.44, 0.70, 0.10)], count: 6),
-        (event: "e.land", kit: "crack", ramp: [(0.86, 1.0, 0.56), (0.56, 0.90, 0.16), (0.26, 0.44, 0.05), (0.22, 0.20, 0.16)], count: 5, size: 0.9, lifetime: 0.8),
-        (event: "e.land", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 14, speed: 1.8),
+        // E Skip: dust off each foot, and a spring of lime where he may go again.
+        (event: "e.start", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 9, speed: 1.4),
+        (event: "e.travel", kit: "flare", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 2, speed: 0.4, lifetime: 0.35),
+        (event: "e.land", kit: "ring", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], speed: 1.0),
+        (event: "e.land", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 8, speed: 1.4),
 
-        // R Hail of Arrows: the volley goes up off the crossbow; arrowheads mark the area; when it
-        // lands, arrows keep falling across it for seconds, bursting and kicking up dust.
-        (event: "r.fire", kit: "flare", ramp: [(1.0, 1.0, 0.92), (0.74, 1.0, 0.30), (0.36, 0.58, 0.06)], count: 16, speed: 3.6),
-        (event: "r.telegraph", kit: "arrows", ramp: [(0.90, 1.0, 0.60), (0.30, 0.50, 0.05)]),
-        (event: "r.detonate", kit: "rain", ramp: [(1.0, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 7, lifetime: 2.6),
-        (event: "r.detonate", kit: "burst", ramp: [(0.96, 1.0, 0.86), (0.70, 1.0, 0.24), (0.34, 0.56, 0.06)], count: 28, speed: 4.0),
-        (event: "r.detonate", kit: "crack", ramp: [(0.86, 1.0, 0.56), (0.56, 0.90, 0.16), (0.26, 0.44, 0.05), (0.22, 0.20, 0.16)], count: 8, size: 1.2, lifetime: 1.5),
-        (event: "r.detonate", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 16, speed: 2.2, size: 1.3),
+        // R Magpie's Due: one heavy golden bolt, and a clap at everyone it calls on.
+        (event: "r.release", kit: "flash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 12, size: 1.6),
+        (event: "r.release", kit: "slash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 22, size: 1.0, arc: 80, lifetime: 0.14),
+        (event: "r.release", kit: "dust", ramp: [(0.58, 0.52, 0.44), (0.46, 0.42, 0.37), (0.34, 0.32, 0.30)], count: 10, speed: 1.4),
+        (event: "r.projectile", kit: "bolt", ramp: [(1.00, 1.00, 0.86), (1.00, 0.86, 0.32), (0.60, 0.44, 0.08)], count: 5, speed: 0.8, lifetime: 0.4),
+        (event: "r.bounce", kit: "flash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 12, size: 1.6),
+        (event: "r.bounce", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 22, speed: 5.0),
+        (event: "r.bounce", kit: "ring", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], speed: 1.5),
+        (event: "r.impact", kit: "flash", ramp: [(1.00, 0.98, 0.80), (1.00, 0.84, 0.30), (0.62, 0.44, 0.08)], count: 10, size: 1.4),
+        (event: "r.impact", kit: "burst", ramp: [(0.96, 1.00, 0.86), (0.70, 1.00, 0.24), (0.34, 0.56, 0.06)], count: 18, speed: 4.2),
+        (event: "r.impact", kit: "crack", ramp: [(0.86, 1.00, 0.56), (0.56, 0.90, 0.16), (0.26, 0.44, 0.05), (0.22, 0.20, 0.16)], count: 5, lifetime: 0.8),
     ],
 )

@@ -449,39 +449,39 @@ def q(armature):
 BOW_CLEAR = merge(arm("l", 0.75, 0.35, -0.55, 0.45, 0.80, -0.10), bow_turn((-0.2, 0.3, 1.0), (-0.3, 1, 0)))
 
 def w(armature):
-    # Shrapnel Charge: thrown like a stone at a gate. The bow arm points the way, the hip clears,
-    # the elbow comes past her ear and the hand last; the back leg swings through after it.
-    wind = merge(plant((0.15, 0.34, 0, 0.0, 0.10), (0.20, -0.24, 60)), body(-78, lean=-8, side=-10, hips=0.6, nod=-4), arm("l", 0.10, 1.0, 0.25, 0.0, 1, 0.30),
-                 arm("r", 0.70, -0.70, -0.05, 0.25, -0.75, 0.60), cape(4, -4))
-    throw = merge(plant((0.16, 0.44, 8), (0.18, -0.26, 20, 0.9)), body(28, lean=26, side=6, hips=0.6, nod=-4), BOW_CLEAR,
-                  arm("r", 0.18, 0.80, 0.62, 0.02, 0.95, 0.40), cape(16, 6))
-    through = merge(plant((0.16, 0.44, 12), (0.16, -0.14, 10, 1.0)), body(54, lean=38, side=10, hips=0.6), BOW_CLEAR, arm("r", -0.20, 0.80, -0.55, -0.50, 0.45, -0.75), cape(12, 8))
-    keys = [(0, READY, DOWN), (4, wind, hips(0.10, -0.12, -0.05), "strike"), (8, throw, hips(0.16, 0.15, 0.03), "snap"), (11, through, hips(0.20, 0.18, 0.05), "settle"),
-            (15, merge(through, cape(6, 3)), hips(0.19, 0.17, 0.05)), (25, READY, DOWN)]
-    return _clip(armature, "w", 25, keys, markers={"fire": 8})
+    # Duskline (upper body, it's there at once): she takes the dusk by its hem, low by her right
+    # hip, and draws it along the wall with the back of her hand.
+    take = merge(body(-50, lean=20, side=-6, hips=0.4, curl=10), BOW_CLEAR, arm("r", 0.35, 0.20, -0.90, 0.10, 0.50, -0.80), cape(2, -6))
+    draw = merge(body(26, lean=8, side=5, hips=0.4, nod=-4), BOW_CLEAR, arm("r", 0.55, 0.75, 0.25, 0.75, 0.55, 0.30), {"fingers_r": (-25, 0, 0)}, cape(20, 9))
+    trail = merge(body(44, lean=4, side=7, hips=0.4, nod=-6, look=10), BOW_CLEAR, arm("r", 0.85, 0.30, 0.35, 0.95, 0.05, 0.25), {"fingers_r": (-10, 0, 0)}, cape(10, 6))
+    keys = [(0, take, None, "strike"), (4, draw, None, "settle"), (10, trail, None), (15, trail, None), (25, READY, None)]
+    return _clip(armature, "w", 25, keys, layer="upper", markers={"fire": 2})
+
+
+# Skim: she lies on the wind like a skater on one long edge: the near knee deep under her, the far
+# leg drawn out behind, the bow swept back out of the way, her free hand reaching for the wall.
+def skimming(sway=0.0):
+    return merge({"thigh_l": (-78, 0, 0), "calf_l": (84, 0, 0), "foot_l": (12, 0, 0),
+                  "thigh_r": (34 + sway, 0, 0), "calf_r": (14 - sway * 0.5, 0, 0), "foot_r": (46, 0, 0)},
+                 body(-14, lean=46, side=10 + sway, hips=0.5, curl=-8, nod=-30),
+                 arm("l", 0.50, -0.70, -0.30, 0.35, -0.85, -0.05), arm("r", 0.90, 0.25, -0.20 + sway * 0.02, 0.85, 0.45, -0.05),
+                 {"fingers_r": (-20, 0, 0)}, cape(58 + sway * 2.0, sway))
 
 
 def e_start(armature):
-    # Tumble: a quick dip, then a dive into the roll.
-    dip = merge(feet((0.15, 0.10), (0.15, -0.12)), BOW_LOW, {"spine_01": (24, 0, 0), "head": (-10, 0, 0)}, cape(6))
-    dive = merge(BOW_LOW, {"pelvis": (40, 0, 0), "spine_01": (30, 0, 0), "thigh_l": (-30, 0, 0), "thigh_r": (10, 0, 0),
-                           "calf_l": (40, 0, 0), "calf_r": (20, 0, 0)}, cape(10))
-    return _clip(armature, "e_start", 4, [(0, dip, {"pelvis": (0, 0, -0.22)}, "snap"), (4, dive, {"pelvis": (0, -0.15, -0.45)})], markers={"fire": 1})
-
-
-TUCK = merge(arm("l", 0.2, 0.9, -0.2, 0.0, 0.4, 0.9), arm("r", 0.2, 0.9, -0.2, 0.0, 0.4, 0.9),
-             sym("thigh", -110, -6, 0), sym("calf", 130, 0, 0), sym("foot", 20, 0, 0), {"spine_01": (40, 0, 0), "spine_02": (20, 0, 0), "head": (30, 0, 0)})
+    # A coil over the front foot, and she's pulled out flat onto the wind.
+    coil = merge(plant((0.18, 0.18, 14, 0.4), (0.20, -0.18, 46, 0.7)), body(-24, lean=30, hips=0.5, curl=14, nod=-12), BOW_LOW, cape(4))
+    return _clip(armature, "e_start", 4, [(0, coil, hips(0.30, -0.02), "snap"), (4, skimming(), hips(0.40, 0.06))], markers={"fire": 1})
 
 
 def e_travel(armature):
-    # A forward roll, in place: the curled body turns a full circle while the sim carries her.
-    keys = [(f, merge(TUCK, {"pelvis": (90 * i + 40, 0, 0)}, cape(60)), {"pelvis": (0, 0, -0.55)}) for i, f in enumerate((0, 3, 6, 9))]
-    keys.append((12, merge(TUCK, {"pelvis": (400, 0, 0)}, cape(60)), {"pelvis": (0, 0, -0.55)}))
+    # Held, not cycled: only the edge she rides on gives a little.
+    keys = [(0, skimming(-3), hips(0.40, 0.06)), (6, skimming(3), hips(0.36, 0.06)), (12, skimming(-3), hips(0.40, 0.06))]
     return _clip(armature, "e_travel", 12, keys, loop=True)
 
 
 def e_land(armature):
-    # Out of the roll onto one knee side on, the bow already coming up.
+    # The far foot comes down and stops her side on, low, the bow already coming up.
     kneel = merge({"ik_foot_l": clips.ik(at(0.18, 0.34, champion.ankle(), "l")), "thigh_r": (10, 0, 0), "calf_r": (112, 0, 0), "foot_r": (40, 0, 0)},
                   body(-48, lean=18, hips=0.35, curl=6), arm("l", 0.12, 0.90, -0.30, 0.0, 1, -0.05), bow_turn(CANTED, (0, 1, 0)),
                   arm("r", 0.55, 0.30, -0.45, -0.55, 0.80, 0.05), cape(22))
@@ -489,18 +489,25 @@ def e_land(armature):
     return _clip(armature, "e_land", 12, keys)
 
 
+def fly(armature):
+    # Lying out on the air with the cloak for wings: a slow beat, one hip dipping, then the other.
+    def lie(beat, roll):
+        return merge({"thigh_l": (16, 0, 0), "calf_l": (18, 0, 0), "foot_l": (48, 0, 0), "thigh_r": (26, 0, 0), "calf_r": (30, 0, 0), "foot_r": (50, 0, 0)},
+                     body(-8, lean=44, side=roll, hips=0.6, curl=-10, nod=-32),
+                     arm("l", 1.0, -0.15, 0.10 + beat, 1.0, -0.25, beat * 1.5), arm("r", 1.0, -0.15, 0.10 + beat, 1.0, -0.25, beat * 1.5), cape(62 + beat * 30, roll))
+    keys = [(0, lie(0.22, -4), hips(-0.06)), (12, lie(-0.18, 0), hips(-0.12)), (24, lie(0.22, 4), hips(-0.06)), (36, lie(-0.18, 0), hips(-0.12)), (48, lie(0.22, -4), hips(-0.06))]
+    return _clip(armature, "fly", 48, keys, loop=True)
+
+
 def r(armature):
-    # Snare Net: gathered low behind her right hip, she unwinds from the ground and it leaves
-    # both hands on the turn, arms flung open across the front.
-    wind = merge(plant((0.18, 0.22, 0, 0.6), (0.24, -0.24, 60)), body(-86, lean=24, side=-8, hips=0.6, curl=10, look=0),
-                 arm("l", -0.35, 0.35, -0.80, -0.75, -0.20, -0.55), arm("r", 0.60, -0.60, -0.55, 0.45, -0.75, -0.25), cape(4, -8))
-    fling = merge(plant((0.20, 0.48, 20), (0.22, -0.28, 25, 0.9)), body(18, lean=22, side=4, hips=0.6),
-                  arm("l", 0.85, 0.60, 0.10, 0.90, 0.40, 0.20), arm("r", 0.30, 0.95, 0.12, 0.25, 0.95, 0.20), cape(20, 8))
-    out = merge(plant((0.20, 0.48, 28), (0.20, -0.26, 14, 1.0)), body(46, lean=24, side=6, hips=0.6), arm("l", 0.90, 0.10, -0.10, 0.85, -0.10, 0.10),
-                arm("r", 0.15, 0.95, -0.02, -0.10, 0.95, 0.10), cape(14, 10))
-    keys = [(0, READY, DOWN), (4, wind, hips(0.27, -0.10, -0.06), "strike"), (8, fling, hips(0.20, 0.16, 0.03), "snap"), (11, out, hips(0.22, 0.18, 0.04), "settle"),
-            (16, merge(out, cape(6, 3)), hips(0.21, 0.17, 0.04)), (27, READY, DOWN)]
-    return _clip(armature, "r", 27, keys, markers={"fire": 8})
+    # On the Wing: down over her heels like a hawk leaving the fist, and up; both arms open, the
+    # cloak with them, and she lies out on the air (the game lifts her: 25 §4.2).
+    crouch = merge(plant((0.18, 0.18, 14, 0.4), (0.20, -0.18, 46, 0.7)), body(-20, lean=44, hips=0.5, curl=20, nod=-18), arm("l", 0.75, -0.40, -0.45, 0.65, -0.60, -0.30), arm("r", 0.75, -0.40, -0.45, 0.65, -0.60, -0.30), cape(-4))
+    up = merge({"thigh_l": (-8, 0, 0), "calf_l": (22, 0, 0), "foot_l": (48, 0, 0), "thigh_r": (14, 0, 0), "calf_r": (30, 0, 0), "foot_r": (48, 0, 0)}, body(-10, lean=-10, hips=0.5, curl=-16, nod=-20),
+               arm("l", 0.75, 0.10, 0.70, 0.80, 0.0, 0.65), arm("r", 0.75, 0.10, 0.70, 0.80, 0.0, 0.65), cape(38, 4))
+    lie = merge(up, body(-6, lean=32, hips=0.5, curl=-10, nod=-22), arm("l", 1.0, -0.10, 0.15, 1.0, -0.15, 0.20), arm("r", 1.0, -0.10, 0.15, 1.0, -0.15, 0.20), cape(58, -4))
+    keys = [(0, crouch, hips(0.42, -0.04), "strike"), (5, up, hips(-0.16), "settle"), (12, lie, hips(-0.10)), (18, lie, hips(-0.09)), (28, READY, DOWN)]
+    return _clip(armature, "r", 28, keys, markers={"fire": 2})
 
 
 KNEEL = merge({"ik_foot_l": clips.ik(at(0.16, 0.28, champion.ankle(), "l")), "thigh_r": (8, 0, 0), "calf_r": (105, 0, 0), "foot_r": (40, 0, 0)},
@@ -579,7 +586,7 @@ def emote_dance(armature):
     return _clip(armature, "emote_dance", 48, keys, loop=True)
 
 
-OWN = [attack_1, idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_2, q, w, e_start, e_travel, e_land, r,
+OWN = [attack_1, idle, idle_fidget_1, idle_fidget_2, idle_ready, walk, run, run_fast, attack_2, q, w, e_start, e_travel, e_land, r, fly,
        recall, death, respawn, select, emote_taunt, emote_joke, emote_laugh, emote_dance]
 
 

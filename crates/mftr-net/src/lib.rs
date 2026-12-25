@@ -9,12 +9,13 @@ pub mod clock;
 pub mod conditioner;
 pub mod content;
 pub mod delta;
+pub mod lan;
 pub mod msg;
 pub mod packet;
 pub mod secure;
 
 /// Bumped on any wire-format change. Client and server must match exactly.
-pub const PROTOCOL_VERSION: u16 = 33;
+pub const PROTOCOL_VERSION: u16 = 35;
 
 /// The release this build belongs to ("0.16.1"): the workspace version, the same in the client,
 /// the server and the tools. A server tells it to clients on another protocol, so their players

@@ -125,7 +125,8 @@ pub fn stake(a: &Agent, c: &Ctx, t: &Unit, blinked: bool) -> Stake {
     if !micro::escapes_down(a, c, t) {
         window -= 0.7;
     }
-    let cc = (0..4u8).filter(|s| me.can_cast(now, *s)).filter_map(|s| me.ability(s)).map(|x| kit::cc_seconds(&x));
+    let cc =
+        (0..4u8).filter(|s| me.can_cast(now, *s)).filter_map(|s| me.ability_now(s, now)).map(|x| kit::cc_seconds(&x));
     let held = cc.sum::<f32>().min(1.5) * 0.35;
     window += held;
     // Someone losing walks away (measured: with everyone standing to fight assumed, all-ins
@@ -208,7 +209,7 @@ pub fn stake(a: &Agent, c: &Ctx, t: &Unit, blinked: bool) -> Stake {
 
 /// Whether a bot may go for `t` at all: in sight, a champion, close enough to matter.
 fn candidate(c: &Ctx, t: &Unit, reach: f32) -> bool {
-    t.kind == UnitKind::Champion && t.targetable() && t.state.pos.distance(c.me.state.pos) < reach
+    t.seeming() == UnitKind::Champion && t.targetable() && t.state.pos.distance(c.me.state.pos) < reach
 }
 
 /// Look for an all-in: the best stake in reach, if it clears the bar.
@@ -330,6 +331,10 @@ pub fn look_trade(a: &mut Agent, c: &Ctx) -> Option<Play> {
     })
 }
 
+fn is_ult(cmd: &CommandKind) -> bool {
+    matches!(cmd, CommandKind::Cast { slot: 3, .. })
+}
+
 /// Carry on with the play under way. `None` ends it.
 pub fn run(a: &mut Agent, c: &Ctx, p: Play) -> Option<CommandKind> {
     let me = c.me;
@@ -384,6 +389,11 @@ pub fn run(a: &mut Agent, c: &Ctx, p: Play) -> Option<CommandKind> {
             a.play = Some(Play { kind: PlayKind::Reset, until: now.plus(ms(1.3)), since: now, ..p });
             return run(a, c, a.play?);
         }
+        if share(t) > 0.5
+            && let Some(cmd) = crate::hooks::fight(a, c, t).filter(|cmd| !is_ult(cmd) || crate::hooks::thief(c))
+        {
+            return Some(cmd);
+        }
         if let Some(cmd) = micro::cast_best(a, c, t, d < range + 250.0) {
             return Some(cmd);
         }
@@ -396,6 +406,9 @@ pub fn run(a: &mut Agent, c: &Ctx, p: Play) -> Option<CommandKind> {
         return None;
     }
     let dive = Ctx { dive: true, ..*c };
+    if let Some(cmd) = crate::hooks::fight(a, &dive, t) {
+        return Some(cmd);
+    }
     if let Some(cmd) = micro::cast_best(a, &dive, t, true) {
         return Some(cmd);
     }

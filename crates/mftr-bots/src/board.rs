@@ -78,7 +78,12 @@ impl<'w> Board<'w> {
             match u.kind {
                 UnitKind::Champion if ours => b.allies.push(u),
                 _ if !u.state.alive() || !seen(u) => {}
+                // A double is a champion like any other, until it's seen through (25 §4.7).
+                UnitKind::Summon if !ours && memory.fooled_by(u, now) => b.enemies.push(u),
                 UnitKind::Champion => b.enemies.push(u),
+                // What gets up for somebody fights as minions do.
+                UnitKind::Summon if walks(u) && ours => b.ally_minions.push(u),
+                UnitKind::Summon if walks(u) => b.enemy_minions.push(u),
                 UnitKind::Minion if ours => b.ally_minions.push(u),
                 UnitKind::Minion => b.enemy_minions.push(u),
                 UnitKind::Monster if u.team == Team::Neutral => b.monsters.push(u),
@@ -91,6 +96,16 @@ impl<'w> Board<'w> {
             }
         }
         for e in &b.enemies {
+            // One champion's strength, however many of him there are: whoever goes by his id.
+            if e.summon.is_some() || e.state.kit.worn != UnitId(0) {
+                let name = mftr_sim::kit::worn_id(e);
+                let owner = mftr_sim::kit::credit(world.units(), e.id);
+                let first = b.enemies.iter().find(|x| mftr_sim::kit::credit(world.units(), x.id) == owner);
+                let named = b.enemies.iter().any(|x| mftr_sim::kit::worn_id(x) == owner);
+                if name != owner && (named || first.is_some_and(|f| f.id != e.id)) {
+                    continue;
+                }
+            }
             let p = fight::power(e, now, false, |slot| memory.ready(e, slot, now, tracking));
             b.enemy_power.push((e.id, p));
         }
@@ -207,4 +222,10 @@ impl<'w> Board<'w> {
         }
         (us, them)
     }
+}
+
+/// Puppets and the risen: a kit's units that walk and hit.
+fn walks(u: &Unit) -> bool {
+    use mftr_sim::kit::SummonKind;
+    u.summon.is_some_and(|s| matches!(s.kind, SummonKind::Puppet | SummonKind::Risen))
 }

@@ -28,6 +28,17 @@ static func _box(fill: Color, border := Color(0, 0, 0, 0), width := 0, radius :=
 	return sb
 
 
+## A checkbox: a slate box with a light rim, filled with gold when checked.
+static func _check(on: bool, off: bool) -> ImageTexture:
+	const N := 20
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8)
+	img.fill(Color(DIM, 0.4 if off else 1.0))
+	img.fill_rect(Rect2i(1, 1, N - 2, N - 2), SLATE)
+	if on:
+		img.fill_rect(Rect2i(5, 5, N - 10, N - 10), Color(GOLD, 0.5 if off else 1.0))
+	return ImageTexture.create_from_image(img)
+
+
 static func build() -> Theme:
 	var t := Theme.new()
 	t.default_font = ThemeDB.fallback_font
@@ -74,6 +85,11 @@ static func build() -> Theme:
 		t.set_color("font_hover_pressed_color", type, CREAM)
 		t.set_color("font_focus_color", type, TEXT)
 		t.set_color("font_disabled_color", type, Color(0.4, 0.42, 0.46))
+	# Checkboxes: the default's empty box is a shade off our ink.
+	for state in ["unchecked", "checked", "unchecked_disabled", "checked_disabled"]:
+		t.set_icon(state, "CheckBox", _check(state.begins_with("checked"), state.ends_with("disabled")))
+	for c in ["checkbox_checked_color", "checkbox_unchecked_color"]:
+		t.set_color(c, "CheckBox", Color.WHITE)
 	# A gold "primary" button for the main action on a screen.
 	t.set_type_variation("PrimaryButton", "Button")
 	t.set_stylebox("normal", "PrimaryButton", _box(Color(0.36, 0.27, 0.09), GOLD, 1, 4, Vector4(16, 8, 16, 8)))
@@ -118,6 +134,21 @@ static func build() -> Theme:
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 	t.set_stylebox("panel", "TooltipPanel", _box(INK, RIM, 1, 4, Vector4(10, 6, 10, 6)))
 	t.set_color("font_color", "TooltipLabel", TEXT)
+
+	# Dialogs (files, questions): the same ink, their title in the frame above.
+	t.set_stylebox("panel", "AcceptDialog", _box(INK, Color(0, 0, 0, 0), 0, 0, Vector4(16, 14, 16, 14)))
+	for state in ["embedded_border", "embedded_unfocused_border"]:
+		var frame := _box(INK, RIM, 1, 7, Vector4(0, 0, 0, 0))
+		frame.expand_margin_left = 6
+		frame.expand_margin_right = 6
+		frame.expand_margin_bottom = 6
+		frame.expand_margin_top = 36
+		frame.shadow_color = Color(0, 0, 0, 0.5)
+		frame.shadow_size = 12
+		t.set_stylebox(state, "Window", frame)
+	t.set_font("title_font", "Window", bold)
+	t.set_color("title_color", "Window", CREAM)
+	t.set_constant("buttons_separation", "AcceptDialog", 10)
 
 	# Sliders: a thin dark track, gold fill.
 	t.set_stylebox("slider", "HSlider", _box(Color(0.02, 0.025, 0.035), Color(0.24, 0.26, 0.3), 1, 3, Vector4(0, 3, 0, 3)))

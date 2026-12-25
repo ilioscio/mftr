@@ -1,0 +1,42 @@
+# Lumen's demonstrations (28 §3, `demo.rs`).
+[p] Motes
+say Friends who walk into her lights are healed, and she grows stronger.
+ally 420,-40 Rook @0.3
+for 6.5
+0.4 mote 160,-150
+0.9 mote 330,140
+1.7 ally go 330,140
+3.0 ally go 160,-150
+
+[q] Tide
+say A slow wave: it heals friends and hurts enemies on its way.
+ally 300,30 Rook @0.4
+foe 620,0
+for 5.5
+0.8 q 700,0
+
+[w] Lanternheart
+say She rides inside an ally, untouchable, and gives them a shield. Then she steps out.
+ally 260,60 Rook
+foe 620,0
+for 6.5
+0.8 w ally
+1.4 ally hit foe
+3.6 w 200,-200
+
+[e] High Water
+say The ring bursts from her, or from whoever she's riding in.
+ally 330,0 Rook
+foe 560,40
+for 7
+0.7 w ally
+1.3 ally hit foe
+2.4 e foe
+
+[r] Homecoming
+say She calls an ally home as light, and throws them on.
+ally 1100,-220 Rook
+foe 620,140
+for 7.5
+0.8 r ally
+3.2 r foe

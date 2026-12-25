@@ -378,6 +378,17 @@ pub fn mitigate(u: &Unit, by: &Hitter, raw: f32, kind: DamageKind, attack: bool,
         if by.kind == UnitKind::Monster && p.find(|p| matches!(p, Passive::Hatchling(_))).is_some() {
             amount *= items::hatchling::MONSTER_CUT;
         }
+        if u.by_wall
+            && let Some((Passive::Bedrock { cut, .. }, _)) = p.find(|p| matches!(p, Passive::Bedrock { .. }))
+        {
+            amount *= 1.0 - cut;
+        }
+        let kit = &u.state.kit;
+        if kit.bracing(at)
+            && let Some(crate::ability::Effect::Brace(b)) = u.ability(kit.brace_slot).map(|a| a.effect)
+        {
+            amount *= 1.0 - b.reduction as f32 / 100.0;
+        }
     }
     amount
 }
@@ -568,11 +579,12 @@ pub fn after_damage(units: &mut [Unit], events: &mut Vec<SimEvent>, from: usize)
                 passives.find(|p| matches!(p, Passive::Ambush { .. }))
             && ambush_ready
         {
+            // (Blows of one tick can come out of order: a soul's share, a puppet's fall.)
             if combo == target && combo_at < at && at.0 - combo_at.0 <= AMBUSH_WINDOW.0 {
                 o.state.progress.gear.passive_ready[AMBUSH] = at.plus(ms(cooldown_ms));
                 o.state.fx.combo = UnitId(0);
                 ambush = Some((max_hp * target_max, s + r * bonus_ad(o), 0.0, item));
-            } else if combo != target || at.0 - combo_at.0 > AMBUSH_WINDOW.0 {
+            } else if combo != target || at.0.saturating_sub(combo_at.0) > AMBUSH_WINDOW.0 {
                 (o.state.fx.combo, o.state.fx.combo_at) = (target, at);
             }
         }

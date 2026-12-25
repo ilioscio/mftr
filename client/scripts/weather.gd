@@ -3,11 +3,14 @@ extends Node3D
 ## it is; rain is an overcast day, the ground soaked and puddled, rain falling around the camera
 ## and its hiss; night is moonlight, the braziers and crystals carrying the light, and a faint
 ## light around your own champion so the fight stays readable; a storm is night and rain with
-## lightning and thunder. Everything is made at runtime: no textures or sounds ship.
+## lightning and thunder. Its sounds are in the ambience bank (26 §5): `sounds.gd` keeps the rain, `thunder` says when.
 ##
 ## `dress` lays the weather over a season's light (`Seasons.apply_light` takes the result), and
 ## `apply` sets the rest: the haze, the shadows, the moon, the shader globals (`wetness`, `rain`),
 ## the rain, the lamps' lights and the lightning. `update` runs each frame.
+
+## Thunder reaches us: which of the bank's, and how much softer for the distance (dB).
+signal thunder(event: String, gain: float)
 
 const NAMES := ["clear", "rain", "night", "storm"]
 
@@ -26,7 +29,7 @@ const WEATHERS := {
 	},
 	"night": {
 		"sun_color": Color(0.52, 0.64, 1.0), "sun_energy": 0.68,
-		"sky_fill": Color(0.11, 0.16, 0.32), "sky_fill_energy": 0.78,
+		"sky_fill": Color(0.13, 0.19, 0.35), "sky_fill_energy": 1.05,
 		"exposure": 1.3, "contrast": 1.06, "saturation": 0.9,
 		"haze": Color(0.07, 0.09, 0.16), "clouds": 0.4,
 		"fx": {"moon": true, "shadow_opacity": 0.8, "fog": [20.0, 56.0, 0.5], "lamps": [1.3, 1.35],
@@ -34,7 +37,7 @@ const WEATHERS := {
 	},
 	"storm": {
 		"sun_color": Color(0.50, 0.60, 0.92), "sun_energy": 0.42,
-		"sky_fill": Color(0.10, 0.13, 0.24), "sky_fill_energy": 0.72,
+		"sky_fill": Color(0.11, 0.15, 0.26), "sky_fill_energy": 0.95,
 		"exposure": 1.35, "contrast": 1.04, "saturation": 0.82,
 		"haze": Color(0.06, 0.07, 0.11), "clouds": 1.0, "motes": "",
 		"fx": {"moon": true, "cloud_strength": 0.35, "shadow_opacity": 0.55, "fog": [16.0, 48.0, 0.55],
@@ -60,7 +63,6 @@ var _ambient := 0.6                          # the fill's energy as dressed, whi
 var _background := Color()
 var _rain: GPUParticles3D
 var _splashes: GPUParticles3D
-var _rain_sound: AudioStreamPlayer
 var _lamp_lights: Array[OmniLight3D] = []
 var _carry: OmniLight3D
 var _flash: DirectionalLight3D
@@ -68,8 +70,6 @@ var _next_strike := 0.0
 var _strike_t := -1.0
 var _thunder_in := -1.0
 var _thunder_gain := 0.0
-var _thunder: Array[AudioStreamWAV] = []
-var _thunder_player: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()
 var _suspended := []                         # the sun as it was, while the minimap renders in daylight
 
@@ -94,7 +94,7 @@ func dress(season: Dictionary) -> Dictionary:
 func apply(map_view: Node) -> void:
 	_fx = WEATHERS.get(current, {}).get("fx", {})
 	_sun.rotation_degrees = MOON_ROTATION if _fx.get("moon", false) else SUN_ROTATION
-	_sun.shadow_opacity = _fx.get("shadow_opacity", 0.9)
+	_sun.shadow_opacity = _fx.get("shadow_opacity", 0.82)
 	var fog: Array = _fx.get("fog", [24.0, 60.0, 0.35])
 	_env.fog_depth_begin = fog[0]
 	_env.fog_depth_end = fog[1]
@@ -199,12 +199,11 @@ func update(delta: float, look: Vector3, map_view: Node, own: Node3D) -> void:
 
 func _set_rain(on: bool) -> void:
 	if not on:
-		for n in [_rain, _splashes, _rain_sound]:
+		for n in [_rain, _splashes]:
 			if n != null:
 				n.queue_free()
 		_rain = null
 		_splashes = null
-		_rain_sound = null
 		return
 	if _rain == null:
 		_rain = _make_rain(DETAIL[detail][0])
@@ -213,12 +212,6 @@ func _set_rain(on: bool) -> void:
 		_splashes.visible = DETAIL[detail][1]
 		_splashes.emitting = DETAIL[detail][1]
 		add_child(_splashes)
-		_rain_sound = AudioStreamPlayer.new()
-		_rain_sound.stream = _rain_loop()
-		_rain_sound.volume_db = -9.0
-		_rain_sound.bus = "Effects"
-		add_child(_rain_sound)
-		_rain_sound.play()
 	var col: Color = _fx.get("rain_color", Color(0.78, 0.82, 0.9, 0.3))
 	(_rain.draw_pass_1.surface_get_material(0) as StandardMaterial3D).albedo_color = col
 	(_splashes.draw_pass_1.surface_get_material(0) as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, col.a * 1.5)
@@ -350,9 +343,7 @@ func _set_lightning(on: bool) -> void:
 	if not on:
 		if _flash != null:
 			_flash.queue_free()
-			_thunder_player.queue_free()
 		_flash = null
-		_thunder_player = null
 		return
 	if _flash == null:
 		_flash = DirectionalLight3D.new()
@@ -361,12 +352,6 @@ func _set_lightning(on: bool) -> void:
 		_flash.shadow_enabled = false
 		_flash.visible = false
 		add_child(_flash)
-		_thunder_player = AudioStreamPlayer.new()
-		_thunder_player.bus = "Effects"
-		add_child(_thunder_player)
-		if _thunder.is_empty():
-			for variant in [11, 23, 37]:
-				_thunder.append(_thunder_clap(variant))
 		_next_strike = _rng.randf_range(2.0, 5.0)
 
 
@@ -406,94 +391,4 @@ func _update_lightning(delta: float) -> void:
 	if _thunder_in >= 0.0:
 		_thunder_in -= delta
 		if _thunder_in < 0.0:
-			_thunder_player.stream = _thunder[_rng.randi() % _thunder.size()]
-			_thunder_player.volume_db = _thunder_gain
-			_thunder_player.pitch_scale = _rng.randf_range(0.85, 1.1)
-			_thunder_player.play()
-
-
-# ---- Sounds, made here --------------------------------------------------------------------------
-
-const RATE := 22050
-
-
-## Rain's hiss, three seconds that loop without a seam: soft noise with a low body and drops
-## ticking here and there.
-static func _rain_loop() -> AudioStreamWAV:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var n := RATE * 3
-	var fade := RATE / 3
-	var s := PackedFloat32Array()
-	s.resize(n + fade)
-	var hiss := 0.0
-	var body := 0.0
-	var drop := 0.0
-	var drop_f := 0.0
-	var phase := 0.0
-	for i in n + fade:
-		var w := rng.randf_range(-1.0, 1.0)
-		hiss += (w - hiss) * 0.45
-		body += (w - body) * 0.05
-		if rng.randf() < 0.0025:
-			drop = rng.randf_range(0.2, 0.6)
-			drop_f = rng.randf_range(1800.0, 4200.0)
-		phase += TAU * drop_f / RATE
-		drop *= 0.992
-		s[i] = (hiss - body) * 0.42 + body * 1.1 + sin(phase) * drop * 0.25
-	# The loop's end fades into its beginning.
-	for i in fade:
-		var k := float(i) / fade
-		s[i] = s[i] * k + s[n + i] * (1.0 - k)
-	s.resize(n)
-	return _wav(s, true)
-
-
-## One thunderclap, six seconds: a crack for a near strike, then the rumble rolling in and dying
-## away in uneven swells.
-static func _thunder_clap(variant: int) -> AudioStreamWAV:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = variant
-	var n := RATE * 6
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var lo := 0.0
-	var lo2 := 0.0
-	var crack_lp := 0.0
-	var swell := 0.0
-	var swell_target := 1.0
-	var crack := rng.randf_range(0.3, 1.0)
-	for i in n:
-		var t := float(i) / RATE
-		var w := rng.randf_range(-1.0, 1.0)
-		lo += (w - lo) * 0.02
-		lo2 += (lo - lo2) * 0.05
-		crack_lp += (w - crack_lp) * 0.3
-		if i % 2205 == 0:
-			swell_target = rng.randf_range(0.35, 1.0)
-		swell += (swell_target - swell) * 0.0004
-		var rumble := lo2 * 9.0 * (1.0 - exp(-t * 5.0)) * exp(-t * 0.6) * swell
-		var snap := (w - crack_lp) * crack * exp(-t * 22.0) * 0.6
-		s[i] = rumble + snap
-	var peak := 0.0001
-	for v in s:
-		peak = maxf(peak, absf(v))
-	for i in n:
-		s[i] = s[i] / peak * 0.9
-	return _wav(s, false)
-
-
-static func _wav(s: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
-	var data := PackedByteArray()
-	data.resize(s.size() * 2)
-	for i in s.size():
-		data.encode_s16(i * 2, int(clampf(s[i], -1.0, 1.0) * 32767.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = RATE
-	w.stereo = false
-	w.data = data
-	if loop:
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_end = s.size()
-	return w
+			thunder.emit("weather.thunder_near" if _thunder_gain > -4.0 else "weather.thunder_far", _thunder_gain * 0.5)

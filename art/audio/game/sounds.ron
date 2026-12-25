@@ -1,0 +1,437 @@
+// The game's own sounds (doc 26): what every match is full of. Champions' own are next to their
+// packs. Everything pitched is in D minor (D F G A C), low and short, so cues that land together
+// agree. A recipe for `mftr-tools sfx build`, which writes export/game.sfx.ron and
+// export/sfx/*.ogg; the format is described in crates/mftr-synth/src/recipe.rs.
+(
+    pack: "game",
+    sounds: [
+        // ==== What a blow lands on ==============================================================
+        // Played under the weapon's own impact, at the target: N weapons and M materials without
+        // N × M files.
+        (name: "hit_cloth", events: ["hit.cloth"], level: -29, pitch: 0.06, takes: 4, layers: [
+            (strike: (of: "leather", size: 1.2, hard: 0.6, rough: 0.6)),
+            (gain: -6, strike: (of: "flesh", size: 1.2, hard: 0.3)),
+            (at: 0.006, gain: -9, env: (0.008, 0.01, 0.09), noise: (band: [(0, 1500), (0.08, 700)], q: 0.6, color: "pink")),
+        ]),
+        (name: "hit_plate", events: ["hit.plate"], level: -28, pitch: 0.05, takes: 4, room: (of: "tight", wet: -14), layers: [
+            (strike: (of: "plate", size: 0.95, hard: 0.85, ring: 0.6, rough: 0.7)),
+            (gain: -8, thump: (from: 210, to: 78, fall: 0.015, t60: 0.12)),
+            (at: 0.012, gain: -9, strike: (of: "iron", size: 1.2, hard: 0.8, ring: 0.6, rough: 0.9)),
+        ]),
+        (name: "hit_stone", events: ["hit.stone"], level: -28, pitch: 0.06, takes: 4, room: (of: "field", wet: -18), layers: [
+            (strike: (of: "stone", size: 2.2, hard: 0.7, rough: 0.6)),
+            (gain: -6, thump: (from: 170, to: 62, fall: 0.018, t60: 0.14)),
+            (at: 0.02, gain: -13, grains: (of: "stone", count: 14, size: (0.12, 0.4), over: 0.26, bounce: 0.3)),
+        ]),
+        (name: "hit_wood", events: ["hit.wood"], level: -28, pitch: 0.06, takes: 3, room: (of: "field", wet: -20), layers: [
+            (strike: (of: "wood", size: 1.7, hard: 0.6, rough: 0.6)),
+            (gain: -7, strike: (of: "hollow", size: 1.6, hard: 0.3)),
+            (at: 0.015, gain: -15, grains: (of: "wood", count: 8, size: (0.12, 0.35), over: 0.16)),
+        ]),
+        (name: "hit_bone", events: ["hit.bone"], level: -29, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "bone", size: 1.4, hard: 0.7, rough: 0.8)),
+            (gain: -5, strike: (of: "flesh", size: 1.0, hard: 0.4)),
+            (at: 0.014, gain: -12, grains: (of: "bone", count: 7, size: (0.2, 0.6), over: 0.14)),
+        ]),
+        // A critical strike: the same blow, deeper, with a tearing edge on top.
+        (name: "hit_crit", events: ["hit.crit"], level: -23, pitch: 0.04, takes: 3, room: (of: "field", wet: -15), layers: [
+            (boom: (size: 0.32, crack: 0.9, sub: 1.0, rumble: 0.1, bright: 0.7)),
+            (gain: -3, strike: (of: "blade", size: 1.7, hard: 0.9, ring: 0.35, rough: 0.7)),
+            (gain: -5, env: (0.002, 0.012, 0.16), noise: (band: [(0, 5200), (0.12, 1300)], q: 0.7)),
+        ]),
+        // Us, being hit: felt more than heard, under whatever hit us.
+        (name: "hurt", events: ["hit.own"], level: -23, pitch: 0.05, takes: 3, layers: [
+            (strike: (of: "flesh", size: 1.1, hard: 0.75, rough: 0.6)),
+            (gain: -2, strike: (of: "leather", size: 1.0, hard: 0.9, rough: 0.7)),
+            (gain: -5, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
+            (gain: -2, thump: (from: 120, to: 48, fall: 0.03, t60: 0.2, knock: 0.6)),
+        ]),
+
+        // ==== Champions without sounds of their own, by phase ===================================
+        (name: "cast", events: ["*.cast", "*.recast"], level: -27, pitch: 0.05, takes: 2, room: (of: "field", wet: -14), layers: [
+            (env: (0.09, 0.04, 0.22), noise: (band: [(0, 260), (0.13, 1100), (0.3, 700)], q: 1.0, color: "pink", gust: (0.5, 26))),
+            (gain: -9, env: (0.08, 0.05, 0.3), tone: (of: "breath", notes: [146.8, 220], glide: [(0, -2), (0.12, 0)])),
+        ]),
+        (name: "release", events: ["*.release"], level: -25, pitch: 0.06, takes: 3, layers: [
+            (whoosh: (of: "staff", over: 0.24, peak: 0.25)),
+            (gain: -4, thump: (from: 190, to: 80, fall: 0.02, t60: 0.12)),
+            (gain: -9, env: (0.001, 0.0, 0.05), noise: (band: [(0, 3200), (0.05, 1500)], q: 0.6)),
+        ]),
+        (name: "impact", events: ["*.impact"], level: -24, pitch: 0.07, takes: 4, room: (of: "field", wet: -17), layers: [
+            (boom: (size: 0.3, crack: 0.5, sub: 0.9, rumble: 0.1, bright: 0.45)),
+            (gain: -5, strike: (of: "leather", size: 2, hard: 0.5, rough: 0.6)),
+        ]),
+        (name: "detonate", events: ["*.detonate"], level: -19, pitch: 0.05, takes: 3, room: (of: "field", wet: -10), layers: [
+            (boom: (size: 1.0, crack: 0.5, bright: 0.5, rumble: 0.7)),
+            (at: 0.05, gain: -14, grains: (of: "earth", count: 40, size: (0.12, 0.5), over: 0.6)),
+        ]),
+        (name: "dash", events: ["*.start", "*.enter"], level: -27, pitch: 0.06, takes: 3, layers: [
+            (whoosh: (of: "body", over: 0.34, peak: 0.3, speed: 1.2)),
+            (gain: -7, whoosh: (of: "cloth", over: 0.3, peak: 0.35)),
+            (gain: -8, strike: (of: "earth", size: 0.9, hard: 0.4, rough: 0.8)),
+        ]),
+        (name: "land", events: ["*.land", "*.exit"], level: -27, pitch: 0.07, takes: 3, layers: [
+            (strike: (of: "earth", size: 1.3, hard: 0.35, rough: 0.9)),
+            (gain: -4, thump: (from: 120, to: 50, fall: 0.025, t60: 0.16)),
+            (at: 0.02, gain: -12, env: (0.01, 0.02, 0.18), noise: (band: [(0, 1800), (0.15, 700)], q: 0.5, color: "pink", gust: (0.8, 60))),
+        ]),
+        // A recast or charge is ready: a taut little catch, never a chime.
+        (name: "ready", events: ["*.ready"], level: -29, pitch: 0.03, takes: 2, room: (of: "tight", wet: -12), layers: [
+            (strike: (of: "leather", size: 0.8, hard: 0.7)),
+            (gain: -3, env: (0.03, 0.02, 0.24), tone: (of: "breath", notes: [293.7, 440])),
+        ]),
+        (name: "empower", events: ["*.empower", "*.beat"], level: -24, takes: 2, room: (of: "field", wet: -12), layers: [
+            (thump: (from: 150, to: 58, fall: 0.04, t60: 0.3)),
+            (env: (0.07, 0.1, 0.5), tone: (of: "hum", notes: [73.4, 110, 146.8])),
+            (gain: -5, env: (0.05, 0.06, 0.4), noise: (band: [(0, 400), (0.12, 1700), (0.4, 500)], q: 0.8, color: "pink")),
+        ]),
+        (name: "expire", events: ["*.expire"], level: -30, room: (of: "field", wet: -12), layers: [
+            (env: (0.02, 0.03, 0.4), noise: (band: [(0, 1300), (0.35, 260)], q: 0.9, color: "pink")),
+            (gain: -8, env: (0.02, 0.05, 0.35), tone: (of: "hum", notes: [146.8], glide: [(0, 0), (0.3, -5)])),
+        ]),
+        (name: "rise", events: ["*.rise"], level: -20, takes: 2, room: (of: "field", wet: -11), layers: [
+            (scrape: (of: "stone", size: 5, rate: [(0, 70), (0.3, 190), (0.45, 90)], over: 0.45, rough: 0.9, grit: 0.8)),
+            (gain: -2, thump: (from: 90, to: 40, fall: 0.08, t60: 0.4)),
+            (at: 0.38, gain: -2, strike: (of: "stone", size: 6, hard: 0.4, rough: 0.8)),
+            (at: 0.05, gain: -11, grains: (of: "stone", count: 45, size: (0.1, 0.5), over: 0.7, bounce: 0.3)),
+        ]),
+        (name: "bounce", events: ["*.bounce", "*.wall", "*.split"], level: -26, pitch: 0.06, takes: 3, room: (of: "field", wet: -16), layers: [
+            (strike: (of: "slate", size: 1.4, hard: 0.85, rough: 0.2)),
+            (gain: -7, whoosh: (of: "arrow", over: 0.16, peak: 0.12)),
+        ]),
+        (name: "slam", events: ["*.slam"], level: -21, takes: 3, room: (of: "field", wet: -12), layers: [
+            (boom: (size: 0.6, crack: 0.5, bright: 0.4)),
+            (gain: -3, strike: (of: "stone", size: 4, hard: 0.6, rough: 0.8)),
+            (gain: -5, strike: (of: "flesh", size: 1.6, hard: 0.5)),
+            (at: 0.04, gain: -11, grains: (of: "stone", count: 30, size: (0.1, 0.6), over: 0.5, bounce: 0.35)),
+        ]),
+        (name: "swap", events: ["*.swap", "*.hatch"], level: -25, takes: 2, room: (of: "field", wet: -10), layers: [
+            (reverse: true, env: (0.001, 0.0, 0.3), noise: (band: [(0, 1600), (0.25, 350)], q: 0.8, color: "pink")),
+            (at: 0.2, thump: (from: 170, to: 60, fall: 0.03, t60: 0.2)),
+            (at: 0.2, gain: -4, env: (0.004, 0.02, 0.28), noise: (band: [(0, 900), (0.2, 260)], q: 0.7, color: "pink", gust: (0.6, 40))),
+        ]),
+
+        // ==== Bodies ============================================================================
+        (name: "step", events: ["unit.foot"], level: -41, pitch: 0.09, takes: 4, layers: [
+            (strike: (of: "earth", size: 0.85, hard: 0.3, rough: 0.8)),
+            (at: 0.012, gain: -6, env: (0.008, 0.012, 0.09), noise: (band: [(0, 1500), (0.08, 600)], q: 0.5, color: "pink", gust: (0.9, 90))),
+        ]),
+        // A champion falls: the breath goes out, then the weight comes down.
+        (name: "death", events: ["unit.death"], level: -21, pitch: 0.04, takes: 2, room: (of: "field", wet: -10), layers: [
+            (env: (0.02, 0.1, 0.4), throat: (pitch: [(0, 135), (0.4, 78)], mouth: [(0, "uh"), (0.15, "ah"), (0.4, "oh")], size: 1.1, breath: 0.5, rough: 0.4)),
+            (gain: -3, env: (0.01, 0.05, 0.5), noise: (band: [(0, 1500), (0.45, 260)], q: 0.8, color: "pink")),
+            (at: 0.34, strike: (of: "flesh", size: 1.9, hard: 0.3, rough: 0.9)),
+            (at: 0.35, gain: -2, thump: (from: 95, to: 40, fall: 0.04, t60: 0.35)),
+            (at: 0.37, gain: -9, grains: (of: "leather", count: 10, size: (0.5, 1.2), over: 0.2)),
+        ]),
+        (name: "respawn", events: ["unit.respawn"], level: -25, room: (of: "ether", wet: -5), layers: [
+            (reverse: true, env: (0.001, 0.0, 0.8), noise: (band: [(0, 2200), (0.7, 300)], q: 0.8, color: "pink")),
+            (at: 0.1, env: (0.4, 0.15, 0.9), tone: (of: "breath", notes: [146.8, 220, 293.7])),
+            (at: 0.62, gain: -3, thump: (from: 130, to: 55, fall: 0.05, t60: 0.4)),
+            (at: 0.62, gain: -9, env: (0.03, 0.1, 0.9), tone: (of: "choir", notes: [146.8, 220], vowel: "oo")),
+        ]),
+        // Recall's channel: air winding up in a column; it lasts, so it stays out of the way.
+        (name: "recall", events: ["unit.recall"], level: -30, room: (of: "ether", wet: -7), layers: [
+            (env: (0.7, 1.0, 0.9), noise: (band: [(0, 260), (1.2, 620), (2.2, 900)], q: 1.3, color: "pink", gust: (0.6, 5), wide: true)),
+            (gain: -5, env: (0.8, 0.9, 0.9), tone: (of: "breath", notes: [146.8, 220])),
+            (gain: -8, env: (0.6, 1.1, 0.8), tone: (of: "hum", notes: [73.4, 110])),
+        ]),
+        (name: "recall_done", events: ["unit.recalled"], level: -25, room: (of: "ether", wet: -7), layers: [
+            (reverse: true, env: (0.001, 0.0, 0.35), noise: (band: [(0, 2600), (0.3, 400)], q: 0.7, color: "pink")),
+            (at: 0.24, thump: (from: 180, to: 60, fall: 0.03, t60: 0.3)),
+            (at: 0.24, gain: -4, env: (0.004, 0.03, 0.5), noise: (band: [(0, 1700), (0.4, 300)], q: 0.7, color: "pink")),
+        ]),
+        // Hard crowd control, the same for everyone: a great iron door shut over a low gong. It has
+        // its own place in the spectrum (a clank at 300–900 Hz) so it's heard in any fight.
+        (name: "cc_hard", events: ["cc.hard"], level: -19, takes: 2, room: (of: "hall", wet: -13), layers: [
+            (strike: (of: "plate", size: 1.5, hard: 0.8, ring: 0.8, rough: 0.6)),
+            (gain: -4, strike: (of: "gong", size: 1.1, hard: 0.35, ring: 0.45)),
+            (gain: -4, thump: (from: 150, to: 52, fall: 0.03, t60: 0.3)),
+            (at: 0.03, gain: -10, grains: (of: "iron", count: 14, size: (0.9, 1.8), over: 0.3, clump: 0.5, ring: 0.5)),
+        ]),
+        (name: "heal", events: ["unit.heal"], level: -30, takes: 2, room: (of: "ether", wet: -8), layers: [
+            (env: (0.12, 0.08, 0.5), tone: (of: "breath", notes: [220, 293.7, 440])),
+            (gain: -10, grains: (of: "water", count: 16, size: (0.7, 1.6), over: 0.45, shape: "swell")),
+        ]),
+        (name: "shield", events: ["unit.shield"], level: -28, takes: 2, room: (of: "field", wet: -12), layers: [
+            (env: (0.03, 0.05, 0.4), tone: (of: "hum", notes: [110, 164.8, 220])),
+            (gain: -4, strike: (of: "glass", size: 2.6, hard: 0.2, ring: 0.5)),
+            (gain: -8, env: (0.03, 0.03, 0.25), noise: (band: [(0, 500), (0.1, 1500)], q: 0.8, color: "pink")),
+        ]),
+        (name: "shield_break", events: ["unit.shield_break"], level: -27, takes: 2, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "ice", size: 2.2, hard: 0.8, rough: 0.9)),
+            (at: 0.01, gain: -5, grains: (of: "ice", count: 26, size: (0.4, 1.3), over: 0.32)),
+            (gain: -5, thump: (from: 200, to: 90, fall: 0.02, t60: 0.1)),
+        ]),
+
+        // ==== Minions: many and small, so soft, dull and short ==================================
+        (name: "minion_blow", events: ["minion.melee.hit"], level: -36, pitch: 0.1, takes: 4, layers: [
+            (strike: (of: "wood", size: 1.1, hard: 0.45, rough: 0.5)),
+            (gain: -3, strike: (of: "leather", size: 1.2, hard: 0.4)),
+        ]),
+        (name: "minion_shot", events: ["minion.caster.shot"], level: -38, pitch: 0.1, takes: 3, layers: [
+            (env: (0.006, 0.01, 0.13), noise: (band: [(0, 1100), (0.1, 420)], q: 1.1, color: "pink")),
+            (gain: -5, thump: (from: 230, to: 120, fall: 0.02, t60: 0.08)),
+        ]),
+        (name: "minion_spat", events: ["minion.caster.hit"], level: -37, pitch: 0.1, takes: 3, layers: [
+            (env: (0.001, 0.004, 0.09), noise: (band: [(0, 1700), (0.07, 500)], q: 0.8, color: "pink")),
+            (gain: -3, strike: (of: "leather", size: 1.1, hard: 0.3)),
+        ]),
+        (name: "siege_shot", events: ["minion.siege.shot"], level: -31, pitch: 0.06, takes: 2, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "wood", size: 3.4, hard: 0.5, rough: 0.7)),
+            (gain: -3, boom: (size: 0.3, crack: 0.3, bright: 0.25, rumble: 0.2)),
+            (at: 0.02, gain: -9, scrape: (of: "wood", size: 2.4, rate: [(0, 70), (0.2, 25)], over: 0.2)),
+        ]),
+        (name: "siege_hit", events: ["minion.siege.hit"], level: -31, pitch: 0.06, takes: 2, room: (of: "field", wet: -16), layers: [
+            (boom: (size: 0.35, crack: 0.35, bright: 0.3, rumble: 0.2)),
+            (at: 0.02, gain: -10, grains: (of: "earth", count: 16, size: (0.15, 0.5), over: 0.25)),
+        ]),
+        (name: "super_blow", events: ["minion.super.hit"], level: -30, pitch: 0.06, takes: 2, layers: [
+            (strike: (of: "plate", size: 2.6, hard: 0.45, ring: 0.3, rough: 0.6)),
+            (gain: -1, thump: (from: 130, to: 52, fall: 0.025, t60: 0.18)),
+        ]),
+        (name: "minion_death", events: ["minion.death"], level: -36, pitch: 0.1, takes: 4, layers: [
+            (env: (0.008, 0.02, 0.14), throat: (pitch: [(0, 230), (0.13, 130)], mouth: [(0, "eh"), (0.1, "uh")], size: 0.75, breath: 0.4, rough: 0.6)),
+            (at: 0.09, gain: -2, strike: (of: "leather", size: 1.6, hard: 0.3, rough: 0.9)),
+            (at: 0.1, gain: -8, grains: (of: "wood", count: 5, size: (0.3, 0.8), over: 0.12)),
+        ]),
+        (name: "siege_death", events: ["minion.siege.death"], level: -28, pitch: 0.05, takes: 2, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "wood", size: 4, hard: 0.5, rough: 1.0)),
+            (gain: -3, thump: (from: 110, to: 45, fall: 0.04, t60: 0.25)),
+            (at: 0.03, gain: -4, grains: (of: "wood", count: 34, size: (0.3, 1.6), over: 0.6, bounce: 0.4)),
+            (at: 0.1, gain: -10, grains: (of: "iron", count: 8, size: (0.8, 1.6), over: 0.4, ring: 0.5)),
+        ]),
+        (name: "monster_blow", events: ["monster.hit"], level: -27, pitch: 0.07, takes: 3, layers: [
+            (strike: (of: "flesh", size: 1.8, hard: 0.5, rough: 0.7)),
+            (gain: -4, env: (0.004, 0.02, 0.1), noise: (band: [(0, 2400), (0.1, 700)], q: 0.7, color: "pink", gust: (0.8, 120))),
+            (gain: -2, thump: (from: 140, to: 56, fall: 0.02, t60: 0.16)),
+        ]),
+        (name: "monster_death", events: ["monster.death"], level: -24, takes: 2, room: (of: "field", wet: -11), layers: [
+            (env: (0.03, 0.25, 0.5), throat: (pitch: [(0, 74), (0.2, 88), (0.7, 38)], mouth: [(0, "oh"), (0.25, "ah"), (0.7, "oo")], size: 1.9, breath: 0.4, rough: 0.9)),
+            (at: 0.55, gain: -1, thump: (from: 80, to: 36, fall: 0.05, t60: 0.4)),
+            (at: 0.55, gain: -5, strike: (of: "earth", size: 2.6, hard: 0.3, rough: 1.0)),
+        ]),
+
+        // ==== Structures ========================================================================
+        // A turret has picked you: stone turning, and a low swell that means move.
+        (name: "turret_warn", events: ["turret.warn"], level: -20, room: (of: "field", wet: -10), layers: [
+            (scrape: (of: "stone", size: 4, rate: [(0, 60), (0.3, 130)], over: 0.32, rough: 0.8, grit: 0.7)),
+            (gain: 1, env: (0.2, 0.08, 0.35), tone: (of: "beam", notes: [73.4, 110], glide: [(0, -3), (0.25, 0)])),
+        ]),
+        (name: "turret_shot", events: ["turret.shot"], level: -23, pitch: 0.04, takes: 3, room: (of: "field", wet: -10), layers: [
+            (boom: (size: 0.7, crack: 0.75, bright: 0.55, rumble: 0.5)),
+            (gain: -5, env: (0.002, 0.03, 0.3), tone: (of: "beam", notes: [98, 146.8], glide: [(0, 7), (0.12, 0)])),
+            (gain: -9, strike: (of: "stone", size: 3.5, hard: 0.6)),
+        ]),
+        (name: "turret_hit", events: ["turret.hit"], level: -22, pitch: 0.05, takes: 3, room: (of: "field", wet: -13), layers: [
+            (boom: (size: 0.55, crack: 0.6, bright: 0.6, rumble: 0.3)),
+            (gain: -4, env: (0.001, 0.02, 0.22), spark: (rate: 170, wild: 0.7, edge: 2200, snap: 0.5)),
+        ]),
+        (name: "plate_falls", events: ["structure.plate"], level: -20, takes: 2, room: (of: "field", wet: -10), layers: [
+            (strike: (of: "stone", size: 5, hard: 0.6, rough: 1.0)),
+            (gain: -3, thump: (from: 120, to: 44, fall: 0.04, t60: 0.35)),
+            (at: 0.03, gain: -4, grains: (of: "stone", count: 45, size: (0.15, 1.4), over: 0.7, bounce: 0.45)),
+            (at: 0.02, gain: -10, strike: (of: "plate", size: 3, hard: 0.6, ring: 0.6)),
+        ]),
+        // A turret comes down: the crack that decides it, a held breath, then tons of stone.
+        (name: "structure_fall", events: ["structure.fall"], level: -15, stereo: true, glue: 0.5, room: (of: "canyon", wet: -7), layers: [
+            (strike: (of: "stone", size: 5, hard: 0.9, rough: 0.8)),
+            (gain: -5, spark: (rate: 60, wild: 0.9, edge: 1800, snap: 1.0), env: (0.0, 0.05, 0.3)),
+            (at: 0.1, gain: -5, scrape: (of: "stone", size: 7, rate: [(0, 30), (0.5, 160)], over: 0.55, rough: 1.0, grit: 0.8)),
+            (at: 0.5, gain: 3, boom: (size: 2.6, crack: 0.3, bright: 0.35, rumble: 1.0)),
+            (at: 0.95, gain: 0, boom: (size: 1.8, crack: 0.15, bright: 0.25, rumble: 1.0)),
+            (at: 0.5, gain: -3, grains: (of: "stone", count: 180, size: (0.2, 3.5), over: 1.9, bounce: 0.4, wide: 0.9)),
+            (at: 0.7, gain: -12, env: (0.4, 0.3, 1.6), noise: (band: [(0, 900), (1.5, 260)], q: 0.4, color: "pink", gust: (0.5, 7), wide: true)),
+        ]),
+        (name: "base_fall", events: ["base.fall"], level: -14, stereo: true, glue: 0.5, room: (of: "canyon", wet: -5, long: 1.3), layers: [
+            (strike: (of: "ice", size: 5, hard: 0.8, rough: 1.0)),
+            (gain: -3, grains: (of: "ice", count: 60, size: (0.4, 2.5), over: 0.5, wide: 0.9)),
+            (at: 0.05, gain: -3, reverse: true, env: (0.001, 0.0, 0.7), noise: (band: [(0, 1400), (0.6, 200)], q: 0.6, color: "pink", wide: true)),
+            (at: 0.62, gain: 4, boom: (size: 3.6, crack: 0.5, bright: 0.5, rumble: 1.0)),
+            (at: 1.15, gain: 1, boom: (size: 2.4, crack: 0.2, bright: 0.3, rumble: 1.0)),
+            (at: 0.66, gain: -2, grains: (of: "stone", count: 220, size: (0.2, 4), over: 2.4, bounce: 0.4, wide: 1.0)),
+            (at: 0.62, gain: -7, strike: (of: "gong", size: 1.6, hard: 0.3, bloom: 0.1)),
+        ]),
+
+        // ==== Rewards ===========================================================================
+        // A last hit's gold: two or three coins in a purse, dull enough to hear a hundred times.
+        (name: "gold", events: ["gold.gain"], level: -28, pitch: 0.05, takes: 4, sings: "coins, for a tenth of a second", layers: [
+            (low: [(0, 6500)], grains: (of: "coin", count: 3, size: (1.0, 1.7), over: 0.05, ring: 0.5, hard: 0.6)),
+            (gain: -5, strike: (of: "leather", size: 1.1, hard: 0.4)),
+        ]),
+        (name: "gold_big", events: ["gold.big"], level: -25, takes: 2, sings: "coins", room: (of: "tight", wet: -14), layers: [
+            (low: [(0, 7000)], grains: (of: "coin", count: 16, size: (0.9, 2.0), over: 0.35, ring: 0.6, bounce: 0.4, hard: 0.6)),
+            (gain: -3, strike: (of: "leather", size: 1.6, hard: 0.4)),
+            (gain: -5, thump: (from: 140, to: 70, fall: 0.02, t60: 0.15)),
+        ]),
+        // A level: a drum, and a breath that opens upward.
+        (name: "level_up", events: ["level.up"], level: -20, stereo: true, room: (of: "hall", wet: -9), layers: [
+            (strike: (of: "kettle", note: 73.4, hard: 0.4, ring: 0.7)),
+            (gain: -2, env: (0.05, 0.15, 0.7), tone: (of: "brass", notes: [146.8, 220]), low: [(0, 500), (0.15, 2400), (0.7, 700)]),
+            (at: 0.13, gain: -2, env: (0.04, 0.22, 0.9), tone: (of: "brass", notes: [220, 293.7]), low: [(0, 600), (0.15, 2800), (0.8, 700)]),
+            (at: 0.05, gain: -7, env: (0.15, 0.1, 0.7), noise: (band: [(0, 400), (0.3, 2600), (0.9, 900)], q: 0.7, color: "pink", wide: true)),
+        ]),
+        (name: "rank_up", events: ["ability.rank"], level: -26, takes: 2, room: (of: "tight", wet: -10), layers: [
+            (strike: (of: "slate", size: 1.8, hard: 0.6)),
+            (gain: -3, thump: (from: 170, to: 73, fall: 0.03, t60: 0.2)),
+            (at: 0.02, gain: -6, env: (0.03, 0.04, 0.35), tone: (of: "breath", notes: [220, 293.7])),
+        ]),
+        // An ability is back: a soft catch, and a weightier one for the ultimate.
+        (name: "ult_ready", events: ["ability.ult"], level: -26, room: (of: "hall", wet: -9), layers: [
+            (strike: (of: "drum", size: 1.1, hard: 0.3)),
+            (gain: -2, env: (0.12, 0.1, 0.8), tone: (of: "hum", notes: [73.4, 110, 146.8])),
+            (gain: -6, env: (0.1, 0.1, 0.6), tone: (of: "breath", notes: [220, 293.7])),
+        ]),
+        (name: "deny", events: ["ui.deny"], level: -29, takes: 2, layers: [
+            (strike: (of: "leather", size: 1.7, hard: 0.5)),
+            (at: 0.075, gain: -2, strike: (of: "leather", size: 2.0, hard: 0.4)),
+            (gain: -4, thump: (from: 110, to: 85, t60: 0.1)),
+        ]),
+
+        // ==== Kills: drums and low brass, bigger as they mount ==================================
+        (name: "kill_own", events: ["kill.own"], level: -18, stereo: true, room: (of: "hall", wet: -9), layers: [
+            (strike: (of: "drum", size: 1.5, hard: 0.5, rough: 0.4)),
+            (gain: -1, boom: (size: 0.6, crack: 0.3, bright: 0.2, rumble: 0.5)),
+            (gain: -4, strike: (of: "blade", size: 2.0, hard: 0.8, ring: 0.7)),
+            (at: 0.03, gain: -3, env: (0.03, 0.2, 0.7), tone: (of: "brass", notes: [73.4, 110, 146.8]), low: [(0, 700), (0.1, 2200), (0.7, 500)]),
+        ]),
+        (name: "kill_ally", events: ["kill.ally"], level: -23, room: (of: "hall", wet: -8), layers: [
+            (strike: (of: "drum", size: 1.4, hard: 0.4)),
+            (at: 0.02, gain: -4, env: (0.03, 0.12, 0.5), tone: (of: "brass", notes: [110, 146.8]), low: [(0, 500), (0.1, 1500), (0.6, 400)]),
+        ]),
+        (name: "kill_enemy", events: ["kill.enemy"], level: -23, room: (of: "hall", wet: -7), layers: [
+            (strike: (of: "drum", size: 1.9, hard: 0.25)),
+            (at: 0.02, gain: -3, env: (0.05, 0.12, 0.6), tone: (of: "brass", notes: [73.4, 87.3], glide: [(0, 0), (0.6, -1)]), low: [(0, 600), (0.6, 300)]),
+        ]),
+        (name: "kill_multi", events: ["kill.multi"], level: -16, stereo: true, room: (of: "hall", wet: -7), layers: [
+            (strike: (of: "drum", size: 1.6, hard: 0.6), again: (3, 0.13, 1.5)),
+            (at: 0.26, boom: (size: 1.1, crack: 0.4, bright: 0.3, rumble: 0.8)),
+            (at: 0.26, gain: -1, env: (0.03, 0.45, 0.9), tone: (of: "brass", notes: [73.4, 146.8, 220, 293.7]), low: [(0, 800), (0.15, 3000), (1.0, 700)]),
+            (at: 0.26, gain: -6, strike: (of: "gong", size: 0.8, hard: 0.5, bloom: 0.15)),
+        ]),
+        (name: "death_own", events: ["death.own"], level: -18, stereo: true, room: (of: "crypt", wet: -6), layers: [
+            (strike: (of: "gong", size: 1.5, hard: 0.2, ring: 0.8)),
+            (gain: 1, thump: (from: 85, to: 34, fall: 0.12, t60: 0.7, knock: 0.6)),
+            (gain: -4, env: (0.05, 0.2, 1.2), tone: (of: "strings", notes: [73.4, 87.3, 110], glide: [(0, 0), (1.2, -2)]), low: [(0, 1100), (1.2, 250)]),
+            (gain: -9, env: (0.1, 0.2, 0.9), noise: (band: [(0, 900), (0.9, 180)], q: 0.7, color: "pink", wide: true)),
+        ]),
+
+        // ==== Pings: played flat, each a different gesture, all struck things ===================
+        (name: "ping_alert", events: ["ping.alert"], level: -23, room: (of: "tight", wet: -9), sings: "a struck bell, muted", layers: [
+            (strike: (of: "bell", note: 293.7, hard: 0.55, ring: 0.16)),
+            (at: 0.11, gain: 1, strike: (of: "bell", note: 440, hard: 0.55, ring: 0.18)),
+            (gain: -5, strike: (of: "wood", size: 1.0, hard: 0.7)),
+        ]),
+        (name: "ping_danger", events: ["ping.danger"], level: -20, room: (of: "tight", wet: -10), layers: [
+            (strike: (of: "drum", size: 0.9, hard: 0.7), again: (3, 0.12, 0)),
+            (gain: -2, env: (0.01, 0.3, 0.12), tone: (of: "brass", notes: [146.8, 155.6], detune: 14), low: [(0, 1500)]),
+        ]),
+        (name: "ping_coming", events: ["ping.on_my_way", "ping.group"], level: -24, room: (of: "tight", wet: -9), sings: "tuned wood, rising", layers: [
+            (strike: (of: "hollow", note: 220, hard: 0.55, ring: 1.3)),
+            (at: 0.085, gain: 0.5, strike: (of: "hollow", note: 293.7, hard: 0.55, ring: 1.3)),
+            (at: 0.17, gain: 1, strike: (of: "hollow", note: 440, hard: 0.6, ring: 1.5)),
+        ]),
+        (name: "ping_defend", events: ["ping.defend"], level: -23, room: (of: "tight", wet: -10), layers: [
+            (strike: (of: "plate", size: 2.0, hard: 0.6, ring: 0.45), again: (2, 0.14, 0)),
+            (gain: -4, strike: (of: "drum", size: 1.0, hard: 0.5), again: (2, 0.14, 0)),
+        ]),
+        (name: "ping_attack", events: ["ping.attack", "ping.assist"], level: -22, room: (of: "tight", wet: -10), layers: [
+            (strike: (of: "drum", size: 1.1, hard: 0.6)),
+            (at: 0.1, gain: 1, strike: (of: "drum", size: 0.9, hard: 0.7)),
+            (at: 0.1, gain: -4, strike: (of: "blade", size: 1.6, hard: 0.9, ring: 0.4)),
+        ]),
+        (name: "ping_missing", events: ["ping.missing"], level: -24, room: (of: "tight", wet: -8), sings: "tuned wood, a question", layers: [
+            (strike: (of: "hollow", note: 293.7, hard: 0.5, ring: 1.3)),
+            (at: 0.13, strike: (of: "hollow", note: 349.2, hard: 0.5, ring: 1.6)),
+            (at: 0.02, gain: -8, env: (0.05, 0.08, 0.25), noise: (band: [(0, 500), (0.2, 1300)], q: 1.2, color: "pink")),
+        ]),
+
+        // ==== The interface: leather, paper, wood and small brass; quiet ========================
+        (name: "ui_hover", events: ["ui.hover"], level: -42, pitch: 0.05, takes: 3, layers: [
+            (strike: (of: "leather", size: 0.7, hard: 0.5)),
+        ]),
+        (name: "ui_click", events: ["ui.click"], level: -33, pitch: 0.03, takes: 3, layers: [
+            (strike: (of: "wood", size: 0.8, hard: 0.55)),
+            (gain: -4, strike: (of: "leather", size: 1.0, hard: 0.6)),
+        ]),
+        (name: "ui_back", events: ["ui.back"], level: -34, takes: 2, layers: [
+            (strike: (of: "wood", size: 1.3, hard: 0.35)),
+            (gain: -4, strike: (of: "leather", size: 1.5, hard: 0.4)),
+        ]),
+        (name: "ui_confirm", events: ["ui.confirm"], level: -27, room: (of: "hall", wet: -12), layers: [
+            (strike: (of: "wood", size: 1.8, hard: 0.5)),
+            (gain: -2, strike: (of: "drum", size: 1.0, hard: 0.4)),
+            (at: 0.02, gain: -5, env: (0.03, 0.08, 0.4), tone: (of: "breath", notes: [146.8, 220, 293.7])),
+        ]),
+        // A match is found, a champion locked in: the hall's door.
+        (name: "ui_match", events: ["ui.match"], level: -21, stereo: true, room: (of: "hall", wet: -7), layers: [
+            (strike: (of: "kettle", note: 73.4, hard: 0.5)),
+            (at: 0.18, gain: 1, strike: (of: "kettle", note: 110, hard: 0.55)),
+            (at: 0.18, gain: -2, env: (0.06, 0.4, 0.9), tone: (of: "brass", notes: [110, 146.8, 220]), low: [(0, 500), (0.2, 2200), (1.0, 500)]),
+        ]),
+        (name: "ui_tick", events: ["ui.tick"], level: -30, takes: 2, layers: [
+            (strike: (of: "hollow", size: 0.9, hard: 0.6, ring: 0.8)),
+        ]),
+        (name: "shop_open", events: ["shop.open"], level: -28, takes: 2, room: (of: "tight", wet: -12), layers: [
+            (scrape: (of: "wood", size: 1.6, rate: [(0, 26), (0.16, 60)], over: 0.17, rough: 0.7)),
+            (at: 0.14, gain: 1, strike: (of: "wood", size: 2.0, hard: 0.45, rough: 0.6)),
+            (at: 0.16, gain: -9, low: [(0, 6000)], grains: (of: "coin", count: 5, size: (1, 2), over: 0.14, ring: 0.5)),
+        ]),
+        (name: "shop_close", events: ["shop.close"], level: -30, layers: [
+            (strike: (of: "wood", size: 2.2, hard: 0.4, rough: 0.5)),
+            (gain: -4, strike: (of: "leather", size: 1.6, hard: 0.4)),
+        ]),
+        // Bought: coins on the counter, and the thing set down.
+        (name: "shop_buy", events: ["shop.buy"], level: -24, takes: 3, sings: "coins", room: (of: "tight", wet: -12), layers: [
+            (low: [(0, 6500)], grains: (of: "coin", count: 9, size: (0.9, 1.9), over: 0.16, ring: 0.6, bounce: 0.35)),
+            (at: 0.12, gain: 0, strike: (of: "wood", size: 2.0, hard: 0.5, rough: 0.5)),
+            (at: 0.12, gain: -3, strike: (of: "leather", size: 1.4, hard: 0.5)),
+            (at: 0.12, gain: -5, thump: (from: 150, to: 73, t60: 0.14)),
+        ]),
+        (name: "shop_sell", events: ["shop.sell", "shop.undo"], level: -26, takes: 2, sings: "coins", room: (of: "tight", wet: -12), layers: [
+            (strike: (of: "leather", size: 1.5, hard: 0.4, rough: 0.6)),
+            (at: 0.07, gain: 0, low: [(0, 6000)], grains: (of: "coin", count: 7, size: (1.1, 2.1), over: 0.2, ring: 0.5, bounce: 0.45)),
+        ]),
+
+        // ==== Things used =======================================================================
+        (name: "item_use", events: ["item.release"], level: -26, takes: 2, room: (of: "field", wet: -13), layers: [
+            (strike: (of: "glass", size: 1.8, hard: 0.4, ring: 0.4)),
+            (gain: -2, env: (0.03, 0.03, 0.3), noise: (band: [(0, 500), (0.08, 1800), (0.3, 600)], q: 0.8, color: "pink")),
+            (gain: -3, thump: (from: 160, to: 73, t60: 0.2)),
+        ]),
+        (name: "ward", events: ["ward.place"], level: -28, takes: 2, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "wood", size: 1.4, hard: 0.5, rough: 0.5)),
+            (gain: -2, strike: (of: "earth", size: 1.0, hard: 0.4)),
+            (at: 0.05, gain: -6, env: (0.08, 0.05, 0.4), tone: (of: "breath", notes: [220, 329.6])),
+        ]),
+
+        // ==== The match =========================================================================
+        (name: "match_begin", events: ["match.begin"], level: -20, stereo: true, room: (of: "canyon", wet: -5), layers: [
+            (env: (0.12, 0.7, 0.5), low: [(0, 500), (0.3, 1700), (1.1, 500)], tone: (of: "brass", notes: [73.4, 110, 146.8])),
+            (at: 0.05, gain: -3, strike: (of: "kettle", note: 73.4, hard: 0.4)),
+            (at: 0.75, gain: 0, env: (0.08, 0.9, 0.8), low: [(0, 600), (0.3, 2200), (1.4, 500)], tone: (of: "brass", notes: [110, 146.8, 220])),
+            (at: 0.75, gain: -2, strike: (of: "kettle", note: 110, hard: 0.5)),
+        ]),
+        // Victory: the whole band. Horns climb D to the major third over rolling kettles.
+        (name: "victory", events: ["match.victory"], level: -15, stereo: true, glue: 0.5, room: (of: "hall", wet: -7), layers: [
+            (strike: (of: "kettle", note: 73.4, hard: 0.55), again: (4, 0.09, 1.2)),
+            (env: (0.03, 0.22, 0.25), low: [(0, 700), (0.1, 2600)], tone: (of: "brass", notes: [146.8, 220, 293.7])),
+            (at: 0.36, env: (0.03, 0.22, 0.25), low: [(0, 700), (0.1, 2600)], tone: (of: "brass", notes: [174.6, 261.6, 349.2])),
+            (at: 0.36, gain: -1, strike: (of: "kettle", note: 87.3, hard: 0.6)),
+            (at: 0.72, gain: 2, env: (0.04, 1.5, 1.3), low: [(0, 900), (0.2, 3400), (1.6, 2400), (2.8, 600)], tone: (of: "brass", notes: [146.8, 220, 293.7, 370])),
+            (at: 0.72, gain: -4, env: (0.2, 1.4, 1.4), tone: (of: "choir", notes: [293.7, 370, 440], vowel: "ah")),
+            (at: 0.72, gain: -3, env: (0.1, 1.5, 1.4), low: [(0, 2600)], tone: (of: "strings", notes: [73.4, 146.8, 220])),
+            (at: 0.72, gain: 1, strike: (of: "kettle", note: 73.4, hard: 0.7)),
+            (at: 0.72, gain: -5, strike: (of: "gong", size: 0.7, hard: 0.6, bloom: 0.12)),
+            (at: 1.5, gain: -4, strike: (of: "kettle", note: 73.4, hard: 0.5), again: (9, 0.085, 0.6)),
+        ]),
+        (name: "defeat", events: ["match.defeat"], level: -17, stereo: true, room: (of: "crypt", wet: -5), layers: [
+            (strike: (of: "kettle", note: 73.4, hard: 0.35)),
+            (gain: 1, env: (0.25, 0.7, 0.7), low: [(0, 1500), (1.2, 700)], tone: (of: "strings", notes: [73.4, 146.8, 174.6, 220])),
+            (at: 0.95, gain: 1, env: (0.25, 0.7, 0.7), low: [(0, 1400), (1.2, 600)], tone: (of: "strings", notes: [65.4, 130.8, 164.8, 196])),
+            (at: 1.9, gain: 1, env: (0.3, 0.9, 1.6), low: [(0, 1200), (2.0, 350)], tone: (of: "strings", notes: [58.3, 116.5, 146.8, 174.6])),
+            (at: 1.9, gain: -5, env: (0.4, 0.8, 1.5), tone: (of: "choir", notes: [116.5, 174.6], vowel: "oo")),
+            (at: 1.9, gain: -3, strike: (of: "gong", size: 1.4, hard: 0.2)),
+        ]),
+    ],
+)

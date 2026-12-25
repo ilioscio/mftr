@@ -138,10 +138,10 @@ pub fn keep_away<'w>(a: &Agent, c: &Ctx<'_, 'w>) -> Vec<(&'w Unit, f32)> {
         .map(|e| {
             let mut reach = e.attack.map_or(150.0, |s| s.range) + c.me.gameplay_radius;
             for slot in 0..4u8 {
-                if let Some(ab) = e.ability(slot)
-                    && kit::use_of(&ab).onto_enemy
-                    && c.memory.ready(e, slot, c.now, tracking)
-                {
+                let Some(ab) = crate::hooks::apparent(e, slot, c.now) else { continue };
+                // (Burning hands too: a white-hot spell that holds is worth a wide berth.)
+                let glows = a.p.strategy >= 1 && Some(ab) != e.ability(slot) && slot < 3 && kit::cc_seconds(&ab) > 0.0;
+                if (kit::use_of(&ab).onto_enemy || glows) && c.memory.ready(e, slot, c.now, tracking) {
                     reach = reach.max(kit::reach(&ab) + c.me.gameplay_radius);
                 }
             }
@@ -213,7 +213,7 @@ pub fn last_hit<'w>(a: &mut Agent, c: &Ctx<'_, 'w>, within: f32) -> LastHit<'w> 
 pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let me = c.me;
     let now = c.now;
-    if a.p.strategy < 1 || me.champion.is_none() {
+    if a.p.strategy < 1 || me.champion.is_none() || crate::hooks::saves_heat(a, c) {
         return None;
     }
     let enemy_close = c.b.enemies.iter().any(|e| e.state.pos.distance(me.state.pos) < 1000.0);
@@ -221,7 +221,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         if !me.can_cast(now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = kit::use_of(&ab);
         if !u.damage || u.onto_enemy || u.moves {
             continue;
@@ -422,14 +422,17 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
 /// An area ability on a wave worth clearing (three or more minions caught), cooldowns allowing.
 pub fn wave_spell(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let me = c.me;
-    if me.champion.is_none() || c.b.enemies.iter().any(|e| e.state.pos.distance(me.state.pos) < 900.0) {
+    if me.champion.is_none()
+        || crate::hooks::saves_heat(a, c)
+        || c.b.enemies.iter().any(|e| e.state.pos.distance(me.state.pos) < 900.0)
+    {
         return None;
     }
     for slot in 0..3u8 {
         if !me.can_cast(c.now, slot) {
             continue;
         }
-        let Some(ab) = me.ability(slot) else { continue };
+        let Some(ab) = me.ability_now(slot, c.now) else { continue };
         let Effect::Area(ar) = ab.effect else { continue };
         if !use_of(&ab).damage || a.rng_f32() > 0.5 {
             continue;

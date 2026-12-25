@@ -1,9 +1,10 @@
-// Marrow's VFX (A4b, 14 §4): magenta. Her bolts leave the skull on her staff in a magenta
-// flare and fly as sickly orbs; Siphon rings her and drains in; Grasping Bones runs as a line of
-// bone spurs and cracks the ground where it catches; Grave Pact wraps her in a column of magenta
-// fire; Ossuary's indicator is strewn with bones until the boneyard rises with the damage:
-// cracks, a shock to its edge, a column of magenta and bone. Instances of the client's VFX kit (05 §5.1);
-// hand-authored next to the export; validated by `mftr-tools pack validate`.
+// Marrow's VFX (A4b, 14 §4, 25 §3.8): magenta. Her bolts leave the skull on her staff in a magenta
+// flare and fly as sickly orbs. What dies near her drops its bones in a puff of grave-dust. Raise
+// strews its circle with bones until they break out of the ground, and everything that gets up is
+// lit from below. Strings tighten overhead, and the puppets come down in a shock of bone. Pull the
+// Soul is a grasping hand; the soul comes out in a stream of light and is set down beside her.
+// Curtain Call's circle is a sigil; it closes on a column of magenta and bone. Instances of the
+// client's VFX kit (05 §5.1); hand-authored next to the export; validated by `mftr-tools pack validate`.
 (
     effects: [
         // Basic attack.
@@ -12,35 +13,54 @@
         (event: "attack.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 5, size: 0.8),
         (event: "attack.impact", kit: "burst", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 10, speed: 2.8),
 
-        // Q Siphon: a magenta ring smear around her, a shock to its edge, motes drawn in.
-        (event: "q.telegraph", kit: "shadow", ramp: [(1.0, 0.56, 0.86), (0.36, 0.04, 0.26)]),
-        (event: "q.fire", kit: "slash", ramp: [(1.0, 0.90, 0.98), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42), (0.30, 0.04, 0.22)], count: 40, size: 1.0),
-        (event: "q.fire", kit: "shock", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
-        (event: "q.detonate", kit: "ring", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], speed: 1.2),
-        (event: "q.detonate", kit: "flare", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 16, speed: 2.4),
+        // Remains: bones drop, are crushed or used up.
+        (event: "passive.start", kit: "dust", ramp: [(0.56, 0.52, 0.48), (0.44, 0.41, 0.38), (0.32, 0.30, 0.29)], count: 8, speed: 0.9),
+        (event: "passive.start", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 6, speed: 2.0, size: 0.7),
+        (event: "passive.land", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 8, speed: 3.0, size: 0.8),
+        (event: "passive.land", kit: "dust", ramp: [(0.56, 0.52, 0.48), (0.44, 0.41, 0.38), (0.32, 0.30, 0.29)], count: 6, speed: 1.2),
 
-        // W Grasping Bones: dust where the staff goes in, bone spurs running down the line, and
-        // where they catch: cracks, a burst of bone, a flash.
-        (event: "w.fire", kit: "dust", ramp: [(0.56, 0.52, 0.48), (0.44, 0.41, 0.38), (0.32, 0.30, 0.29)], count: 10, speed: 1.6),
-        (event: "w.projectile", kit: "bones", ramp: [(0.96, 0.92, 0.84), (1.0, 0.36, 0.78), (0.56, 0.05, 0.38)], count: 3, speed: 0.8, lifetime: 0.4),
-        (event: "w.impact", kit: "crack", ramp: [(1.0, 0.70, 0.90), (0.90, 0.20, 0.62), (0.46, 0.05, 0.30), (0.22, 0.18, 0.18)], count: 6, lifetime: 1.0),
-        (event: "w.impact", kit: "burst", ramp: [(0.96, 0.92, 0.84), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 18, speed: 3.6),
-        (event: "w.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 8, size: 1.1),
+        // Q Raise: the staff goes in; the ground is strewn; they break out; each puppet is lit from below.
+        (event: "q.fire", kit: "dust", ramp: [(0.56, 0.52, 0.48), (0.44, 0.41, 0.38), (0.32, 0.30, 0.29)], count: 10, speed: 1.6),
+        (event: "q.telegraph", kit: "bones", ramp: [(0.96, 0.90, 0.82), (0.50, 0.06, 0.34)]),
+        (event: "q.detonate", kit: "crack", ramp: [(1.0, 0.70, 0.90), (0.90, 0.20, 0.62), (0.46, 0.05, 0.30), (0.22, 0.18, 0.18)], count: 8, size: 1.2, lifetime: 1.0),
+        (event: "q.detonate", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 20, speed: 5.5),
+        (event: "q.detonate", kit: "burst", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 16, speed: 3.4),
+        (event: "q.detonate", kit: "shock", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
+        (event: "q.rise", kit: "pillar", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42), (0.30, 0.04, 0.22)], count: 14, speed: 2.4, lifetime: 0.5, size: 0.8),
+        (event: "q.rise", kit: "dust", ramp: [(0.56, 0.52, 0.48), (0.44, 0.41, 0.38), (0.32, 0.30, 0.29)], count: 8, speed: 1.0),
+        (event: "q.expire", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 9, speed: 2.4, size: 0.8),
+        (event: "q.expire", kit: "embers", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 6, speed: 0.8, lifetime: 0.7),
 
-        // E Grave Pact: the skull blazes, a column of magenta fire wraps her, a ring runs out
-        // and motes rise off her for a while.
-        (event: "e.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 10, size: 1.4),
-        (event: "e.fire", kit: "pillar", ramp: [(1.0, 0.90, 0.98), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42), (0.30, 0.04, 0.22)], count: 34, speed: 2.6, lifetime: 0.7),
-        (event: "e.fire", kit: "ring", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], speed: 1.4),
-        (event: "e.fire", kit: "flare", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 24, speed: 1.2, lifetime: 1.2),
+        // W Strings: they tighten over her hand, and what hangs on them comes down together.
+        (event: "w.fire", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 6, size: 0.9),
+        (event: "w.fire", kit: "flare", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 12, speed: 2.0, lifetime: 0.3),
+        (event: "w.telegraph", kit: "shadow", ramp: [(1.0, 0.56, 0.86), (0.36, 0.04, 0.26)]),
+        (event: "w.detonate", kit: "shock", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
+        (event: "w.detonate", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 18, speed: 5.0),
+        (event: "w.detonate", kit: "crack", ramp: [(1.0, 0.70, 0.90), (0.90, 0.20, 0.62), (0.46, 0.05, 0.30), (0.22, 0.18, 0.18)], count: 7, lifetime: 0.9),
+        (event: "w.detonate", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 8, size: 1.2),
 
-        // R Ossuary: a flare as the staff goes in; the indicator strewn with bones; then the
-        // boneyard rises with the damage.
+        // E Pull the Soul: a hand of light goes out; where it closes, something comes out.
+        (event: "e.fire", kit: "flare", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 10, speed: 2.4),
+        (event: "e.projectile", kit: "grab", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
+        (event: "e.impact", kit: "vortex", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 24, speed: 2.6, lifetime: 0.5),
+        (event: "e.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 8, size: 1.1),
+        (event: "e.rise", kit: "pillar", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50), (0.30, 0.04, 0.22)], count: 26, speed: 2.0, lifetime: 0.7),
+        (event: "e.rise", kit: "motes", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 12, speed: 0.5, lifetime: 1.2),
+        (event: "e.expire", kit: "vortex", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 18, speed: 2.8, lifetime: 0.5),
+        (event: "e.expire", kit: "flare", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50)], count: 10, speed: 2.2, lifetime: 0.4),
+
+        // R Curtain Call: a sigil, then a column of magenta and bone; whoever rises is lit twice as high.
         (event: "r.fire", kit: "flare", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 14, speed: 2.4),
-        (event: "r.telegraph", kit: "bones", ramp: [(0.96, 0.90, 0.82), (0.50, 0.06, 0.34)]),
+        (event: "r.telegraph", kit: "sigil", ramp: [(1.0, 0.56, 0.86), (0.50, 0.06, 0.34)]),
         (event: "r.detonate", kit: "crack", ramp: [(1.0, 0.70, 0.90), (0.90, 0.20, 0.62), (0.46, 0.05, 0.30), (0.22, 0.18, 0.18)], count: 10, size: 1.6, lifetime: 1.4),
         (event: "r.detonate", kit: "shock", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
-        (event: "r.detonate", kit: "burst", ramp: [(0.96, 0.92, 0.84), (0.70, 0.66, 0.58), (1.0, 0.36, 0.78), (0.42, 0.40, 0.36)], count: 30, speed: 4.6, lifetime: 0.6),
-        (event: "r.detonate", kit: "pillar", ramp: [(1.0, 0.90, 0.98), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42), (0.30, 0.04, 0.22)], count: 40),
+        (event: "r.detonate", kit: "shards", ramp: [(0.96, 0.92, 0.84), (0.78, 0.72, 0.60), (0.46, 0.42, 0.36)], count: 30, speed: 6.0),
+        (event: "r.detonate", kit: "pillar", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42), (0.30, 0.04, 0.22)], count: 40, speed: 3.2, lifetime: 0.8),
+        (event: "r.rise", kit: "pillar", ramp: [(1.0, 1.0, 1.0), (1.0, 0.56, 0.86), (0.72, 0.10, 0.50), (0.30, 0.04, 0.22)], count: 40, speed: 3.6, lifetime: 1.0),
+        (event: "r.rise", kit: "crack", ramp: [(1.0, 0.70, 0.90), (0.90, 0.20, 0.62), (0.46, 0.05, 0.30), (0.22, 0.18, 0.18)], count: 7, lifetime: 1.2),
+        (event: "r.rise", kit: "shock", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)]),
+        (event: "r.expire", kit: "smoke", ramp: [(0.40, 0.10, 0.30), (0.20, 0.06, 0.18), (0.10, 0.05, 0.10)], count: 12),
+        (event: "r.expire", kit: "embers", ramp: [(1.0, 0.86, 0.96), (1.0, 0.36, 0.78), (0.62, 0.06, 0.42)], count: 16, speed: 1.2, lifetime: 1.0),
     ],
 )

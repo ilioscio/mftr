@@ -20,6 +20,7 @@ use mftr_sim::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub mod customs;
+pub mod demo;
 pub mod game;
 pub mod hub;
 pub mod inspect;
@@ -183,6 +184,13 @@ pub struct ServerConfig {
     /// it for sandbox play, D83; the limits always apply). Ranked queues, when there are any
     /// (M5), keep it whatever this says.
     pub champion_budget: bool,
+    /// Players pick their champion in every mode, the all-random ones too (`--pick`): the
+    /// player's own server (13 §9).
+    pub pick: bool,
+    /// How long after every human is ready the match starts, in seconds.
+    pub ready_seconds: f64,
+    /// Hosting for friends (13 §10): champion select waits until the host is ready.
+    pub waits_for_host: bool,
 }
 
 impl Default for ServerConfig {
@@ -203,6 +211,9 @@ impl Default for ServerConfig {
             champions: customs::ChampionPolicy::Official,
             player_champions: false,
             champion_budget: true,
+            pick: false,
+            ready_seconds: lobby::READY_SECONDS,
+            waits_for_host: false,
         }
     }
 }
@@ -413,6 +424,8 @@ pub(crate) fn file_chunk(text: &str, hash: ContentId, have: u32, header: &Packet
 
 pub struct ServerCore {
     cfg: ServerConfig,
+    /// Hosting for friends (13 §10): the host's own connection.
+    host: Option<ClientKey>,
     game: Match,
     bots: Bots,
     /// How well this match's bots play (co-op: as voted in champion select, 17 §9).
@@ -436,6 +449,8 @@ pub struct ServerCore {
     missiles: BTreeMap<u32, Missile>,
     areas: BTreeMap<u32, Area>,
     channels: BTreeMap<u32, Channel>,
+    /// What each champion has dealt to enemy champions in the match that began then.
+    dealt: (SimTime, BTreeMap<UnitId, f32>),
     /// Packet sequences for clients that haven't joined yet (fetching champion files, CR1d):
     /// the client drops a repeated sequence as a duplicate.
     front: BTreeMap<ClientKey, SendTracker>,
@@ -470,6 +485,7 @@ impl ServerCore {
             }
         }
         Self {
+            host: None,
             game,
             bots,
             tier: cfg.bot_tier,
@@ -487,6 +503,7 @@ impl ServerCore {
             start,
             conns: BTreeMap::new(),
             queue: Vec::new(),
+            dealt: Default::default(),
             missiles: BTreeMap::new(),
             areas: BTreeMap::new(),
             channels: BTreeMap::new(),
@@ -669,6 +686,7 @@ impl ServerCore {
                     deaths: p.deaths,
                     assists: p.assists,
                     cs: p.cs,
+                    damage: self.dealt.1.get(&u.id).copied().unwrap_or(0.0) as u32,
                     items: p.items,
                     augments: p.augments,
                     respawn_ds: (respawn * 10.0).ceil().min(u16::MAX as f32) as u16,
@@ -912,7 +930,11 @@ impl ServerCore {
                 conn.inspected_at = now;
                 let header = Self::header(conn);
                 let team = (!conn.spectator).then_some(conn.team);
-                if let Some(info) = inspect::unit_info(&self.game.world, unit, team) {
+                let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+                let real = team.map_or(unit, |t| masks.real(t, unit));
+                if let Some(info) =
+                    inspect::unit_info(&self.game.world, real, team).map(|i| msg::UnitInfo { unit, ..i })
+                {
                     let bytes = msg::encode_server(&header, &ServerMessage::Inspect(Box::new(info)));
                     self.stats.bytes_out += bytes.len() as u64;
                     out.push((from, bytes));
@@ -991,7 +1013,9 @@ impl ServerCore {
         let mut state = match self.pending.get(&key)?.mid {
             Some(mid) => self.midjoin_state(player, mid, now),
             None => {
+                let host = self.host_player();
                 let lobby = self.lobby.as_mut()?;
+                lobby.host = host;
                 let starts_in = lobby.starts_in(now).unwrap_or(lobby::LOBBY_SECONDS);
                 lobby.state_for(player, starts_in)
             }
@@ -1023,23 +1047,28 @@ impl ServerCore {
         }
     }
 
-    /// Champion select picks (Classic) instead of dealing (ARAM modes).
+    /// Champion select picks (Classic, Horde, `ServerConfig::pick`) instead of dealing (ARAM modes).
     fn pick(&self) -> bool {
-        matches!(self.cfg.scenario, Scenario::Classic | Scenario::Horde)
+        Self::picks(&self.cfg)
+    }
+
+    /// The host's player in champion select (13 §10).
+    fn host_player(&self) -> Option<PlayerId> {
+        self.pending.get(&self.host?).map(|p| p.player)
+    }
+
+    fn picks(cfg: &ServerConfig) -> bool {
+        cfg.pick || matches!(cfg.scenario, Scenario::Classic | Scenario::Horde)
     }
 
     fn make_lobby(cfg: &ServerConfig, seed: u64) -> Lobby {
         let lobby = if cfg.scenario == Scenario::Horde {
             Lobby::blue_only_from(seed, cfg.max_players, cfg.bots, true, cfg.customs.pool(cfg.champions))
         } else {
-            Lobby::from_pool(
-                seed,
-                cfg.max_players,
-                cfg.bots,
-                cfg.scenario == Scenario::Classic,
-                cfg.customs.pool(cfg.champions),
-            )
-        };
+            Lobby::from_pool(seed, cfg.max_players, cfg.bots, Self::picks(cfg), cfg.customs.pool(cfg.champions))
+        }
+        .with_ready_seconds(cfg.ready_seconds)
+        .waiting_for_host(cfg.waits_for_host);
         // Co-op humans choose how well the bots play (17 §9).
         if cfg.coop { lobby.with_bot_vote(cfg.bot_tier) } else { lobby }
     }
@@ -1318,7 +1347,11 @@ impl ServerCore {
                 }
             }
             self.start += TICK_DT_F64;
-            let starts_in = self.lobby.as_mut().and_then(|l| l.starts_in(now));
+            let host = self.host_player();
+            let starts_in = self.lobby.as_mut().and_then(|l| {
+                l.host = host;
+                l.starts_in(now)
+            });
             if starts_in == Some(0.0) {
                 // Everyone must have the champions others brought (D83); the match waits
                 // for them a little.
@@ -1356,6 +1389,16 @@ impl ServerCore {
         }
         let (mut due, later): (Vec<Command>, Vec<Command>) = self.queue.drain(..).partition(|c| c.tick <= k);
         self.queue = later;
+        // Players name the units they see; behind a name may stand another (25 §4.7).
+        let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+        if !masks.is_empty() {
+            for c in &mut due {
+                let team = self.game.world.units().iter().find(|u| u.owner == Some(c.player)).map(|u| u.team);
+                if let (mftr_sim::CommandKind::Attack(id), Some(team)) = (&mut c.kind, team) {
+                    *id = masks.real(team, *id);
+                }
+            }
+        }
         due.extend(self.bots.think(&self.game.world, k));
         let (events, fog) = self.game.step(due);
         self.bots.observe(&self.game.world, &events, &fog.visions);
@@ -1375,6 +1418,8 @@ impl ServerCore {
                 let st = &u.state;
                 let hp = |v: f32| v.round().clamp(0.0, u16::MAX as f32) as u16;
                 let remote = RemoteUnit {
+                    kit: mftr_net::msg::KitView::seen(u, self.game.world.units(), s1),
+                    summon: u.summon.map(|s| (s.kind, s.owner)),
                     id: u.id,
                     kind: u.kind,
                     team: u.team,
@@ -1435,8 +1480,20 @@ impl ServerCore {
             })
         };
         let mut ended: BTreeMap<u32, SimTime> = BTreeMap::new();
+        let began = self.game.world.game().started_at;
+        if self.dealt.0 != began {
+            self.dealt = (began, BTreeMap::new());
+        }
         for e in &events {
             match *e {
+                SimEvent::Damage { source, target, amount, absorbed, .. } => {
+                    let champion = |id| self.game.world.unit(id).filter(|u| u.champion.is_some()).map(|u| u.team);
+                    if let (Some(a), Some(b)) = (champion(source), champion(target))
+                        && a != b
+                    {
+                        *self.dealt.1.entry(source).or_default() += amount + absorbed;
+                    }
+                }
                 SimEvent::MissileSpawned(m) => {
                     self.missiles.insert(m.id, m);
                 }
@@ -1490,13 +1547,27 @@ impl ServerCore {
                 ended: self.game.world.game().winner.is_some(),
             }
         });
+        // Doubles (25 §4.7): what each side is told about who's who.
+        let masks = mftr_sim::mask::Masks::of(self.game.world.units());
+        let traded: Vec<UnitId> = events
+            .iter()
+            .filter_map(|e| if let SimEvent::Traded { unit, .. } = e { Some(*unit) } else { None })
+            .collect();
+        // Trading places looks like nothing at all from the other side.
+        let traded_away = |e: &SimEvent, view: Option<Team>| {
+            matches!(*e, SimEvent::Blinked { unit, .. } if traded.contains(&unit)
+                && self.game.world.unit(unit).is_some_and(|u| view.is_some_and(|v| v != u.team)))
+        };
         // Per team: the events it may receive, in order (the per-client parts follow).
         let mut team_events: [Vec<SimEvent>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for (i, list) in team_events.iter_mut().enumerate() {
             let seen_i = if i == 2 { &seen_all } else { &seen[i] };
             let knows = |i: usize, unit: UnitId| i == 2 || knows(i, unit);
+            let view = [Some(Team::Blue), Some(Team::Red), None][i];
             for e in &events {
                 let ok = match *e {
+                    SimEvent::Traded { .. } => true, // its own side only: the masks see to it
+                    SimEvent::Blocked { unit, .. } => knows(i, unit),
                     SimEvent::CastStarted { unit, .. }
                     | SimEvent::ItemUsed { unit, .. }
                     | SimEvent::AttackLaunched(mftr_sim::Bolt { owner: unit, .. }) => seen_i.contains(&unit),
@@ -1508,15 +1579,16 @@ impl ServerCore {
                     | SimEvent::Dashed { unit, .. }
                     | SimEvent::Shielded { unit, .. }
                     | SimEvent::Healed { unit, .. }
+                    | SimEvent::Slammed { unit, .. }
                     | SimEvent::Blinked { unit, .. } => knows(i, unit),
                     SimEvent::MatchEnded { .. } | SimEvent::HordeWon { .. } => true,
                     _ => false,
                 };
-                if !ok {
+                if !ok || traded_away(e, view) {
                     continue;
                 }
                 // A blink or dash seen only at its end doesn't reveal where it started.
-                list.push(match *e {
+                let told = match *e {
                     SimEvent::Blinked { unit, from, to, at } if !sees(i, from) => {
                         SimEvent::Blinked { unit, from: to, to, at }
                     }
@@ -1525,7 +1597,11 @@ impl ServerCore {
                         SimEvent::Dashed { unit, from: start, to, at, end_at }
                     }
                     other => other,
-                });
+                };
+                list.extend(masks.event(view, self.game.world.units(), &told));
+            }
+            if i < 2 {
+                masks.level(list);
             }
         }
 
@@ -1535,7 +1611,8 @@ impl ServerCore {
             while conn.reports.front().is_some_and(|(at, _)| k.0.saturating_sub(at.0) > REPORT_REPEAT_TICKS) {
                 conn.reports.pop_front();
             }
-            let own = units.iter().find(|(id, _, _)| *id == conn.unit).map(|(id, s, _)| (*id, *s));
+            let own =
+                units.iter().find(|(id, _, _)| *id == conn.unit).map(|(id, s, _)| (*id, masks.state(conn.team, s)));
             let ti = if conn.spectator { 2 } else { (conn.team == Team::Red) as usize };
             let seen_ti = if ti == 2 { &seen_all } else { &seen[ti] };
             // Missiles and areas a client gets at spawn: its team's, or all for a spectator.
@@ -1552,6 +1629,9 @@ impl ServerCore {
                 push(conn, *e);
             }
             // Own-team missiles and areas: at spawn, unmodified. Rewards: only to the earner.
+            let view = (!conn.spectator).then_some(conn.team);
+            let all = self.game.world.units();
+            let tell = |e: SimEvent| masks.event(view, all, &e).unwrap_or(e);
             for e in &events {
                 match *e {
                     SimEvent::Reward { unit, .. } if unit == conn.unit => push(conn, *e),
@@ -1581,14 +1661,23 @@ impl ServerCore {
                 let at = [a, b].into_iter().find(|&t| sees(ti, m.position_at(t)));
                 if let Some(t) = at {
                     conn.revealed.insert(m.id);
-                    push(conn, SimEvent::MissileSpawned(rebase(m, t)));
+                    push(conn, tell(SimEvent::MissileSpawned(rebase(m, t))));
                 }
             }
             // Enemy areas: the telegraph shows once its center is in vision.
             for a in self.areas.values() {
                 if !at_spawn(a.team) && !conn.revealed.contains(&a.id) && sees(ti, a.center) {
                     conn.revealed.insert(a.id);
-                    push(conn, SimEvent::AreaSpawned(*a));
+                    push(conn, tell(SimEvent::AreaSpawned(*a)));
+                }
+            }
+            // Walls, tunnels and mirrors (25 §4.1): a team's own at once, others' once any part of
+            // one is in vision. From the world and not from the events, so whoever joins or walks
+            // up later learns of those that stand.
+            for f in self.game.world.fixtures() {
+                if !conn.revealed.contains(&f.id) && (at_spawn(f.team) || sees_fixture(f, |p| sees(ti, p))) {
+                    conn.revealed.insert(f.id);
+                    push(conn, tell(SimEvent::FixturePlaced(*f)));
                 }
             }
             // Enemy beams: shown once any part of the line is in vision (its caster may not be).
@@ -1596,10 +1685,12 @@ impl ServerCore {
                 if !at_spawn(c.team)
                     && !conn.revealed.contains(&c.id)
                     && !ended.contains_key(&c.id)
-                    && [0.0, 0.25, 0.5, 0.75, 1.0].iter().any(|f| sees(ti, c.origin + c.dir * (c.spec.range * f)))
+                    && [0.0, 0.25, 0.5, 0.75, 1.0]
+                        .iter()
+                        .any(|f| sees(ti, c.origin_at(s1) + c.dir * (c.spec.range * f)))
                 {
                     conn.revealed.insert(c.id);
-                    push(conn, SimEvent::BeamStarted(*c));
+                    push(conn, tell(SimEvent::BeamStarted(*c)));
                 }
             }
             // Ends: only for things this client knows about.
@@ -1608,10 +1699,11 @@ impl ServerCore {
                 | SimEvent::MissileExpired { id, .. }
                 | SimEvent::AreaDetonated { id, .. }
                 | SimEvent::BeamInterrupted { id, .. }
+                | SimEvent::FixtureGone { id, .. }
                 | SimEvent::AttackLanded { id, .. } = *e
                     && conn.revealed.remove(&id)
                 {
-                    push(conn, *e);
+                    push(conn, tell(*e));
                 }
             }
             // Other units as deltas against what the client last reconstructed (03b §6).
@@ -1622,8 +1714,15 @@ impl ServerCore {
             let base_map = baseline.as_ref().map(|(_, m)| m.clone()).unwrap_or_default();
             let ticks = baseline.as_ref().map_or(0, |(t, _)| k.0 - t.0);
             let own_pos = own.map_or(Vec2::ZERO, |(_, st)| st.pos);
-            let mut visible: Vec<&RemoteUnit> =
-                units.iter().filter(|(id, _, _)| *id != conn.unit && seen_ti.contains(id)).map(|(_, _, r)| r).collect();
+            let mut visible: Vec<RemoteUnit> = units
+                .iter()
+                .zip(all)
+                .filter(|((id, _, _), _)| *id != conn.unit && seen_ti.contains(id))
+                .map(|((_, _, r), u)| {
+                    let (kind, summon) = mftr_sim::mask::seems(u, view);
+                    RemoteUnit { id: masks.id(view, r.id), kind, summon, ..*r }
+                })
+                .collect();
             // Most important first (champions, then nearest), so a size cut drops the least useful.
             visible.sort_by(|a, b| {
                 let key = |r: &RemoteUnit| {
@@ -1640,7 +1739,7 @@ impl ServerCore {
             });
             let mut updates: Vec<UnitUpdate> = Vec::new();
             let mut records: BTreeMap<UnitId, RemoteUnit> = BTreeMap::new();
-            for r in visible {
+            for r in &visible {
                 let (u, rec) = delta::diff(base_map.get(&r.id), r, ticks);
                 updates.extend(u);
                 records.insert(r.id, rec);
@@ -1728,6 +1827,11 @@ impl ServerCore {
     /// Direct world access for tests and scripted scenarios.
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.game.world
+    }
+
+    /// Commands for the next tick from no connection (`demo`).
+    pub fn hand_in(&mut self, commands: Vec<Command>) {
+        self.queue.extend(commands);
     }
 
     /// Unit ids a client on `team` may currently know about (tests, debugging).
@@ -1836,6 +1940,10 @@ pub struct ItemLog {
     pub damage: Vec<(u8, f32)>,
     /// Q W E R cast (a cast started), for how bots use each move (CR7's leagues).
     pub casts: [u32; 4],
+    /// Of those, the first and second recasts, and recasts on the beat (25 §3).
+    pub recasts: [[u32; 3]; 4],
+    /// Damage to enemy champions by Q W E R, by attacks and by the rest (doubles' included).
+    pub dealt: [f32; 6],
     /// Basic attacks that hit an enemy champion, and how many crit.
     pub attacks: u32,
     pub crits: u32,
@@ -1860,6 +1968,36 @@ pub struct BotCost {
     pub bots_us: f64,
     pub bots_worst_us: f64,
     pub sim_us: f64,
+    pub sim_worst_us: f64,
+    /// The dearest ticks, dearest first. The same tick in two runs of a seed is the game's own
+    /// work; another one each time is the machine being busy.
+    pub slowest: [SlowTick; 4],
+}
+
+/// One expensive tick of a bot match (microseconds).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SlowTick {
+    pub tick: u32,
+    pub bots_us: f64,
+    pub sim_us: f64,
+    pub units: u32,
+    /// Of those, the ones kits made (puppets, effigies, bones).
+    pub summons: u32,
+}
+
+impl BotCost {
+    fn add(&mut self, t: SlowTick) {
+        self.ticks += 1;
+        self.bots_us += t.bots_us;
+        self.sim_us += t.sim_us;
+        self.bots_worst_us = self.bots_worst_us.max(t.bots_us);
+        self.sim_worst_us = self.sim_worst_us.max(t.sim_us);
+        let all = |s: &SlowTick| s.bots_us + s.sim_us;
+        if let Some(i) = self.slowest.iter().position(|s| all(s) < all(&t)) {
+            self.slowest[i..].rotate_right(1);
+            self.slowest[i] = t;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1970,11 +2108,14 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
             pings[p.kind as usize] += 1;
         }
         let t3 = std::time::Instant::now();
-        let bots_us = ((t1 - t0) + (t3 - t2)).as_secs_f64() * 1e6;
-        cost.ticks += 1;
-        cost.bots_us += bots_us;
-        cost.bots_worst_us = cost.bots_worst_us.max(bots_us);
-        cost.sim_us += (t2 - t1).as_secs_f64() * 1e6;
+        let units = core.game.world.units();
+        cost.add(SlowTick {
+            tick: k.0,
+            bots_us: ((t1 - t0) + (t3 - t2)).as_secs_f64() * 1e6,
+            sim_us: (t2 - t1).as_secs_f64() * 1e6,
+            units: units.len() as u32,
+            summons: units.iter().filter(|u| u.summon.is_some()).count() as u32,
+        });
         let secs_now = k.0 / mftr_sim::TICK_HZ;
         let log_of = |logs: &mut Vec<(UnitId, ItemLog)>, id: UnitId| -> usize {
             match logs.iter().position(|(u, _)| *u == id) {
@@ -1990,12 +2131,36 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
                 let i = log_of(&mut logs, *unit);
                 bump(&mut logs[i].1.uses, *item, 1u32);
             }
-            if let SimEvent::CastStarted { unit, slot, .. } = e
+            if let SimEvent::CastStarted { unit, slot, variant, .. } = e
                 && *slot < 4
                 && core.game.world.unit(*unit).is_some_and(|u| u.kind == UnitKind::Champion)
             {
                 let i = log_of(&mut logs, *unit);
                 logs[i].1.casts[*slot as usize] += 1;
+                let stage = mftr_sim::ability::variant::effect(*variant);
+                let r = &mut logs[i].1.recasts[*slot as usize];
+                if (1..=2).contains(&stage) {
+                    r[stage as usize - 1] += 1;
+                }
+                r[2] += (*variant & mftr_sim::ability::variant::ON_BEAT != 0) as u32;
+            }
+            if let SimEvent::Damage { source, target, amount, absorbed, origin, .. } = e
+                && let units = core.game.world.units()
+                && let source = mftr_sim::kit::credit(units, *source)
+                && let (Some(s), Some(t)) = (core.game.world.unit(source), core.game.world.unit(*target))
+                && s.kind == UnitKind::Champion
+                && t.kind == UnitKind::Champion
+                && s.team != t.team
+            {
+                let i = log_of(&mut logs, source);
+                let part = match origin {
+                    mftr_sim::world::DamageOrigin::Ability(slot) => (*slot as usize).min(5),
+                    mftr_sim::world::DamageOrigin::Attack => 4,
+                    _ => 5,
+                };
+                logs[i].1.dealt
+                    [if part == 4 && !matches!(origin, mftr_sim::world::DamageOrigin::Attack) { 5 } else { part }] +=
+                    amount + absorbed;
             }
             if let SimEvent::Damage { source, target, amount, absorbed, origin, crit, .. } = e
                 && let (Some(s), Some(t)) = (core.game.world.unit(*source), core.game.world.unit(*target))
@@ -2336,15 +2501,26 @@ pub fn run_bot_match_with(cfg: ServerConfig, max_ticks: u32, opts: &BotMatchOpti
     }
 }
 
+/// Whether any part of a fixture is in sight. A standing wall hides its own middle, so it's
+/// looked at along its sides.
+fn sees_fixture(f: &mftr_sim::terrain::Fixture, sees: impl Fn(Vec2) -> bool) -> bool {
+    let side = mftr_sim::flight::left((f.b - f.a).normalize_or_zero()) * (f.radius + 10.0);
+    [0.0, 0.25, 0.5, 0.75, 1.0].iter().any(|k| {
+        let p = f.a.lerp(f.b, *k);
+        sees(p + side) || sees(p - side)
+    })
+}
+
 fn rebase(m: &Missile, t: SimTime) -> Missile {
     if t <= m.spawn_at {
         return *m;
     }
-    let traveled = m.spec.speed * t.secs_since(m.spawn_at);
+    let x = m.travelled_at(t);
     Missile {
         origin: m.position_at(t),
         spawn_at: t,
-        spec: LineSkillshot { range: (m.spec.range - traveled).max(0.0), ..m.spec },
+        spec: LineSkillshot { speed: m.speed_at(x), range: (m.spec.range - x).max(0.0), ..m.spec },
+        lean: mftr_sim::flight::rebase(m.lean, m.bend, x),
         ..*m
     }
 }
@@ -2712,6 +2888,41 @@ mod tests {
         run_until(&mut core, &[1, 2], &mut t, 5.0 + MIDJOIN_SECONDS + 1.0);
         assert!(core.world().units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(free)));
         assert_eq!(core.connected_humans(), 2);
+    }
+
+    /// 13 §9: on the player's own server, any champion can be picked in the all-random modes, even
+    /// a bot teammate's, and the match starts as soon as they're ready.
+    #[test]
+    fn a_solo_player_picks_in_every_mode_and_starts_at_once() {
+        for scenario in [Scenario::Aram, Scenario::Mayhem, Scenario::Hyper, Scenario::Horde, Scenario::Classic] {
+            for want in [ChampionId::ALL[0], ChampionId::ALL[9]] {
+                let seats = if scenario == Scenario::Horde { mftr_sim::horde::PLAYERS } else { 10 };
+                let mut core = ServerCore::new(
+                    ServerConfig {
+                        max_players: seats,
+                        bots: seats,
+                        lobby: true,
+                        coop: true,
+                        pick: true,
+                        ready_seconds: 0.0,
+                        scenario,
+                        ..Default::default()
+                    },
+                    0.0,
+                );
+                let l = lobby_of(&send(&mut core, 1, hello_msg(0, false), 0.0)).unwrap();
+                assert!(l.pick);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Take(want)), 0.0);
+                send(&mut core, 1, ClientMessage::Lobby(msg::LobbyAction::Ready(true)), 0.0);
+                let mut t = 0.0;
+                run_until(&mut core, &[1], &mut t, 0.5);
+                let world = core.world();
+                assert!(
+                    world.units().iter().any(|u| u.owner == Some(l.you) && u.champion == Some(want)),
+                    "{scenario:?}"
+                );
+            }
+        }
     }
 
     /// Spectators see every unit (no fog), have no unit and don't take a player slot.
@@ -3127,12 +3338,12 @@ mod tests {
         assert_eq!(unit(&core, 2).state.pos, Vec2::new(3500.0, 2000.0));
     }
 
-    /// Fog applies to combat events: blue lobs an area into a bush where red hides. The server
+    /// Fog applies to combat events: blue throws a blade into a bush where red hides. The server
     /// damages red and red's client hears it, but blue's client learns nothing about red.
     #[test]
     fn damage_to_a_hidden_unit_is_not_sent_to_the_attacker() {
         let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
-        hello_as(&mut core, 1, ChampionId::Vesper);
+        hello_as(&mut core, 1, ChampionId::Shade);
         hello_as(&mut core, 2, ChampionId::Ember);
         let (blue, red) = (core.conns[&1].unit, core.conns[&2].unit);
         let minions: Vec<UnitId> = core.game.world.units().iter().filter(|u| u.owner.is_none()).map(|u| u.id).collect();
@@ -3150,7 +3361,7 @@ mod tests {
                 seq: 1,
                 tick: Tick(2),
                 sub: SubTick::START,
-                kind: mftr_sim::CommandKind::Cast { slot: 1, target: QPoint::from_vec2(Vec2::new(1015.0, 1675.0)) },
+                kind: mftr_sim::CommandKind::Cast { slot: 0, target: QPoint::from_vec2(Vec2::new(1015.0, 1675.0)) },
             }],
         };
         core.handle_packet(1, &encode_client(&PacketHeader { seq: 1, ack: 0, ack_bits: 0 }, &cast), 0.0);
@@ -3169,8 +3380,85 @@ mod tests {
             }
         }
         let hp = core.game.world.unit(red).unwrap().state.health;
-        assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red took the area: {hp}");
+        assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red was hit: {hp}");
         assert!(red_heard, "the victim's client hears its own damage");
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
+    }
+
+    /// Fog honesty for doubles (25 §4.7), on the bytes an enemy's client gets: every Shade it's
+    /// shown is described alike, none as a double, an unseen Shade isn't there at all, and no
+    /// event says who's who.
+    #[test]
+    fn an_enemys_packets_do_not_tell_doubles_from_their_champion() {
+        let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
+        hello_as(&mut core, 1, ChampionId::Shade);
+        hello_as(&mut core, 2, ChampionId::Rook);
+        let (shade, rook) = (core.conns[&1].unit, core.conns[&2].unit);
+        let place = |core: &mut ServerCore, id: UnitId, x: f32| {
+            let u = core.world_mut().unit_mut(id).unwrap();
+            u.state.pos = Vec2::new(x, 1300.0);
+        };
+        place(&mut core, shade, 1600.0);
+        place(&mut core, rook, 2100.0);
+        // W, walks off unseen, trades, waits; then the four, and trades again.
+        let at = |x: f32, y: f32| QPoint::from_vec2(Vec2::new(x, y));
+        let script = [
+            (10, mftr_sim::CommandKind::Cast { slot: 1, target: at(1600.0, 1300.0) }),
+            (12, mftr_sim::CommandKind::MoveTo(at(1500.0, 1600.0))),
+            (70, mftr_sim::CommandKind::Cast { slot: 1, target: at(1600.0, 1300.0) }),
+            (240, mftr_sim::CommandKind::Cast { slot: 3, target: at(1900.0, 1300.0) }),
+            (330, mftr_sim::CommandKind::Cast { slot: 3, target: at(1900.0, 1300.0) }),
+        ];
+        let (mut most, mut hidden_ticks, mut own_doubles) = (0, 0, 0);
+        for i in 1..=420u32 {
+            for (n, (tick, kind)) in script.iter().enumerate().filter(|(_, (t, _))| *t == i) {
+                let cast = ClientMessage::Input {
+                    client_time_us: 0,
+                    event_ack: 0,
+                    snapshot_ack: 0,
+                    commands: vec![Command {
+                        player: PlayerId(0),
+                        seq: n as u32 + 1,
+                        tick: Tick(*tick + 1),
+                        sub: SubTick::START,
+                        kind: *kind,
+                    }],
+                };
+                let head = PacketHeader { seq: n as u16 + 1, ack: 0, ack_bits: 0 };
+                core.handle_packet(1, &encode_client(&head, &cast), i as f64 / 30.0);
+            }
+            for (to, bytes) in core.step(i as f64 / 30.0) {
+                let Ok((_, ServerMessage::Snapshot(s))) = decode_server(&bytes) else { continue };
+                let shades: Vec<_> =
+                    s.others.iter().map(|o| o.unit).filter(|u| u.champion == Some(ChampionId::Shade)).collect();
+                if to == 1 {
+                    own_doubles = own_doubles.max(shades.iter().filter(|u| u.summon.is_some()).count());
+                    continue;
+                }
+                most = most.max(shades.len());
+                for u in &shades {
+                    let told = |u: &RemoteUnit| {
+                        (u.kind, u.summon, u.team, u.collision_radius, u.gameplay_radius, u.protected, u.plates)
+                    };
+                    let numbers = |u: &RemoteUnit| (u.augments, u.max_health, u.level, u.monster, u.ward, u.minion);
+                    assert_eq!((u.kind, u.summon), (UnitKind::Champion, None));
+                    assert_eq!((told(u), numbers(u)), (told(&shades[0]), numbers(&shades[0])), "tick {i}");
+                }
+                assert!(!s.events.iter().any(|(_, e)| matches!(e, SimEvent::Traded { .. })));
+                // Only he has commands behind his casts, so nobody is told of one.
+                let numbered =
+                    |e: &SimEvent| matches!(e, SimEvent::CastStarted { unit, seq, .. } if *unit != rook && *seq != 0);
+                assert!(i <= 11 || !s.events.iter().any(|(_, e)| numbered(e)), "tick {i}");
+                // While he can't be seen, nothing stands where he is.
+                let real = core.game.world.unit(shade).unwrap();
+                if real.state.kit.stealth_until > SimTime::end_of(s.tick) && i > 30 {
+                    hidden_ticks += 1;
+                    assert!(shades.iter().all(|u| u.pos.to_vec2().distance(real.state.pos) > 60.0), "tick {i}");
+                }
+            }
+        }
+        assert_eq!(own_doubles, 3, "his own side is told which are doubles");
+        assert_eq!(most, 4);
+        assert!(hidden_ticks > 10, "{hidden_ticks}");
     }
 }

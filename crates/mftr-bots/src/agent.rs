@@ -374,6 +374,9 @@ impl Agent {
                 return None;
             }
         }
+        if st.kit.riding(now) {
+            return crate::hooks::carried(self, c);
+        }
         if let Some(cmd) = self.dodge(c) {
             self.stats.dodges += 1;
             return Some(cmd);
@@ -423,6 +426,12 @@ impl Agent {
                     (at, will)
                 }
             };
+            // A guard is held up for what we see coming, walked out of or not.
+            if now >= react_at
+                && let Some(cmd) = crate::hooks::guard(c, &t, will && dodge::escapable(me, &t, now))
+            {
+                return Some(cmd);
+            }
             if !will {
                 continue;
             }
@@ -465,7 +474,7 @@ impl Agent {
             if !me.can_cast(c.now, slot) {
                 continue;
             }
-            let range = match me.ability(slot).map(|a| a.effect) {
+            let range = match me.ability_now(slot, c.now).map(|a| a.effect) {
                 Some(mftr_sim::ability::Effect::Dash(d)) => d.range,
                 Some(mftr_sim::ability::Effect::Blink(b)) => b.range,
                 _ => continue,
@@ -493,10 +502,13 @@ impl Agent {
         if let Some(cmd) = micro::actives(c, self.local) {
             return Some(cmd);
         }
-        if let Some(cmd) = micro::veil(c) {
+        if let Some(cmd) = crate::ground::reflex(self, c) {
             return Some(cmd);
         }
-        micro::support(self, c)
+        if let Some(cmd) = crate::hooks::slip(c, false).or_else(|| micro::veil(c)) {
+            return Some(cmd);
+        }
+        micro::support(self, c).or_else(|| crate::hooks::light(self, c)).or_else(|| crate::hooks::tread(self, c))
     }
 
     /// How the local fight reads (with the tier's noise).
@@ -927,7 +939,7 @@ impl Agent {
             } else {
                 turret
             };
-        if let Some(cmd) = micro::escape(self, c, safe) {
+        if let Some(cmd) = crate::hooks::slip(c, true).or_else(|| micro::escape(self, c, safe)) {
             return Some(cmd);
         }
         let near = c.b.enemies.iter().any(|e| e.state.pos.distance(st.pos) < 1500.0);

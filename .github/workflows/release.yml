@@ -26,9 +26,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: linux-x86_64, lib: libmftr_gdext.so, exe: "" }
-          - { os: windows-latest, target: windows-x86_64, lib: mftr_gdext.dll, exe: ".exe" }
-          - { os: macos-latest, target: macos-universal, lib: libmftr_gdext.dylib, exe: "" }
+          - { os: ubuntu-latest, target: linux-x86_64, lib: libmftr_gdext.so, exe: "", platform: linux }
+          - { os: windows-latest, target: windows-x86_64, lib: mftr_gdext.dll, exe: ".exe", platform: windows }
+          - { os: macos-latest, target: macos-universal, lib: libmftr_gdext.dylib, exe: "", platform: macos }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,13 +50,16 @@ jobs:
       - name: Build (dist profile)
         run: cargo build --locked --profile dist -p mftr-server -p mftr-tools -p mftr-gdext
 
-      - name: Universal macOS extension (Apple Silicon + Intel)
+      - name: Universal macOS extension and server (Apple Silicon + Intel)
         if: matrix.os == 'macos-latest'
         run: |
-          cargo build --locked --profile dist -p mftr-gdext --target x86_64-apple-darwin
+          cargo build --locked --profile dist -p mftr-gdext -p mftr-server --target x86_64-apple-darwin
           lipo -create target/dist/libmftr_gdext.dylib target/x86_64-apple-darwin/dist/libmftr_gdext.dylib \
             -output target/dist/libmftr_gdext.universal.dylib
           mv target/dist/libmftr_gdext.universal.dylib target/dist/libmftr_gdext.dylib
+          lipo -create target/dist/mftr-server target/x86_64-apple-darwin/dist/mftr-server \
+            -output target/dist/mftr-server.universal
+          mv target/dist/mftr-server.universal target/dist/mftr-server
 
       - name: Package server and tools
         shell: bash
@@ -80,6 +83,17 @@ jobs:
         with:
           name: gdext-${{ matrix.target }}
           path: target/dist/${{ matrix.lib }}
+      # The server the client starts for Play vs bots (package-client.sh puts it beside the game).
+      # Not named `server-…`: those artifacts are published as they are.
+      - name: Server for the client package
+        shell: bash
+        run: |
+          mkdir -p "client-server/${{ matrix.platform }}"
+          cp "target/dist/mftr-server${{ matrix.exe }}" "client-server/${{ matrix.platform }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-server-${{ matrix.platform }}
+          path: client-server
 
   client:
     name: export client
@@ -91,6 +105,11 @@ jobs:
         with:
           pattern: gdext-*
           path: client/bin
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: client-server-*
+          path: dist/server
           merge-multiple: true
 
       - name: Cache Godot and its export templates
@@ -123,6 +142,47 @@ jobs:
           godot=$(ls ~/godot/Godot_v*_linux.x86_64)
           for p in linux windows macos; do scripts/package-client.sh "$p" "$godot"; done
           ls -la dist
+
+      # Players get the game on GODOT_VERSION, which can be older than the one it's made with: a
+      # script that uses something newer still exports, and breaks only when it's loaded. So the
+      # client's own tests run on it, and the exported game plays a match, before anything is
+      # published.
+      - name: The client on this Godot (its tests, and a match in the exported game)
+        run: |
+          godot=$(ls ~/godot/Godot_v*_linux.x86_64)
+          install -m 755 dist/server/linux/mftr-server target/debug/mftr-server
+          failed=0
+          errors='SCRIPT ERROR|Parse Error|Compile Error|^FAIL '
+          for t in client/tests/*_test.gd; do
+            name=$(basename "$t" _test.gd)
+            [ "$name" = horde ] && continue # needs a server's address
+            code=0
+            HOME="$RUNNER_TEMP/home-$name" timeout 300 "$godot" --headless --path client --script "res://tests/${name}_test.gd" \
+              >"$RUNNER_TEMP/$name.log" 2>&1 || code=$?
+            if [ "$code" != 0 ] || grep -qE "$errors" "$RUNNER_TEMP/$name.log"; then
+              echo "::error::$name failed on Godot $GODOT_VERSION (exit $code)"
+              tail -n 60 "$RUNNER_TEMP/$name.log"
+              failed=1
+            else
+              echo "$name ok"
+            fi
+          done
+          code=0
+          HOME="$RUNNER_TEMP/home-game" timeout 150 dist/client/linux/mftr.x86_64 --headless -- --solo aram:veteran:rook \
+            >"$RUNNER_TEMP/game.log" 2>&1 || code=$?
+          # It plays until it's stopped: 124 is timeout's own code.
+          if [ "$code" != 124 ] || grep -qE "$errors" "$RUNNER_TEMP/game.log"; then
+            echo "::error::the exported game failed (exit $code)"
+            failed=1
+          fi
+          tail -n 40 "$RUNNER_TEMP/game.log"
+          # What it printed is lost when it's stopped; its match server's log says it got there.
+          if ! grep -rhE 'player .* connected' "$RUNNER_TEMP/home-game"; then
+            echo "::error::the exported game never reached its match"
+            find "$RUNNER_TEMP/home-game" -name '*.log' -exec tail -n 40 {} +
+            failed=1
+          fi
+          exit $failed
 
       - name: Size report (budgets)
         run: |

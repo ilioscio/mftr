@@ -16,6 +16,7 @@ pub mod body;
 pub mod brows;
 pub mod eyes;
 pub mod face;
+pub mod finish;
 pub mod grip;
 pub mod image;
 pub mod libmoves;
@@ -172,7 +173,10 @@ impl Catalog {
             }
         }
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
-        Ok(Catalog { bases, library, packs: moves::Packs(packs), welds })
+        // The library moves' own sounds; without the bank they borrow (`sounds_like`).
+        let bank = art.join("audio/moves/export");
+        let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), welds })
     }
 
     pub fn base(&self, key: &str) -> Option<&Loaded> {
@@ -274,7 +278,8 @@ impl Catalog {
             // A humanoid: the shared biped library, then the moves' clips from their champions.
             attach_clips(&mut model, &self.library.model, scale);
             let mut clips = library_clips(&self.library);
-            let (mut vfx, mut sounds) = (self.library.vfx.clone(), self.library.sounds.clone());
+            // Only the moves' own sounds: the shared ones are the game's bank (26 §5), once.
+            let (mut vfx, mut sounds) = (self.library.vfx.clone(), Vec::new());
             if let Some(m) = &looks.moves {
                 // The moves' clips first; the library's fill in the rest (CC poses, utility casts).
                 let (anims, side) = moves::clips(m, &self.packs, &self.library, &model, scale)?;
@@ -284,10 +289,7 @@ impl Catalog {
                 model.animations.extend(anims);
                 clips.extend(side);
                 vfx = Some(moves::effects(m, &self.packs, looks.signature));
-                let own = moves::sounds(m, &self.packs);
-                let covered: Vec<String> = own.iter().flat_map(|s| s.spec.events.clone()).collect();
-                sounds.retain(|s| !s.spec.events.iter().any(|e| covered.contains(e)));
-                sounds.extend(own);
+                sounds = moves::sounds(m, &self.packs);
             }
             (clips, vfx, sounds)
         } else {
@@ -296,11 +298,7 @@ impl Catalog {
             let m = looks.moves.clone().unwrap_or_else(|| moves::Moves::of(mftr_sim::ChampionId::Rook));
             let (anims, side) = moves::own_clips(&m, base, scale)?;
             model.animations = anims;
-            let mut sounds = self.library.sounds.clone();
-            let own = moves::sounds(&m, &self.packs);
-            let covered: Vec<String> = own.iter().flat_map(|s| s.spec.events.clone()).collect();
-            sounds.retain(|s| !s.spec.events.iter().any(|e| covered.contains(e)));
-            sounds.extend(own);
+            let sounds = moves::sounds(&m, &self.packs);
             (side, Some(moves::effects(&m, &self.packs, looks.signature)), sounds)
         };
         if base.library.clips.is_empty() {
@@ -324,6 +322,7 @@ impl Catalog {
             going(stop)?;
         }
         self.settle(&mut model, looks);
+        finish::apply(&mut model);
         let side = sidecar::Sidecar {
             id: name.to_string(),
             kind: "champion".to_string(),
@@ -343,6 +342,7 @@ impl Catalog {
     pub fn forge_at_rest(&self, looks: &Looks) -> Result<Model, String> {
         let (mut model, _) = self.dressed(looks)?;
         self.settle(&mut model, looks);
+        finish::apply(&mut model);
         Ok(model)
     }
 
@@ -515,6 +515,8 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         let body: Vec<usize> =
             model.nodes.iter().filter(|n| !n.name.starts_with("part.")).filter_map(|n| n.mesh).collect();
         wardrobe::hide_covered(model, &body, &covering);
+        wardrobe::hide_flecks(model, &body, &covering);
+        wardrobe::hide_enclosed(model, &body, &covering);
     }
     // Hair and beards hide under headwear and masks (22 §7 item 5).
     let meshes_in = |model: &Model, slot: &str| -> Vec<usize> {
@@ -540,16 +542,19 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     for a in worn.iter().filter(|p| rank(p).is_some()) {
         for b in worn.iter().filter(|p| rank(p) > rank(a)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
-                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str())));
+                let apart = b.rigid && b.slot == "shoulders";
+                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str()), apart));
             }
         }
     }
-    for (inner, outer, tucks) in pairs {
+    let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
+    for (inner, outer, tucks, apart) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
-            wardrobe::layer(model, &[inner], &[outer], 0.05);
+            wardrobe::layer(model, &[inner], &[outer], 0.05, apart);
+            wardrobe::follow(model, &[inner], &[outer], &swings);
         }
     }
     let tris = model.triangles();
@@ -1765,7 +1770,17 @@ mod tests {
         for event in ["q.detonate", "r.telegraph", "r.detonate", "e.land"] {
             assert!(vfx.effects.iter().any(|e| e.event == event), "no `{event}` effect");
         }
-        assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e.starts_with("r."))), "R borrows its sounds");
+        // Every library move has sounds of its own: its start, and what it does.
+        let heard = |e: &str| f.sounds.iter().any(|s| s.spec.events.iter().any(|x| x == e));
+        for event in ["q.cast", "q.detonate", "w.fire", "e.start", "e.land", "r.cast", "r.detonate"] {
+            assert!(heard(event), "no `{event}` sound");
+        }
+        for m in libmoves::all() {
+            let own = |s: &mftr_pack::sfx::Sound| {
+                s.spec.events.iter().any(|e| e.starts_with(&format!("{}.", m.id.trim_start_matches("lib."))))
+            };
+            assert!(c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
+        }
         // The recipe takes the move's numbers.
         let mut r =
             recipe::Recipe::from_text(&mftr_sim::data::write_champion(mftr_sim::ChampionId::Rook.def(), "")).unwrap();
@@ -2389,7 +2404,16 @@ mod tests {
         let f = c.forge("Painted", &l).unwrap();
         let tunic = f.model.nodes.iter().find(|n| n.name == "part.torso.tunic").unwrap().mesh.unwrap();
         let red = paint::linear(paint::PALETTE[18]);
-        assert!(f.model.meshes[tunic].iter().flat_map(|p| &p.colors).any(|c| (c[0] - red[0]).abs() < 1e-4));
+        let reds = |m: &Model, near: f32| {
+            let hue = |c: &[f32]| [1, 2].map(|k| c[k] / c[0].max(1e-6));
+            let close = |c: &&[f32; 4]| hue(&c[..]).iter().zip(hue(&red[..])).all(|(a, b)| (a - b).abs() < near);
+            m.meshes[tunic].iter().flat_map(|p| &p.colors).filter(close).count()
+        };
+        let (plain, _) = c.dressed(&l).unwrap();
+        assert!(plain.meshes[tunic].iter().flat_map(|p| &p.colors).any(|c| (c[0] - red[0]).abs() < 1e-4));
+        // The finish shades the paint, and it stays that color.
+        let (before, after) = (reds(&plain, 0.01), reds(&f.model, 0.2));
+        assert!(before > 0 && after * 10 >= before * 9, "{after} of {before}");
         // A region that isn't there.
         l.paint = vec![("torso.tunic".into(), 15, 1)];
         assert!(c.forge("X", &l).err().unwrap().contains("no paint region"));
@@ -2411,6 +2435,13 @@ mod tests {
         assert!(fx.effects.iter().any(|e| e.event.starts_with("q.")));
         assert!(!fx.effects.iter().any(|e| e.event.starts_with("q.") && e.kit == "arrow"));
         assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e.starts_with("attack."))));
+        // What belongs to no slot, the passive's too, comes with the attack's stance.
+        let own = Looks { moves: Some(moves::Moves::of(mftr_sim::ChampionId::Shade)), ..Looks::default() };
+        let f = c.forge("Unseen", &own).unwrap();
+        for event in ["passive.impact", "unit.foot"] {
+            assert!(f.sounds.iter().any(|s| s.spec.events.iter().any(|e| e == event)), "no `{event}` sound");
+        }
+        assert!(f.vfx.as_ref().unwrap().effects.iter().any(|e| e.event == "passive.impact"));
         // A misplaced ultimate.
         let mut bad = moves::Moves::of(mftr_sim::ChampionId::Rook);
         bad.set("q", "rook.r");
@@ -2427,6 +2458,9 @@ mod tests {
         let b = c.forge("A", &l).unwrap();
         let flat = |m: &Model| m.meshes.iter().flatten().flat_map(|p| p.positions.clone()).collect::<Vec<_>>();
         assert_eq!(flat(&a.model), flat(&b.model));
+        // The finish too: its shade and wear are sums, taken in the same order every time.
+        let colors = |m: &Model| m.meshes.iter().flatten().flat_map(|p| p.colors.clone()).collect::<Vec<_>>();
+        assert_eq!(colors(&a.model), colors(&b.model));
     }
 
     #[test]

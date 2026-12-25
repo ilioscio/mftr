@@ -315,6 +315,29 @@ impl Class {
     }
 }
 
+/// How a champion is told to players (the catalog, 25 §5): never read by the simulation. Empty
+/// strings mean "not written".
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct About {
+    /// The one weird thing the kit is built on, in a sentence.
+    pub hook: &'static str,
+    /// 1 (easy) to 3 (hard); 0 unknown.
+    pub difficulty: u8,
+    /// The passive's name and text.
+    pub passive: &'static str,
+    pub passive_text: &'static str,
+    pub playing: [&'static str; TIPS],
+    pub against: [&'static str; TIPS],
+}
+
+/// Tips a champion may have on each side.
+pub const TIPS: usize = 4;
+
+impl About {
+    pub const NONE: About =
+        About { hook: "", difficulty: 0, passive: "", passive_text: "", playing: [""; TIPS], against: [""; TIPS] };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChampionDef {
     pub name: &'static str,
@@ -332,6 +355,17 @@ pub struct ChampionDef {
     /// innate. `Passive::None` for the official ten for now. Unique as items' are: an item of the
     /// same kind counts instead only if it's stronger.
     pub passive: crate::items::Passive,
+    pub about: About,
+}
+
+/// What one-lane modes (ARAM and its kin) make of a champion's damage: (dealt, taken) factors
+/// (25 §7). For a champion the budget can't bring near the others there; 1 for everybody else.
+/// Not part of a kit, so it costs no budget and no player-made champion can ask for it.
+pub fn one_lane(c: ChampionId) -> (f32, f32) {
+    match c {
+        ChampionId::Bastion => (1.35, 0.72),
+        _ => (1.0, 1.0),
+    }
 }
 
 /// A kit's resource (01 §9, 20 §8.1).
@@ -436,8 +470,8 @@ mod tests {
     #[test]
     fn attack_timers_are_exact_subticks() {
         let a = ChampionId::Vesper.def().attack;
-        assert_eq!(a.period().0, 2400); // 1 / 0.8 s
-        assert_eq!(a.windup().0, 432); // 18% of it
+        assert_eq!(a.period().0, 3310); // 1 / 0.58 s
+        assert_eq!(a.windup().0, 432); // 15.3% of it
         assert_eq!(ChampionId::by_name("ember"), Some(ChampionId::Ember));
         assert_eq!(ChampionId::from_u8(1), Some(ChampionId::Vesper));
     }
@@ -503,10 +537,10 @@ mod rank_tests {
             (max_rank(3, 5), max_rank(3, 6), max_rank(3, 11), max_rank(3, 16), max_rank(3, 18)),
             (0, 1, 2, 3, 3)
         );
-        let ember = ChampionId::Ember.def();
+        let ember = crate::classic::ember().def();
         assert_eq!(ember.stats_at(1), ember.stats);
         let l18 = ChampionId::Vesper.def().stats_at(18);
-        assert!((l18.max_health - (620.0 + 96.0 * 17.0)).abs() < 1e-3);
+        assert!((l18.max_health - (590.0 + 96.0 * 17.0)).abs() < 1e-3);
         let q = ember.abilities[0];
         assert_eq!(q.cooldown_at(5).0, q.cooldown.0 - 4 * SimDuration::from_millis(500).0);
         assert_eq!(q.bonus_damage_at(3), 80.0);

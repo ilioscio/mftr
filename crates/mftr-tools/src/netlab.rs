@@ -1,7 +1,7 @@
 //! Headless Netcode Lab (03 §14): one server and N scripted clients over link-conditioned
 //! links, in deterministic virtual time. Same seed → same result, so it's usable in CI.
 
-use crate::report::{ClickBot, DodgeBot, DuelBot, JumpMeter, Summary};
+use crate::report::{ClickBot, DodgeBot, DuelBot, JumpMeter, KitBot, Summary};
 use mftr_client::{ClientSession, Phase};
 use mftr_net::conditioner::{LinkProfile, SimLink};
 use mftr_net::msg::{ServerMessage, decode_server};
@@ -29,6 +29,8 @@ pub struct LabConfig {
     /// Stress tests: every champion holds these augments (granted on the server, so the
     /// recording no longer re-simulates).
     pub augments: Option<[u8; mftr_sim::augments::SLOTS]>,
+    /// The clients' champions in turn, each played by a `KitBot` (empty: the scenario's own).
+    pub champions: &'static [mftr_sim::ChampionId],
     /// A custom map's text for the server to host (12 §4): clients download it.
     pub map: Option<std::sync::Arc<str>>,
 }
@@ -37,6 +39,7 @@ enum Bot {
     Click(ClickBot),
     Dodge(DodgeBot),
     Duel(DuelBot),
+    Kit(KitBot),
 }
 
 struct LabClient {
@@ -62,6 +65,13 @@ pub struct LabResult {
     /// Wall-clock cost of one server tick (simulation + snapshots), mean and max, in ms.
     pub tick_ms_mean: f64,
     pub tick_ms_max: f64,
+    /// The largest snapshot packet, in bytes, and the most units kits had made at once.
+    pub snapshot_max: usize,
+    pub summons_max: usize,
+    /// Champion-seconds spent as light inside a friend or in their hands.
+    pub ridden: f64,
+    /// Ultimates cast by somebody who stole them (25 §3.10).
+    pub borrowed: u32,
     /// The server's recording of the session (M2 slice 5).
     pub replay: mftr_server::Replay,
     /// Wall polygons of each client's map and of the server's (a custom map downloaded and
@@ -90,11 +100,15 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                     let mut s = ClientSession::new();
                     s.set_collision_proxies(cfg.proxies);
                     s.set_margin_override(cfg.margin_override);
+                    if !cfg.champions.is_empty() {
+                        s.set_champion_request(Some(cfg.champions[i % cfg.champions.len()]));
+                    }
                     s
                 },
                 up: SimLink::new(cfg.profile, s * 2 + 1),
                 down: SimLink::new(cfg.profile, s * 2 + 2),
                 bot: match cfg.scenario {
+                    _ if !cfg.champions.is_empty() => Bot::Kit(KitBot::new(s)),
                     Scenario::DodgeRig => Bot::Dodge(DodgeBot::new(s, cfg.reaction)),
                     Scenario::Duel | Scenario::Aram | Scenario::Mayhem | Scenario::Hyper | Scenario::Classic => {
                         Bot::Duel(DuelBot::new(s, cfg.reaction))
@@ -113,6 +127,9 @@ pub fn run(cfg: &LabConfig) -> LabResult {
     let mut t = 0.0;
     let (mut fog_violations, mut fog_hidden) = (0u64, 0u64);
     let (mut tick_cost, mut tick_max, mut ticks_timed) = (0.0f64, 0.0f64, 0u64);
+    let (mut snapshot_max, mut summons_max) = (0usize, 0usize);
+    let mut ridden = 0u64;
+    let (mut borrowed, mut spent) = (0u32, 0usize);
     let mut measuring = cfg.warmup <= 0.0;
     while t < cfg.warmup + cfg.seconds {
         if !measuring && t >= cfg.warmup {
@@ -149,17 +166,26 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                 tick_max = tick_max.max(cost);
                 ticks_timed += 1;
             }
+            summons_max = summons_max.max(server.world().units().iter().filter(|u| u.summon.is_some()).count());
+            let now = mftr_sim::SimTime::end_of(server.world().tick());
+            ridden += server.world().units().iter().filter(|u| u.state.kit.riding(now)).count() as u64;
+            let lent = server.world().units().iter().filter(|u| u.summon.is_none() && u.state.kit.spent).count();
+            borrowed += lent.saturating_sub(spent) as u32;
+            spent = lent;
             let mut allowed: [Option<std::collections::BTreeSet<mftr_sim::UnitId>>; 2] = [None, None];
             for (to, bytes) in &packets {
                 let (Some(team), Ok((_, ServerMessage::Snapshot(_)))) = (server.team_of(*to), decode_server(bytes))
                 else {
                     continue;
                 };
+                snapshot_max = snapshot_max.max(bytes.len());
                 // Everything the client now knows about (deltas and coasting included) must be
                 // visible to its team.
                 let set = allowed[(team == Team::Red) as usize].get_or_insert_with(|| server.visible_to(team));
                 let known = server.last_sent(*to);
-                fog_violations += known.iter().filter(|id| !set.contains(id)).count() as u64;
+                // (Behind a double's name stands another, 25 §4.7.)
+                let masks = mftr_sim::mask::Masks::of(server.world().units());
+                fog_violations += known.iter().filter(|id| !set.contains(&masks.real(team, **id))).count() as u64;
                 fog_hidden += (server.world().units().len() - 1).saturating_sub(known.len()) as u64;
             }
             for (to, bytes) in packets {
@@ -199,6 +225,7 @@ pub fn run(cfg: &LabConfig) -> LabResult {
                         Bot::Click(b) => b.act(&mut c.session, local, t),
                         Bot::Dodge(b) => b.act(&mut c.session, local, t),
                         Bot::Duel(b) => b.act(&mut c.session, local, t),
+                        Bot::Kit(b) => b.act(&mut c.session, local, t),
                     };
                     if c.session.should_send(local) {
                         let p = c.session.input_packet(local);
@@ -227,6 +254,10 @@ pub fn run(cfg: &LabConfig) -> LabResult {
         fog_hidden,
         tick_ms_mean: tick_cost / ticks_timed.max(1) as f64,
         tick_ms_max: tick_max,
+        snapshot_max,
+        summons_max,
+        ridden: ridden as f64 / mftr_sim::TICK_HZ as f64,
+        borrowed,
         replay: server.game().replay(),
         client_walls: clients.iter().map(|c| c.session.map().walls.len()).collect(),
         server_walls: server.world().map().walls.len(),
@@ -243,6 +274,7 @@ mod tests {
 
     fn lab_in(profile: LinkProfile, seconds: f64, scenario: Scenario, proxies: bool) -> LabResult {
         run(&LabConfig {
+            champions: &[],
             profile,
             clients: 6,
             seconds,
@@ -258,6 +290,10 @@ mod tests {
         })
     }
 
+    /// The wire numbers of custom champions belong to the process, which is one game or one server
+    /// outside of tests: tests that bring rosters take turns.
+    static ROSTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// Alone on a perfect link, prediction is exact with nothing to collide with. Among minions
     /// it can't be bit-exact: proxies come from 0.25 u-quantized positions and straight-line
     /// extrapolation, while minions slide and detour. Corrections must stay tiny, though.
@@ -266,6 +302,7 @@ mod tests {
     fn perfect_link_predicts_exactly_or_nearly_when_alone() {
         let solo_perfect = |scenario| {
             run(&LabConfig {
+                champions: &[],
                 profile: LinkProfile::PERFECT,
                 clients: 1,
                 seconds: 60.0,
@@ -315,6 +352,7 @@ mod tests {
 
     fn solo(scenario: Scenario, proxies: bool) -> LabResult {
         run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 1,
             seconds: 900.0,
@@ -346,6 +384,7 @@ mod tests {
 
     fn dodge_rig(profile: LinkProfile, reaction: f64, margin_override: Option<f64>) -> Summary {
         run(&LabConfig {
+            champions: &[],
             profile,
             clients: 6,
             seconds: 600.0,
@@ -381,6 +420,7 @@ mod tests {
     #[test]
     fn fog_audit_never_leaks_hidden_units() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::TYPICAL,
             clients: 10,
             seconds: 300.0,
@@ -413,9 +453,11 @@ mod tests {
     #[test]
     fn duel_is_playable_end_to_end() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 2,
-            seconds: 300.0,
+            // (Ember throws short jabs now: long enough for a fair count of near-misses.)
+            seconds: 600.0,
             seed: 3,
             fps: 144.0,
             warmup: 5.0,
@@ -438,11 +480,121 @@ mod tests {
         assert!((s.dodge.phantom_hits as f64) <= 0.03 * s.dodge.near_misses as f64, "{}", s.dodge_row());
     }
 
+    /// Today's kits (25) at 80 ms: hammering on every ability, recasts, trades, forms and all,
+    /// prediction stays within the same limits as walking about.
+    #[test]
+    fn todays_kits_are_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        const PAIRS: [[C; 2]; 5] = [
+            [C::Shade, C::Rook],
+            [C::Marrow, C::Ember],
+            [C::Lumen, C::Wren],
+            [C::Vesper, C::Quill],
+            [C::Bastion, C::Cairn],
+        ];
+        for champions in &PAIRS {
+            let r = run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 2,
+                seconds: 180.0,
+                seed: 9,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Duel,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            });
+            let s = &r.summary;
+            println!("{champions:?}\n{}", s.row());
+            assert_eq!(s.hard_resets, 0, "{}", s.row());
+            assert!(s.visible_mean < 1.0, "{}", s.row());
+            assert!(s.corr_per_min_over_15 < 12.0, "{}", s.row());
+            assert_eq!(r.fog_violations, 0);
+        }
+    }
+
+    /// Stolen Fire (25 §3.10) at 80 ms: Ember casts the ultimate of everyone there is, as his own.
+    #[test]
+    fn a_stolen_ultimate_is_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        const E: C = C::Ember;
+        const PAIRS: [[C; 2]; 9] = [
+            [E, C::Bastion],
+            [E, C::Cairn],
+            [E, C::Lumen],
+            [E, C::Marrow],
+            [E, C::Quill],
+            [E, C::Rook],
+            [E, C::Shade],
+            [E, C::Vesper],
+            [E, C::Wren],
+        ];
+        for champions in &PAIRS {
+            let foe = champions[1];
+            let r = run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 2,
+                seconds: 150.0,
+                seed: 5,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Duel,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            });
+            let s = &r.summary;
+            println!("{foe:?}: {} borrowed\n{}", r.borrowed, s.row());
+            // (Nobody to call home in a duel.)
+            assert!(r.borrowed > 0 || foe == C::Lumen, "never cast {foe:?}'s");
+            assert_eq!(s.hard_resets, 0, "{foe:?} {}", s.row());
+            assert!(s.visible_mean < 1.0, "{foe:?} {}", s.row());
+            assert!(s.corr_per_min_over_15 < 12.0, "{foe:?} {}", s.row());
+            assert_eq!(r.fog_violations, 0);
+        }
+    }
+
+    /// Riding a friend, being called and being thrown (25 §3.9) at 80 ms: two a side, both ends
+    /// of it are clients who predict themselves.
+    #[test]
+    fn riding_a_friend_is_predicted_at_80_ms() {
+        use mftr_sim::ChampionId as C;
+        let r = run(&LabConfig {
+            champions: &[C::Lumen, C::Lumen, C::Rook, C::Ember],
+            profile: LinkProfile::MID,
+            clients: 4,
+            seconds: 180.0,
+            seed: 11,
+            fps: 60.0,
+            warmup: 5.0,
+            scenario: Scenario::Duel,
+            proxies: true,
+            reaction: 0.25,
+            margin_override: None,
+            augments: None,
+            map: None,
+        });
+        let s = &r.summary;
+        println!("{}\nridden {:.0} s", s.row(), r.ridden);
+        assert!(r.ridden > 30.0, "they hardly rode: {:.0} s", r.ridden);
+        assert_eq!(s.hard_resets, 0, "{}", s.row());
+        assert!(s.visible_mean < 2.0, "{}", s.row());
+        assert_eq!(r.fog_violations, 0);
+    }
+
     /// M3 slice 1: ARAM: Mayhem over a lossy link. Every client drafts augments with predicted
     /// picks, prediction stays stable, and the server's recording re-simulates exactly.
     #[test]
     fn mayhem_drafts_are_predicted_and_replayed() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 4,
             seconds: 90.0,
@@ -483,6 +635,7 @@ mod tests {
     #[test]
     fn hyper_multishot_stress_stays_within_budgets() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 10,
             seconds: 60.0,
@@ -508,6 +661,45 @@ mod tests {
         assert!((s.dodge.phantom_hits as f64) <= 0.06 * s.dodge.near_misses as f64, "{}", s.dodge_row());
     }
 
+    /// The most units kits can make (25 §4.6): ten Marrows in waves on The Bridge, raising
+    /// everything that dies. Traffic and tick time keep their budgets.
+    #[test]
+    fn ten_puppeteers_stay_within_budgets() {
+        let lab = |champions| {
+            run(&LabConfig {
+                champions,
+                profile: LinkProfile::MID,
+                clients: 10,
+                seconds: 150.0,
+                seed: 3,
+                fps: 60.0,
+                warmup: 5.0,
+                scenario: Scenario::Aram,
+                proxies: true,
+                reaction: 0.25,
+                margin_override: None,
+                augments: None,
+                map: None,
+            })
+        };
+        let r = lab(&[mftr_sim::ChampionId::Marrow]);
+        let plain = lab(&[mftr_sim::ChampionId::Wren]);
+        for r in [&r, &plain] {
+            println!(
+                "{}\nsummons {}  largest snapshot {} B  tick {:.3} ms (max {:.2})",
+                r.summary.row(),
+                r.summons_max,
+                r.snapshot_max,
+                r.tick_ms_mean,
+                r.tick_ms_max
+            );
+        }
+        assert!(r.summons_max >= 15, "the stage was full: {}", r.summons_max);
+        assert_eq!(r.fog_violations, 0);
+        assert!(r.summary.down_kbps < 32.0, "{}", r.summary.row());
+        assert!(r.tick_ms_mean < 3.0, "tick {:.3} ms (max {:.3})", r.tick_ms_mean, r.tick_ms_max);
+    }
+
     /// M2 slice 1: ARAM on The Bridge with 3v3 bots (waves, turrets, relics, fountains): stable
     /// prediction, nothing leaked through fog, and every bot both kills and dies.
     /// 12 §4: a server hosting a custom map: every client downloads its text over a lossy link,
@@ -517,6 +709,7 @@ mod tests {
     fn a_custom_map_downloads_and_plays() {
         let text = mftr_sim::map::CROSSROADS_SPEC.replace("name Crossroads", "name Downloaded");
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 4,
             seconds: 20.0,
@@ -543,6 +736,7 @@ mod tests {
     #[test]
     fn aram_bridge_runs_cleanly() {
         let r = run(&LabConfig {
+            champions: &[],
             profile: LinkProfile::MID,
             clients: 6,
             seconds: 240.0,
@@ -660,7 +854,9 @@ mod tests {
     /// like any other). The server's recording carries the file and re-simulates exactly.
     #[test]
     fn custom_champion_end_to_end() {
-        let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string();
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        // A file of its own, so an earlier test's fetch isn't still in the cache.
+        let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string() + "// lab\n";
         let customs = mftr_server::customs::Customs::load(vec![grumble]).unwrap();
         let cfg = ServerConfig {
             seed: 4,
@@ -726,6 +922,7 @@ mod tests {
     /// carries both files and re-simulates exactly.
     #[test]
     fn players_bring_their_own_champions_end_to_end() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
         let stormwarden = include_str!("../../../art/champions/examples/stormwarden.champion.ron").to_string();
         let grumble = include_str!("../../../art/champions/examples/grumble.champion.ron").to_string();
         let broken = grumble.replace("Champion(", "Champion((");
@@ -1198,8 +1395,8 @@ mod tests {
     }
 
     /// A2 (D52): buffered casts, cut follow-throughs and hard locks are predicted exactly over a
-    /// jittery link, and the server confirms the buffered casts. A scripted Vesper repeats, every
-    /// 11 s (so every cast is off cooldown): W then Q at once (Q waits in the buffer for W's windup), Tumble, Q then a move right
+    /// jittery link, and the server confirms the buffered casts. A scripted Quill repeats, every
+    /// 14.5 s (so every cast is off cooldown): W then Q at once (Q waits in the buffer for W's windup), Recoil, Q then a move right
     /// after it fires (the cancel), and the ultimate with a cast and a move inside its hard lock.
     #[test]
     fn timing_contract_is_predicted() {
@@ -1208,13 +1405,13 @@ mod tests {
         let cfg = ServerConfig { seed: 5, scenario: Scenario::Empty, ..Default::default() };
         let mut server = ServerCore::new(cfg, 0.0);
         let mut session = ClientSession::new();
-        session.set_champion_request(Some(mftr_sim::ChampionId::Vesper));
+        session.set_champion_request(Some(mftr_sim::ChampionId::Quill));
         let (mut up, mut down) = (SimLink::new(LinkProfile::MID, 21), SimLink::new(LinkProfile::MID, 22));
         let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
         let (mut buffered_seen, mut recovering_seen, mut hard_seen) = (0, 0, 0);
         let mut confirmed: std::collections::BTreeSet<u32> = Default::default();
         let mut done: std::collections::BTreeSet<u32> = Default::default();
-        while t < 45.0 {
+        while t < 60.0 {
             while let Some(p) = up.recv(t) {
                 for (_, bytes) in server.handle_packet(1, &p, t) {
                     down.send(bytes, t);
@@ -1238,30 +1435,30 @@ mod tests {
                     let t0 = *start.get_or_insert(t + 1.0);
                     let own = session.own_render_position(t).unwrap();
                     let east = own + Vec2::new(600.0, 0.0);
-                    // (offset in the 10 s cycle, step id): each step once per cycle.
-                    let cycle = ((t - t0) / 11.0).floor();
-                    let at = t - t0 - cycle * 11.0;
+                    // (offset in the 14.5 s cycle, step id): each step once per cycle.
+                    let cycle = ((t - t0) / 14.5).floor();
+                    let at = t - t0 - cycle * 14.5;
                     let id = |step: u32| cycle.max(0.0) as u32 * 16 + step;
                     let mut once = |step: u32, when: f64| t >= t0 && at >= when && done.insert(id(step));
                     if once(0, 0.0) {
-                        session.cast(1, own + Vec2::new(500.0, 0.0), t); // W: delayed area
+                        session.cast(1, own + Vec2::new(500.0, 0.0), t); // W: Crescent
                     }
                     if once(1, 0.05) {
                         session.cast(0, east, t); // Q during W's windup: buffered
                     }
                     if once(2, 2.0) {
-                        session.cast(2, own + Vec2::new(0.0, 300.0), t); // E: Tumble
+                        session.cast(2, own + Vec2::new(0.0, 300.0), t); // E: Recoil
                     }
-                    if once(3, 5.5) {
+                    if once(3, 7.0) {
                         session.cast(0, east, t);
                     }
-                    if once(4, 5.9) {
+                    if once(4, 7.4) {
                         session.move_to(own + Vec2::new(0.0, -200.0), t); // cut Q's follow-through
                     }
-                    if once(5, 8.0) {
+                    if once(5, 9.5) {
                         session.cast(3, east, t); // R: hard lock after it fires
                     }
-                    if once(6, 8.33) {
+                    if once(6, 10.45) {
                         session.cast(4, own + Vec2::new(-300.0, 0.0), t); // Blink, buffered in the lock
                         session.move_to(own + Vec2::new(0.0, 200.0), t);
                     }
@@ -1284,8 +1481,7 @@ mod tests {
             }
             t += 0.002;
         }
-        // Four cycles: the buffered Q and the cancelled Q each fire a confirmed Longshot, and
-        // the ultimate's net (every other cycle: 20 s cooldown) is a missile too.
+        // Four cycles: Crescent, the buffered Q and the cancelled Q each fire a confirmed missile.
         assert!(confirmed.len() >= 10, "{} confirmed own missiles", confirmed.len());
         assert!(
             buffered_seen > 0 && recovering_seen > 0 && hard_seen > 0,

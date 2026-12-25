@@ -313,7 +313,7 @@ impl Seen {
         Seen {
             id: u.id,
             team: u.team,
-            kind: u.kind,
+            kind: u.seeming(),
             pos: u.state.pos,
             radius: u.gameplay_radius,
             range: u.attack.map_or(0.0, |a| a.range),
@@ -491,6 +491,7 @@ pub fn laner_think(
             UnitKind::Minion if ally(s.target, UnitKind::Minion) => (3, MINION_ACQUIRE),
             UnitKind::Turret if ally(s.target, UnitKind::Minion) => (4, MINION_ACQUIRE.max(range)),
             UnitKind::Minion => (5, MINION_ACQUIRE),
+            UnitKind::Summon => (5, MINION_ACQUIRE),
             UnitKind::Champion => (6, MINION_ACQUIRE),
             _ => (7, MINION_ACQUIRE),
         }
@@ -585,7 +586,7 @@ pub fn tower_think(
     let rank = |s: &Seen| match s.kind {
         UnitKind::Minion if s.range >= 200.0 && s.range < 500.0 => 0, // siege
         UnitKind::Minion if s.range >= 500.0 => 1,                    // caster
-        UnitKind::Minion => 2,                                        // melee
+        UnitKind::Minion | UnitKind::Summon => 2,                     // melee
         _ => 3,
     };
     let pick = help.or(current).or_else(|| {

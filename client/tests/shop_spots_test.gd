@@ -72,6 +72,10 @@ func _check_map(name: String, text: String, stock: bool) -> int:
 			print("      %s: no spot (the shop is on G)" % who)
 			continue
 		placed += 1
+		if stock:
+			# Buying works around the shop, so it has to stand where the simulation has it.
+			var there: Vector2 = MftrMaps.shops("classic" if name == "Crossroads" else "aram")[i]
+			check(there.distance_to(spot.center) < 5.0, "%s: the shop is drawn at %s, the simulation has it at %s" % [who, spot.center, there])
 		var c: Vector2 = spot.center
 		check(absf((spot.face as Vector2).length() - 1.0) < 1e-3, "%s: the keeper faces somewhere" % who)
 		# The plinth stands on open ground once the nook is cut.

@@ -268,7 +268,7 @@ Each one has:
 - a clip on the shared biped library (`move_<name>`, authored in `mftr_blender.moveset` and
   added to the library file with `run.py -- moves`);
 - its own effects by phase;
-- the sounds of an official move.
+- its own sounds in `art/audio/moves` ([26 §4](26-audio.md#4-banks-and-packs)); without any, those of an official move.
 
 On a creature build it plays that build's clip for its shape. There are fifteen:
 
@@ -333,7 +333,7 @@ Each creature build also gained four or five parts in its own theme:
   lifetime, trail). The colors come from the **signature color** (14 §4: white → signature →
   dark signature), which the player can override per effect. **Sizes are never a choice**: they
   come from the gameplay numbers (hitbox honesty, 05 §1.1).
-- **Sounds:** each event takes sounds from the **SFX catalog** (the synthesized recipes of 05 §7.1),
+- **Sounds:** each event takes sounds from the **SFX catalog** (the synthesized recipes of [26](26-audio.md)),
   shared by every build, with a volume and a pitch spread.
 
 ### 8.4 Tuning in the preview

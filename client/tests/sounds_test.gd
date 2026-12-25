@@ -1,0 +1,159 @@
+extends SceneTree
+## What the sound director says about facts a short match seldom shows (26 §6): gold, levels, a
+## turret's warning, kills, deaths, structures. Uses the real banks, so an event without a sound
+## fails too. Needs no server: godot --headless --path client --script res://tests/sounds_test.gd
+
+const Sfx := preload("res://scripts/sfx.gd")
+const Sounds := preload("res://scripts/sounds.gd")
+
+var fails := 0
+var sfx
+var sounds
+var own := {"level": 4, "gold": 500.0, "items": [0, 0], "ranks": [1, 1, 1, 0], "cooldowns": [0.0, 0.0, 0.0, 0.0], "recall": 0.0, "shield": 0.0}
+var remotes := {}
+
+
+## Stands in for the client: Lumen rides with W and calls with R.
+class Kits:
+	func action_info(champion: String, action: String) -> Dictionary:
+		return {"shape": {"w": "ride", "r": "call"}.get(action, "line") if champion == "Lumen" else "line"}
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+## Whether just `event` is noted when `what` happens.
+func check(event: String, what: Callable) -> void:
+	sfx._recent.clear()
+	what.call()
+	var heard: Array = sfx._recent.keys()
+	var ok := heard == ([event] if event != "" else [])
+	fails += 0 if ok else 1
+	print("%s  %s (heard %s)" % ["PASS" if ok else "FAIL", event if event != "" else "silence", heard])
+
+
+func _frame() -> void:
+	sounds.frame(0.1, "playing", own.duplicate(true), Vector3.ZERO, remotes.duplicate(true), false)
+
+
+func _us(change: Dictionary) -> void:
+	own.merge(change, true)
+	_frame()
+
+
+func _unit(kind: String, ally := false, more := {}) -> Dictionary:
+	return {"kind": kind, "ally": ally, "plates": 0, "recalling": false, "shield": 0.0, "champion": "", "minion_kind": "melee"}.merged(more, true)
+
+
+func _run() -> void:
+	sfx = Sfx.new()
+	root.add_child(sfx)
+	sfx.load_banks(ProjectSettings.globalize_path("res://").path_join("../art"))
+	for i in 1200:
+		if not sfx.bank("structure.fall").is_empty():
+			break
+		await process_frame
+	sounds = Sounds.new()
+	root.add_child(sounds)
+	sounds.setup(sfx, null, {"weather": "clear"}, func(id): return Vector3(id, 0, 0))
+	remotes = {3: _unit("turret"), 4: _unit("champion"), 5: _unit("champion", true), 6: _unit("minion"),
+		7: _unit("minion", false, {"minion_kind": "siege"}), 8: _unit("turret", true)}
+	_frame()
+	_frame()
+	check("", _frame)
+	check("level.up", _us.bind({"level": 5}))
+	check("ability.rank", _us.bind({"ranks": [2, 1, 1, 0]}))
+	check("shop.buy", _us.bind({"items": [7, 0], "gold": 200.0}))
+	check("shop.sell", _us.bind({"items": [0, 0], "gold": 400.0}))
+	check("gold.gain", sounds.notice.bind({"kind": "reward", "gold": 21.0}, 1))
+	check("gold.big", sounds.notice.bind({"kind": "reward", "gold": 300.0}, 1))
+	check("kill.own", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 1}, 1))
+	check("kill.multi", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 1}, 1))
+	check("kill.enemy", sounds.notice.bind({"kind": "died", "unit": 5, "killer": 4}, 1))
+	check("kill.ally", sounds.notice.bind({"kind": "died", "unit": 4, "killer": 5}, 1))
+	check("death.own", sounds.notice.bind({"kind": "died", "unit": 1, "killer": 4}, 1))
+	check("minion.death", sounds.notice.bind({"kind": "died", "unit": 6, "killer": 1}, 1))
+	check("minion.siege.death", sounds.notice.bind({"kind": "died", "unit": 7, "killer": 1}, 1))
+	# The enemy turret at x = 3 shoots at us at the origin, then past us.
+	sfx._recent.clear()
+	sounds.bolt({"owner": 3, "dir": Vector2(0, 1)}, Vector3(3, 1, 0))
+	var past: bool = sfx._recent.has("turret.warn")
+	sounds.bolt({"owner": 3, "dir": Vector2(-1, 0)}, Vector3(3, 1, 0))
+	var at_us: bool = sfx._recent.has("turret.warn")
+	fails += 0 if at_us and not past else 1
+	print("%s  turret.warn only when it is aimed at us" % ("PASS" if at_us and not past else "FAIL"))
+	check("structure.fall", func():
+		remotes.erase(3)
+		_frame())
+	# A boulder's roll is broken off when it bursts; the one farther away (another Cairn's) rolls on.
+	var ours = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	sfx._recent.clear()
+	var theirs = sfx.play("Cairn/q.release", sfx.bank("structure.fall"), Vector3(6, 0, 0))
+	sounds.ending("Cairn", ["q.detonate", "*.detonate"], Vector3(2, 0, 0))
+	await create_timer(0.4).timeout
+	var cut: bool = ours != null and theirs != null and not ours.playing and theirs.playing
+	fails += 0 if cut else 1
+	print("%s  a boulder's burst ends its own roll" % ("PASS" if cut else "FAIL"))
+	# So does a beam cut short, but not the echo of one that ran its time.
+	var roar = sfx.play("Quill/r.release", sfx.bank("structure.fall"), Vector3(1, 0, 0))
+	sfx.hush_near("Quill/r.release", Vector3(1, 0, 0), 60.0)
+	await create_timer(0.3).timeout
+	var stays: bool = roar != null and roar.playing
+	sounds.beam_over("Quill", "r", Vector3(1, 0, 0))
+	await create_timer(0.3).timeout
+	fails += 0 if stays and not roar.playing else 1
+	print("%s  a beam cut short takes its roar with it" % ("PASS" if stays and not roar.playing else "FAIL"))
+	_aimed()
+	print("sounds: %d failures" % fails)
+	# A stream still playing when the engine quits is reported as leaked.
+	for p in sfx.get_children():
+		if p.has_method("stop"):
+			p.stop()
+	for i in 30:
+		await process_frame
+	quit(1 if fails > 0 else 0)
+
+
+## What an enemy sends at us (we stand at the origin) is told from what passes.
+func _aimed() -> void:
+	var at := {"side": "enemy", "champion": "Rook", "action": "q2"}
+	var shot := at.merged({"pos": Vector2(800, 40), "dir": Vector2(-1, 0), "radius": 60.0})
+	var area := at.merged({"center": Vector2(200, 0), "radius": 220.0})
+	var cone := at.merged({"at": Vector2(300, 0), "dir": Vector2(-1, 0), "shape": "cone", "radius": 400.0, "angle": 1.0})
+	var far := Vector3(8, 0, 0)
+	for c in [
+		["a shot at us", true, [shot], [], []],
+		["one that passes", false, [shot.merged({"pos": Vector2(800, 400)}, true)], [], []],
+		["one that flies away", false, [shot.merged({"dir": Vector2(1, 0)}, true)], [], []],
+		["an ally's", false, [shot.merged({"side": "ally"}, true)], [], []],
+		["another ability's", false, [shot.merged({"action": "w"}, true)], [], []],
+		["an area over us", true, [], [area], []],
+		["an area beside us", false, [], [area.merged({"center": Vector2(900, 0)}, true)], []],
+		["a blow wound up at us", true, [], [], [cone]],
+		["a blow wound up the other way", false, [], [], [cone.merged({"dir": Vector2(1, 0)}, true)]],
+	]:
+		var ok: bool = sounds.aimed("Rook", "q2.release", far, c[2], c[3], c[4], []) == c[1]
+		fails += 0 if ok else 1
+		print("%s  aimed at us: %s" % ["PASS" if ok else "FAIL", c[0]])
+	# Another Marrow at x = 8: what she does is hers, what we do is ours.
+	remotes[9] = _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})
+	_frame()
+	var mine: String = sounds.place("q.cast", true, "Marrow", Vector3(0.5, 0, 0)).bus
+	var hers: String = sounds.place("e.expire", true, "Marrow", far).bus
+	fails += 0 if mine == "Own" and hers == "Abilities" else 1
+	print("%s  the other Marrow's sounds aren't ours" % ("PASS" if mine == "Own" and hers == "Abilities" else "FAIL"))
+	var hit: bool = sounds.aimed("Rook", "q.impact", Vector3(0.5, 1, 0), [], [], [], [])
+	var miss: bool = sounds.aimed("Rook", "q.impact", far, [shot], [], [], [])
+	fails += 0 if hit and not miss else 1
+	print("%s  a hit on us, not one beside us" % ("PASS" if hit and not miss else "FAIL"))
+	# A friend inside us, or calling and throwing us, is ours to hear; what they do elsewhere is theirs.
+	sounds.client = Kits.new()
+	var here := Vector3(0.5, 1, 0)
+	var held := true
+	for c in [["Lumen", "w.enter", here, "Own"], ["Lumen", "r.start", here, "Own"], ["Lumen", "r2.fire", here, "Own"],
+			["Lumen", "w.start", far, "Abilities"], ["Lumen", "q.release", here, "Abilities"], ["Cairn", "w.start", here, "Abilities"]]:
+		held = held and sounds.place(c[1], false, c[0], c[2]).bus == c[3]
+	sounds.client = null
+	fails += 0 if held else 1
+	print("%s  being ridden, called and thrown are ours to hear" % ("PASS" if held else "FAIL"))

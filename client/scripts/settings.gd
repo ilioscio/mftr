@@ -78,6 +78,7 @@ var hemisphere := ""
 var master_volume := 80.0                # 0–100 %
 var effects_volume := 100.0              # abilities, attacks, impacts: under Master
 var interface_volume := 100.0            # the fanfare and other interface sounds: under Master
+var ambience_volume := 100.0             # wind, rain and thunder: under Master
 var mute_in_background := true           # silence while the window isn't focused
 var window_positions := {}               # window name -> [x, y] as fractions of the screen
 
@@ -103,6 +104,7 @@ const BINDINGS := [
 	["recall", "Recall (8 s home)", "B"],
 	["trinket", "Trinket: ward at the cursor / sweep", "T"],
 	["toggle_shop", "Open / close the shop", "G"],
+	["quick_buy", "Quick-buy the next part of your build", "H"],
 	["camera_lock", "Lock / unlock the camera", "Y"],
 	["camera_center", "Center the camera (hold)", "Space"],
 	["pan_up", "Scroll the camera up", "Up"],
@@ -161,6 +163,7 @@ func load_file(path := PATH) -> void:
 		master_volume = clampf(cfg.get_value("audio", "master", master_volume), 0.0, 100.0)
 		effects_volume = clampf(cfg.get_value("audio", "effects", effects_volume), 0.0, 100.0)
 		interface_volume = clampf(cfg.get_value("audio", "interface", interface_volume), 0.0, 100.0)
+		ambience_volume = clampf(cfg.get_value("audio", "ambience", ambience_volume), 0.0, 100.0)
 		mute_in_background = cfg.get_value("audio", "mute_in_background", mute_in_background)
 		window_positions = cfg.get_value("windows", "positions", {})
 		_binds = cfg.get_value("keys", "binds", {})
@@ -239,6 +242,7 @@ func save() -> void:
 	cfg.set_value("audio", "master", master_volume)
 	cfg.set_value("audio", "effects", effects_volume)
 	cfg.set_value("audio", "interface", interface_volume)
+	cfg.set_value("audio", "ambience", ambience_volume)
 	cfg.set_value("audio", "mute_in_background", mute_in_background)
 	cfg.set_value("windows", "positions", window_positions)
 	cfg.set_value("keys", "binds", _binds)

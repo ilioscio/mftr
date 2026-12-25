@@ -10,22 +10,27 @@
 
 use godot::classes::ProjectSettings;
 use godot::prelude::*;
+use mftr_bots::{guide, shop::physical_share};
 use mftr_client::blind::{BlindPlan, BlindRating, BlindRecord, RoundStats, TSV_HEADER};
 use mftr_client::{ClientSession, Notice, OwnMissileDisplay, Phase, Side};
 use mftr_net::conditioner::{LinkProfile, SimLink};
 use mftr_net::secure::{Fingerprint, Identity, KnownServers, SecureClient, SecureError, parse_address};
-use mftr_sim::ability::{DamageKind, SLOTS};
+use mftr_sim::ability::{DamageKind, SLOTS, variant};
 use mftr_sim::augments;
 use mftr_sim::items::{self, INVENTORY};
+use mftr_sim::shopping;
 use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
 use std::net::UdpSocket;
 use std::time::Instant;
 
+mod abilityinfo;
 mod creator;
 mod itemtext;
+mod lan;
+mod local;
 mod maps;
 mod model;
-mod noise;
+mod paint;
 mod particles;
 mod practice;
 mod release;
@@ -37,6 +42,8 @@ unsafe impl ExtensionLibrary for MftrExtension {
     /// The library is unloaded after the last stage: no thread of ours may outlive the first.
     fn on_stage_deinit(_stage: godot::init::InitStage) {
         model::stop_forges();
+        model::stop_banks();
+        paint::stop_painting();
     }
 }
 
@@ -47,6 +54,8 @@ unsafe impl ExtensionLibrary for MftrExtension {
 pub struct MatchClient {
     base: Base<Node>,
     session: ClientSession,
+    /// The shop's tests and captures: gold and items to show instead of ours.
+    pretend: Option<mftr_sim::world::Progress>,
     socket: Option<UdpSocket>,
     /// The encrypted session on that socket.
     secure: Option<SecureClient>,
@@ -58,7 +67,12 @@ pub struct MatchClient {
     key_conflict: Option<(Fingerprint, Fingerprint)>,
     clock: Instant,
     next_hello: f64,
+    /// Seconds without a packet from the server, and when `pump` last looked.
+    silent: f64,
+    pumped: f64,
     last_error: GString,
+    /// Something has come from the server since we last connected.
+    heard: bool,
     champion_request: Option<ChampionId>,
     /// A requested champion's name not known yet (a server's custom one).
     champion_name: Option<String>,
@@ -80,6 +94,33 @@ struct BlindSession {
 }
 
 impl MatchClient {
+    /// Our gold and inventory as the shop sees them: the latest predicted ones, or pretended
+    /// ones (`shop_pretend`).
+    fn purse(&self) -> Option<mftr_sim::world::Progress> {
+        self.pretend.or_else(|| self.session.own_state_now().map(|s| s.progress))
+    }
+
+    /// What decides whether the shop sells us an item, besides gold and slots.
+    fn shopper(&self) -> items::Shopper {
+        let p = self.purse();
+        items::Shopper {
+            wards: self.session.map().layout.wards,
+            claim: p.is_some_and(|p| p.spell_f == mftr_sim::ability::SPELL_CLAIM),
+            quest: p.map_or(0, |p| p.gear.quest),
+        }
+    }
+
+    /// The name of the champion whose ability `unit` casts from `slot`: its own, or whoever it
+    /// stole the ultimate from (25). Effects, sounds and marks are made by that name.
+    fn whose(
+        &self,
+        champions: &std::collections::BTreeMap<UnitId, ChampionId>,
+        unit: UnitId,
+        slot: u8,
+    ) -> &'static str {
+        self.session.lender(unit, slot).or_else(|| champions.get(&unit).copied()).map_or("", |c| c.def().name)
+    }
+
     /// Every champion this client knows about, by unit: its own and the remote ones.
     fn champions_by_unit(&self) -> std::collections::BTreeMap<UnitId, ChampionId> {
         let mut out: std::collections::BTreeMap<UnitId, ChampionId> = self
@@ -97,34 +138,6 @@ impl MatchClient {
 
 const ACTIONS: [&str; SLOTS] = ["q", "w", "e", "r", "d", "f"];
 
-/// Which ability of `champion` produced a line of `radius` (A4b: picks its VFX). Matches the
-/// kit's widths, Broadside-widened too; `None` if nothing matches (turret shots).
-fn line_action(champion: ChampionId, radius: f32) -> Option<&'static str> {
-    (0..SLOTS as u8).find_map(|slot| match champion.ability(slot)?.effect {
-        mftr_sim::ability::Effect::Line(l)
-            if (l.radius - radius).abs() < 0.5 || (l.radius * augments::WIDE_LINE - radius).abs() < 0.5 =>
-        {
-            Some(ACTIONS[slot as usize])
-        }
-        _ => None,
-    })
-}
-
-/// The same for a delayed area of `radius` that detonates `delay` after it spawns; the delay
-/// tells apart areas of the same radius (Marrow's Siphon and Ossuary).
-fn area_action(champion: ChampionId, radius: f32, delay: mftr_sim::SimDuration) -> Option<&'static str> {
-    let fits = |slot: u8, timed: bool| match champion.ability(slot)?.effect {
-        mftr_sim::ability::Effect::Area(a)
-            if ((a.radius - radius).abs() < 0.5 || (a.radius * augments::WIDE_AREA - radius).abs() < 0.5)
-                && (!timed || a.delay == delay) =>
-        {
-            Some(ACTIONS[slot as usize])
-        }
-        _ => None,
-    };
-    (0..SLOTS as u8).find_map(|slot| fits(slot, true)).or_else(|| (0..SLOTS as u8).find_map(|slot| fits(slot, false)))
-}
-
 fn side_name(side: Side) -> &'static str {
     match side {
         Side::Own => "own",
@@ -139,6 +152,7 @@ impl INode for MatchClient {
         Self {
             base,
             session: ClientSession::new(),
+            pretend: None,
             socket: None,
             secure: None,
             identity: None,
@@ -147,7 +161,10 @@ impl INode for MatchClient {
             key_conflict: None,
             clock: Instant::now(),
             next_hello: 0.0,
+            silent: 0.0,
+            pumped: 0.0,
             last_error: GString::new(),
+            heard: false,
             champion_request: None,
             champion_name: None,
             resume: 0,
@@ -207,7 +224,9 @@ impl MatchClient {
                 self.session.set_resume(self.resume);
                 self.session.set_spectate(self.spectate);
                 self.next_hello = 0.0;
+                self.silent = 0.0;
                 self.last_error = GString::new();
+                self.heard = false;
                 true
             }
             Err(e) => {
@@ -226,6 +245,21 @@ impl MatchClient {
             }
         }
         self.secure = None;
+    }
+
+    /// Forget the connection without a goodbye, which would give up our seat in the match: to
+    /// connect again with `session_token`.
+    #[func]
+    fn drop_connection(&mut self) {
+        self.socket = None;
+        self.secure = None;
+    }
+
+    /// For how many seconds nothing has come from the server. Only time in which we were
+    /// listening counts: not a freeze of our own, whose packets wait in the socket.
+    #[func]
+    fn silent_for(&self) -> f64 {
+        self.silent
     }
 
     /// What the server runs, for the server list: "ARAM", "Duel Sandbox", ... (empty until
@@ -403,8 +437,21 @@ impl MatchClient {
                 "Every match of this kind is full and the server runs as many as it can. Waiting for room…".into()
             }
             Some(RejectReason::NothingToWatch) => "Nobody is playing this yet. Waiting for a match to watch…".into(),
+            Some(RejectReason::Closing) => "The match is over: its host stopped hosting.".into(),
             None => self.last_error.clone(),
         }
+    }
+
+    /// Whether nothing at all has come from the server yet: not even a refusal.
+    #[func]
+    fn unheard(&self) -> bool {
+        !self.heard
+    }
+
+    /// Whether the host stopped the server we're on (13 §10): it said so before it went.
+    #[func]
+    fn server_closed(&self) -> bool {
+        self.session.rejected() == Some(mftr_net::msg::RejectReason::Closing)
     }
 
     /// The server's queues (13 §1): `[{ mode, coop, map, humans, matches }]`, `mode` being
@@ -724,13 +771,25 @@ impl MatchClient {
         }
     }
 
-    /// Buy an item by id (see `shop_catalog`).
+    /// Buy an item by id (see `shop_catalog`) for its `price` in `shop_prices`: parts that hold
+    /// something we own deeper in the recipe are bought on the way. Returns how many trades it
+    /// took, for undoing it as one.
     #[func]
-    fn buy(&mut self, item: i64) {
+    fn buy(&mut self, item: i64) -> i64 {
         let now = self.now();
-        if (1..256).contains(&item) && self.session.buy(item as u8, now).is_some() {
-            self.send_input(now);
+        let Some(p) = self.purse() else { return 0 };
+        if !(1..256).contains(&item) {
+            return 0;
         }
+        let mut trades = 0;
+        for step in shopping::purchases(item as u8, &p.items) {
+            if self.session.buy(step, now).is_none() {
+                break;
+            }
+            self.send_input(now);
+            trades += 1;
+        }
+        trades
     }
 
     /// Sell the item in inventory slot 0–5.
@@ -740,6 +799,31 @@ impl MatchClient {
         if (0..INVENTORY as i64).contains(&slot) && self.session.sell(slot as u8, now).is_some() {
             self.send_input(now);
         }
+    }
+
+    /// For the shop's tests and captures: show it with these items (ids) and this gold instead of
+    /// ours. Nothing is sent to the server.
+    #[func]
+    fn shop_pretend(&mut self, items: PackedInt32Array, gold: i64) {
+        let mut p = self.session.rules().progress();
+        for (slot, id) in p.items.iter_mut().zip(items.as_slice()) {
+            *slot = (*id).clamp(0, 255) as u8;
+        }
+        p.gold = gold as f32;
+        self.pretend = Some(p);
+    }
+
+    /// The gold selling inventory slot 0–5 gives now.
+    #[func]
+    fn sell_value(&self, slot: i64) -> i64 {
+        let Some(p) = self.purse() else { return 0 };
+        let Some(it) = p.items.get(slot.max(0) as usize).and_then(|id| items::item(*id)) else { return 0 };
+        let n = if items::sold_by_charge(it.id) && items::stackable(it.id).is_some_and(|(_, refills)| !refills) {
+            p.charges[slot as usize].max(1) as f32
+        } else {
+            1.0
+        };
+        (it.cost * n * items::SELL_REFUND) as i64
     }
 
     /// Swap inventory slots `a` and `b` (0–5): an item dragged on the bar.
@@ -756,33 +840,31 @@ impl MatchClient {
         }
     }
 
-    /// Every item: `{ id, name, cost, price (with owned components), tier, stats (text),
-    /// recipe (ids), affordable, owned }`, in catalog order.
+    /// Every item sold on this map, in catalog order: `{ id, name, cost, tier, group, class
+    /// (legendaries), stats (text), lines, tags (the shop's filters), recipe (ids), into (ids),
+    /// buyable, consumable, placeable, active… }`. Fixed for the match; what changes with our
+    /// gold and inventory is in `shop_prices` and `build_tree`.
     #[func]
     fn shop_catalog(&self) -> VarArray {
         let mut out = VarArray::new();
-        let p = self.session.own_state_now().map(|s| s.progress);
-        let wards = self.session.map().layout.wards;
+        let shopper = self.shopper();
         let jungle = !self.session.map().layout.camps.is_empty();
-        for it in items::CATALOG.iter() {
-            // Control wards and the support quest only where wards are allowed; hatchlings
-            // where there's a jungle.
-            if (items::placeable(it.id) || it.tier == items::Tier::Support) && !wards
-                || it.tier == items::Tier::Jungle && !jungle
-            {
-                continue;
-            }
-            let inv = p.map_or([0; INVENTORY], |p| p.items);
-            let price = items::price(it.id, &inv).map_or(it.cost, |(c, _)| c);
+        // Control wards and the support quest only where wards are allowed; hatchlings where
+        // there's a jungle.
+        let sold = |it: &items::Item| {
+            !((items::placeable(it.id) || it.tier == items::Tier::Support) && !shopper.wards
+                || it.tier == items::Tier::Jungle && !jungle)
+        };
+        for it in items::CATALOG.iter().filter(|it| sold(it)) {
             let mut d = VarDictionary::new();
             d.set("id", it.id as i64);
             d.set("name", it.name);
             d.set("cost", it.cost as i64);
-            d.set("price", price as i64);
             // The shop's column (18 §2): 0 starter, 1 component, 2 epic, 3 legendary, 4 boots,
             // 5 consumable, 6 support, 7 jungle.
             d.set("tier", it.tier.index() as i64);
             d.set("group", it.tier.name());
+            d.set("class", items::class_of(it.id).unwrap_or(""));
             d.set("stats", item_text(it).as_str());
             d.set("buyable", it.id != items::PILGRIMS_ASTROLABE);
             // The active: its name, whether it's aimed at the cursor, its cooldown.
@@ -791,20 +873,135 @@ impl MatchClient {
                 d.set("aimed", it.active.aimed());
                 d.set("active_cooldown", it.active.cooldown().map_or(0.0, |c| c.0 as f64 / 1920.0));
             }
-            let mut recipe = VarArray::new();
-            for r in it.recipe {
-                recipe.push(&(*r as i64).to_variant());
-            }
-            d.set("recipe", &recipe);
+            let ids = |ids: &mut dyn Iterator<Item = u8>| ids.map(|i| i as i32).collect::<PackedInt32Array>();
+            d.set("recipe", &ids(&mut it.recipe.iter().copied()));
+            d.set(
+                "into",
+                &ids(&mut items::CATALOG.iter().filter(|o| sold(o) && o.recipe.contains(&it.id)).map(|o| o.id)),
+            );
+            d.set("tags", &itemtext::tags(it).into_iter().map(GString::from).collect::<PackedStringArray>());
             d.set("consumable", items::stackable(it.id).is_some());
             // Used at the cursor (wards, aimed actives).
             d.set("placeable", items::aimed(it.id));
             d.set("lines", &item_lines(it));
-            d.set("affordable", p.is_some_and(|p| p.gold >= price));
-            d.set("owned", inv.contains(&it.id));
             out.push(&d.to_variant());
         }
         out
+    }
+
+    /// What each item costs us now: item id → `[price, blocked]`. The price is what's still to
+    /// pay with every part we hold, at any depth; `blocked` says why it can't be bought, gold
+    /// aside ("" when it can).
+    #[func]
+    fn shop_prices(&self) -> VarDictionary {
+        let mut out = VarDictionary::new();
+        let p = self.purse();
+        let shopper = self.shopper();
+        for it in items::CATALOG.iter() {
+            let (price, blocked) = p.map_or((it.cost, ""), |p| {
+                (
+                    shopping::remaining(it.id, &p.items),
+                    shopping::blocked(it.id, &p.items, &p.charges, shopper).unwrap_or(""),
+                )
+            });
+            let mut row = VarArray::new();
+            row.push(&(price as i64).to_variant());
+            row.push(&blocked.to_variant());
+            out.set(it.id as i64, &row);
+        }
+        out
+    }
+
+    /// Item `id`'s recipe tree against our inventory, breadth first: `{ id, parent (index, -1),
+    /// depth, owned, covered (under an owned part: not needed), price (still to pay) }`.
+    #[func]
+    fn build_tree(&self, id: i64) -> VarArray {
+        let mut out = VarArray::new();
+        let inv = self.purse().map_or([0; INVENTORY], |p| p.items);
+        for n in shopping::tree(id.clamp(0, 255) as u8, &inv) {
+            let mut d = VarDictionary::new();
+            d.set("id", n.id as i64);
+            d.set("parent", n.parent.map_or(-1, |p| p as i64));
+            d.set("depth", n.depth as i64);
+            d.set("owned", n.owned);
+            d.set("covered", n.covered);
+            d.set("price", shopping::remaining(n.id, &inv) as i64);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// The dearest step toward item `goal` that our gold pays for right now: `{ id, price }`,
+    /// empty when there's none.
+    #[func]
+    fn next_part(&self, goal: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(p) = self.purse()
+            && let Some((id, price)) =
+                shopping::next_part(goal.clamp(0, 255) as u8, &p.items, &p.charges, p.gold, self.shopper())
+        {
+            d.set("id", id as i64);
+            d.set("price", price as i64);
+        }
+        d
+    }
+
+    /// The play styles builds are recommended for: `{ name, about }`, the balanced one first.
+    #[func]
+    fn build_styles(&self) -> VarArray {
+        let mut out = VarArray::new();
+        for (_, name, about) in guide::STYLES {
+            let mut d = VarDictionary::new();
+            d.set("name", name);
+            d.set("about", about);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// The build recommended to our champion for play style `style` (an index in
+    /// `build_styles`), the one the bots buy (18 §9.1), against the enemies on the scoreboard:
+    /// `{ champion, class, starters, core, finish, situational }`, each a list of
+    /// `{ id, why }`. Only items sold on this map. Empty before we have a champion.
+    #[func]
+    fn recommended_build(&self, style: i64) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if self.purse().is_none() {
+            return d;
+        }
+        let champion = self.session.champion();
+        let mine = self.session.team();
+        let enemies: Vec<ChampionId> = self
+            .session
+            .scoreboard()
+            .map(|b| b.rows.iter().filter(|r| r.team != mine).map(|r| r.champion).collect())
+            .unwrap_or_default();
+        let (kind, ..) = guide::STYLES[style.clamp(0, guide::STYLES.len() as i64 - 1) as usize];
+        let g = guide::guide(champion, kind, physical_share(enemies.into_iter()), None);
+        let wards = self.session.map().layout.wards;
+        let jungle = !self.session.map().layout.camps.is_empty();
+        let list = |ids: &[(u8, &str)]| {
+            let mut out = VarArray::new();
+            for (id, why) in ids {
+                let tier = items::item(*id).map(|i| i.tier);
+                if tier == Some(items::Tier::Support) && !wards || tier == Some(items::Tier::Jungle) && !jungle {
+                    continue;
+                }
+                let mut d = VarDictionary::new();
+                d.set("id", *id as i64);
+                d.set("why", *why);
+                out.push(&d.to_variant());
+            }
+            out
+        };
+        let whole = |ids: &[u8]| ids.iter().map(|id| (*id, guide::when(*id))).collect::<Vec<_>>();
+        d.set("champion", champion.def().name);
+        d.set("class", champion.def().class.name());
+        d.set("starters", &list(&g.starters));
+        d.set("core", &list(&whole(&g.core)));
+        d.set("finish", &list(&whole(&g.finish)));
+        d.set("situational", &list(&g.situational));
+        d
     }
 
     /// Every item, whatever the map (icon sheets, the item list): `{ id, name, tier, group,
@@ -831,6 +1028,12 @@ impl MatchClient {
         if self.session.undo_trade(now).is_some() {
             self.send_input(now);
         }
+    }
+
+    /// Whether our champion is in its base, a few steps from its fountain.
+    #[func]
+    fn at_home(&self) -> bool {
+        self.session.at_home()
     }
 
     /// Whether buying and selling works right now (dead or in the own fountain, ranked).
@@ -870,17 +1073,84 @@ impl MatchClient {
         let champions = self.champions_by_unit();
         for a in self.session.areas_render(self.now()) {
             let mut d = VarDictionary::new();
-            let champion = champions.get(&a.owner).copied();
             d.set("owner", a.owner.0 as i64);
-            d.set("champion", champion.map_or("", |c| c.def().name));
-            d.set("action", champion.and_then(|c| area_action(c, a.radius, a.delay)).unwrap_or(""));
+            d.set("champion", self.whose(&champions, a.owner, a.slot));
+            d.set("action", variant::action(a.slot, a.variant));
             d.set("key", a.key as i64);
             d.set("center", Vector2::new(a.center.x, a.center.y));
             d.set("radius", a.radius);
             d.set("side", side_name(a.side));
             d.set("progress", a.progress);
             d.set("detonated", a.detonated);
+            d.set("pulses", a.pulses as i64);
             d.set("hard_cc", a.hard_cc);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Strikes being wound up (25 §4.3), where they will land: `[{ unit, champion, action, side,
+    /// at, dir, shape: "rect"|"cone"|"circle", from, to, half_width, radius, angle (radians, edge
+    /// to edge), ahead, sweet (the same shape keys, if it has one), progress (0..1), hard_cc }]`,
+    /// lengths in units.
+    #[func]
+    fn strikes(&self) -> VarArray {
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for s in self.session.strikes_render(self.now()) {
+            let mut d = VarDictionary::new();
+            d.set("unit", s.unit.0 as i64);
+            d.set("champion", self.whose(&champions, s.unit, s.slot));
+            d.set("action", variant::action(s.slot, s.variant));
+            d.set("side", side_name(s.side));
+            d.set("at", Vector2::new(s.at.x, s.at.y));
+            d.set("dir", Vector2::new(s.dir.x, s.dir.y));
+            strike_shape(&mut d, s.shape);
+            if let Some(w) = s.sweet {
+                let mut m = VarDictionary::new();
+                strike_shape(&mut m, w);
+                d.set("sweet", &m);
+            }
+            d.set("progress", s.progress);
+            d.set("hard_cc", s.hard_cc);
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Walls, tunnels and mirrors (25 §4.1), standing or on their way: `[{ key, owner, champion,
+    /// action, ours, own, kind: "wall"|"tunnel"|"mirror", a, b, radius, stops_shots, reach,
+    /// until_up (seconds, negative once it stands), left (seconds) }]`.
+    #[func]
+    fn fixtures(&self) -> VarArray {
+        use mftr_sim::terrain::FixtureKind;
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for r in self.session.fixtures_render(self.now()) {
+            let f = r.fixture;
+            let mut d = VarDictionary::new();
+            d.set("key", r.key as i64);
+            d.set("owner", f.owner.0 as i64);
+            d.set("champion", self.whose(&champions, f.owner, f.slot));
+            d.set("action", variant::action(f.slot, 0));
+            d.set("ours", r.ours);
+            d.set("own", r.own);
+            d.set("a", Vector2::new(f.a.x, f.a.y));
+            d.set("b", Vector2::new(f.b.x, f.b.y));
+            d.set("radius", f.radius);
+            d.set("until_up", r.until_up);
+            d.set("left", r.left);
+            match f.kind {
+                FixtureKind::Wall { stops_shots } => {
+                    d.set("kind", "wall");
+                    d.set("stops_shots", stops_shots);
+                }
+                FixtureKind::Tunnel { .. } => d.set("kind", "tunnel"),
+                FixtureKind::Mirror { reach, .. } => {
+                    d.set("kind", "mirror");
+                    d.set("reach", reach);
+                }
+            }
             out.push(&d.to_variant());
         }
         out
@@ -895,8 +1165,8 @@ impl MatchClient {
         for b in self.session.beams_render(self.now()) {
             let mut d = VarDictionary::new();
             d.set("owner", b.owner.0 as i64);
-            d.set("champion", champions.get(&b.owner).map_or("", |c| c.def().name));
-            d.set("action", ["q", "w", "e", "r", "d", "f"].get(b.slot as usize).copied().unwrap_or(""));
+            d.set("champion", self.whose(&champions, b.owner, b.slot));
+            d.set("action", variant::action(b.slot, b.variant));
             d.set("key", b.key as i64);
             d.set("origin", Vector2::new(b.origin.x, b.origin.y));
             d.set("dir", Vector2::new(b.dir.x, b.dir.y));
@@ -919,6 +1189,7 @@ impl MatchClient {
             d.set("owner", b.owner.0 as i64);
             d.set("champion", champions.get(&b.owner).map_or("", |c| c.def().name));
             d.set("key", b.key as i64);
+            d.set("leg", b.leg as i64);
             d.set("pos", Vector2::new(b.pos.x, b.pos.y));
             d.set("dir", Vector2::new(b.dir.x, b.dir.y));
             d.set("side", side_name(b.side));
@@ -937,6 +1208,14 @@ impl MatchClient {
             d.set("target", c.target.0 as i64);
             d.set("source", c.source.0 as i64);
             d.set("amount", c.amount);
+            // The ability that dealt it (0 to 5), or -1.
+            let slot = match c.origin {
+                mftr_sim::world::DamageOrigin::Ability(s) if !c.heal => s as i64,
+                _ => -1,
+            };
+            d.set("slot", slot);
+            // A champion's own passive spent on a blow (25: From the Dark, Resonance).
+            d.set("passive", c.origin == mftr_sim::world::DamageOrigin::Passive);
             d.set("absorbed", c.absorbed);
             d.set("heal", c.heal);
             d.set("crit", c.crit);
@@ -965,6 +1244,26 @@ impl MatchClient {
                     d.set("kind", "died");
                     d.set("unit", unit.0 as i64);
                     d.set("killer", killer.0 as i64);
+                }
+                Notice::Faded { unit, kind } => {
+                    d.set("kind", "faded");
+                    d.set("unit", unit.0 as i64);
+                    d.set("summon", summon_key(kind));
+                }
+                Notice::Blocked { unit } => {
+                    d.set("kind", "blocked");
+                    d.set("unit", unit.0 as i64);
+                }
+                Notice::Slammed { unit, by, pos } => {
+                    d.set("kind", "slammed");
+                    d.set("unit", unit.0 as i64);
+                    d.set("by", by.0 as i64);
+                    d.set("at", Vector2::new(pos.x, pos.y));
+                }
+                Notice::Traded { unit, with } => {
+                    d.set("kind", "traded");
+                    d.set("unit", unit.0 as i64);
+                    d.set("with", with.0 as i64);
                 }
                 Notice::Respawned { unit } => {
                     d.set("kind", "respawned");
@@ -1010,9 +1309,8 @@ impl MatchClient {
         let champions = self.champions_by_unit();
         for m in self.session.missiles_render(self.now()) {
             let mut d = VarDictionary::new();
-            let champion = champions.get(&m.owner).copied();
-            d.set("champion", champion.map_or("", |c| c.def().name));
-            d.set("action", champion.and_then(|c| line_action(c, m.radius)).unwrap_or(""));
+            d.set("champion", self.whose(&champions, m.owner, m.slot));
+            d.set("action", if m.item == 0 { variant::action(m.slot, m.variant) } else { "" });
             d.set("key", m.key as i64);
             d.set("pos", Vector2::new(m.pos.x, m.pos.y));
             d.set("dir", Vector2::new(m.dir.x, m.dir.y));
@@ -1022,6 +1320,8 @@ impl MatchClient {
             d.set("unconfirmed", m.unconfirmed);
             d.set("hard_cc", m.hard_cc);
             d.set("owner", m.owner.0 as i64);
+            d.set("leg", m.leg as i64);
+            d.set("wall", m.wall);
             out.push(&d.to_variant());
         }
         out
@@ -1086,6 +1386,12 @@ impl MatchClient {
         d
     }
 
+    /// Whether `at` (units) is inside a wall.
+    #[func]
+    fn in_wall(&self, at: Vector2) -> bool {
+        !self.session.map().walkable(Vec2::new(at.x, at.y), 1.0)
+    }
+
     /// The cliffs' meshes and which walls are outcrops (15 §4; `maps::cliffs`). Built on each
     /// call: call once per map.
     #[func]
@@ -1119,18 +1425,20 @@ impl MatchClient {
     /// from the game: `{ name, kind, rank, max_rank, cooldowns: [s per rank], range, radius,
     /// speed, windup, delay, channel, strikes, pulses: { count, every, share, cc }, damage: {
     /// kind, base: [per rank], ad, ap, total }, heal: {…}, shield: {…}, cc: { kind, seconds,
-    /// pct } }`, with absent parts left out. `total`s use the
+    /// pct } }`, with absent parts left out; plus what 25 added: `text` (what the numbers don't
+    /// say), `steps` (recast stages) and `hot` (the white-hot effect) with the same parts,
+    /// `recast: { window, gap, beat_from?, beat_to?, beat_amp? }`, `riders: [{ kind, … }]`, and
+    /// for the new kinds `guard`, `form`, `effigy`, `trade` their own numbers. `total`s use the
     /// champion's current attack damage and ability power at its current rank (rank 1 if
     /// unlearned).
     #[func]
     fn ability_info(&self, slot: i64) -> VarDictionary {
-        use mftr_sim::ability::{Cc, Effect};
-        let mut d = VarDictionary::new();
+        let d = VarDictionary::new();
         let Some(st) = self.session.own_state_now() else { return d };
         let champ = self.session.champion();
         let slot = slot.clamp(0, 5) as u8;
         let spell = if slot == 5 { st.progress.f_spell() } else { None };
-        let Some(a) = spell.or_else(|| champ.ability(slot)) else { return d };
+        let Some(a) = spell.or_else(|| own_ability(&st, champ, slot)) else { return d };
         let (stats, _) = items::champion_stats(champ.def(), &st.progress.stats_key());
         let ranked = slot < 4 && self.session.rules().ranked;
         let max_rank: u8 = if !ranked {
@@ -1141,165 +1449,62 @@ impl MatchClient {
             5
         };
         let rank = if slot < 4 { st.progress.ranks[slot as usize] } else { 1 };
-        d.set("name", a.name);
-        d.set("rank", rank as i64);
-        d.set("max_rank", max_rank as i64);
-        d.set("ranked", ranked);
-        let per_rank = |f: &dyn Fn(u8) -> f32| -> PackedFloat32Array { (1..=max_rank).map(f).collect() };
         // Ability haste (items, augments, Hyper) shortens Q W E R as the sim does when casting.
         let hyper = if slot < 3 && st.progress.hyper { mftr_sim::world::HYPER_HASTE } else { 0.0 };
         let haste = if slot < 4 { stats.ability_haste + hyper } else { 0.0 };
-        d.set("haste", haste);
-        d.set(
-            "cooldowns",
-            &per_rank(&|r| {
-                a.cooldown_at(r).0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32 * 100.0 / (100.0 + haste)
-            }),
-        );
-        let secs = |t: mftr_sim::SimDuration| t.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
-        let now_rank = rank.max(1);
-        let damage = |dmg: mftr_sim::ability::Damage| -> VarDictionary {
-            let mut m = VarDictionary::new();
-            m.set(
-                "kind",
-                match dmg.kind {
-                    DamageKind::Physical => "physical",
-                    DamageKind::Magic => "magic",
-                    DamageKind::True => "true",
-                },
-            );
-            m.set("base", &per_rank(&|r| dmg.base + a.bonus_damage_at(r)));
-            m.set("ad", dmg.ad_ratio);
-            m.set("ap", dmg.ap_ratio);
-            m.set("total", dmg.raw(stats.attack_damage, stats.ability_power) + a.bonus_damage_at(now_rank));
-            m
+        abilityinfo::info(
+            &a,
+            &abilityinfo::Caster {
+                rank,
+                max_rank,
+                ranked,
+                attack_damage: stats.attack_damage,
+                ability_power: stats.ability_power,
+                haste,
+                camps: st.progress.camps,
+            },
+        )
+    }
+
+    /// A champion's catalog entry, by name, with no match running (25): `{ name, class, hook,
+    /// difficulty, playing: [tips], against: [tips], passive: { name, text }, abilities: [Q W E
+    /// R as `ability_info` gives them, at rank 1 with level 1 stats] }`; empty for an unknown
+    /// name. `hook` is "" until it's written.
+    #[func]
+    fn champion_about(&self, champion: GString) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(c) = ChampionId::by_name(&champion.to_string()) else { return d };
+        let def = c.def();
+        d.set("name", def.name);
+        d.set("class", format!("{:?}", def.class).to_lowercase().as_str());
+        d.set("hook", def.about.hook);
+        d.set("difficulty", def.about.difficulty as i64);
+        let tips = |t: &[&'static str]| -> PackedStringArray {
+            t.iter().filter(|t| !t.is_empty()).map(|t| GString::from(*t)).collect()
         };
-        let cc = |c: Cc| -> Option<VarDictionary> {
-            let mut m = VarDictionary::new();
-            let (kind, t, pct) = match c {
-                Cc::None => return None,
-                Cc::Stun(t) => ("stun", secs(t), 0),
-                Cc::Root(t) => ("root", secs(t), 0),
-                Cc::Knockup(t) => ("knockup", secs(t), 0),
-                Cc::Pull(_) => ("pull", 0.0, 0),
-                Cc::Slow { pct, duration } => ("slow", secs(duration), pct),
+        d.set("playing", &tips(&def.about.playing));
+        d.set("against", &tips(&def.about.against));
+        let mut p = VarDictionary::new();
+        let auto = itemtext::passive(&def.passive);
+        let own = |own: &'static str, auto: String| if own.is_empty() { auto } else { own.to_string() };
+        let (name, text) = auto.map_or((String::new(), String::new()), |(n, t)| (n.to_string(), t));
+        p.set("name", own(def.about.passive, name).as_str());
+        p.set("text", own(def.about.passive_text, text).as_str());
+        d.set("passive", &p);
+        let mut list = VarArray::new();
+        for (slot, a) in def.abilities.iter().enumerate() {
+            let caster = abilityinfo::Caster {
+                rank: 1,
+                max_rank: if slot == 3 { 3 } else { 5 },
+                ranked: true,
+                attack_damage: def.stats.attack_damage,
+                ability_power: def.stats.ability_power,
+                haste: 0.0,
+                camps: 0,
             };
-            m.set("kind", kind);
-            m.set("seconds", t);
-            m.set("pct", pct as i64);
-            Some(m)
-        };
-        let set_cc = |d: &mut VarDictionary, c: Cc| {
-            if let Some(m) = cc(c) {
-                d.set("cc", &m);
-            }
-        };
-        match a.effect {
-            Effect::Line(l) => {
-                d.set("kind", "line");
-                d.set("range", l.range);
-                d.set("radius", l.radius);
-                d.set("speed", l.speed);
-                d.set("windup", secs(l.windup));
-                if l.damage.base > 0.0 || l.damage.ad_ratio > 0.0 || l.damage.ap_ratio > 0.0 {
-                    d.set("damage", &damage(l.damage));
-                }
-                set_cc(&mut d, l.cc);
-            }
-            Effect::Area(r) => {
-                d.set("kind", if r.range == 0.0 { "nova" } else { "area" });
-                d.set("range", r.range);
-                d.set("radius", r.radius);
-                d.set("windup", secs(r.windup));
-                d.set("delay", secs(r.delay));
-                d.set("damage", &damage(r.damage));
-                set_cc(&mut d, r.cc);
-                if r.pulses.count > 0 {
-                    // A lingering area: `{ count, every (s), share, cc }` strikes after landing.
-                    let mut p = VarDictionary::new();
-                    p.set("count", r.pulses.count as i64);
-                    p.set("every", secs(r.pulses.every));
-                    p.set("share", r.pulses.share);
-                    if let Some(m) = cc(r.pulses.cc) {
-                        p.set("cc", &m);
-                    }
-                    d.set("pulses", &p);
-                }
-            }
-            Effect::Beam(b) => {
-                // A channel: the tooltip's damage is the whole channel's, `strikes` its hits.
-                d.set("kind", "beam");
-                d.set("range", b.range);
-                d.set("radius", b.radius);
-                d.set("windup", secs(b.windup));
-                d.set("channel", secs(b.duration));
-                d.set("strikes", b.strikes() as i64);
-                d.set("damage", &damage(b.damage));
-                set_cc(&mut d, b.cc);
-            }
-            Effect::Lunge(l) => {
-                d.set("kind", "lunge");
-                d.set("range", l.range);
-                d.set("speed", l.speed);
-                d.set("damage", &damage(l.damage));
-                set_cc(&mut d, l.cc);
-            }
-            Effect::Dash(x) => {
-                d.set("kind", "dash");
-                d.set("range", x.range);
-                d.set("speed", x.speed);
-            }
-            Effect::Blink(b) => {
-                d.set("kind", "blink");
-                d.set("range", b.range);
-            }
-            Effect::Claim(c) => {
-                d.set("kind", "claim");
-                d.set("range", c.range);
-                let mut m = VarDictionary::new();
-                m.set("kind", "true");
-                let camps = st.progress.camps;
-                let now = if camps >= mftr_sim::jungle::CLAIM_UPGRADE_CAMPS { c.upgraded } else { c.damage };
-                m.set("base", &per_rank(&|_| now));
-                m.set("ad", 0.0f32);
-                m.set("ap", 0.0f32);
-                m.set("total", now);
-                d.set("damage", &m);
-                d.set("claim_upgraded", c.upgraded);
-                d.set("claim_camps", camps as i64);
-                d.set("claim_upgrade_at", mftr_sim::jungle::CLAIM_UPGRADE_CAMPS as i64);
-            }
-            Effect::Shield(sh) => {
-                d.set("kind", "barrier");
-                let mut m = VarDictionary::new();
-                m.set("base", &per_rank(&|_| sh.amount));
-                m.set("ap", 0.0f32);
-                m.set("total", sh.amount);
-                m.set("seconds", secs(sh.duration));
-                d.set("shield", &m);
-            }
-            Effect::Support(sup) => {
-                d.set("kind", "support");
-                d.set("range", sup.range);
-                if sup.heal > 0.0 || sup.heal_missing > 0.0 {
-                    let extra = |r: u8| if sup.shield > 0.0 { 0.0 } else { a.bonus_damage_at(r) };
-                    let mut m = VarDictionary::new();
-                    m.set("base", &per_rank(&|r| sup.heal + extra(r)));
-                    m.set("ap", sup.heal_ap);
-                    m.set("missing_pct", sup.heal_missing * 100.0);
-                    m.set("total", sup.heal + sup.heal_ap * stats.ability_power + extra(now_rank));
-                    d.set("heal", &m);
-                }
-                if sup.shield > 0.0 {
-                    let mut m = VarDictionary::new();
-                    m.set("base", &per_rank(&|r| sup.shield + a.bonus_damage_at(r)));
-                    m.set("ap", sup.shield_ap);
-                    m.set("total", sup.shield + sup.shield_ap * stats.ability_power + a.bonus_damage_at(now_rank));
-                    m.set("seconds", secs(sup.duration));
-                    d.set("shield", &m);
-                }
-            }
+            list.push(&abilityinfo::info(a, &caster).to_variant());
         }
+        d.set("abilities", &list);
         d
     }
 
@@ -1368,7 +1573,8 @@ impl MatchClient {
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,
-        // `dash`, `support`, `melee`, `ranged`), `radius` and `reach` in meters from the kit.
+        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
+        // and `reach` in meters from the kit; `pierce`, `split`: a line's own ways.
         use mftr_sim::ability::Effect;
         let mut d = VarDictionary::new();
         let Some(c) = ChampionId::by_name(&champion.to_string()) else { return d };
@@ -1376,30 +1582,71 @@ impl MatchClient {
         let (shape, radius, reach) = match action.to_string().as_str() {
             "attack" if def.attack.bolt_speed > 0.0 => ("ranged", 0.0, def.attack.range),
             "attack" => ("melee", 0.0, def.attack.range),
-            a => match ACTIONS.iter().position(|s| *s == a).and_then(|s| c.ability(s as u8)).map(|ab| ab.effect) {
+            a => match variant::of_action(a).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v))) {
                 Some(Effect::Line(l)) => ("line", l.radius, l.range),
                 Some(Effect::Beam(b)) => ("beam", b.radius, b.range),
                 Some(Effect::Area(r)) if r.range == 0.0 => ("nova", r.radius, 0.0),
                 Some(Effect::Area(r)) => ("area", r.radius, r.range),
                 Some(Effect::Dash(_) | Effect::Lunge(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::Effigy(e)) => ("effigy", e.radius, e.range),
+                Some(Effect::Guard(g)) => ("nova", g.radius, 0.0),
+                Some(Effect::Strike(s)) => ("strike", s.shape.half_width(), s.reach()),
+                Some(Effect::Raise(r)) => ("wall", r.radius, if r.along { r.length } else { r.range }),
+                Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
+                Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
+                Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
+                Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
+                Some(Effect::Strings(s)) => ("area", s.radius, s.range),
+                Some(Effect::Throw(t)) => ("area", t.radius, t.range),
+                Some(Effect::Ride(r)) => ("ride", 0.0, r.range),
+                Some(Effect::Call(k)) => ("call", 0.0, k.range),
                 Some(_) => ("support", 0.0, 0.0),
                 None => ("", 0.0, 0.0),
             },
         };
+        // Lines that pass through people, and those that part in two.
+        let line = |f: &dyn Fn(mftr_sim::flight::Flight) -> bool| {
+            variant::of_action(&action.to_string())
+                .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+                .is_some_and(|e| matches!(e, Effect::Line(l) if f(l.flight)))
+        };
+        d.set("pierce", line(&|f| f.pierce));
+        d.set("split", line(&|f| f.split.range > 0.0));
+        // Strikes that drive whoever they hit through walls.
+        let through = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .is_some_and(
+                |e| matches!(e, Effect::Strike(s) if matches!(s.cc, mftr_sim::ability::Cc::Push { through: true, .. })),
+            );
+        d.set("through", through);
+        // A strike whose kick throws its owner back, and how wide a cone opens.
+        let strike = variant::of_action(&action.to_string())
+            .and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)))
+            .and_then(|e| if let Effect::Strike(s) = e { Some(s) } else { None });
+        d.set("kick", strike.is_some_and(|s| s.kick > 0.0));
+        if let Some(mftr_sim::strike::Shape::Cone { angle, .. }) = strike.map(|s| s.shape) {
+            d.set("angle", angle);
+        }
+        let dash = variant::of_action(&action.to_string()).and_then(|(s, v)| c.ability(s).map(|ab| ab.effect_of(v)));
+        d.set("skim", matches!(dash, Some(Effect::Dash(x)) if x.skim > 0.0));
         d.set("shape", shape);
         d.set("radius", radius * 0.01);
         d.set("reach", reach * 0.01);
         d
     }
 
-    /// Casts with no windup since the last call (A6): `[{ unit, slot }]`, own included.
+    /// Casts with no windup since the last call (A6): `[{ unit, slot, variant, action, lender }]`,
+    /// own included; `lender`: whose ultimate it is, if stolen.
     #[func]
     fn take_instant_casts(&mut self) -> VarArray {
         let mut out = VarArray::new();
-        for (unit, slot) in self.session.take_instant_casts() {
+        for (unit, slot, v) in self.session.take_instant_casts() {
             let mut d = VarDictionary::new();
+            d.set("lender", self.session.lender(unit, slot).map_or("", |c| c.def().name));
             d.set("unit", unit.0 as i64);
             d.set("slot", slot as i64);
+            d.set("variant", v as i64);
+            d.set("action", variant::action(slot, v));
             out.push(&d.to_variant());
         }
         out
@@ -1463,7 +1710,8 @@ impl MatchClient {
         // F may be an augment's spell in its place.
         let spell = self.session.own_state_now().and_then(|s| s.progress.f_spell());
         for slot in 0..SLOTS as u8 {
-            let a = if slot == 5 { spell.or_else(|| champ.ability(slot)) } else { champ.ability(slot) };
+            let own = self.session.own_state_now().map_or(champ.ability(slot), |s| own_ability(&s, champ, slot));
+            let a = if slot == 5 { spell.or(own) } else { own };
             names.push(&a.map_or("", |a| a.name).to_variant());
         }
         d.set("abilities", &names);
@@ -1638,11 +1886,8 @@ impl MatchClient {
             d.set("buffered_slot", s.buffered.map_or(-1, |b| b.slot as i64));
             // A3: what the animator shows, retimed to the predicted sim times (10 §4.3).
             let walking = s.can_move(t) && s.heading().is_some();
-            let windup_of = |slot: u8| match champ.ability(slot).map(|a| a.effect) {
-                Some(mftr_sim::ability::Effect::Line(l)) => l.windup,
-                Some(mftr_sim::ability::Effect::Area(a)) => a.windup,
-                Some(mftr_sim::ability::Effect::Beam(b)) => b.windup,
-                _ => mftr_sim::SimDuration(0),
+            let windup_of = |slot: u8, v: u8| {
+                own_ability(&s, champ, slot).and_then(|a| a.effect_of(v).windup()).unwrap_or(mftr_sim::SimDuration(0))
             };
             let progress = |end: mftr_sim::SimTime, len: mftr_sim::SimDuration| {
                 if len.0 == 0 { 1.0 } else { (1.0 - end.secs_since(t) / (len.0 as f32 / 1920.0)).clamp(0.0, 1.0) }
@@ -1650,7 +1895,9 @@ impl MatchClient {
             let fired = mftr_sim::SimTime(s.attack_ready_at.0.saturating_sub(attack.period().0 - attack.windup().0));
             let (action, phase, prog) = if let Some(c) = s.cast {
                 d.set("anim_slot", c.slot as i64);
-                ("cast", "windup", progress(c.fire_at, windup_of(c.slot)))
+                d.set("anim_stage", c.variant as i64);
+                d.set("windup_action", variant::action(c.slot, c.variant));
+                ("cast", "windup", progress(c.fire_at, windup_of(c.slot, c.variant)))
             } else if let Some(w) = s.attack {
                 ("attack", "windup", progress(w.fire_at, attack.windup()))
             } else if s.recovering(t) {
@@ -1666,9 +1913,12 @@ impl MatchClient {
             d.set("anim_progress", prog);
             d.set("anim_variant", s.attacks as i64);
             d.set("slowed", s.slow > 0 && s.slowed_until > t);
+            self.own_kit(&mut d, &s, champ, t);
             let mut cds = VarArray::new();
-            for c in s.cooldowns {
-                cds.push(&c.secs_since(t).to_variant());
+            for (slot, c) in s.cooldowns.iter().enumerate() {
+                // A stolen ultimate is there to cast whatever the theft's own cooldown.
+                let ready = slot == 3 && s.kit.loaded(t);
+                cds.push(&if ready { 0.0 } else { c.secs_since(t) }.to_variant());
             }
             d.set("cooldowns", &cds);
         }
@@ -1731,6 +1981,7 @@ impl MatchClient {
                     UnitKind::Relic => "relic",
                     UnitKind::Monster => "monster",
                     UnitKind::Ward => "ward",
+                    UnitKind::Summon => "summon",
                 },
             );
             // A jungle monster: its kind ("warden", "hound_alpha", …), name and size class.
@@ -1768,6 +2019,7 @@ impl MatchClient {
             // they play at the clip's own rate.
             let (action, phase, prog) = if let Some((p, _)) = u.windup {
                 d.set("anim_slot", u.windup_slot as i64);
+                d.set("anim_stage", u.windup_variant as i64);
                 ("cast", "windup", p)
             } else if u.attacking {
                 ("attack", "windup", -1.0)
@@ -1789,10 +2041,30 @@ impl MatchClient {
             d.set("wounded", u.wounded);
             d.set("burning", u.burning);
             d.set("veiled", u.veiled);
+            // What its kit shows (25), and a kit's own units: "effigy", "puppet", "soul"…
+            if let Some((kind, owner)) = u.summon {
+                d.set("summon", summon_key(kind));
+                d.set("summoner", owner.0 as i64);
+            }
+            for (name, on) in [
+                ("guarding", u.kit.guarding),
+                ("formed", u.kit.formed),
+                ("flying", u.kit.flying),
+                ("riding", u.kit.riding),
+                ("hot", u.kit.hot),
+                ("doomed", u.kit.doomed),
+                ("bracing", u.kit.bracing),
+            ] {
+                d.set(name, on);
+            }
+            d.set("rings", u.kit.rings as i64);
+            d.set("loot", u.kit.loot.map_or("", |c| c.def().name));
+            d.set("lent", u.kit.spent);
             if let Some((p, dir)) = u.windup {
                 d.set("windup", p);
                 d.set("windup_dir", Vector2::new(dir.x, dir.y));
                 d.set("windup_slot", u.windup_slot as i64);
+                d.set("windup_action", variant::action(u.windup_slot, u.windup_variant));
             }
             d.set("red", u.team == Team::Red);
             d.set("ally", u.team == self.session.team());
@@ -1865,6 +2137,7 @@ impl MatchClient {
             d.set("deaths", r.deaths as i64);
             d.set("assists", r.assists as i64);
             d.set("cs", r.cs as i64);
+            d.set("damage", r.damage as i64);
             let items: PackedInt32Array = r.items.iter().map(|i| *i as i32).collect();
             d.set("items", &items);
             let mut augs = VarArray::new();
@@ -2014,7 +2287,10 @@ impl MatchClient {
                         ["Q", "W", "E", "R", "D", "F"].get(slot as usize).copied().unwrap_or(""),
                     ),
                     // A champion's own passive (20 §8.1) has no item.
-                    DamageOrigin::Item(items::INNATE) => ("Passive".to_string(), ""),
+                    DamageOrigin::Item(items::INNATE) | DamageOrigin::Passive => {
+                        let name = s.champion.map_or("", |c| c.def().about.passive);
+                        (if name.is_empty() { "Passive" } else { name }.to_string(), "")
+                    }
                     DamageOrigin::Item(id) => (items::item(id).map_or("Item".to_string(), |i| i.name.to_string()), ""),
                     DamageOrigin::Augment(id) => {
                         (augments::augment(id).map_or("Augment".to_string(), |a| a.name.to_string()), "")
@@ -2206,10 +2482,12 @@ impl MatchClient {
         let Some(socket) = self.socket.as_ref() else { return };
         let mut buf = [0u8; 2048];
         let mut packets = Vec::new();
+        let mut refused = 0;
         loop {
             match socket.recv(&mut buf) {
                 Ok(n) => {
                     packets.push(buf[..n].to_vec());
+                    self.heard = true;
                     if self.last_error == NO_ANSWER {
                         self.last_error = GString::new();
                     }
@@ -2224,7 +2502,12 @@ impl MatchClient {
                     ) =>
                 {
                     self.last_error = GString::from(NO_ANSWER);
-                    break;
+                    // Linux and macOS say so before what the server sent earlier, its goodbye
+                    // among it: read on. (Not for ever, should it be said again and again.)
+                    refused += 1;
+                    if refused > 8 {
+                        break;
+                    }
                 }
                 Err(e) => {
                     self.last_error = GString::from(&e.to_string());
@@ -2233,6 +2516,8 @@ impl MatchClient {
             }
         }
         let now = self.now();
+        self.silent += (now - self.pumped).clamp(0.0, 0.25);
+        self.pumped = now;
         if let Some((up, down)) = self.links.as_mut() {
             // Added latency (blind playtests): deliver what is due in both directions. Timing
             // granularity is one frame.
@@ -2251,6 +2536,7 @@ impl MatchClient {
             let packet = secure.receive(&p);
             let replies = secure.take_outgoing();
             if let Some(packet) = packet {
+                self.silent = 0.0;
                 self.session.handle_packet(&packet, now);
             }
             for d in replies {
@@ -2364,9 +2650,98 @@ fn item_lines(it: &items::Item) -> VarArray {
     out
 }
 
+/// The ability in a champion's `slot` as its state has it: R may hold somebody else's (25).
+fn own_ability(s: &mftr_sim::UnitState, champ: ChampionId, slot: u8) -> Option<mftr_sim::ability::Ability> {
+    match s.kit.stolen {
+        Some(from) if slot == 3 => from.ability(3).map(mftr_sim::bonds::stolen),
+        _ => champ.ability(slot),
+    }
+}
+
 /// A monster kind's key for the client ("warden", "hound_alpha", …).
 fn monster_key(m: mftr_sim::jungle::MonsterKind) -> &'static str {
     m.key()
+}
+
+impl MatchClient {
+    /// The HUD's state of our kit (25): `stages: [Q W E R: 0, or the recast stage open]`,
+    /// `stage_opens`/`stage_left: [seconds]`, `beats: [{ from, to } seconds from now, or {}]`,
+    /// `heat`, `heat_max`, `heat_left`, `hot`, `stealth`, `dark`, `guard`, `form` (seconds left),
+    /// `form_len`, `bank`, `stored`, `flying`, `riding` (seconds), `stolen` (the ultimate's name),
+    /// `loot` (its champion), `loaded` (seconds it can still be cast), `lent` (it was cast),
+    /// `rings` on us, `doomed` (seconds).
+    fn own_kit(&self, d: &mut VarDictionary, s: &mftr_sim::UnitState, champ: ChampionId, t: mftr_sim::SimTime) {
+        let k = &s.kit;
+        let left = |until: mftr_sim::SimTime| if until > t { until.secs_since(t) } else { 0.0 };
+        let (mut stages, mut opens, mut lefts, mut beats) =
+            (VarArray::new(), VarArray::new(), VarArray::new(), VarArray::new());
+        for i in 0..4usize {
+            let open = k.stages[i] > 0 && k.stage_until[i] >= t;
+            stages.push(&(if open { k.stages[i] as i64 } else { 0 }).to_variant());
+            opens.push(&(if open { left(k.stage_from[i]) } else { 0.0 }).to_variant());
+            lefts.push(&(if open { left(k.stage_until[i]) } else { 0.0 }).to_variant());
+            let mut b = VarDictionary::new();
+            if open
+                && let Some(a) = own_ability(s, champ, i as u8)
+                && a.recast.has_beat()
+            {
+                let last = k.stage_from[i].0.saturating_sub(a.recast.gap.0);
+                let at = |d: mftr_sim::SimDuration| (last + d.0) as f32 / 1920.0 - t.0 as f32 / 1920.0;
+                b.set("from", at(a.recast.beat_from));
+                b.set("to", at(a.recast.beat_to));
+            }
+            beats.push(&b.to_variant());
+        }
+        d.set("stages", &stages);
+        d.set("stage_opens", &opens);
+        d.set("stage_left", &lefts);
+        d.set("beats", &beats);
+        let passive = champ.def().passive;
+        let max = if let items::Passive::Furnace { stacks, .. } = passive { stacks } else { 0 };
+        d.set("heat", if k.heat_until > t { k.heat as i64 } else { 0 });
+        d.set("heat_max", max as i64);
+        d.set("heat_left", left(k.heat_until));
+        d.set("hot", k.white_hot(passive, t));
+        for (name, until) in [
+            ("stealth", k.stealth_until),
+            ("dark", k.dark_until),
+            ("guard", k.guard_until),
+            ("form", k.form_until),
+            ("flying", k.flying_until),
+            ("riding", k.ride_until),
+            ("doomed", k.doom_until),
+            ("brace", k.brace_until),
+        ] {
+            d.set(name, left(until));
+        }
+        d.set("held", k.held);
+        d.set("passive_name", champ.def().about.passive);
+        let form = (0..4).filter_map(|i| own_ability(s, champ, i));
+        let form = form
+            .filter(|a| {
+                matches!(a.effect, mftr_sim::ability::Effect::Form(_))
+                    || a.riders.iter().any(|r| matches!(r, mftr_sim::ability::Rider::Form(_)))
+            })
+            .map(|a| a.name)
+            .next();
+        d.set("form_name", form.unwrap_or("Form"));
+        d.set("formed", k.formed(t));
+        d.set("form_len", k.form.duration.0 as f32 / 1920.0);
+        d.set("bank", k.bank);
+        d.set("stored", k.stored);
+        let stolen = k.stolen.filter(|_| k.stolen_until > t).and_then(|c| c.ability(3));
+        d.set("stolen", stolen.map_or("", |a| a.name));
+        // Whose it is; `lent` once it was cast, and how long it can still be.
+        let lent = k.spent && k.stolen.is_some();
+        d.set("loot", k.stolen.filter(|_| k.stolen_until > t).map_or("", |c| c.def().name));
+        d.set("lent", lent);
+        d.set("loaded", if k.loaded(t) { left(k.stolen_until) } else { 0.0 });
+        let strings = (0..4u8)
+            .find(|i| champ.ability(*i).is_some_and(|a| matches!(a.effect, mftr_sim::ability::Effect::Strings(_))));
+        d.set("needs_puppets", strings.map_or(-1, |i| i as i64));
+        d.set("light", s.progress.light as i64);
+        d.set("rings", if k.rings_until > t { k.rings as i64 } else { 0 });
+    }
 }
 
 /// The icon kind of an ability (the HUD's glyphs): what its effect does.
@@ -2383,6 +2758,58 @@ fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Claim(_) => "claim",
         Effect::Support(s) if s.shield > 0.0 => "shield_ally",
         Effect::Support(_) => "heal",
+        Effect::Guard(_) => "guard",
+        Effect::Form(_) => "form",
+        Effect::Effigy(_) => "effigy",
+        Effect::Trade(_) => "trade",
+        Effect::Strings(_) => "strings",
+        Effect::Ride(_) => "ride",
+        Effect::Call(_) => "call",
+        Effect::Throw(_) => "throw",
+        Effect::Steal(_) => "steal",
+        Effect::Release => "nova",
+        Effect::Strike(_) => "strike",
+        Effect::Raise(_) => "wall",
+        Effect::Passage(_) => "tunnel",
+        Effect::Mirror(_) => "mirror",
+        Effect::Mist(_) => "mist",
+        Effect::Brace(_) => "guard",
+    }
+}
+
+/// A strike's shape on the ground (`strikes`).
+fn strike_shape(d: &mut VarDictionary, s: mftr_sim::strike::Shape) {
+    use mftr_sim::strike::Shape;
+    match s {
+        Shape::Rect { from, to, half_width } => {
+            d.set("shape", "rect");
+            d.set("from", from);
+            d.set("to", to);
+            d.set("half_width", half_width);
+        }
+        Shape::Cone { radius, angle } => {
+            d.set("shape", "cone");
+            d.set("radius", radius);
+            d.set("angle", angle.to_radians());
+        }
+        Shape::Circle { ahead, radius } => {
+            d.set("shape", "circle");
+            d.set("ahead", ahead);
+            d.set("radius", radius);
+        }
+    }
+}
+
+/// A summon kind's key for the client.
+fn summon_key(k: mftr_sim::kit::SummonKind) -> &'static str {
+    use mftr_sim::kit::SummonKind as K;
+    match k {
+        K::Effigy => "effigy",
+        K::Bones => "bones",
+        K::Puppet => "puppet",
+        K::Risen => "risen",
+        K::Soul => "soul",
+        K::Mote => "mote",
     }
 }
 
@@ -2461,6 +2888,18 @@ fn effect_text(e: &mftr_net::msg::InfoEffect) -> (&'static str, String, String, 
         }
         K::Stacks => ("stacks", format!("Spellhunger ×{v}"), format!("+{v} ability power from stacks."), "good"),
         K::Dead => ("dead", "Dead".into(), "Respawns when the timer runs out.".into(), "bad"),
+        K::ModeDealt => (
+            "mode_dealt",
+            "One lane".into(),
+            format!("In this mode this champion's attacks and abilities deal {v}% damage."),
+            if v < 100 { "bad" } else { "good" },
+        ),
+        K::ModeTaken => (
+            "mode_taken",
+            "One lane".into(),
+            format!("In this mode this champion takes {v}% damage from champions' attacks and abilities."),
+            if v > 100 { "bad" } else { "good" },
+        ),
         K::Boss => ("boss", "Horde boss".into(), "This wave's boss: defeat it to clear the wave.".into(), ""),
     }
 }
@@ -2536,19 +2975,4 @@ fn anvil_text(stat: mftr_sim::anvils::Stat, units: u16) -> String {
     };
     let pct = matches!(stat, Stat::AttackSpeed | Stat::MoveSpeed);
     format!("+{}{} {}", (v * 10.0).round() / 10.0, if pct { "%" } else { "" }, stat.name())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mftr_sim::SimDuration;
-
-    #[test]
-    fn areas_of_one_radius_are_told_apart_by_their_delay() {
-        // Marrow's Siphon (a nova) and Ossuary are both 300 u wide.
-        assert_eq!(area_action(ChampionId::Marrow, 300.0, SimDuration(0)), Some("q"));
-        assert_eq!(area_action(ChampionId::Marrow, 300.0, SimDuration::from_millis(1300)), Some("r"));
-        // An unknown delay still falls back to the radius alone.
-        assert_eq!(area_action(ChampionId::Cairn, 180.0, SimDuration(7)), Some("e"));
-    }
 }

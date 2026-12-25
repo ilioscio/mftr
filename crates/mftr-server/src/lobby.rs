@@ -58,6 +58,12 @@ pub struct Lobby {
     blue_only: bool,
     /// When the match starts (wall clock); set when the first human joins.
     starts_at: Option<f64>,
+    /// Once every human is ready, the match starts this soon.
+    ready_seconds: f64,
+    /// Hosting for friends (13 §10): nothing starts before the host is ready, and `host` is
+    /// their player, once they're in.
+    waits_for_host: bool,
+    pub host: Option<PlayerId>,
     /// Co-op: the bots' tier is voted (17 §9), starting from this one.
     bot_vote: Option<Tier>,
     /// The champions drawn from (the official ten, the server's customs, or both: CR1d).
@@ -80,6 +86,9 @@ impl Lobby {
             pick,
             blue_only: false,
             starts_at: None,
+            ready_seconds: READY_SECONDS,
+            waits_for_host: false,
+            host: None,
             bot_vote: None,
             pool,
         };
@@ -109,6 +118,17 @@ impl Lobby {
     /// Let humans vote for the bots' tier, starting from `default` (co-op).
     pub fn with_bot_vote(mut self, default: Tier) -> Self {
         self.bot_vote = Some(default);
+        self
+    }
+
+    pub fn with_ready_seconds(mut self, seconds: f64) -> Self {
+        self.ready_seconds = seconds;
+        self
+    }
+
+    /// Wait for `host` to be ready before counting down.
+    pub fn waiting_for_host(mut self, wait: bool) -> Self {
+        self.waits_for_host = wait;
         self
     }
 
@@ -334,11 +354,19 @@ impl Lobby {
     }
 
     /// Whether the match should start now: the countdown ran out, or every human is ready
-    /// (then after a short delay).
+    /// (then after a short delay). Infinite while it waits for its host.
     pub fn starts_in(&mut self, now: f64) -> Option<f64> {
+        if self.waits_for_host {
+            if !self.slots.iter().any(|s| Some(s.player) == self.host && s.ready) {
+                self.starts_at = None;
+                return Some(f64::INFINITY);
+            }
+            self.starts_at.get_or_insert(now + LOBBY_SECONDS);
+        }
         let at = self.starts_at?;
         let humans: Vec<&Slot> = self.slots.iter().filter(|s| !s.bot).collect();
-        let at = if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + READY_SECONDS) } else { at };
+        let at =
+            if !humans.is_empty() && humans.iter().all(|s| s.ready) { at.min(now + self.ready_seconds) } else { at };
         self.starts_at = Some(at);
         Some((at - now).max(0.0))
     }
@@ -385,6 +413,26 @@ impl Lobby {
 mod tests {
     use super::*;
     use mftr_sim::champion::ChampionDef;
+
+    #[test]
+    fn hosting_for_friends_the_match_waits_for_the_host() {
+        let mut l = Lobby::new(7, 10, 10, true).waiting_for_host(true);
+        let friend = l.add_human(0.0, true).unwrap();
+        l.act(friend, LobbyAction::Ready(true));
+        assert_eq!(l.starts_in(500.0), Some(f64::INFINITY), "however long, and whoever is ready");
+        assert_eq!(l.state_for(friend, f64::INFINITY).starts_in_ms, u32::MAX);
+        let host = l.add_human(500.0, true).unwrap();
+        l.host = Some(host);
+        let late = l.add_human(500.0, true).unwrap();
+        assert_eq!(l.starts_in(501.0), Some(f64::INFINITY));
+        l.act(host, LobbyAction::Ready(true));
+        assert_eq!(l.starts_in(501.0), Some(LOBBY_SECONDS), "the others get their minute");
+        l.act(host, LobbyAction::Ready(false));
+        assert_eq!(l.starts_in(510.0), Some(f64::INFINITY), "the host can still hold it");
+        l.act(host, LobbyAction::Ready(true));
+        l.act(late, LobbyAction::Ready(true));
+        assert_eq!(l.starts_in(520.0), Some(READY_SECONDS));
+    }
 
     #[test]
     fn all_random_with_rerolls_and_a_bench() {

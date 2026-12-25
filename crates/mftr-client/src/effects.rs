@@ -15,7 +15,7 @@
 //! Damage is never predicted: health changes and numbers come from the server.
 
 use crate::missiles::Side;
-use mftr_sim::{Area, Bolt, Channel, SUBTICKS, SimDuration, SimTime, Team, UnitId, Vec2};
+use mftr_sim::{Area, Bolt, Channel, SUBTICKS, SimTime, Team, UnitId, Vec2};
 use std::collections::BTreeMap;
 
 /// How long a detonation flash stays visible (seconds).
@@ -38,12 +38,14 @@ pub struct AreaRender {
     pub progress: f32,
     /// Showing the detonation flash.
     pub detonated: bool,
+    /// How often it has struck again since, if it goes on (`Pulses`): white-hot Flashover burns.
+    pub pulses: u32,
     /// Stuns, roots, knocks up or pulls (drawn with the hard-CC accent).
     pub hard_cc: bool,
     /// The caster (its champion's VFX, A4b).
     pub owner: UnitId,
-    /// Spawn to detonation, which tells apart a kit's areas of the same radius.
-    pub delay: SimDuration,
+    pub slot: u8,
+    pub variant: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +59,7 @@ pub struct BeamRender {
     pub radius: f32,
     pub owner: UnitId,
     pub slot: u8,
+    pub variant: u8,
     /// Strikes so far, counting the first (a new one starts a pulse of light).
     pub strikes: u32,
 }
@@ -69,6 +72,8 @@ pub struct BoltRender {
     pub dir: Vec2,
     /// The attacker (its champion's VFX, A4b).
     pub owner: UnitId,
+    /// How often it has bounced on.
+    pub leg: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -180,9 +185,15 @@ impl EffectBook {
                 radius: a.radius,
                 progress,
                 detonated: at >= d,
+                pulses: if a.pulses.count > 0 && at >= d {
+                    (((at - d) / a.pulses.every.0.max(1) as f64) as u32).min(a.pulses.count as u32)
+                } else {
+                    0
+                },
                 hard_cc: a.cc.is_hard(),
                 owner: a.owner,
-                delay: SimDuration(a.detonate_at.0.saturating_sub(a.spawn_at.0)),
+                slot: a.slot,
+                variant: a.variant,
             });
         };
         for (&(seq, shot), a) in &self.predicted_areas {
@@ -204,6 +215,8 @@ impl EffectBook {
             if at < c.spawn_at.0 as f64 || at >= end.0 as f64 {
                 continue;
             }
+            // It comes from its caster, who may be flying backwards (25 §3.3).
+            let c = Channel { origin: c.origin_at(SimTime(at as u64)), ..*c };
             let length = c.first_on_beam(units.iter().copied()).map_or(c.spec.range, |(_, along)| along);
             let strikes = ((at - c.spawn_at.0 as f64) / c.spec.every.0.max(1) as f64) as u32 + 1;
             out.push(BeamRender {
@@ -215,6 +228,7 @@ impl EffectBook {
                 radius: c.spec.radius,
                 owner: c.owner,
                 slot: c.slot,
+                variant: c.variant,
                 strikes,
             });
         }
@@ -237,7 +251,7 @@ impl EffectBook {
                 return; // arrived where the target is drawn; damage shows when confirmed
             }
             let dir = to.normalize_or_zero();
-            out.push(BoltRender { key, side, pos: b.origin + dir * flown, dir, owner: b.owner });
+            out.push(BoltRender { key, side, pos: b.origin + dir * flown, dir, owner: b.owner, leg: b.leg });
         };
         for (at, b) in &self.predicted_bolts {
             push(u32::MAX - (at.0 as u32), b, Side::Own, None);

@@ -73,19 +73,27 @@ fn committed_exports_are_clean() {
     }
 }
 
-/// The maps' dressing and structures (art/props), winter's variants among them.
-const MAP_PROPS: [&str; 19] = [
+/// The maps' dressing and structures (art/props), the seasons' variants among them.
+const MAP_PROPS: [&str; 27] = [
     "turret",
     "gatehouse",
     "base",
     "pine_1",
     "pine_2",
-    "pine_3",
+    "tree_1",
+    "tree_1_autumn",
     "rock_1",
     "rock_2",
     "rock_3",
+    "rock_4",
+    "stones_1",
     "grass_1",
     "bush_1",
+    "bush_1_autumn",
+    "flowers_1",
+    "flowers_2",
+    "lily_1",
+    "frog_1",
     "fountain",
     "relic_pad",
     "rubble",
@@ -269,7 +277,7 @@ fn champion_packs_need_the_full_set_and_their_kit() {
 fn fire_frames_follow_the_sim_data() {
     use mftr_sim::ChampionId;
     let vesper = ChampionId::Vesper.def();
-    // 18% of 1/0.8 s = 225 ms = 6.75 frames; Longshot winds up 250 ms = 7.5 frames.
+    // 15.3% of 1/0.68 s = 225 ms = 6.75 frames; Longshot winds up 250 ms = 7.5 frames.
     assert!((mftr_pack::rules::expected_fire_frame(vesper, "attack_1").unwrap() - 6.75).abs() < 1e-3);
     assert!((mftr_pack::rules::expected_fire_frame(vesper, "q").unwrap() - 7.5).abs() < 1e-3);
     assert_eq!(mftr_pack::rules::expected_fire_frame(vesper, "e_start"), None);
@@ -337,7 +345,7 @@ fn influences_and_weights_are_checked() {
 
 #[test]
 fn committed_vfx_load_and_cover_the_kit() {
-    // The library defaults every particle phase; Vesper styles all five of her actions.
+    // The library defaults every particle phase; Vesper styles all of her actions.
     let lib = validate_file(&art("library/biped/export/biped_library.glb"));
     assert!(lib.summary.iter().any(|s| s.starts_with("vfx: ")), "{:?}", lib.summary);
     let events = |rel: &str| -> Vec<String> {
@@ -349,7 +357,7 @@ fn committed_vfx_load_and_cover_the_kit() {
         assert!(lib.contains(&format!("*.{phase}")), "library lacks *.{phase}");
     }
     let vesper = events("champions/old/vesper/export/vesper.glb");
-    for event in ["attack.projectile", "q.projectile", "w.projectile", "w.detonate", "e.start", "r.projectile"] {
+    for event in ["attack.projectile", "q.projectile", "w.rise", "e.start", "e.wall", "r.empower"] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
     // The rig is not a pack and has no effects.
@@ -366,25 +374,47 @@ fn too_many_effects_on_one_event_are_rejected() {
 
 #[test]
 fn committed_sounds_decode_and_cover_the_kit() {
-    // A4c: the library has footstep variants and the hard-CC accent; Vesper voices her kit.
+    // The game's bank has what every champion falls back on; Vesper voices her kit.
     let events = |rel: &str| -> Vec<String> {
         let loaded = mftr_pack::load_file(&art(rel)).unwrap();
-        assert!(loaded.sounds.iter().all(|s| s.rate == 22_050 && s.channels == 1 && !s.pcm.is_empty()));
+        assert!(loaded.sounds.iter().all(|s| s.rate >= 22_050 && !s.pcm.is_empty()));
         loaded.sounds.into_iter().flat_map(|s| s.spec.events).collect()
     };
-    let lib = events("library/biped/export/biped_library.glb");
+    let mut lib = Vec::new();
+    for id in ["game", "ambience", "moves"] {
+        let (sounds, _, problems) = mftr_pack::sfx::load_bank(&art(&format!("audio/{id}/export")), id);
+        assert!(problems.is_empty(), "{id}: {problems:?}");
+        assert!(sounds.iter().all(|s| s.rate == 44_100 && !s.pcm.is_empty()));
+        lib.extend(sounds.into_iter().flat_map(|s| s.spec.events));
+    }
     assert!(lib.iter().filter(|e| *e == "unit.foot").count() >= 2, "footstep variants");
-    for event in ["cc.hard", "unit.death", "unit.respawn", "*.impact", "*.cast"] {
-        assert!(lib.iter().any(|e| e == event), "library lacks {event}");
+    for event in ["cc.hard", "unit.death", "unit.respawn", "structure.fall", "air.day", "weather.rain", "match.defeat"]
+    {
+        assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
+    }
+    // Not `fire`: an animation passes that marker as something else already sounds.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+        assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
+    }
+    for ping in mftr_pack::sfx::PING_EVENTS {
+        assert!(lib.contains(&format!("ping.{ping}")), "no sound for the ping {ping}");
     }
     let vesper = events("champions/old/vesper/export/vesper.glb");
-    for action in ["attack", "q", "w", "r"] {
-        for phase in ["cast", "release"] {
-            let event = format!("{action}.{phase}");
-            assert!(vesper.contains(&event), "vesper lacks {event}");
-        }
-    }
-    for event in ["attack.impact", "q.impact", "w.detonate", "e.start", "e.land", "r.impact"] {
+    for event in [
+        "attack.cast",
+        "attack.release",
+        "attack.impact",
+        "q.cast",
+        "q.release",
+        "q.impact",
+        "w.rise",
+        "w.expire",
+        "e.start",
+        "e.wall",
+        "e.land",
+        "r.empower",
+        "r.expire",
+    ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
 }
@@ -393,7 +423,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
 fn generated_sounds_are_built_from_the_current_recipe() {
     // Edit a `sounds.ron` and forget `mftr-tools sfx build`, and this fails.
     for (recipe, binding) in [
-        ("library/biped/sounds.ron", "library/biped/export/biped_library.sfx.ron"),
+        ("audio/game/sounds.ron", "audio/game/export/game.sfx.ron"),
+        ("audio/ambience/sounds.ron", "audio/ambience/export/ambience.sfx.ron"),
         ("champions/old/vesper/sounds.ron", "champions/old/vesper/export/vesper.sfx.ron"),
         ("champions/old/rook/sounds.ron", "champions/old/rook/export/rook.sfx.ron"),
         ("champions/old/ember/sounds.ron", "champions/old/ember/export/ember.sfx.ron"),
@@ -406,7 +437,7 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
-        let file = mftr_pack::sfx::parse(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
+        let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
         assert_eq!(
             file.source.as_deref(),
             Some(mftr_pack::sfx::source_hash(&text).as_str()),

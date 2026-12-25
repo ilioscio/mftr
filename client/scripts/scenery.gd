@@ -4,7 +4,7 @@ extends Node3D
 ## rather than on a slab. Purely visual: it never blocks, hides or reveals anything the
 ## simulation doesn't (walls, brush and vision come from the map's polygons).
 ##
-## Everything is batched (one MultiMeshInstance3D per prop), placed from a fixed seed, and each
+## Everything is batched (one MultiMeshInstance3D per prop and stretch of map), placed from a fixed seed, and each
 ## instance gets its own turn, size and a slight tint. On the side nearest the camera, only low
 ## props stand close to the lane, so trees never hide the fight.
 
@@ -13,6 +13,7 @@ const OUTSIDE_U := 1700.0                 # how far the forest reaches past the 
 ## The cliffs' height (the client extrudes walls this tall); scenery on them stands on top, and
 ## the land past the map is raised to it too.
 const CLIFF_M := 1.4
+const CHUNK_M := 26.0                     # the side of a batch's stretch of map
 
 var _walls: Array = []
 ## Which walls are outcrops: boulders in the field, drawn as rock clusters (from the built cliffs).
@@ -29,11 +30,14 @@ var _lane_mid := Vector2.ZERO
 var _across := Vector2.ZERO
 
 var _probe_camera_side := false
+## What was placed, as `_batches` (kept for the baked shade, 15 §7).
+var placed := {}
 var _batches := {}                        # prop id -> [Transform3D, Color]
 var _rng := RandomNumberGenerator.new()
 ## The season (15 §9): a tint over every prop, and props swapped for their seasonal variants.
 var _tint := Color.WHITE
 var _substitute := {}
+var _turns := {}                          # autumn: prop id -> the colors its instances lean to
 
 
 ## `geo` is `map_geometry()`; `materials_for(id)` returns [mesh, materials] for a prop, or null.
@@ -42,7 +46,7 @@ var _alcoves: Array = []
 const ALCOVE_CLEAR_U := preload("res://scripts/shopkeepers.gd").ALCOVE_R_U + 250.0
 
 
-func build(geo: Dictionary, materials_for: Callable) -> void:
+func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	for s in geo.get("shop_spots", []):
 		if s.get("notch", false):
 			_alcoves.append(s.center)
@@ -50,6 +54,7 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	var season: Dictionary = preload("res://scripts/seasons.gd").get_season(geo.get("season", "summer"))
 	_tint = season.get("tint", Color.WHITE)
 	_substitute = season.get("substitute", {})
+	_turns = season.get("turns", {})
 	var size: Vector2 = geo.size
 	var walls: Array = geo.walls
 	_walls = walls
@@ -92,6 +97,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	var margin := OUTSIDE_U if lane_map else 900.0
 	var y := -margin
 	while y < size.y + margin:
+		if pace != null:
+			await pace.rest()
 		var x := -margin
 		while x < size.x + margin:
 			var p := Vector2(x + _rng.randf_range(-110, 110), y + _rng.randf_range(-110, 110))
@@ -102,6 +109,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 		y += step
 	# Outcrops (small walls on their own, in the lane) are drawn as rock clusters.
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			var r := _bounds(poly)
@@ -115,6 +124,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	# the wall so they lean against its face and rise up it; never on the cliff's edge, where
 	# half a rock would hang over the drop. Only along edges that face open ground.
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -140,6 +151,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 	# The cliffs' tops along their edges: tufts of grass near the lip, a bush set back from it,
 	# so the edge reads as a meadow's rim rather than a cut (each set back past its own radius).
 	for wi in walls.size():
+		if pace != null:
+			await pace.rest()
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -169,6 +182,8 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 						_add("bush_1", g, scale)
 	# Tall grass filling the brush.
 	for poly in brush:
+		if pace != null:
+			await pace.rest()
 		var r := _bounds(poly)
 		var gy := r.position.y
 		while gy < r.end.y:
@@ -187,13 +202,15 @@ func build(geo: Dictionary, materials_for: Callable) -> void:
 			_add("stones_1", p, _rng.randf_range(0.7, 1.2))
 	# Tufts scattered over the walkable grass, sparse in the middle of the lane.
 	for i in int(size.x * size.y / 90000.0):
+		if pace != null and i % 64 == 0:
+			await pace.rest()
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		if _edge_distance(p, walls, size) > 0.0 or wet.call(p):
 			continue
 		var from_mid := clampf(absf((p - _lane_mid).dot(_across)) / 1500.0, 0.0, 1.0) if lane_map else 1.0
 		if _rng.randf() < from_mid * 0.9:
 			_add("grass_1", p, _rng.randf_range(0.7, 1.2))
-	_flush(materials_for)
+	await _flush(materials_for, pace)
 
 
 ## Trees where there's room, low props near the lane on the camera's side.
@@ -207,7 +224,7 @@ func _forest_at(p: Vector2, edge: float, near_camera: bool, lane_map: bool) -> v
 	if edge < 160.0:
 		return  # the cliff's edge: nothing that could hang over the drop
 	if _rng.randf() < 0.9:
-		var id: String = ["pine_1", "pine_2", "pine_3"][_rng.randi() % 3]
+		var id: String = ["pine_1", "tree_1", "pine_2", "tree_1", "pine_1"][_rng.randi() % 5]
 		_add(id, p, _rng.randf_range(0.85, 1.35))
 	elif _rng.randf() < 0.5 and edge > 260.0:
 		_add(["rock_1", "rock_2", "rock_2"][_rng.randi() % 3], p, _rng.randf_range(1.0, 1.8))
@@ -333,31 +350,47 @@ func _add_at(id: String, p: Vector2, scale: float, height: float) -> void:
 	var t := Transform3D(basis, Vector3(p.x * U, height, p.y * U))
 	var k := _rng.randf_range(0.88, 1.1) * (0.82 if id.begins_with("pine") else 1.0)
 	var tint := Color(k * _rng.randf_range(0.96, 1.04) * _tint.r, k * _tint.g, k * _rng.randf_range(0.94, 1.04) * _tint.b) * 0.5
+	if _turns.has(id):
+		tint *= _turns[id][_rng.randi() % _turns[id].size()]
 	_batches[id].append([t, tint])
 
 
-func _flush(materials_for: Callable) -> void:
+func _flush(materials_for: Callable, pace) -> void:
 	for id in _batches:
+		if pace != null:
+			await pace.rest()
 		# The season's variant of the prop, when it has one.
 		var made = materials_for.call(_substitute[id]) if _substitute.has(id) else null
 		if made == null:
 			made = materials_for.call(id)
 		if made == null:
 			continue
-		var list: Array = _batches[id]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = made[0]
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i][0])
-			mm.set_instance_custom_data(i, list[i][1])
-		var node := MultiMeshInstance3D.new()
-		node.name = id
-		node.multimesh = mm
+		var mesh: Mesh = made[0]
 		var mats: Array = made[1]
 		for i in mats.size():
-			mm.mesh.surface_set_material(i, mats[i])
-		add_child(node)
-	_batches.clear()
+			mesh.surface_set_material(i, mats[i])
+		# A batch per stretch of the map, so what's out of sight isn't drawn.
+		var cells := {}
+		for item in _batches[id]:
+			var at: Vector3 = item[0].origin
+			var cell := Vector2i(floori(at.x / CHUNK_M), floori(at.z / CHUNK_M))
+			if not cells.has(cell):
+				cells[cell] = []
+			cells[cell].append(item)
+		for cell: Vector2i in cells:
+			var list: Array = cells[cell]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = mesh
+			mm.instance_count = list.size()
+			for i in list.size():
+				mm.set_instance_transform(i, list[i][0])
+				mm.set_instance_custom_data(i, list[i][1])
+			var node := MultiMeshInstance3D.new()
+			node.name = "%s_%d_%d" % [id, cell.x, cell.y]
+			node.multimesh = mm
+			add_child(node)
+	for id in _batches:
+		placed[_substitute.get(id, id)] = _batches[id]
+	_batches = {}

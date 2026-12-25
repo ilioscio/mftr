@@ -53,7 +53,13 @@ impl Recipe {
     pub fn from_text(text: &str) -> Result<Recipe, String> {
         let (kit, raw) = data::read_champion_and_looks(text).map_err(|e| e.to_string())?;
         let looks = match raw {
-            Some((v, at)) => looks::read(v, &at).map_err(|e| e.to_string())?,
+            Some((v, at)) => {
+                let mut looks = looks::read(v, &at).map_err(|e| e.to_string())?;
+                if let Some(m) = &mut looks.moves {
+                    m.kept_up(&kit);
+                }
+                looks
+            }
             None => Looks::default(),
         };
         Ok(Recipe { name: kit.name.to_string(), kit, looks })
@@ -247,36 +253,40 @@ fn power_of(a: &mftr_sim::ability::Ability) -> f32 {
         Effect::Support(s) => s.heal + s.shield + 100.0 * (s.heal_ap + s.shield_ap + s.heal_missing),
         Effect::Dash(d) => d.range,
         Effect::Blink(b) => b.range,
-        Effect::Claim(_) => 0.0,
+        Effect::Guard(g) => d(&g.damage).max(50.0),
+        Effect::Effigy(e) => d(&e.damage).max(50.0),
+        Effect::Form(f) => f.duration.0 as f32,
+        Effect::Trade(t) => t.range,
+        Effect::Strings(s) => d(&s.damage).max(50.0),
+        Effect::Throw(t) => d(&t.damage).max(50.0),
+        Effect::Ride(r) => r.shield + 100.0 * r.shield_ap + r.step * 0.1,
+        Effect::Call(c) => c.range * 0.1,
+        Effect::Steal(s) => s.range * 0.1,
+        Effect::Strike(s) => d(&s.damage),
+        Effect::Raise(r) => d(&r.damage).max(r.length * 0.2),
+        Effect::Passage(p) => p.range * 0.1 + p.shield,
+        Effect::Mirror(m) => m.reach * 0.1,
+        Effect::Mist(m) => m.duration.0 as f32 / 100.0,
+        Effect::Brace(b) => d(&b.damage).max(b.cap * 0.4),
+        Effect::Claim(_) | Effect::Release => 0.0,
     }
 }
 
 fn scale_power(src: &mftr_sim::ability::Ability, k: f32) -> mftr_sim::ability::Ability {
     use mftr_sim::ability::Effect;
     let mut a = *src;
-    let d = |d: &mut mftr_sim::ability::Damage| {
-        d.base *= k;
-        d.ad_ratio *= k;
-        d.ap_ratio *= k;
-    };
     a.per_rank.damage *= k;
-    match &mut a.effect {
-        Effect::Line(s) => d(&mut s.damage),
-        Effect::Area(s) => d(&mut s.damage),
-        Effect::Beam(s) => d(&mut s.damage),
-        Effect::Lunge(l) => d(&mut l.damage),
-        Effect::Shield(s) => s.amount *= k,
-        Effect::Support(s) => {
-            s.heal *= k;
-            s.shield *= k;
-            s.heal_ap *= k;
-            s.shield_ap *= k;
-            s.heal_missing *= k;
+    for e in a.effects_mut() {
+        match e {
+            // Movement: power is distance; a form's is time.
+            Effect::Dash(x) => x.range = (x.range * k).clamp(100.0, 800.0),
+            Effect::Blink(b) => b.range = (b.range * k).clamp(100.0, 600.0),
+            Effect::Trade(t) => t.range = (t.range * k).clamp(200.0, 1500.0),
+            Effect::Call(c) => c.range = (c.range * k).clamp(300.0, 2500.0),
+            Effect::Steal(s) => s.range = (s.range * k).clamp(300.0, 1200.0),
+            Effect::Form(f) => f.duration = f.duration.scaled_ms(k),
+            e => e.scale(k),
         }
-        // Movement: power is distance.
-        Effect::Dash(x) => x.range = (x.range * k).clamp(100.0, 800.0),
-        Effect::Blink(b) => b.range = (b.range * k).clamp(100.0, 600.0),
-        Effect::Claim(_) => {}
     }
     a
 }

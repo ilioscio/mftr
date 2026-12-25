@@ -116,7 +116,7 @@ func _build() -> void:
 	_gap(col, 18)
 
 	var hint := Label.new()
-	hint.text = "Built once on this computer after each update, then kept. Only a few seconds."
+	hint.text = "Built once on this computer after each update, then kept. The next start is quick."
 	hint.theme_type_variation = "HintLabel"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
