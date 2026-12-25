@@ -120,6 +120,8 @@ const MapView := preload("res://scripts/map_view.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 var use_models := true
 var hovered_body: Node3D = null
+const Veil := preload("res://scripts/veil.gd")
+const FACES_M := 12.0                    # nearer than this, eyes move and blink
 const TURN_RATE := deg_to_rad(4500.0)    # 10 §3: a 180° turn in ~40 ms
 const FLASH_TIME := 0.05                 # 10 §4.4: 2-3 frames of white on the target
 const OUTLINE_WIDTH := 0.025
@@ -130,7 +132,7 @@ var vfx: Node3D
 var _vfx_tables := {}                    # champion name -> { event: [effect] }
 var _vfx_recent := {}                    # dedupe key -> time (a prediction and its confirmation)
 const PARTICLE_KITS := ["flare", "burst", "ring", "dust", "slash", "flash", "crack", "pillar", "shock", "rocks", "rain",
-		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning"]
+		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning", "ice", "fangs", "slabs"]
 # The sound player, what decides what's heard, and each champion's sounds by event, from its
 # pack's `<id>.sfx.ron`, falling back to the game's bank (26).
 var sfx: Node3D
@@ -1078,11 +1080,11 @@ func _update_shot(delta: float) -> void:
 		_shot_season = ""
 	if _shot_ping and _shot_timer > _shot_at - 2.0 and _shot_timer - delta <= _shot_at - 2.0:
 		var c := client.own_position()
-		client.ping("group", c + (client.map_geometry().size / 2.0 - c).normalized() * 600.0, -1)
+		client.ping("group", c + (_map_geo.size / 2.0 - c).normalized() * 600.0, -1)
 		_ping_gesture = {"start": overlay.size / 2.0 + Vector2(220, -60), "at": c}
 	# Everything aims toward the arena's center, whichever side we spawned on.
 	var own := client.own_position()
-	var size: Vector2 = client.map_geometry().size
+	var size: Vector2 = _map_geo.size
 	var inward := (size / 2.0 - own).normalized()
 	var side := Vector2(-inward.y, inward.x)
 	if not _shot_moved and _shot_timer > 1.0:
@@ -1524,7 +1526,7 @@ func _process_demo(delta: float) -> void:
 		_build_map()
 	if not _map_built:
 		return
-	_place_camera(_to_world(_shot_look if _shot_look != null else client.map_geometry().size / 2.0))
+	_place_camera(_to_world(_shot_look if _shot_look != null else _map_geo.size / 2.0))
 	_process_world(delta)
 	sounds.frame(delta, client.phase(), {}, null, remote_info, false)
 	_update_fx(delta)
@@ -1980,6 +1982,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var carried: bool = dashing and int(info.dash_slot) < 0
 	if carried:
 		info["dashing"] = false
+	info["unseen"] = not _in_view(p)
 	KitFire.borrow(body, info)
 	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var act := KitFire.event(body, info, played)
@@ -1995,8 +1998,16 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 			body.set_meta("wound_" + e, Time.get_ticks_msec())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	info["dashing"] = dashing
-	if rig.get("life") != null and not info.get("dead", false):
+	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
+	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
 		rig.life.tick(rig.skeleton, delta)
+
+
+## Whether any of a body standing at `p` can be on screen, its shadow and what it swings included.
+func _in_view(p: Vector3) -> bool:
+	if camera.is_position_in_frustum(p) or camera.global_position.distance_to(p) < FACES_M:
+		return true
+	return camera.is_position_in_frustum(p + (_look_point - p).limit_length(5.0))
 
 
 func _flash(id: int) -> void:
@@ -2639,7 +2650,7 @@ func _update_camera(delta: float, dead: bool) -> void:
 		# Scripted captures follow the champion, or look where `--look` says.
 		cam.center(client.own_position() if _shot_look == null else _shot_look)
 	var units_per_px := CAMERA_DISTANCE_U / camera_zoom * 2.0 * tan(deg_to_rad(CAMERA_VFOV_DEG) / 2.0) / maxf(1.0, get_viewport().get_visible_rect().size.y)
-	cam.update(delta, settings, client.own_position(), client.map_geometry().size, get_viewport(), units_per_px, free)
+	cam.update(delta, settings, client.own_position(), _map_geo.size, get_viewport(), units_per_px, free)
 	_place_camera(_to_world(cam.focus))
 	var confine: bool = settings.confine_cursor and free and _shot_path == ""
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if confine else Input.MOUSE_MODE_VISIBLE
@@ -2769,12 +2780,12 @@ func _update_remotes(delta: float) -> void:
 				if _road_segments.size() > 1:
 					# Several lanes: along the nearest road, away from its own fountain.
 					dir = _road_direction(u.pos)
-					for f in client.map_geometry().fountains:
+					for f in _map_geo.fountains:
 						if f.ally == u.ally and dir.dot(u.pos - f.center) < 0.0:
 							dir = -dir
 				elif _lane_axis.size() == 2:
 					dir = _lane_axis[1]
-					var half: float = (client.map_geometry().size / 2.0 - _lane_axis[0]).dot(dir)
+					var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
 					if (u.pos - _lane_axis[0]).dot(dir) > half:
 						dir = -dir
 				body.rotation.y = atan2(dir.x, dir.y)
@@ -2804,7 +2815,8 @@ func _update_remotes(delta: float) -> void:
 				aim_width = float(info.radius) * 2.0
 			elif info.get("shape", "") == "strike":
 				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
-		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
+		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width,
+				"ally" if u.ally else "enemy", u.champion, u.get("windup_action", ""))
 		var encased: bool = u.get("encased", false) and not u.get("riding", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))
 		_show_item_effects(body, encased)
@@ -3564,9 +3576,12 @@ func _make_windup_indicator() -> MeshInstance3D:
 	return line
 
 
-func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08) -> void:
+func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08, side := "enemy", champion := "", action := "") -> void:
 	var line: MeshInstance3D = body.get_node("Windup")
 	line.visible = progress >= 0.0
+	var wide := line.visible and width > 0.2
+	terrain_fx.beam_aim(body, progress if wide else -1.0, dir, length, width, side, champion, action)
+	line.visible = line.visible and not wide
 	if not line.visible:
 		return
 	var angle := atan2(dir.y, dir.x)
@@ -3575,7 +3590,7 @@ func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, wi
 	line.scale = Vector3(length / 6.0, 1.0, width / 0.08) / s
 	line.global_rotation = Vector3(0, -angle, 0)
 	line.global_position = Vector3(body.global_position.x, 0.05, body.global_position.z) + Vector3(dir.x, 0, dir.y) * length * 0.5
-	(line.material_override as StandardMaterial3D).albedo_color.a = 0.15 + 0.6 * progress
+	(line.material_override as StandardMaterial3D).albedo_color = Color(_side_color(side), 0.15 + 0.6 * progress)
 
 
 func _make_stun_indicator() -> MeshInstance3D:
@@ -4026,37 +4041,38 @@ func _update_veils() -> void:
 		var r: float = float(v.radius) * UNITS_TO_METERS
 		var node: MeshInstance3D = veil_nodes.get(owner)
 		if node == null:
-			node = MeshInstance3D.new()
-			var puff := SphereMesh.new()
-			puff.radius = 1.0
-			puff.height = 2.0
-			puff.radial_segments = 12
-			puff.rings = 6
-			node.mesh = puff
-			var mat := _unshaded(VEIL_SMOKE, 0.0)
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			node.material_override = mat
+			node = Veil.new()
+			var whose: String = "own" if int(v.owner) == client.own_unit_id() else ("ally" if remote_info.get(int(v.owner), {}).get("ally", false) else "enemy")
+			node.setup(r, _side_color(whose), CHAMPION_COLORS.get(terrain_fx._champion_of(int(v.owner)), VEIL_SMOKE), owner.hash(), vfx.snowy)
 			add_child(node)
 			node.position = center
 			veil_nodes[owner] = node
 			terrain_fx.mist(node, v, false)
-			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.8), Color(0.3, 0.28, 0.38, 0.5), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": ramp, "count": 28, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
-		# A low dome on the ground: billows in, holds, thins out at the end, with smoke drifting
+			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.7), Color(0.3, 0.28, 0.38, 0.4), Color(0.15, 0.14, 0.2, 0.0)])
+			vfx.play({"kit": "dust", "ramp": ramp, "count": 12, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
+		# Mist in layers over the ground (29 §4.12): billows in, holds, thins out at the end, with smoke drifting
 		# off it.
 		var p: float = float(v.progress)
 		var fade: float = clampf(p / 0.06, 0.0, 1.0) * clampf((1.0 - p) / 0.2, 0.0, 1.0)
 		node.position = center
-		node.scale = Vector3(r, r * 0.45, r)
-		(node.material_override as StandardMaterial3D).albedo_color.a = 0.55 * fade
+		node.show_at(fade)
 		var next: float = float(node.get_meta("puff_at", 0.0))
 		var now_s := Time.get_ticks_msec() / 1000.0
 		if now_s >= next and fade > 0.3:
-			node.set_meta("puff_at", now_s + 0.35)
+			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
 			var at := center + Vector3(cos(a), 0, sin(a)) * r * randf_range(0.2, 0.85)
 			var smoke := PackedColorArray([Color(0.42, 0.4, 0.52, 0.55), Color(0.28, 0.26, 0.36, 0.35), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": smoke, "count": 6, "speed": 0.8, "size": 1.6, "lifetime": 1.6}, at)
+			vfx.play({"kit": "dust", "ramp": smoke, "count": 3, "speed": 0.8, "size": 1.5, "lifetime": 1.6}, at)
+	for owner in live:
+		# One cloud of several draws no edge inside another: together they show one outline.
+		var others: Array[Vector3] = []
+		for other in live:
+			if other != owner and live[other].owner == live[owner].owner:
+				var to: Vector2 = (live[other].center - live[owner].center) / float(live[owner].radius)
+				if to.length() < 1.0 + float(live[other].radius) / float(live[owner].radius):
+					others.append(Vector3(to.x, to.y, float(live[other].radius) / float(live[owner].radius)))
+		veil_nodes[owner].beside(others)
 	for owner in veil_nodes.keys():
 		if not live.has(owner):
 			terrain_fx.mist(veil_nodes[owner], {}, true)
@@ -7094,7 +7110,7 @@ func _update_spectator_camera() -> void:
 	if not remote_info.has(spectate_target):
 		spectate_target = -1
 		_spectate_next()
-	var target: Vector2 = client.map_geometry().size / 2.0
+	var target: Vector2 = _map_geo.size / 2.0
 	if remote_info.has(spectate_target):
 		target = remote_info[spectate_target].pos
 	if _shot_look != null:

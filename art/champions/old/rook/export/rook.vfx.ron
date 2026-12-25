@@ -28,11 +28,12 @@
 
         // W Counter-Toll: a faint ring as far as the answer would reach; the answer is the bell
         // itself, struck: gold out to that ring.
+        (event: "q.telegraph", kit: "cracks", ramp: [(1.0, 0.72, 0.56), (0.62, 0.14, 0.10)]),
+        (event: "w.telegraph", kit: "cracks", ramp: [(1.0, 0.72, 0.56), (0.62, 0.14, 0.10)]),
         (event: "w.fire", kit: "shock", ramp: [(0.62, 0.40, 0.24), (0.40, 0.20, 0.12), (0.18, 0.08, 0.06)], lifetime: 0.35),
-        (event: "w2.fire", kit: "shock", ramp: [(1.0, 1.0, 0.9), (1.0, 0.80, 0.42), (0.86, 0.42, 0.16)], size: 1.6, lifetime: 0.4),
-        (event: "w2.fire", kit: "ring", ramp: [(1.0, 1.0, 0.9), (1.0, 0.80, 0.42), (0.86, 0.42, 0.16)], speed: 5.0, lifetime: 0.5),
+        (event: "w.detonate", kit: "shock", ramp: [(1.0, 1.0, 0.9), (1.0, 0.80, 0.42), (0.86, 0.42, 0.16)], lifetime: 0.4),
         (event: "w2.fire", kit: "flash", ramp: [(1.0, 1.0, 0.96), (1.0, 0.55, 0.45), (0.86, 0.12, 0.12)], count: 12, size: 1.6),
-        (event: "w2.fire", kit: "crack", ramp: [(1.0, 0.50, 0.40), (0.80, 0.10, 0.10), (0.42, 0.06, 0.06), (0.22, 0.18, 0.16)], count: 8, size: 1.2, lifetime: 1.0),
+        (event: "w.detonate", kit: "crack", ramp: [(1.0, 0.50, 0.40), (0.80, 0.10, 0.10), (0.42, 0.06, 0.06), (0.22, 0.18, 0.16)], count: 8, size: 1.2, lifetime: 1.0),
 
         // E Lunge: dust at takeoff; on landing a crimson column, the star, cracks and dust.
         (event: "e.start", kit: "dust", ramp: [(0.62, 0.56, 0.46), (0.5, 0.46, 0.4), (0.38, 0.36, 0.33)], count: 12, speed: 1.4),
@@ -51,7 +52,6 @@
         (event: "r2.fire", kit: "crack", ramp: [(1.0, 0.55, 0.42), (0.86, 0.12, 0.10), (0.46, 0.06, 0.06), (0.24, 0.20, 0.18)], count: 6, size: 1.4, lifetime: 1.2),
         (event: "r2.projectile", kit: "wave", ramp: [(1.0, 0.72, 0.60), (0.80, 0.08, 0.08), (0.40, 0.04, 0.05)], count: 3, speed: 0.6, lifetime: 0.35),
         // Resonance: the rings burst off them together.
-        (event: "passive.impact", kit: "ring", ramp: [(1.0, 0.94, 0.86), (0.95, 0.42, 0.30), (0.66, 0.07, 0.07)], size: 1.1, lifetime: 0.4),
         (event: "passive.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.7, 0.55), (0.9, 0.14, 0.12)], count: 10, size: 1.1),
         (event: "r2.impact", kit: "flash", ramp: [(1.0, 1.0, 1.0), (1.0, 0.6, 0.5), (0.9, 0.14, 0.12)], count: 8, size: 1.2),
         (event: "r2.impact", kit: "shock", ramp: [(1.0, 0.82, 0.74), (0.95, 0.32, 0.26), (0.66, 0.07, 0.07)], size: 0.8),

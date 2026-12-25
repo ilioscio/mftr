@@ -9,8 +9,11 @@ extends Node3D
 const SHOT_FLIES := 1.5                  # how long after it was sent a hit is still that shot's (s)
 const U := 0.01
 const STRIKE := preload("res://shaders/strike.gdshader")
+const Erupt := preload("res://scripts/erupt.gd")
 const HOLLOW := preload("res://shaders/hollow.gdshader")
 const WALL_HEIGHT := 1.9
+const EARTH := [Color(0.46, 0.38, 0.28), Color(0.30, 0.25, 0.19)]
+const EARTH_DUST := [Color(0.54, 0.48, 0.38, 0.6), Color(0.43, 0.39, 0.32, 0.35), Color(0.32, 0.30, 0.26, 0.0)]
 const RISE := 0.16                      # seconds a wall takes to come up
 const SINK := 0.4
 const FLIGHT := 1.5                     # how high somebody in the air is drawn (m)
@@ -87,6 +90,27 @@ func _show_strikes() -> void:
 			_strikes.erase(id)
 
 
+## A beam about to fire: its whole length and width on the ground, filling until it does, in the
+## same grammar as a strike. `progress` under 0: none.
+func beam_aim(body: Node3D, progress: float, dir: Vector2, length: float, width: float, side: String, champion: String, action: String) -> void:
+	var node = body.get_meta("beam_aim") if body.has_meta("beam_aim") else null
+	if progress < 0.0:
+		if node != null:
+			node.queue_free()
+			body.remove_meta("beam_aim")
+		return
+	if node == null:
+		node = _decal(champion, action, side)
+		remove_child(node)
+		body.add_child(node)
+		node.top_level = true
+		body.set_meta("beam_aim", node)
+	var at := Vector2(body.global_position.x, body.global_position.z) / U
+	var s := {"shape": "rect", "from": 0.0, "to": length / U, "half_width": width * 0.5 / U}
+	_lay(node, at, dir, _shape(node.material_override, "shape", "dims", s))
+	(node.material_override as ShaderMaterial).set_shader_parameter("progress", progress)
+
+
 ## A flat shape on the ground in the champion's color, edged in the side's.
 func _decal(champion: String, action: String, side: String) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -99,6 +123,9 @@ func _decal(champion: String, action: String, side: String) -> MeshInstance3D:
 	var style: Dictionary = main._style(champion, action, "telegraph", main.TELEGRAPH_MOTIFS)
 	m.set_shader_parameter("color", style.get("color", _color(champion)))
 	m.set_shader_parameter("edge_color", main._side_color(side))
+	m.set_shader_parameter("snowy", 1.0 if main.vfx.snowy else 0.0)
+	m.set_shader_parameter("motif", style.get("motif", 0))
+	m.set_shader_parameter("core", style.get("core", Color(1.0, 0.95, 0.85)))
 	node.material_override = m
 	add_child(node)
 	return node
@@ -473,6 +500,24 @@ func _lift(id: int, body: Node3D, flying: bool, dashing: bool, delta: float) -> 
 	model.position.y = float(model.get_meta("ground_y")) + lift
 	# Under the ground while the tunnel carries them.
 	model.visible = not _trips.has(id)
+	if _trips.has(id):
+		_furrow(id, body)
+
+
+## Somebody going by under the ground: the earth heaves where they pass, and no bubble shows over
+## it. Their ring and bar stay, as they always did.
+func _furrow(id: int, body: Node3D) -> void:
+	var bubble = body.get_node_or_null("Shield")
+	if bubble != null:
+		bubble.visible = false
+	var p := Vector3(body.global_position.x, 0.0, body.global_position.z)
+	if p.distance_to(body.get_meta("furrow", Vector3.INF)) < 0.55:
+		return
+	body.set_meta("furrow", p)
+	if main.client.in_wall(Vector2(p.x, p.z) / U):
+		return
+	main.vfx.play({"kit": "slabs", "ramp": PackedColorArray(EARTH), "count": 6, "size": 0.62, "lifetime": 0.6}, p, Vector3.ZERO, 0.55)
+	main.vfx.play({"kit": "dust", "ramp": PackedColorArray(EARTH_DUST), "count": 4, "speed": 0.8, "size": 1.3}, p)
 
 
 ## A form taken or lost, said once each way.
@@ -484,7 +529,8 @@ func _formed(body: Node3D, champion: String, on: bool) -> void:
 	main._vfx_play(champion, "r", "empower" if on else "expire", p, Vector3.UP, 1.0)
 
 
-## Bracing: plates of ice closed round whoever does it, brighter the more they hold.
+## Bracing: crystals of ice stand up round whoever does it, low before the camera and tall behind,
+## so he's seen inside. They grow and brighten with what they hold.
 func _brace(body: Node3D, on: bool, full: float, delta: float) -> void:
 	var shell: Node3D = body.get_node_or_null("IceShell")
 	if shell == null:
@@ -493,44 +539,51 @@ func _brace(body: Node3D, on: bool, full: float, delta: float) -> void:
 		shell = Node3D.new()
 		shell.name = "IceShell"
 		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(0.55, 0.85, 1.0, 0.45)
-		mat.roughness = 0.1
-		mat.metallic_specular = 1.0
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+		mat.albedo_color = Color(0.48, 0.80, 1.0, 0.80)
+		mat.roughness = 0.12
+		mat.metallic_specular = 0.8
 		mat.rim_enabled = true
 		mat.rim = 1.0
 		mat.emission_enabled = true
-		mat.emission = Color(0.25, 0.6, 0.95)
+		mat.emission = Color(0.14, 0.42, 0.75)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 11
-		for i in 14:
+		var crystal := Erupt.piece("ice")
+		for i in 13:
 			var plate := MeshInstance3D.new()
-			var prism := PrismMesh.new()
-			prism.size = Vector3(rng.randf_range(0.42, 0.62), rng.randf_range(0.7, 1.15), 0.10)
-			plate.mesh = prism
+			plate.mesh = crystal
 			plate.material_override = mat
 			plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var row := i % 2
-			var a := TAU * (i + 0.5 * row) / 14.0
-			plate.set_meta("at", Vector3(sin(a), 0.55 + 0.85 * row, cos(a)))
-			plate.rotation = Vector3(rng.randf_range(-0.35, 0.05), a, rng.randf_range(-0.3, 0.3) + (PI if row == 1 else 0.0))
+			var a := TAU * i / 13.0 + rng.randf_range(-0.1, 0.1)
+			var behind := 0.5 - 0.5 * cos(a)            # 1 away from the camera (it looks along -z)
+			var h := lerpf(0.62, 1.75, behind) * rng.randf_range(0.85, 1.12)
+			plate.set_meta("at", Vector3(sin(a), h, cos(a)))
+			plate.set_meta("wide", rng.randf_range(0.42, 0.56))
+			plate.basis = Basis(Vector3(cos(a), 0, -sin(a)), rng.randf_range(0.05, 0.28)) * Basis(Vector3.UP, rng.randf() * TAU)
 			shell.add_child(plate)
 		shell.set_meta("shut", 0.0)
 		body.add_child(shell)
-	var shut := move_toward(float(shell.get_meta("shut")), 1.0 if on else 0.0, delta * (10.0 if on else 14.0))
+	var shut := move_toward(float(shell.get_meta("shut")), 1.0 if on else 0.0, delta * (9.0 if on else 14.0))
 	shell.set_meta("shut", shut)
 	shell.visible = shut > 0.0
 	if not shell.visible:
 		return
-	shell.position = Vector3(0, -body.global_position.y, 0)
-	shell.rotation.y += delta * 0.5
+	shell.global_position = Vector3(body.global_position.x, 0.0, body.global_position.z)
+	shell.global_rotation = Vector3.ZERO
+	var held := move_toward(float(shell.get_meta("held", 0.0)), full, delta * 2.5)
+	shell.set_meta("held", held)
 	for plate in shell.get_children():
 		var at: Vector3 = plate.get_meta("at")
-		var r := lerpf(1.9, 1.0, shut * shut)
-		plate.position = Vector3(at.x * r, at.y, at.z * r)
-		plate.scale = Vector3.ONE * maxf(0.05, shut)
+		var r := lerpf(1.35, 1.02, shut)
+		plate.position = Vector3(at.x * r, 0.0, at.z * r)
+		var wide: float = plate.get_meta("wide") * (0.85 + 0.3 * held)
+		var turn: Basis = plate.basis.orthonormalized()
+		plate.basis = turn * Basis.from_scale(Vector3(wide, maxf(0.03, at.y * shut * (0.8 + 0.35 * held)), wide))
 	var m: StandardMaterial3D = (shell.get_child(0) as MeshInstance3D).material_override
-	m.emission_energy_multiplier = 0.5 + 2.0 * full
+	m.emission_energy_multiplier = 0.35 + 1.5 * held
 
 
 func _off_line(p: Vector2, a: Vector2, b: Vector2) -> float:

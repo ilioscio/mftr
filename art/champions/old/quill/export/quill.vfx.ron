@@ -25,6 +25,8 @@
         (event: "w.projectile", kit: "flame", ramp: [(0.90, 0.90, 1.00), (0.44, 0.42, 0.96), (0.20, 0.16, 0.60)]),
         (event: "w.impact", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.74, 0.76, 1.00), (0.38, 0.34, 0.90)], count: 6, size: 0.9),
         (event: "w.telegraph", kit: "stars", ramp: [(0.86, 0.88, 1.00), (0.24, 0.20, 0.62)]),
+        (event: "e.telegraph", kit: "stars", ramp: [(0.86, 0.88, 1.00), (0.24, 0.20, 0.62)]),
+        (event: "r.telegraph", kit: "stars", ramp: [(0.86, 0.88, 1.00), (0.24, 0.20, 0.62)]),
         (event: "w.detonate", kit: "flash", ramp: [(1.00, 1.00, 1.00), (0.74, 0.76, 1.00), (0.38, 0.34, 0.90)], count: 10, size: 1.3),
         (event: "w.detonate", kit: "burst", ramp: [(0.96, 0.96, 1.00), (0.62, 0.64, 1.00), (0.30, 0.26, 0.80), (0.16, 0.14, 0.36)], count: 24, speed: 4.2),
         (event: "w.detonate", kit: "shock", ramp: [(0.96, 0.96, 1.00), (0.62, 0.64, 1.00), (0.30, 0.26, 0.80)]),
