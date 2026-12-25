@@ -728,7 +728,7 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
         return Class::Artillery;
     }
     // Whoever raises the fallen stays where they fall.
-    if p.control / skills > 0.18 || matches!(def.passive, crate::items::Passive::Remains { .. }) {
+    if p.control / skills > 0.2 || matches!(def.passive, crate::items::Passive::Remains { .. }) {
         return Class::Battlemage;
     }
     // Hopping from unit to unit happens in the thick of it.

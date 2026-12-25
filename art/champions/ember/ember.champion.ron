@@ -55,7 +55,7 @@ Champion(
             reaction: HardCc,
             per_rank: (damage: 26, cooldown_ms: 400),
             transforms: [Multishot, Echo, Wide],
-            empowered: Line(windup_ms: 300, speed: 1500, radius: 60, range: 1100, damage: (kind: Magic, base: 90, ap_ratio: 0.6), cc: Stun(ms: 1000), flight: (pierce: true)),
+            empowered: Line(windup_ms: 300, speed: 1500, radius: 60, range: 1100, damage: (kind: Magic, base: 84, ap_ratio: 0.6), cc: Stun(ms: 900), flight: (pierce: true)),
             blurb: "A short, quick burst of flame. White-hot: a fist of fire that goes through a whole line and stuns everyone it hits.",
         ),
         (

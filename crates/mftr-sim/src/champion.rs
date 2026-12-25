@@ -542,8 +542,9 @@ mod rank_tests {
         );
         let ember = crate::classic::ember().def();
         assert_eq!(ember.stats_at(1), ember.stats);
-        let l18 = ChampionId::Vesper.def().stats_at(18);
-        assert!((l18.max_health - (590.0 + 96.0 * 17.0)).abs() < 1e-3);
+        let vesper = ChampionId::Vesper.def();
+        let l18 = vesper.stats_at(18);
+        assert!((l18.max_health - (vesper.stats.max_health + vesper.growth.max_health * 17.0)).abs() < 1e-3);
         let q = ember.abilities[0];
         assert_eq!(q.cooldown_at(5).0, q.cooldown.0 - 4 * SimDuration::from_millis(500).0);
         assert_eq!(q.bonus_damage_at(3), 80.0);

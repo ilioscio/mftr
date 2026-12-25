@@ -1813,8 +1813,8 @@ mod tests {
         }
     }
 
-    /// 02 §10 golden case: flat AP first, then the Grand Grimoire's +35%, so 80 + 20 + 120
-    /// = 220 AP becomes 297.
+    /// 02 §10 golden case: flat AP first, then the Grand Grimoire's +35%, so Ember's
+    /// own + 20 + 120 AP grows by 35%.
     #[test]
     fn stat_stack_applies_flat_then_percent() {
         let inv = [SPARK_SHARD, GRAND_GRIMOIRE, 0, 0, 0, 0];
@@ -1825,7 +1825,11 @@ mod tests {
             &[0; 4],
             crate::augments::Growth::NONE,
         );
-        assert!((s.ability_power - 220.0 * 1.35).abs() < 1e-3, "{}", s.ability_power);
+        assert!(
+            (s.ability_power - (ChampionId::Ember.def().stats.ability_power + 140.0) * 1.35).abs() < 1e-3,
+            "{}",
+            s.ability_power
+        );
     }
 
     #[test]
