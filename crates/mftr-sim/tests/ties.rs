@@ -340,6 +340,32 @@ fn a_haul_brings_two_together_and_stuns_them() {
     assert!(f.w.unit(f.a).unwrap().state.stunned_until <= now);
 }
 
+/// The thread cuts whoever it lies across when it's pulled tight, once, and nobody of hers.
+#[test]
+fn a_haul_cuts_whoever_the_thread_lies_across() {
+    let third = PlayerId(6);
+    let mut f = Field::new(v(2600.0, 1700.0), v(2600.0, 2300.0));
+    f.tie_two();
+    let between = f.w.spawn_champion(third, Team::Red, FOE, v(2630.0, 2000.0));
+    let beside = f.w.spawn_champion(PlayerId(7), Team::Red, FOE, v(2900.0, 2000.0));
+    let before = [between, beside].map(|id| f.health(id));
+    f.cast(ME, 2, v(0.0, 0.0));
+    f.wait(0.7);
+    assert!(f.health(between) < before[0] - 30.0 && f.health(beside) >= before[1]);
+    let cuts = f.events.iter().filter(|e| matches!(e, SimEvent::Damage { target, .. } if *target == between)).count();
+    assert_eq!(cuts, 1);
+    let st = f.w.unit(between).unwrap().state;
+    assert!(st.stunned_until.0 == 0 && st.dash.is_none(), "cut, not dragged");
+    // A braid between friends does it too.
+    let mut f = Field::new(v(1750.0, 2000.0), v(9000.0, 9000.0));
+    let (a, pal) = (f.a, f.pal);
+    f.cast(ME, 1, f.pos(pal));
+    let (before, pals) = (f.health(a), f.health(pal));
+    f.cast(ME, 2, v(0.0, 0.0));
+    f.wait(0.7);
+    assert!(f.health(a) < before - 30.0 && f.health(pal) >= pals);
+}
+
 #[test]
 fn a_stun_on_her_stops_the_haul_and_no_thread_means_no_haul() {
     let mut f = Field::new(v(2600.0, 2000.0), v(2600.0, 2400.0));
@@ -377,7 +403,8 @@ fn a_friend_takes_a_part() {
     f.step(&[(A, CommandKind::Attack(pal))]);
     f.until(2.0, |f| f.health(pal) < p);
     let (kept, moved) = (p - f.health(pal), h - f.health(me));
-    assert!((moved / (kept + moved) - 0.3).abs() < 0.001, "{moved} and {kept}");
+    // 30% kept off the one, and half of that borne by the other.
+    assert!((moved / kept - 0.15 / 0.7).abs() < 0.001, "{moved} and {kept}");
     // Nearly spent, she takes no more than she has.
     f.w.unit_mut(me).unwrap().state.health = 2.0;
     let p = f.health(pal);

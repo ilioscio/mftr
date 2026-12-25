@@ -14,6 +14,7 @@
 use super::*;
 use crate::ability::Damage;
 use crate::data::{DataError, Fields, Line, damage as read_damage, int, ms_of, write_damage};
+use crate::map::dist_point_segment;
 
 /// Pull every thread of the caster's tight. After `windup`, in which each of them burns white,
 /// the ends on enemies are dragged `distance` toward each other (or toward the nail, the knot, or
@@ -256,6 +257,9 @@ pub(super) fn mark(units: &mut [Unit], ties: &[Tie], s0: SimTime) {
     }
 }
 
+/// A burden shared is a burden halved: this much of what's kept off one friend reaches the other.
+pub const BORNE: f32 = 0.5;
+
 /// How near two dragged together, or one to a knot, count as having met.
 const KNOT_GAP: f32 = 90.0;
 const NAIL_GAP: f32 = 30.0;
@@ -291,6 +295,22 @@ pub(super) fn pull(
             !mine
         });
         events.extend(tight.iter().map(|t| SimEvent::Untied { id: t.id, at, snapped: false }));
+        // The thread itself cuts whoever it lies across as it's pulled tight, friends' braids too.
+        let lines: Vec<(Vec2, Vec2)> = tight
+            .iter()
+            .filter(|t| t.a != TieEnd::Loose)
+            .filter_map(|t| Some((place(units, t.a)?, place(units, t.b).unwrap_or(hand))))
+            .collect();
+        let mut cut: Vec<UnitId> = units
+            .iter()
+            .filter(|u| u.team != team && tieable(u) && !tight.iter().any(|t| t.has(u.id)))
+            .filter(|u| {
+                let near = |&(a, b): &(Vec2, Vec2)| dist_point_segment(u.state.pos, a, b);
+                lines.iter().any(|l| near(l) < spec.radius + u.gameplay_radius)
+            })
+            .map(|u| u.id)
+            .collect();
+        cut.sort_unstable();
         // Everybody's way is worked out before anybody goes: (who, toward, how far, met).
         let mut ways: Vec<(UnitId, Vec2, f32, bool)> = Vec::new();
         for t in &tight {
@@ -387,6 +407,16 @@ pub(super) fn pull(
             }
             let origin = DamageOrigin::Ability(slot);
             let dealt = deal_damage(u, &by, origin, power * amp, spec.damage.kind, at, events);
+            after_ability_hit(units, owner, id, dealt, at, events);
+        }
+        for id in cut {
+            let amp = damage_amp(units, owner, id, true, rng);
+            let by = Hitter::find(units, owner, at);
+            let Some(u) = units.iter_mut().find(|u| u.id == id && u.targetable()) else { continue };
+            if guarded(u, at, events) {
+                continue;
+            }
+            let dealt = deal_damage(u, &by, DamageOrigin::Ability(slot), power * amp, spec.damage.kind, at, events);
             after_ability_hit(units, owner, id, dealt, at, events);
         }
     }
@@ -700,7 +730,7 @@ fn share(
             // It never kills: a friend is worn down, not spent.
             let shield = if u.state.shield_until > at { u.state.shield } else { 0.0 };
             let most = (u.state.health - 1.0).max(0.0) + shield;
-            super::damage(u, source, DamageOrigin::Tie, (felt * p / (1.0 - p)).min(most), kind, at, events);
+            super::damage(u, source, DamageOrigin::Tie, (felt * p / (1.0 - p) * BORNE).min(most), kind, at, events);
         }
         let striker = crate::kit::credit(units, source);
         let Some(team) = units.iter().find(|u| u.id == striker && u.kind == UnitKind::Champion).map(|u| u.team) else {

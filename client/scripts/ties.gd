@@ -188,11 +188,17 @@ func _place(mesh: MeshInstance3D, a: Vector3, b: Vector3, p: Dictionary) -> void
 
 ## Both passes of a part: in the open, and faintly over bodies.
 func _paint(mesh: MeshInstance3D, p: Dictionary) -> void:
+	var was: Dictionary = mesh.get_meta("painted")
 	var m: ShaderMaterial = mesh.material_override
-	while m != null:
-		for k in p:
-			m.set_shader_parameter(k, p[k])
-		m = m.next_pass
+	var over: ShaderMaterial = m.next_pass
+	for k in p:
+		var v = p[k]
+		# (Most stay as they were, and telling the renderer is what costs.)
+		if was.get(k) == v:
+			continue
+		was[k] = v
+		m.set_shader_parameter(k, v)
+		over.set_shader_parameter(k, v)
 
 
 static func _side(ours: bool, much: float) -> Color:
@@ -283,6 +289,7 @@ func _make(mesh: Mesh, shader: String, order: int) -> MeshInstance3D:
 	over.render_priority = order
 	m.next_pass = over
 	n.material_override = m
+	n.set_meta("painted", {})
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(n)
 	return n

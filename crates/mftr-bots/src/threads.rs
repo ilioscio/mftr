@@ -138,6 +138,27 @@ fn haul(c: &Ctx) -> Option<CommandKind> {
     let fires = now.plus(h.windup);
     let unit = |e: TieEnd| e.unit().and_then(|id| c.b.world.unit(id));
     let person = |u: &Unit| u.seeming() == UnitKind::Champion;
+    let spot = |e: TieEnd| match e {
+        TieEnd::At(p) => Some(p),
+        TieEnd::Loose => Some(me.state.pos),
+        TieEnd::Unit(_) => unit(e).map(|u| u.state.pos),
+    };
+    // Whom the thread would cut: one of them will do, or a good part of their wave.
+    let cuts = |t: &Tie| {
+        let (Some(a), Some(b), false) = (spot(t.a), spot(t.b), t.a == TieEnd::Loose) else { return false };
+        let on = |u: &&Unit| {
+            let then = u.state.pos + crate::memory::velocity(u, now) * 0.45;
+            !t.has(u.id) && mftr_sim::map::dist_point_segment(then, a, b) < h.radius + u.gameplay_radius * 0.6
+        };
+        // (Not a friend out of a fight that's going well.)
+        let stays = t.kind == TieKind::Friend
+            && unit(t.a).zip(unit(t.b)).is_some_and(|(x, y)| x.state.pos.distance(y.state.pos) > 450.0);
+        let people = champions(c).filter(|u| on(u)).count();
+        people >= 2 || !stays && (people == 1 || c.b.enemy_minions.iter().copied().filter(on).count() >= 3)
+    };
+    if mine(c).filter(|t| t.until > fires && t.from <= now && t.kind != TieKind::Spoke).any(cuts) {
+        return Some(cast(slot, me.state.pos));
+    }
     let good =
         mine(c).filter(|t| t.until > fires && t.from <= now).any(|t| match (t.kind, unit(t.a), unit(t.b), t.b) {
             // The two of them meet.

@@ -190,6 +190,10 @@ pub fn features(def: &ChampionDef) -> Features {
                 variant::EMPOWERED => hot,
                 variant::BASE if a.empowered.is_some() => 1.0 - hot,
                 variant::BASE => 1.0,
+                // As measured in bot games: a thread's second end finds somebody less than every
+                // other time, and her own end is seldom given away.
+                _ if a.has(|r| matches!(r, Rider::Thread { .. })) => 0.45,
+                _ if a.has(|r| matches!(r, Rider::Bind { .. })) => 0.1,
                 _ if a.recast.has_beat() => 0.8 * (1.0 + (a.recast.beat_amp - 1.0) * 0.5),
                 _ => 0.8,
             };
@@ -317,7 +321,8 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.protection += amount * ally / cd;
                 }
                 Effect::Haul(h) => {
-                    f.damage += dmg(h.damage) * p * 1.3 / cd;
+                    // (On both ends, and whoever the thread lies across.)
+                    f.damage += dmg(h.damage) * p * 1.6 / cd;
                     f.control += (h.distance / 400.0 + cc_value(Cc::Stun(h.stun)) * 0.6) * p / cd;
                     f.protection += h.friend * 0.15 / cd;
                 }
@@ -370,7 +375,7 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.damage += 60.0 * share_pct as f32 / 100.0 * secs(duration) * both / cd;
                     f.control += secs(nail) * 0.2 * both / cd;
                 }
-                // The hurt goes to somebody who can bear it better.
+                // What one is spared, less the half of it that reaches the other (`tie::BORNE`).
                 Rider::Bind { duration, share_pct, .. } => {
                     f.protection += 60.0 * share_pct as f32 / 100.0 * secs(duration) * 0.5 / cd;
                 }
