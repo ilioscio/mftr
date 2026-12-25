@@ -19,6 +19,7 @@ use mftr_sim::ability::{DamageKind, SLOTS, variant};
 use mftr_sim::augments;
 use mftr_sim::items::{self, INVENTORY};
 use mftr_sim::shopping;
+use mftr_sim::world::AimShape;
 use mftr_sim::{ChampionId, Team, UnitId, UnitKind, Vec2};
 use std::net::UdpSocket;
 use std::time::Instant;
@@ -666,6 +667,42 @@ impl MatchClient {
         {
             self.send_input(now);
         }
+    }
+
+    /// Whether the ability in `slot` is aimed with the cursor; the rest is cast on the press in
+    /// every cast mode.
+    #[func]
+    fn aims(&self, slot: i64) -> bool {
+        (0..SLOTS as i64).contains(&slot) && self.session.aims(slot as u8)
+    }
+
+    /// What casting `slot` at `cursor` now would do (25 §8), empty if it can't be cast now:
+    /// `[{ role: "hit"|"then"|"sweet"|"place"|"way"|"land"|"target"|"reach", points:
+    /// PackedVector2Array, radius, kind }]` in game units: everything within `radius` of the "line"
+    /// through `points` or of any of them ("discs"), or the inside of that corner list ("area").
+    #[func]
+    fn aim_preview(&self, slot: i64, cursor: Vector2) -> VarArray {
+        let mut out = VarArray::new();
+        if !(0..SLOTS as i64).contains(&slot) {
+            return out;
+        }
+        let pieces = self.session.aim(slot as u8, Vec2::new(cursor.x, cursor.y), self.now());
+        for p in pieces.unwrap_or_default() {
+            let (points, radius, kind) = match p.shape {
+                AimShape::Path { points, radius } => (points, radius, "line"),
+                AimShape::Circle { center, radius } => (vec![center], radius, "line"),
+                AimShape::Discs { centers, radius } => (centers, radius, "discs"),
+                AimShape::Area { corners } => (corners, 0.0, "area"),
+            };
+            let points: PackedVector2Array = points.iter().map(|p| Vector2::new(p.x, p.y)).collect();
+            let mut d = VarDictionary::new();
+            d.set("role", p.role.key());
+            d.set("points", &points);
+            d.set("radius", radius);
+            d.set("kind", kind);
+            out.push(&d.to_variant());
+        }
+        out
     }
 
     /// Spend an ability point on slot 0–3 (Q W E R).
@@ -1570,6 +1607,35 @@ impl MatchClient {
     }
 
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
+    /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
+    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`guard`, `trade`, `ride`, `release`,
+    /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
+    #[func]
+    fn action_of(&self, champion: GString, what: GString) -> GString {
+        use mftr_sim::ability::{Effect, Rider};
+        let what = what.to_string();
+        let is = |a: &mftr_sim::ability::Ability, e: &Effect| match what.as_str() {
+            "effigy" => matches!(e, Effect::Effigy(_)),
+            "trade" => matches!(e, Effect::Trade(_)),
+            "guard" => matches!(e, Effect::Guard(_)),
+            "ride" => matches!(e, Effect::Ride(_)),
+            "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
+            "call" => matches!(e, Effect::Call(_)),
+            "throw" => matches!(e, Effect::Throw(_)),
+            "puppet" => *e == a.effect && a.has(|r| matches!(r, Rider::Wake { .. })),
+            "soul" => *e == a.effect && a.has(|r| matches!(r, Rider::Soul { .. })),
+            "risen" => *e == a.effect && a.has(|r| matches!(r, Rider::Doom { .. })),
+            _ => false,
+        };
+        let Some(c) = ChampionId::by_name(&champion.to_string()) else { return GString::new() };
+        for (slot, a) in c.def().abilities.iter().enumerate() {
+            if let Some((v, _)) = a.effects().find(|(_, e)| is(a, e)) {
+                return GString::from(variant::action(slot as u8, v));
+            }
+        }
+        GString::new()
+    }
+
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,

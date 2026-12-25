@@ -1,0 +1,51 @@
+// Stonehand: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A mason who builds the wall and then throws you into it.
+Champion(
+    format: 0,
+    looks: (
+        build: "humanoid_heavy",
+        gender: Masculine,
+        skin: 2,
+        outfit: ["weapon.hammer", "shoulders.boulders", "torso.tunic", "legs.wool_trousers", "feet.boots", "beard.braided"],
+        signature: 30,
+        moves: (attack: "rook.attack", q: "lib.runaway_boulder", w: "lib.rampart", e: "lib.wall_slam", r: "lib.ridgeback"),
+    ),
+    name: "Stonehand",
+    class: Tank,
+    stats: (max_health: 650, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
+    growth: (max_health: 102, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
+    attack: (range: 175, attack_speed: 0.7, windup_fraction: 0.28),
+    passive: Rally(shield: 120, bonus_hp: 0.08, threshold: 0.3, duration_ms: 3000, cooldown_ms: 60000),
+    about: (hook: "A mason who builds the wall and then throws you into it.", passive: "Last stand", passive_text: "Dropping low on health grants a shield."),
+    resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
+    abilities: [
+        (
+            name: "Runaway Boulder",
+            cooldown_ms: 9000,
+            effect: Line(windup_ms: 400, speed: 400, radius: 70, range: 1800, damage: (kind: Physical, base: 65, ad_ratio: 0.7), flight: (accel: 750, walls: Stop, burst: (radius: 200, share: 1, cc: Slow(pct: 35, ms: 1500)))),
+            reaction: Poke,
+            per_rank: (damage: 32, cooldown_ms: 600),
+        ),
+        (
+            name: "Rampart",
+            cooldown_ms: 16000,
+            effect: Raise(windup_ms: 250, range: 600, length: 360, radius: 45, delay_ms: 400, duration_ms: 3500),
+            reaction: None,
+            per_rank: (cooldown_ms: 1200),
+        ),
+        (
+            name: "Wall Slam",
+            cooldown_ms: 12000,
+            effect: Strike(windup_ms: 470, shape: Rect(to: 250, half_width: 65), damage: (kind: Physical, base: 55, ad_ratio: 0.6), cc: Push(distance: 260, wall_ms: 900)),
+            reaction: HardCc,
+            per_rank: (damage: 30, cooldown_ms: 800),
+        ),
+        (
+            name: "Ridgeback",
+            cooldown_ms: 95000,
+            effect: Raise(windup_ms: 550, length: 1100, radius: 55, delay_ms: 450, duration_ms: 4000, along: true, sections: 4, stagger_ms: 200, damage: (kind: Physical, base: 130, ad_ratio: 0.7), cc: Knockup(ms: 750)),
+            reaction: HardCc,
+            per_rank: (damage: 80, cooldown_ms: 15000),
+        ),
+    ],
+)

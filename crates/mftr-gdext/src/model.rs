@@ -70,14 +70,33 @@ pub(crate) fn catalog(art: &str) -> Option<Arc<mftr_forge::Catalog>> {
     let mut c = CATALOG.lock().unwrap_or_else(|e| e.into_inner());
     if c.is_none() {
         match mftr_forge::Catalog::load(std::path::Path::new(art)) {
-            Ok(cat) => *c = Some(Arc::new(cat)),
+            Ok(cat) => {
+                note_problems(&cat);
+                *c = Some(Arc::new(cat));
+            }
             Err(e) => {
                 godot_error!("MFTR creator catalog: {e}");
                 return None;
             }
         }
     }
-    c.clone()
+    drop(c);
+    tell_problems();
+    CATALOG.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Champion packs with mistakes in them, noted as the catalog loads (often on a worker thread)
+/// and told once from the main one.
+static PROBLEMS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn note_problems(cat: &mftr_forge::Catalog) {
+    PROBLEMS.lock().unwrap_or_else(|e| e.into_inner()).extend(cat.problems().map(String::from));
+}
+
+fn tell_problems() {
+    for e in std::mem::take(&mut *PROBLEMS.lock().unwrap_or_else(|e| e.into_inner())) {
+        godot_error!("MFTR champion pack: {e}");
+    }
 }
 
 /// A forge's result once done: the pack, `None` for a file without looks, or the error.
@@ -189,7 +208,11 @@ fn forge_kept(art: &str, champion: &str, text: &str, cache: Option<&std::path::P
     }
     slot.state.store(FORGE_BUILDING, std::sync::atomic::Ordering::Release);
     let r = forge_now(art, champion, text);
-    if let Ok(Some(pack)) = &r {
+    // One that lacks effects or sounds for a mistake in a pack isn't kept: it would go on lacking
+    // them without a word.
+    if let Ok(Some(pack)) = &r
+        && !lacks_something(art, text)
+    {
         // Written aside, then moved over: a half-written file is never read as a whole one.
         let tmp = dir.join(format!("{stem}.forged.tmp"));
         let _ = std::fs::create_dir_all(dir)
@@ -287,6 +310,13 @@ fn forge_now(art: &str, champion: &str, text: &str) -> Forged {
         .unwrap_or_else(|_| Err("the forge failed on this champion file (a bug: please report it)".to_string()))
 }
 
+fn lacks_something(art: &str, text: &str) -> bool {
+    match (mftr_forge::looks::of_champion_file(text), catalog_quiet(art)) {
+        (Ok(Some(looks)), Ok(cat)) => cat.lacks_something(&looks),
+        _ => false,
+    }
+}
+
 fn forge_unguarded(art: &str, champion: &str, text: &str) -> Forged {
     let Some(looks) = mftr_forge::looks::of_champion_file(text).map_err(|e| format!("its looks: {e}"))? else {
         return Ok(None);
@@ -301,6 +331,7 @@ fn catalog_quiet(art: &str) -> Result<Arc<mftr_forge::Catalog>, String> {
     if c.is_none() {
         let cat = mftr_forge::Catalog::load_unless(std::path::Path::new(art), &QUITTING)
             .map_err(|e| format!("catalog: {e}"))?;
+        note_problems(&cat);
         *c = Some(Arc::new(cat));
     }
     Ok(c.clone().expect("loaded above"))
@@ -344,6 +375,7 @@ impl MftrModel {
         while r.is_none() {
             r = slot.done.wait(r).unwrap_or_else(|e| e.into_inner());
         }
+        tell_problems();
         match r.as_ref().expect("waited for") {
             Ok(Some(pack)) => {
                 let pack = pack.clone();
@@ -405,8 +437,13 @@ impl MftrModel {
     /// fails validation or can't be read (the reason goes to the error log).
     #[func]
     fn load(path: GString) -> Option<Gd<MftrModel>> {
-        match mftr_pack::load_file(std::path::Path::new(&path.to_string())) {
-            Ok(pack) => Some(Gd::from_init_fn(|base| MftrModel { base, pack: Arc::new(pack), regions: false })),
+        match mftr_pack::load_what_works(std::path::Path::new(&path.to_string())) {
+            Ok((pack, lost)) => {
+                for e in lost {
+                    godot_error!("MFTR model: {e}");
+                }
+                Some(Gd::from_init_fn(|base| MftrModel { base, pack: Arc::new(pack), regions: false }))
+            }
             Err(e) => {
                 godot_error!("MFTR model refused: {e}");
                 None

@@ -553,6 +553,8 @@ pub(crate) fn raise_effigies(
         Burst { radius: e.radius, power: if raw > 0.0 { raw + bonus } else { 0.0 }, kind: e.damage.kind, cc: e.cc };
     let places = e.count + 1;
     let mine = own_place(seq, places);
+    // One thrown ahead stands there, facing on; everybody saw where it came from.
+    let thrown = e.scatter <= 0.0 && e.range > 0.0;
     let mut new = Vec::new();
     for i in 0..places {
         if e.scatter > 0.0 && i == mine || e.scatter <= 0.0 && i == 0 {
@@ -560,6 +562,8 @@ pub(crate) fn raise_effigies(
         }
         let pos = if e.scatter > 0.0 {
             ring_place(map, center, dir, e.scatter, places, i, o.collision_radius)
+        } else if thrown {
+            center
         } else {
             o.state.pos
         };
@@ -575,12 +579,12 @@ pub(crate) fn raise_effigies(
             shield: o.state.shield,
             shield_until: o.state.shield_until,
             progress: o.state.progress,
-            facing: o.state.facing,
+            facing: if thrown { dir } else { o.state.facing },
             attacks: o.state.attacks,
             resource: o.state.resource,
             ..UnitState::new(pos, o.stats.move_speed)
         };
-        if e.scatter <= 0.0 {
+        if e.scatter <= 0.0 && !thrown {
             // It walks on as its owner was walking: nothing seems to have happened.
             u.state.order = match o.state.order {
                 Order::Attack(_) => Order::Idle,
@@ -606,6 +610,9 @@ pub(crate) fn raise_effigies(
             events.push(SimEvent::Blinked { unit: id, from, to: pos, at });
         }
         units.push(u);
+    }
+    if thrown {
+        return;
     }
     // Who enemies take for whom: a single double steps into its owner's shoes; a ring of them
     // is dealt out blind, any older effigies included.
