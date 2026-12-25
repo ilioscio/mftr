@@ -138,7 +138,7 @@ fn a_bot_gets_off_a_thread_that_is_about_to_pull() {
             ],
         );
         let shade = s.ids[1];
-        let mut throw = |s: &mut Scene, slot: u8, i: usize, ticks: u32| {
+        let throw = |s: &mut Scene, slot: u8, i: usize, ticks: u32| {
             let target = QPoint::from_vec2(s.w.unit(s.ids[i]).unwrap().state.pos);
             let mut events = s.step(&[(0, CommandKind::Cast { slot, target })]);
             for _ in 0..ticks {

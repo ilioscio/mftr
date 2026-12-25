@@ -3414,6 +3414,50 @@ mod tests {
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
     }
 
+    /// A thread between two people the other side can't see isn't there for it, haul and all; once
+    /// one of them comes into sight it is, and its end is told to whoever knew of it.
+    #[test]
+    fn a_thread_out_of_sight_is_not_sent() {
+        let customs = include_str!("../../mftr-sim/tests/troth.ron").to_string();
+        let customs = customs::Customs::load(vec![customs]).unwrap();
+        let id = customs.ids[0];
+        let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
+        hello_as(&mut core, 1, ChampionId::Wren);
+        hello_as(&mut core, 2, ChampionId::Rook);
+        // (The two are in already, so nobody has to fetch her file first.)
+        core.cfg.customs = customs;
+        core.update_roster();
+        let (wren, rook) = (core.conns[&1].unit, core.conns[&2].unit);
+        let at = |x: f32| Vec2::new(x, 1300.0);
+        let her = core.world_mut().spawn_champion(PlayerId(9), Team::Blue, id, at(600.0));
+        core.world_mut().unit_mut(wren).unwrap().state.pos = at(800.0);
+        core.world_mut().unit_mut(rook).unwrap().state.pos = at(3400.0);
+        let mut heard = [Vec::new(), Vec::new()];
+        let mut run = |core: &mut ServerCore, from: u32, to: u32| {
+            for i in from..to {
+                for (conn, bytes) in core.step(i as f64 / 30.0) {
+                    let Ok((_, ServerMessage::Snapshot(s))) = decode_server(&bytes) else { continue };
+                    let ties =
+                        s.events.iter().filter(|(_, e)| matches!(e, SimEvent::Tied(_) | SimEvent::Untied { .. }));
+                    heard[conn as usize - 1].extend(ties.map(|(_, e)| *e));
+                }
+            }
+            std::mem::take(&mut heard)
+        };
+        run(&mut core, 1, 3);
+        let tick = core.game.world.tick().next();
+        let kind = mftr_sim::CommandKind::Cast { slot: 1, target: QPoint::from_vec2(at(800.0)) };
+        core.world_mut().step(&[Command { player: PlayerId(9), seq: 1, tick, sub: SubTick::START, kind }]);
+        assert!(core.game.world.ties().iter().any(|t| t.has(her) && t.has(wren)));
+        let [ours, theirs] = run(&mut core, 4, 20);
+        assert!(!ours.is_empty() && theirs.is_empty(), "{theirs:?}");
+        core.world_mut().unit_mut(rook).unwrap().state.pos = at(1300.0);
+        let [_, theirs] = run(&mut core, 20, 40);
+        assert!(theirs.iter().any(|e| matches!(e, SimEvent::Tied(_))), "in plain sight now");
+        let [_, theirs] = run(&mut core, 40, 160);
+        assert!(theirs.iter().any(|e| matches!(e, SimEvent::Untied { snapped: false, .. })), "and over");
+    }
+
     /// Fog honesty for doubles (25 §4.7), on the bytes an enemy's client gets: every Shade it's
     /// shown is described alike, none as a double, an unseen Shade isn't there at all, and no
     /// event says who's who.
