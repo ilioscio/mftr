@@ -279,7 +279,7 @@ static func alcove(spot: Dictionary) -> PackedVector2Array:
 ## side apart; the result takes the first one's place and the others are left empty, so the
 ## walls keep their indices (for the boulders). A piece the cut would leave with a hole (it
 ## can't: a nook opens onto the ground) is kept whole.
-static func cut_pieces(pieces: Array, spots: Array) -> Array:
+static func cut_pieces(pieces: Array, spots: Array, pace = null) -> Array:
 	var out: Array = pieces.duplicate()
 	for s in spots:
 		if not s.get("notch", false):
@@ -288,6 +288,8 @@ static func cut_pieces(pieces: Array, spots: Array) -> Array:
 		var ur := _rect(u)
 		var touched: Array = []
 		for i in out.size():
+			if pace != null and i % 32 == 0:
+				await pace.rest("finding what an alcove cuts")
 			var piece: PackedVector2Array = out[i]
 			if piece.size() >= 3 and _rect(piece).intersects(ur) and not Geometry2D.intersect_polygons(piece, u).is_empty():
 				touched.append(i)
@@ -296,6 +298,8 @@ static func cut_pieces(pieces: Array, spots: Array) -> Array:
 		var merged: PackedVector2Array = out[touched[0]]
 		var parts: Array = []
 		for j in range(1, touched.size()):
+			if pace != null:
+				await pace.rest("joining an alcove's rock")
 			var m: Array = Geometry2D.merge_polygons(merged, out[touched[j]])
 			if m.size() == 1:
 				merged = m[0]
@@ -304,6 +308,8 @@ static func cut_pieces(pieces: Array, spots: Array) -> Array:
 		parts.push_front(merged)
 		var cut: Array = []
 		for part in parts:
+			if pace != null:
+				await pace.rest("cutting an alcove")
 			var res: Array = Geometry2D.clip_polygons(part, u)
 			var sides := {}
 			for r in res:
@@ -389,8 +395,18 @@ func reset() -> void:
 	for s in shops:
 		s.node.queue_free()
 	shops.clear()
+	_to_build.clear()
 	_pending = _placed.duplicate()
 	_was_open = false
+
+
+## Whether the shops' pair is still to come, or going up.
+func setting_up() -> bool:
+	return not _pending.is_empty() or not _to_build.is_empty()
+
+
+## The stalls and their keepers, one a frame (27 §3).
+var _to_build: Array[Callable] = []
 
 
 func _build(keys_by_side: Array) -> void:
@@ -401,17 +417,25 @@ func _build(keys_by_side: Array) -> void:
 		var f: Dictionary = p.fountains[i]
 		var key: String = keys_by_side[i] if i < keys_by_side.size() else KEYS[0]
 		if i < p.spots.size() and not p.spots[i].get("none", false):
-			_build_shop(key, f, p.spots[i], p.season, p.ally if f.ally else p.enemy)
+			_to_build.append(_build_shop.bind(key, f, p.spots[i], p.ally if f.ally else p.enemy))
 
 
-func _build_shop(key: String, f: Dictionary, spot: Dictionary, season: String, team: Color) -> void:
+func _build_shop(key: String, f: Dictionary, spot: Dictionary, team: Color) -> void:
 	var at: Vector2 = spot.center
-	var node := stall_node(key, spot, season, team)
+	var node := stall_node(key, spot, _season, team)
 	add_child(node)
 	var shop := {"key": key, "ally": f.ally, "center": at, "node": node, "skel": null, "anim": null, "model": null,
 		"team": team, "dress": node.get_node_or_null("Dress"), "winter_bones": [],
 		"clip": "idle", "t": _rng.randf_range(0.0, 4.0), "from": "idle", "from_t": 0.0, "fade": 1.0,
 		"wait": 1.0 if tour else _rng.randf_range(FIDGET_EVERY.x, FIDGET_EVERY.y), "last": "", "held": false, "yaw": 0.0}
+	shops.append(shop)
+	_to_build.append(_bring_keeper.bind(shop))
+
+
+func _bring_keeper(shop: Dictionary) -> void:
+	var key: String = shop.key
+	var node: Node3D = shop.node
+	var team: Color = shop.team
 	var path := art_root.path_join("shopkeepers/%s/export/%s.glb" % [key, key]).simplify_path()
 	var pack: MftrModel = MftrModel.load(path) if FileAccess.file_exists(path) else null
 	if pack != null:
@@ -441,7 +465,6 @@ func _build_shop(key: String, f: Dictionary, spot: Dictionary, season: String, t
 		for i in skel.get_bone_count():
 			if skel.get_bone_name(i).begins_with("extra_winter"):
 				shop.winter_bones.append(i)
-	shops.append(shop)
 
 
 ## The stall's dressing for `season` (its own pack, on the plinth's top).
@@ -485,6 +508,8 @@ func update(delta: float, scoreboard: Callable, own, shop_open: bool) -> void:
 			var pair := pair_for(rows)
 			keys = pair
 		_build(keys)
+	elif not _to_build.is_empty():
+		_to_build.pop_front().call()
 	for s in shops:
 		_animate(s, delta, own)
 	_watch_shop(own, shop_open)

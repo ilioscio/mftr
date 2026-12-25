@@ -60,7 +60,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	_walls = walls
 	for i in (geo.get("cliffs", {}) as Dictionary).get("outcrops", PackedInt32Array()):
 		_outcrop[i] = true
-	_index_walls(walls, size)
+	await _index_walls(walls, size, pace)
 	_size = size
 	var brush: Array = geo.brush
 	# The ground control map (15 §3), when there is one: nothing small stands in the river.
@@ -98,7 +98,8 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	var y := -margin
 	while y < size.y + margin:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("forest")
+			pace.reach(0.1 + 0.3 * (y + margin) / (size.y + 2.0 * margin))
 		var x := -margin
 		while x < size.x + margin:
 			var p := Vector2(x + _rng.randf_range(-110, 110), y + _rng.randf_range(-110, 110))
@@ -110,7 +111,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Outcrops (small walls on their own, in the lane) are drawn as rock clusters.
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			var r := _bounds(poly)
@@ -125,7 +126,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# half a rock would hang over the drop. Only along edges that face open ground.
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -152,7 +153,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# so the edge reads as a meadow's rim rather than a cut (each set back past its own radius).
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -183,7 +184,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Tall grass filling the brush.
 	for poly in brush:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var r := _bounds(poly)
 		var gy := r.position.y
 		while gy < r.end.y:
@@ -196,6 +197,8 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 			gy += 55.0
 	# Small stones in the grass near the walls (ankle high: they never read as blocking).
 	for i in int(size.x * size.y / 900000.0):
+		if pace != null and i % 64 == 0:
+			await pace.rest("stones")
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		var e := _wall_near(p, 260.0)
 		if e and not _inside_wall(p) and not wet.call(p):
@@ -203,13 +206,15 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Tufts scattered over the walkable grass, sparse in the middle of the lane.
 	for i in int(size.x * size.y / 90000.0):
 		if pace != null and i % 64 == 0:
-			await pace.rest()
+			await pace.rest("tufts")
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		if _edge_distance(p, walls, size) > 0.0 or wet.call(p):
 			continue
 		var from_mid := clampf(absf((p - _lane_mid).dot(_across)) / 1500.0, 0.0, 1.0) if lane_map else 1.0
 		if _rng.randf() < from_mid * 0.9:
 			_add("grass_1", p, _rng.randf_range(0.7, 1.2))
+	if pace != null:
+		pace.reach(0.6)
 	await _flush(materials_for, pace)
 
 
@@ -243,12 +248,14 @@ func _near_camera(p: Vector2, edge: float) -> bool:
 
 ## Index the walls: bounding boxes, and their edges that face open ground (both sides of a seam
 ## between two traced pieces are rock) in buckets, so queries look only nearby.
-func _index_walls(walls: Array, size: Vector2) -> void:
+func _index_walls(walls: Array, size: Vector2, pace) -> void:
 	_boxes.clear()
 	_edge_cells.clear()
 	for poly in walls:
 		_boxes.append(_bounds(poly).grow(1.0))
 	for poly in walls:
+		if pace != null:
+			await pace.rest("wall edges")
 		var n: int = poly.size()
 		for i in n:
 			var a: Vector2 = poly[i]
@@ -358,7 +365,7 @@ func _add_at(id: String, p: Vector2, scale: float, height: float) -> void:
 func _flush(materials_for: Callable, pace) -> void:
 	for id in _batches:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("batches")
 		# The season's variant of the prop, when it has one.
 		var made = materials_for.call(_substitute[id]) if _substitute.has(id) else null
 		if made == null:
@@ -377,7 +384,11 @@ func _flush(materials_for: Callable, pace) -> void:
 			if not cells.has(cell):
 				cells[cell] = []
 			cells[cell].append(item)
+		if pace != null:
+			await pace.rest("sorting " + id)
 		for cell: Vector2i in cells:
+			if pace != null:
+				await pace.rest("batch of " + id)
 			var list: Array = cells[cell]
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
