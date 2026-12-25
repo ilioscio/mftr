@@ -1,0 +1,113 @@
+# New Champion: Kedge, the Harborwoman
+
+*Design only, on `claude/new-champion-1`. Nothing is built or modelled. Numbers are* (start) *values at rank 1,
+set by eye against the ten: not priced, not simulated.*
+
+**The hook: she sets her anchor down, and every ability comes from where it stands.**
+
+**Role.** Juggernaut: slow, very hard to kill, and terrible to stand next to. The ten have a tank who
+throws people (Bastion), a warden who builds (Cairn) and a bruiser with a rhythm (Rook), and nobody who
+simply wins the ground she's on. She also has no dash of her own: she gets anywhere fast only by hauling
+herself to an anchor everybody saw land. Strong in a fight over one place; weak against whoever
+won't come there. Difficulty 2.
+
+**Who she is.** She moored ships by hand at a harbor that has since silted up. The last ship
+left its anchor behind, and she's bringing it back. Fifty, broad, bow-legged, good-humored, and in no hurry.
+
+## The kit
+
+One rule for the anchor: it is **in her hands** or **planted**. Planted, everyone sees it, nobody can
+hurt or move it, it blocks nothing, and it waits until she walks onto it or hauls to it. If she dies or
+recalls, it goes with her.
+
+| | Anchor in hand | Anchor planted | Numbers |
+|---|---|---|---|
+| **Passive: Dead Weight** | Basic attacks are slow and deal extra damage from her own maximum health | Bare hands: attacks 50% faster without the extra, she walks 30 u/s faster, and has 20% less armor and magic resist | +3% of her maximum health; 0.55 attacks a second. Taking it up again gives a shield of 8% of her maximum health for 3 s, once in 10 s |
+| **Q Slew** | One slow, heavy swing in front of her; the flukes at its end hit hardest | The anchor swings round once where it stands | 0.45 s windup; in hand 300 u, 170°; planted a ring of 275 u; 70 (+60% bonus AD), 40% more in the outer 90 u; planted 70% of it, no sweet spot; cooldown 7 s |
+| **W Let Go** | Throws it to a point, over anything: damage and a slow where it lands | **Again: Kedge.** She hauls herself to it hand over hand, over walls too, and has it in hand when she arrives | 600 u, lands after 0.6 s, 150 u wide, 60 (+50% bonus AD), slow 30% for 1.5 s; hauling from up to 1,000 u at 800 u/s, a root or stun stops her; cooldown 14 s, from when it's taken up |
+| **E Holding Ground** | For 2.5 s nobody near **her** can dash, blink, be pushed or pulled | The same, near **the anchor** | 350 u, friend, foe and Kedge herself; walking is free; shown for 0.4 s before it holds; cooldown 18 s |
+| **R Tide Race** | For 8 s water runs in a wide ring **toward** her: everyone walks faster along it and slower against it | The same, toward the anchor. **Again, once: the tide turns**, 0.4 s after everyone has seen it slacken, and runs outward | 800 u; 25% faster with it, 35% slower against it, nothing across it; both teams, minions too; no damage; cooldown 110 s |
+
+**What Holding Ground refuses** (with kits-a and kits-b). A dash or blink doesn't start and isn't spent; one already
+under way when it reaches the edge goes on.
+A push or pull fails and its damage still lands; Troth's Haul fails too, its thread spent, and nobody is stunned for a
+meeting that didn't happen. **Knockups still work,** straight up. Kedge's own haul is refused like anyone's, on purpose.
+Cairn's tunnel and wall ride, Vesper's flight, Lumen's ride and Homecoming, and Shade's trade each need a ruling before
+building. It hits Bastion hardest, whose Q, E and R all move people: hence 18 s and a clear edge on the ground.
+
+**The decision.** Every throw disarms her. The anchor in the enemy's midst holds ground she isn't
+standing on, and until she gets there she's a soft, quick woman with her fists up.
+**The skill test.** Turning the tide: in while they run, out when their help arrives. And Slew from two
+places: throw, swing it there, haul in, swing again.
+**Rule by rule** ([25 §1](25-champion-kits.md#1-the-rules)): five buttons, five jobs. Walls are something she throws over
+and hauls over. Holding Ground is worth nothing against people who walk, and everything against those who fly:
+it stops Bastion's punch and Wren's hops, and her own way in. The ultimate gives the fight a slope.
+
+**Hard crowd control: none.** Only a slow, a field and a current. Everything she does can be walked out of,
+which is what she pays for being so hard to kill.
+
+## Counterplay
+
+Watch the anchor, not her. While it's planted, hit **her**: she's soft and has lost her best attack. Stand off it and let
+her choose between fetching it and fighting without it. Use your dash before the ring closes, or wait: it's
+2.5 s in 18. In the tide go **across**, not against. Root her on the way in.
+
+## How a bot plays her
+
+Throws at whoever is slowed, busy or under her tower, then hauls if she would arrive with health to spare
+and not under theirs. Slew from wherever the anchor has more champions in reach. Holding Ground when an enemy
+beside it has a dash ready, never just before her own haul. Tide in at two or more who are leaving, out when she's
+outnumbered. **Against her**, bots need two habits: go for her while she's bare-handed, and cross a current sideways.
+
+## Look
+
+**Silhouette.** Heavy build, a woman: the ten have three heavy men and no heavy woman. Wide hips and shoulders under
+an oilskin cape cut short, sleeves rolled over great forearms, sea boots folded at the knee, a knitted cap, one thick
+gray plait. The anchor is as tall as she is: old iron with a wooden crossbeam, a rope-bound ring, two broad
+flukes. From above: a cross and a crescent, over her shoulder or upright in the ground. The two states have to be told
+apart from the whole outline, with no icon.
+**Not a diver.** The first idea was a diver in a brass helmet, and it's dropped: a well-known champion elsewhere is a
+giant in a diving suit with an anchor for a hook. Hers is never a hook, never on a chain, and drags nobody.
+**Colors.** Oilskin in weathered ochre, tarred navy wool, rust, bleached rope. Signature hue **222**, deep-water blue with
+white foam: the widest gap left near the sea, though only 27° from Bastion (195) and 33° from Quill (255). It has to be
+tried on snow and on the river before any model; if it fails, the foam carries it and the blue goes dark.
+**Fighting style ([24](24-combat-styles-and-body-mechanics.md)): the docker.** Every movement is a lift: feet wide, hips
+under the load, the back straight. She carries the anchor across her shoulders like a yoke and strikes by turning her whole
+body under it, so the ends come round last. (Rook swings his weight and follows it; she never lets hers get away from her.)
+Four blows: the crossbeam, the flukes, a drop off the shoulder, a shove with the crown. Bare-handed she's another person:
+light on her feet, short clubbing forearms, an open slap. Taking the anchor up is the one movement that costs her: a breath,
+a squat, a stand.
+
+## Sound
+
+Synthesized. In hand, the anchor is low iron that never rings: a dull knock with wood in it. Planted, it does ring,
+once, long and far off, so its place is heard even off screen. Holding Ground is rope taking strain, then **silence** in the
+low end until it lets go. The tide is filtered noise that rises while it runs in and falls while it runs out, so its direction
+can be heard. She hums while she hauls.
+
+## What it would take
+
+- **The anchor as a thing of hers in the world, from which abilities are cast.** Small to medium: a new kind of summon, as
+  effigies and souls are, so sight and ownership exist. The work is where a cast starts, its preview and range rings, the bots'
+  aim, and a stand-in her own client shows for the moment before the server's anchor arrives. (Troth's planted spindle is only
+  a thread's end and can't carry it.)
+- **A zone every client knows and predicts with,** built once, for the field and the tide both. Without it a dash starts on
+  screen and snaps back.
+- **The field:** medium. Dashes, pulls and knockbacks start in about ten places in the sim, blinks in others; each asks.
+- **The tide:** medium to large, and the riskiest. Speed is one number for a body today, used in 17 places, bots included; here
+  it depends on heading. A cheaper form feels nearly the same: enemies walking away from it are slowed, allies walking to it
+  are hastened. I'd build that one first and see whether the full current is missed.
+- All three change the wire. Teaching the bots may take longer than the rules (it did for Troth). An attack with two forms;
+  limits, prices, tooltips, tests. A champion pack: a heavy woman's outfit, the anchor in hand and planted, about 24 clips
+  (two sets of idles, runs and attacks), effects, sounds, icons.
+- The field and the tide would both fit the creator's library if Kedge is dropped.
+
+**Risks.** A field that refuses dashes can feel like a broken button, so the refusal must be seen and heard. The Banns also
+keeps people near a point, but it's a fence that hurts and this a slope that turns: the tide must never hold anyone or deal
+damage. Two attack sets cost clips and bones (the cap on extras is 32). No hard crowd control may leave her too easy to walk
+away from.
+**Names:** a kedge is a light anchor a ship is hauled forward by. I know of no MOBA champion called Kedge, but haven't searched.
+
+**Asked:** kits-a and kits-b both find the hook new and buildable, and nothing they have or plan competes. Sizes are their
+estimates from reading the engine; nothing has been tried. Nearest neighbors: Rook's first toll is also a wide swing (hence
+one slow blow with a sweet spot, no combo), and Bastion's chain also hauls him (hers goes only to her own anchor).
