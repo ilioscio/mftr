@@ -1080,7 +1080,8 @@ fn read_tie(r: &mut BitReader) -> Result<Tie, DecodeError> {
         return Err(DecodeError::Invalid("thread"));
     }
     let knot = if r.read_bool()? { r.read_u32()? } else { 0 };
-    Ok(Tie { id, owner, team, slot, kind, a, b, from, until, haul_at, len, share_pct, knot })
+    // (What it feeds is the server's to reckon: the client sees the healing.)
+    Ok(Tie { id, owner, team, slot, kind, a, b, from, until, haul_at, len, share_pct, feed_pct: 0, knot })
 }
 
 /// The longest thread or widest knot a client believes in (`limits` allows 1500).
@@ -3896,6 +3897,7 @@ mod tests {
         haul_at: SimTime(0),
         len: 900.0,
         share_pct: 25,
+        feed_pct: 0,
         knot: 78,
     };
 

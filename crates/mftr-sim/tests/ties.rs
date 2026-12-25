@@ -529,6 +529,7 @@ fn a_thread_doesnt_tell_a_double_from_its_champion() {
         haul_at: SimTime(0),
         len: 900.0,
         share_pct: 25,
+        feed_pct: 0,
         knot: 0,
     };
     let told = masks.event(Some(Team::Blue), f.w.units(), &SimEvent::Tied(t));

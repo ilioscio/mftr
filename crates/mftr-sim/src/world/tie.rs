@@ -79,6 +79,8 @@ pub struct Tie {
     pub len: f32,
     /// Of what one end suffers, the other suffers this much too (a friend: instead).
     pub share_pct: u8,
+    /// Whoever strikes somebody on it is healed by this much of the blow.
+    pub feed_pct: u8,
     /// The knot a spoke belongs to; on a knot, itself once its threads are out.
     pub knot: u32,
 }
@@ -120,6 +122,7 @@ impl Tie {
         }
         h.write_f32(self.len);
         h.write_u8(self.share_pct);
+        h.write_u8(self.feed_pct);
         h.write_u32(self.knot);
     }
 }
@@ -522,6 +525,7 @@ pub(super) fn settle(
             haul_at: SimTime(0),
             len: reach as f32,
             share_pct,
+            feed_pct: 0,
             knot: 0,
         });
     }
@@ -630,10 +634,11 @@ fn attach(units: &[Unit], ties: &mut Vec<Tie>, next: &mut u32, c: &Caught, gone:
         haul_at: SimTime(0),
         len: 0.0,
         share_pct: 0,
+        feed_pct: 0,
         knot: 0,
     };
     match rider {
-        Rider::Thread { duration, reach, share_pct, .. } if variant::effect(c.variant) == variant::BASE => {
+        Rider::Thread { duration, reach, share_pct, feed_pct, .. } if variant::effect(c.variant) == variant::BASE => {
             ties.retain(|t| {
                 let old = t.owner == c.owner && t.slot == c.slot && t.kind == TieKind::Thread;
                 if old {
@@ -647,6 +652,7 @@ fn attach(units: &[Unit], ties: &mut Vec<Tie>, next: &mut u32, c: &Caught, gone:
             }
             new.id = fresh(next);
             (new.until, new.len, new.share_pct) = (c.at.plus(duration), reach as f32, share_pct);
+            new.feed_pct = feed_pct;
             ties.push(new);
         }
         Rider::Thread { duration, nail, .. } => {
@@ -669,12 +675,13 @@ fn attach(units: &[Unit], ties: &mut Vec<Tie>, next: &mut u32, c: &Caught, gone:
                 _ => {}
             }
         }
-        Rider::Knot { delay, duration, radius, share_pct } => {
+        Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
             let Some((_, at)) = body else { return };
             new.id = fresh(next);
             (new.kind, new.b) = (TieKind::Knot, TieEnd::At(at));
             new.from = c.at.plus(delay);
             (new.until, new.len, new.share_pct) = (new.from.plus(duration), radius as f32, share_pct);
+            new.feed_pct = feed_pct;
             ties.push(new);
         }
         _ => {}
@@ -736,6 +743,13 @@ fn share(
         let Some(team) = units.iter().find(|u| u.id == striker && u.kind == UnitKind::Champion).map(|u| u.team) else {
             continue;
         };
+        // What's tied feeds whoever strikes it: a champion, or what passes for one.
+        let on = |t: &&Tie| t.team == team && t.kind != TieKind::Friend && t.has(target) && t.from < at;
+        let fed = ties.iter().filter(on).map(|t| t.feed_pct).max().unwrap_or(0);
+        if fed > 0 && units.iter().any(|u| u.id == target && u.seeming() == UnitKind::Champion) {
+            let u = units.iter_mut().find(|u| u.id == striker).expect("found above");
+            gear::heal(u, felt * fed as f32 / 100.0, at, events);
+        }
         // To whom, and how much: once each, however many threads there are.
         let mut to: Vec<(UnitId, u8, UnitId)> = Vec::new();
         for t in ties.iter().filter(|t| t.team == team && t.kind != TieKind::Friend && t.has(target) && t.from < at) {
@@ -810,6 +824,7 @@ pub(crate) fn rider(kind: &str, f: &mut Fields) -> Result<Option<Rider>, DataErr
             nail: f.ms("nail_ms")?,
             reach: whole(f, "reach", 3000)? as u16,
             share_pct: whole(f, "share_pct", 100)? as u8,
+            feed_pct: f.int_or("feed_pct", 100, 0)? as u8,
         },
         "Bind" => Rider::Bind {
             duration: f.ms("duration_ms")?,
@@ -821,6 +836,7 @@ pub(crate) fn rider(kind: &str, f: &mut Fields) -> Result<Option<Rider>, DataErr
             duration: f.ms("duration_ms")?,
             radius: whole(f, "radius", 3000)? as u16,
             share_pct: whole(f, "share_pct", 100)? as u8,
+            feed_pct: f.int_or("feed_pct", 100, 0)? as u8,
         },
         _ => return Ok(None),
     }))
@@ -829,20 +845,22 @@ pub(crate) fn rider(kind: &str, f: &mut Fields) -> Result<Option<Rider>, DataErr
 pub(crate) fn write_rider(r: &Rider) -> Option<String> {
     let mut l = Line::new();
     Some(match *r {
-        Rider::Thread { duration, nail, reach, share_pct } => l
+        Rider::Thread { duration, nail, reach, share_pct, feed_pct } => l
             .put("duration_ms", ms_of(duration))
             .put("nail_ms", ms_of(nail))
             .put("reach", reach)
             .put("share_pct", share_pct)
+            .opt("feed_pct", feed_pct as f32)
             .wrap("Thread"),
         Rider::Bind { duration, reach, share_pct } => {
             l.put("duration_ms", ms_of(duration)).put("reach", reach).put("share_pct", share_pct).wrap("Bind")
         }
-        Rider::Knot { delay, duration, radius, share_pct } => l
+        Rider::Knot { delay, duration, radius, share_pct, feed_pct } => l
             .put("delay_ms", ms_of(delay))
             .put("duration_ms", ms_of(duration))
             .put("radius", radius)
             .put("share_pct", share_pct)
+            .opt("feed_pct", feed_pct as f32)
             .wrap("Knot"),
         _ => return None,
     })

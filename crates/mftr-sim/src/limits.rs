@@ -232,7 +232,8 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
                     c.fail("riders: Mend needs a line that passes through");
                 }
             }
-            Rider::Thread { duration, nail, reach, share_pct } => {
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                c.range("thread.feed %", feed_pct as f32, 0.0, 40.0);
                 c.time("thread", duration, 1500.0, 6000.0);
                 c.time("thread.nail", nail, 500.0, 3000.0);
                 c.range("thread.reach", reach as f32, 300.0, 1500.0);
@@ -254,7 +255,8 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
                     c.fail("riders: Bind needs a support that reaches an ally, and at most one more");
                 }
             }
-            Rider::Knot { delay, duration, radius, share_pct } => {
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                c.range("knot.feed %", feed_pct as f32, 0.0, 30.0);
                 c.time("knot.delay", delay, 300.0, 1500.0);
                 c.time("knot", duration, 1000.0, 5000.0);
                 c.range("knot.radius", radius as f32, 250.0, 700.0);

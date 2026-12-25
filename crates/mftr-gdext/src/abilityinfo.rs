@@ -97,7 +97,8 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("slow_pct", slow_pct as i64);
                 m.set("slow", secs(slow));
             }
-            Rider::Thread { duration, nail, reach, share_pct } => {
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
                 m.set("kind", "thread");
                 m.set("seconds", secs(duration));
                 m.set("nail", secs(nail));
@@ -110,7 +111,8 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("reach", reach as i64);
                 m.set("share_pct", share_pct as i64);
             }
-            Rider::Knot { delay, duration, radius, share_pct } => {
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
                 m.set("kind", "knot");
                 m.set("delay", secs(delay));
                 m.set("seconds", secs(duration));

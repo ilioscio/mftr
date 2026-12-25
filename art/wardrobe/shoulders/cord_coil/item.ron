@@ -1,0 +1,11 @@
+// A wardrobe item (22 §4): coils of cord (Troth's), plates (build.py): a hank of four turns of thick
+// cord, three jet black and one chalk white, over the right shoulder and across to the left hip,
+// a walnut toggle on the breast. Over a robe: on the armor layer.
+(
+    id: "shoulders.cord_coil",
+    slot: "shoulders",
+    name: "Coils of cord",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+)

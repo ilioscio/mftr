@@ -672,6 +672,8 @@ pub enum Rider {
         nail: SimDuration,
         reach: u16,
         share_pct: u8,
+        /// A champion who strikes somebody on it is healed by this much of the blow.
+        feed_pct: u8,
     },
     /// A `Support` that ties the ally to the caster, and its recast to another ally: `share_pct` %
     /// of what either suffers the other suffers instead.
@@ -688,6 +690,7 @@ pub enum Rider {
         duration: SimDuration,
         radius: u16,
         share_pct: u8,
+        feed_pct: u8,
     },
 }
 

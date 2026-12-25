@@ -370,7 +370,9 @@ pub fn features(def: &ChampionDef) -> Features {
                 }
                 // A second end is found about half the time, and somebody strikes one of the two for
                 // about 60 a second meanwhile.
-                Rider::Thread { duration, nail, share_pct, .. } => {
+                Rider::Thread { duration, nail, share_pct, feed_pct, .. } => {
+                    // (One end is enough for whoever strikes it.)
+                    f.protection += 60.0 * feed_pct as f32 / 100.0 * secs(duration) * hit_chance(a) / cd;
                     let both = hit_chance(a) * 0.5;
                     f.damage += 60.0 * share_pct as f32 / 100.0 * secs(duration) * both / cd;
                     f.control += secs(nail) * 0.2 * both / cd;
@@ -380,8 +382,9 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.protection += 60.0 * share_pct as f32 / 100.0 * secs(duration) * 0.5 / cd;
                 }
                 // Two or three of them, in a fight where everybody strikes.
-                Rider::Knot { duration, share_pct, .. } => {
+                Rider::Knot { duration, share_pct, feed_pct, .. } => {
                     let p = hit_chance(a);
+                    f.protection += 250.0 * feed_pct as f32 / 100.0 * secs(duration) * p / cd;
                     f.damage += 250.0 * 1.5 * share_pct as f32 / 100.0 * secs(duration) * p / cd;
                     f.control += secs(duration) * 0.35 * p / cd;
                 }

@@ -1,0 +1,15 @@
+// A wardrobe item (22 §4): a pleated apron (Troth's), plates (build.py): undyed linen in knife pleats
+// from the waist to the ankles, close over the hips and wide at the hem, bound in jet and chalk;
+// cords round the waist over a team-colored band. Over a robe: on the armor layer.
+(
+    id: "waist.pleated_apron",
+    slot: "waist",
+    name: "Pleated apron",
+    layer: "armor",
+    accent: true,
+    rigid: false,
+    // Spring-bone chains round the hips (22 §4.5).
+    chains: 4,
+    chain_turn: 45,
+    swing: 0.7,
+)
