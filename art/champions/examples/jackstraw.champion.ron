@@ -6,7 +6,7 @@ Champion(
         build: "humanoid_slim",
         gender: Masculine,
         skin: 2,
-        outfit: ["weapon.shadow_blade", "torso.wren_tunic", "legs.wool_trousers", "feet.wraps", "head.wide_hat", "back.travel_cape"],
+        outfit: ["weapon.shadow_blade", "torso.wren_tunic", "legs.wool_trousers", "feet.wraps", "head.hood", "back.travel_cape"],
         signature: 45,
         moves: (attack: "shade.attack", q: "lib.shot_and_step", w: "lib.straw_man", e: "lib.out_of_sight", r: "lib.last_cut"),
     ),
