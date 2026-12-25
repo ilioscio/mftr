@@ -130,6 +130,7 @@ var _life_hold = null
 var _skeleton: Skeleton3D = null
 var _head_y := 1.62   # the preview's head height (m), for framing the face
 var _top_y := 1.9     # its height overall
+var _long := 0.0                       # from nose to tail (m)
 var _yaw := -0.35
 var _zoom := 1.0
 var _dragging := false
@@ -383,6 +384,9 @@ func _build_overlay() -> Control:
 	how.text = HOW
 	_how = how
 	how.theme_type_variation = "HintLabel"
+	# Readable over whatever goes on behind it.
+	how.add_theme_constant_override("outline_size", 6)
+	how.add_theme_color_override("font_outline_color", Color(0.03, 0.035, 0.05, 0.85))
 	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(how)
 	var tools := [["Randomize", _randomize, "Every slider and proportion at random"], ["Reset shape", _reset, "Every slider and proportion back to 0"]]
@@ -830,9 +834,18 @@ func _point_at_move(slot: String, id: String, row: Dictionary) -> void:
 	_card.visible = not info.is_empty() and not row.is_empty()
 	if _card.visible:
 		_card.custom_minimum_size.x = minf(_viewport.size.x - 24.0, 620.0)
+		var v := VBoxContainer.new()
+		_card.add_child(v)
 		var tip := Tooltip.new()
-		_card.add_child(tip)
+		v.add_child(tip)
 		tip.page(info, slot.to_upper())
+		if info.get("gesture", "") != "":
+			var g := Label.new()
+			g.text = info.gesture
+			g.theme_type_variation = "HintLabel"
+			g.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			g.custom_minimum_size = Vector2(200, 0)
+			v.add_child(g)
 	_place_camera()
 
 
@@ -1639,6 +1652,7 @@ func _stand_up(m: MftrModel) -> void:
 		# The whole figure, horns and staff too (capped: a banner pole shouldn't shrink it).
 		var mesh_top: float = (_model_node.get_node("Skeleton/Mesh") as MeshInstance3D).get_aabb().end.y
 		_top_y = clampf(mesh_top, _top_y, _top_y + 0.35)
+		_long = (_model_node.get_node("Skeleton/Mesh") as MeshInstance3D).get_aabb().size.z
 	_place_camera()
 
 
@@ -1652,6 +1666,8 @@ func _place_camera() -> void:
 	if step == "moves":
 		# A step back, for what goes on around them; a move's numbers cover the feet's place.
 		dist *= 1.3 if _viewport.size.x > _viewport.size.y * 0.8 else 1.5
+		if creator.gender() == "":
+			dist = maxf(dist, _long * 2.6 / _zoom)     # a serpent is longer than it's tall
 		if _card != null and _card.visible:
 			target.y -= _top_y * 0.24
 	_camera.look_at_from_position(target + Vector3(0, 0.12 if face else 0.4, dist), target)

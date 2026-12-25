@@ -296,8 +296,10 @@ impl Catalog {
             }
             _ => false,
         });
-        for id in before.iter().filter(|id| !looks.outfit.contains(id)) {
-            dropped.push(format!("`{id}`, which this body has no fitting for"));
+        // A weapon goes without a word: it came with the attack, and creatures fight without.
+        for id in before.iter().filter(|id| !looks.outfit.contains(id) && !id.starts_with("weapon.")) {
+            let name = id.rsplit('.').next().unwrap_or(id).replace('_', " ");
+            dropped.push(format!("{name}, which doesn't fit this body"));
         }
         let worn = looks.outfit.clone();
         let n = looks.paint.len();
