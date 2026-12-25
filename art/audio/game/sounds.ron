@@ -40,10 +40,10 @@
             (gain: -5, env: (0.002, 0.012, 0.16), noise: (band: [(0, 5200), (0.12, 1300)], q: 0.7)),
         ]),
         // Us, being hit: felt more than heard, under whatever hit us.
-        (name: "hurt", events: ["hit.own"], level: -23, pitch: 0.05, takes: 3, layers: [
+        (name: "hurt", events: ["hit.own"], level: -21, pitch: 0.05, takes: 3, glue: 0.85, warm: 6, layers: [
             (strike: (of: "flesh", size: 1.1, hard: 0.75, rough: 0.6)),
             (gain: -2, strike: (of: "leather", size: 1.0, hard: 0.9, rough: 0.7)),
-            (gain: -5, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
+            (gain: -3, env: (0.001, 0.008, 0.08), noise: (band: [(0, 2600), (0.07, 700)], q: 0.6, color: "pink")),
             (gain: -2, thump: (from: 120, to: 48, fall: 0.03, t60: 0.2, knock: 0.6)),
         ]),
 
@@ -308,6 +308,14 @@
             (at: 0.26, boom: (size: 1.1, crack: 0.4, bright: 0.3, rumble: 0.8)),
             (at: 0.26, gain: -1, env: (0.03, 0.45, 0.9), tone: (of: "brass", notes: [73.4, 146.8, 220, 293.7]), low: [(0, 800), (0.15, 3000), (1.0, 700)]),
             (at: 0.26, gain: -6, strike: (of: "gong", size: 0.8, hard: 0.5, bloom: 0.15)),
+        ]),
+        // Your own life running low: a heart, twice, close to the ear, and a breath caught over it.
+        (name: "low_health", events: ["unit.low"], level: -19, room: (of: "tight", wet: -14), glue: 0.7, warm: 4, layers: [
+            (thump: (from: 120, to: 58, fall: 0.03, t60: 0.2, knock: 0.7)),
+            (at: 0.17, gain: -2, thump: (from: 105, to: 52, fall: 0.03, t60: 0.24, knock: 0.6)),
+            (at: 0.62, gain: -1, thump: (from: 120, to: 58, fall: 0.03, t60: 0.2, knock: 0.7)),
+            (at: 0.79, gain: -3, thump: (from: 105, to: 52, fall: 0.03, t60: 0.24, knock: 0.6)),
+            (gain: 0, env: (0.09, 0.03, 0.16), noise: (band: [(0, 900), (0.2, 2300)], q: 1.0, color: "pink")),
         ]),
         (name: "death_own", events: ["death.own"], level: -18, stereo: true, room: (of: "crypt", wet: -6), layers: [
             (strike: (of: "gong", size: 1.5, hard: 0.2, ring: 0.8)),

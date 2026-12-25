@@ -111,9 +111,10 @@
             (env: (0.12, 0.12, 0.12), throat: (pitch: [(0, 88), (0.35, 74)], mouth: [(0, "oh"), (0.35, "ah")], size: 1.35, breath: 0.85, rough: 0.7)),
             (gain: -3, whoosh: (of: "cloth", over: 0.32, peak: 0.7, size: 1.3)),
         ]),
-        (name: "bones_chatter", events: ["r.release"], level: -20, takes: 1, stereo: true, room: (of: "hall", wet: -12), cut: 1.7, layers: [
-            (gain: 0, strike: (of: "bone", size: 1.6, hard: 0.7, ring: 0.4, rough: 0.5)),
-            (gain: 2, swell: [(0, -7), (1.25, 0)], grains: (of: "bone", count: 130, size: (0.2, 0.8), over: 1.27, shape: "rise", hard: 0.8, ring: 0.35, clump: 0.6, wide: 1.0)),
+        (name: "bones_chatter", events: ["r.release"], level: -18, takes: 1, stereo: true, room: (of: "hall", wet: -12), glue: 0.7, warm: 3, cut: 1.7, layers: [
+            (gain: 5, strike: (of: "bone", size: 1.9, hard: 0.8, ring: 0.4, rough: 0.6)),
+            (gain: 2, thump: (from: 130, to: 46, fall: 0.04, t60: 0.35, knock: 0.4)),
+            (gain: 2, swell: [(0, -3), (1.25, 0)], grains: (of: "bone", count: 130, size: (0.2, 0.8), over: 1.27, shape: "rise", hard: 0.8, ring: 0.35, clump: 0.6, wide: 1.0)),
             (gain: -6, swell: [(0, -8), (1.2, 0)], env: (0.2, 0.95, 0.12), throat: (pitch: [(0, 72), (1.25, 96)], mouth: [(0, "oo"), (1.25, "ah")], size: 1.5, breath: 0.8, rough: 0.8)),
             (gain: -10, env: (0.3, 0.85, 0.1), noise: (band: [(0, 130), (1.25, 320)], q: 0.8, color: "brown", gust: (0.4, 9), wide: true)),
         ]),
