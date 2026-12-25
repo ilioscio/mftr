@@ -2827,7 +2827,7 @@ impl MatchClient {
 }
 
 /// The icon kind of an ability (the HUD's glyphs): what its effect does.
-fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
+pub(crate) fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
     use mftr_sim::ability::Effect;
     match a.effect {
         Effect::Line(_) | Effect::Beam(_) => "line",
