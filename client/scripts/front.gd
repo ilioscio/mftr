@@ -116,6 +116,8 @@ func _shape() -> void:
 
 
 func _process(delta: float) -> void:
+	if _cover != null:
+		_uncover(delta)
 	var want := Vector2(PAGES[page][1], PAGES[page][2]) if PAGES.has(page) else Vector2.ZERO
 	_dark = _dark.lerp(want, minf(1.0, delta * 7.0))
 	_left.modulate.a = _dark.x
@@ -198,12 +200,11 @@ func _open(to: String, way: float) -> void:
 	call("_page_" + to)
 	if _refresh.is_valid():
 		_refresh.call()
-	if way != 0.0:
-		_now.modulate.a = 0.0
-		_now.position.x = 48.0 * way
-		var enter := create_tween().set_parallel()
-		enter.tween_property(_now, "modulate:a", 1.0, 0.22).set_delay(0.06)
-		enter.tween_property(_now, "position:x", 0.0, 0.32).set_delay(0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	if not _met:
+		_met = true
+		_first_look(way)
+	elif way != 0.0:
+		_enter(way)
 	_shape()
 	if stage != null:
 		stage.look(PAGES[to][0])
@@ -218,6 +219,51 @@ func _open(to: String, way: float) -> void:
 		(func():
 			if is_instance_valid(first) and first.is_inside_tree() and first == _first:
 				first.grab_focus()).call_deferred()
+
+
+## The page's way in, from the side it lies on.
+func _enter(way: float) -> void:
+	_now.modulate.a = 0.0
+	_now.position.x = 48.0 * way
+	var enter := create_tween().set_parallel()
+	enter.tween_property(_now, "modulate:a", 1.0, 0.22).set_delay(0.06)
+	enter.tween_property(_now, "position:x", 0.0, 0.32).set_delay(0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+
+
+## The game's first page: drawn under a cover that looks like the empty backdrop until the graphics
+## card has what it needs for it, which takes the first frames up to a second on a slow computer.
+## Then it comes in like any other, without the stutter.
+static var _met := false
+const FIRST_FRAMES := 12                 # at most
+var _cover: ColorRect
+var _covered := 0                        # frames under it…
+var _quick := 0                          # …and how many of the last ones came quickly
+var _first_way := 0.0
+## What the map behind the pages and the match are drawn with. Read under the cover, one a frame:
+## the engine compiles them on threads of its own from then on, before the map needs them.
+const SHADERS := ["ground", "prop", "wall", "champion_model", "outline", "vfx_particle", "brush"]
+static var _shaders: Array[Shader] = []
+
+func _first_look(way: float) -> void:
+	_first_way = way
+	_cover = ColorRect.new()
+	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cover.material = host.backdrop.get_child(0).material
+	add_child(_cover)
+
+
+func _uncover(delta: float) -> void:
+	_covered += 1
+	if _shaders.size() < SHADERS.size():
+		_shaders.append(load("res://shaders/%s.gdshader" % SHADERS[_shaders.size()]))
+	_quick = _quick + 1 if delta < 0.04 else 0
+	if _covered < SHADERS.size() or (_quick < 2 and _covered < FIRST_FRAMES):
+		return
+	_cover.queue_free()
+	_cover = null
+	if _first_way != 0.0:
+		_enter(_first_way)
 
 
 ## `who`: a champion's name, or a champion file. One still being built goes first in line.

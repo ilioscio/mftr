@@ -190,9 +190,9 @@ func leave() -> void:
 
 
 func _build(text: String, season: String) -> void:
-	var pace := Pace.new()
 	while not MapView.painted():
 		await Engine.get_main_loop().process_frame
+	var pace := Pace.new()
 	if _leaving:
 		return
 	var built: Dictionary = MftrMaps.build(text)
