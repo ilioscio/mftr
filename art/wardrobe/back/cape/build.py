@@ -31,6 +31,6 @@ COLLAR = [
 
 panels = [sewing.Panel("back", BACK, y=0.19, front=False), sewing.Panel("collar", COLLAR, y=-0.17, front=True)]
 seams = [(("collar", f"shoulder_{s}", f"neck_{s}"), ("back", f"shoulder_{s}", f"neck_{s}")) for s in ("r", "l")]
-garment = sewing.Garment(panels, seams, budget=650, cloth=(0.30, 0.12, 0.10), trim_color=(0.55, 0.45, 0.20),
+garment = sewing.Garment(panels, seams, budget=sewing.WHOLE, spacing=0.068, trim=0.032, lining=2.0, cloth=(0.30, 0.12, 0.10), trim_color=(0.55, 0.45, 0.20),
                          thickness=0.005, mirror=None)
-sewing.build(garment, os.path.join(HERE, "item.blend"))
+sewing.build_ironed(garment, os.path.join(HERE, "item.blend"), None)

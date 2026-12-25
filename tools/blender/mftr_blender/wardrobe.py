@@ -311,6 +311,31 @@ def _clear_peaks(obj, body, offset, rounds=8, arms=True, above=None):
     return len(push)
 
 
+def _clear_neck(obj, body, rest, offset=0.004):
+    """A collar clear of the neck as it is: the neck is drawn to the authored head after the fit's
+    surfaces were taken (`cc0_body.marry_neck`), and the collar of a cape ended up inside it."""
+    names = {g.index: g.name for g in body.vertex_groups}
+    neck = {v.index for v in body.data.vertices if sum(g.weight for g in v.groups if names[g.group] in ("neck", "head")) > 0.5}
+    tris = [t for t in _tris(body.data) if all(i in neck for i in t)]
+    collar = [v for v, r in zip(obj.data.vertices, rest) if r.z > 1.36 and abs(r.x) < 0.13]
+    if not tris or not collar:
+        return
+    axis = sum((body.data.vertices[i].co for i in neck), Vector()) / len(neck)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in body.data.vertices], tris)
+    for v in collar:
+        # Out along its level line from the neck's middle, past the neck's outside there.
+        d = Vector((v.co.x, v.co.y - axis.y, 0.0))
+        if d.length < 1e-4:
+            continue
+        far = Vector((0.0, axis.y, v.co.z)) + d.normalized() * 0.3
+        hit = tree.ray_cast(far, -d.normalized(), 0.3)[0]
+        if hit is None:
+            continue
+        out = (hit - Vector((0.0, axis.y, v.co.z))).length + offset
+        if d.length < out and out - d.length < 0.04:
+            v.co += d.normalized() * (out - d.length)
+
+
 # How far round a vertex its move is averaged, by slot (m): a boot or a skirt goes onto a base as
 # one shape. Moved each by the face nearest it, a boot's vertices follow whichever toe that is, and
 # a skirt goes in between the legs. What isn't listed (hats, hair) keeps its own move.
@@ -852,7 +877,8 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             spans = info["slot"] in ("torso", "waist", "back", "shoulders")
 
             def reach(p, radius=radius, spans=spans):
-                t = min(1.0, max(0.0, (HIPS - p.z) / 0.10)) if spans else 0.0
+                # (Not a cuff, hanging by the hips but round an arm.)
+                t = min(1.0, max(0.0, (HIPS - p.z) / 0.10)) if spans and not (skirt and p.z > 0.84 and abs(p.x) >= 0.25) else 0.0
                 return radius + (max(radius, SPAN) - radius) * t
             # A cuff hangs beside the skirt, and mustn't draw it along.
             apart = [-1 - k if skirt and p.z < 1.0 and i not in skirt else k for i, (p, k) in enumerate(zip(rest, pieces))]
@@ -864,6 +890,11 @@ def fit_items(armature, body, gender, room=1.0, only=None):
                 _clear_smoothly(obj, body, offset, rest, apart, radius, False)
                 hung = {i: me.vertices[i].co.copy() for i in skirt}
             _clear_smoothly(obj, body, offset, rest, apart, radius, arms, above=0.16 if info["slot"] == "feet" else None)
+            # What the averaging still leaves in the skin (a cuff round a thin wrist), each on its own.
+            _push_out(obj, body, offset * 0.6, arms=arms)
+            _clear_peaks(obj, body, offset * 0.6, rounds=4, arms=arms, above=0.16 if info["slot"] == "feet" else None)
+            if info["slot"] in ("torso", "shoulders", "back"):
+                _clear_neck(obj, body, rest)
             if skirt:
                 for i, co in hung.items():
                     me.vertices[i].co = co

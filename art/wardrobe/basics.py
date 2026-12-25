@@ -356,7 +356,7 @@ def torso_tunic():
                         sewing.Panel("back", shirt(1.44, (0.31, 0.60)), y=0.15, front=False)] + sl,
                        BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH[0], trim_color=CLOTH_SHADE[0], trim_slot="cloth",
                        trim=0.020, lining=0.03)
-    obj = sewing.sew(g, 640)
+    obj = sewing.sew(g, 520)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
@@ -374,7 +374,7 @@ def torso_robe():
                         sewing.Panel("back", shirt(1.45, (0.37, 0.09)), y=0.17, front=False)] + sl,
                        BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_BLUE[0], trim_color=BLUE_DARK[0],
                        trim_slot="cloth", trim=0.032, lining=0.035)
-    obj = sewing.sew(g, 860)
+    obj = sewing.sew(g, 760)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.15, 0.016)
     sewing.finish(obj, g)
@@ -406,7 +406,7 @@ def torso_coat():
                         sewing.Panel("back", shirt(1.45, (0.36, 0.40)), y=0.15, front=False)] + sl,
                        seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_DARK[0], trim_color=CLOTH_BLACK[0], trim_slot="cloth",
                        trim=0.026, lining=0.03)
-    obj = sewing.sew(g, 900)
+    obj = sewing.sew(g, 780)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
@@ -425,7 +425,7 @@ def torso_coat():
 def torso_jerkin():
     """A sleeveless leather jerkin in panels, laced up the front, a buckled strap across it."""
     tree = body_tree()
-    rows, cols = 7, 20
+    rows, cols = 5, 20
     angles = [360.0 * c / cols for c in range(cols)]
 
     def top(a):
@@ -437,7 +437,7 @@ def torso_jerkin():
 
     def lift(r, c):
         t = r / rows
-        return 0.017 + 0.014 * max(0.0, 1.0 - abs(t - 0.62) / 0.4) + 0.016 * max(0.0, 1.0 - t / 0.25) + (0.004 if r in (0, rows) else 0.0)
+        return 0.020 + 0.014 * max(0.0, 1.0 - abs(t - 0.62) / 0.4) + 0.016 * max(0.0, 1.0 - t / 0.25) + (0.004 if r in (0, rows) else 0.0)
 
     def color(r, c):
         # Dark facings: the hem, the armholes, down the front.
@@ -455,8 +455,8 @@ def torso_jerkin():
     over = outside(obj)
     bm, faces = bmesh.new(), {}
     h = Hard()
-    for k in range(5):
-        z = 1.055 + 0.045 * k
+    for k in range(4):
+        z = 1.060 + 0.054 * k
         for s in (1, -1):
             plates.ribbon(bm, faces, over, [(s * -0.030, z - 0.020), (0.0, z), (s * 0.030, z + 0.020)], 0.009,
                           0.006 if s > 0 else 0.009, FUR)
@@ -525,7 +525,7 @@ def torso_breastplate():
     """A cuirass, front and back in one, cut away for the arms, with two lames at the waist and
     straps over the shoulders."""
     tree = body_tree()
-    rows, cols = 7, 20
+    rows, cols = 6, 16
 
     def top(a):
         side = abs(math.sin(math.radians(a)))
@@ -548,7 +548,7 @@ def torso_breastplate():
     plates.lathe(bm, faces, tree, rows, angles, lambda r, a: 1.055 + (top(a) - 1.055) * r / rows,
                  lambda z: Vector((0.0, -0.02, z)), lift, lambda r, _c: IRON_DARK if r in (0, rows - 1) else IRON, smooth=8)
     for k, (z0, z1) in enumerate(((1.010, 1.066), (0.965, 1.021))):
-        plates.lathe(bm, faces, tree, 1, [360.0 * c / 18 for c in range(18)], lambda r, _a, z0=z0, z1=z1: (z0, z1)[r],
+        plates.lathe(bm, faces, tree, 1, [360.0 * c / 14 for c in range(14)], lambda r, _a, z0=z0, z1=z1: (z0, z1)[r],
                      lambda z: Vector((0.0, -0.03, z)), lambda r, _c, k=k: 0.028 + 0.005 * k - 0.010 * r, lambda _r, _c: IRON, smooth=6)
     objs = [plates.finish(bm, faces, lambda c: Vector((0.0, -0.02, c.z)), 0.007, "cuirass", inner="edge")]
     h = Hard()
@@ -799,7 +799,7 @@ def waist_tassets():
         for k in range(n - 1, -1, -1):
             top, low = 0.972 - 0.085 * k, 0.972 - 0.085 * (k + 1) - 0.020
             w = wide * (1.0 - 0.07 * k)
-            cols = 4
+            cols = 2
             grid = []
             for r, z in enumerate((top, (top + low) / 2 + 0.008, low)):
                 row = []
@@ -842,7 +842,7 @@ def legs_greaves():
     return [plates.finish(bm, faces, inside, 0.006, "greaves", inner="none"), plates.finish(sm, sfaces, inside, 0.004, "straps", inner="none")]
 
 
-def boot_shafts(tree, rings, lift, color, sides=10, thickness=0.005):
+def boot_shafts(tree, rings, lift, color, sides=8, thickness=0.005):
     bm, faces = bmesh.new(), {}
     for s in (1, -1):
         centres = {z: round_the(tree, z, s * 0.165, 0.04) for z in rings}
@@ -858,9 +858,9 @@ def feet_boots():
     for s in (1, -1):
         plates.foot(bm, faces, s, lambda i, part: SOLE if part == "sole" else LEATHER, bulk=0.006)
     objs = [plates.finish(bm, faces, None, None, "feet")]
-    rings = [0.085, 0.125, 0.145, 0.24, 0.31, 0.335, 0.400]
-    lifts = [0.023, 0.020, 0.018, 0.016, 0.016, 0.026, 0.034]
-    objs.append(boot_shafts(tree, rings, lambda r: lifts[r], lambda r: LEATHER_DARK if r in (1, 5) else LEATHER))
+    rings = [0.085, 0.125, 0.145, 0.31, 0.335, 0.400]
+    lifts = [0.023, 0.020, 0.018, 0.017, 0.026, 0.034]
+    objs.append(boot_shafts(tree, rings, lambda r: lifts[r], lambda r: LEATHER_DARK if r in (1, 4) else LEATHER))
     h = Hard()
     for s in (1, -1):
         for z in (0.135,):
@@ -878,8 +878,8 @@ def feet_wraps():
     for s in (1, -1):
         plates.foot(bm, faces, s, lambda i, part: LEATHER_DARK if part == "sole" else CLOTH_SHADE if i % 3 == 2 else CLOTH, bulk=0.0)
     objs = [plates.finish(bm, faces, None, None, "feet")]
-    n = 7
-    zs = [0.085 + 0.034 * k for k in range(n + 1)]
+    n = 5
+    zs = [0.085 + 0.048 * k for k in range(n + 1)]
     bm, faces = bmesh.new(), {}
     for s in (1, -1):
         cs = {}
@@ -892,7 +892,7 @@ def feet_wraps():
         # Each turn is a band of its own: leaning, its low edge standing over the one below.
         for k in range(n):
             lean = 0.012 if k % 2 else -0.010
-            plates.lathe(bm, faces, tree, 1, [360.0 * c / 9 for c in range(9)],
+            plates.lathe(bm, faces, tree, 1, [360.0 * c / 8 for c in range(8)],
                          lambda r, a, k=k, lean=lean: (zs[k], zs[k + 1] + 0.006)[r] + lean * math.sin(math.radians(a)) * (0 if k == 0 else 1), centre,
                          lambda r, _c, k=k: 0.017 - 0.009 * r + (0.004 if k == 0 else 0.0), lambda _r, _c, k=k: CLOTH_SHADE if k % 3 == 1 else CLOTH, smooth=2)
     objs.append(plates.finish(bm, faces, lambda c: round_the(tree, c.z, math.copysign(0.165, c.x), 0.04), 0.004, "turns", inner="none"))
@@ -948,7 +948,7 @@ def back_backpack():
     back = max(skin_at(tree, x, z, True)[0].y for x in (-0.1, 0.0, 0.1) for z in (1.05, 1.2, 1.32))
     h = Hard()
 
-    def sack(cx, cy, stations, color, sides=10):
+    def sack(cx, cy, stations, color, sides=8):
         rings = []
         for z, w, d in stations:
             ring = []
@@ -965,14 +965,14 @@ def back_backpack():
     y = back + 0.092
     sack(0.0, y, [(0.985, 0.115, 0.055), (1.005, 0.145, 0.074), (1.10, 0.158, 0.084), (1.22, 0.150, 0.078), (1.325, 0.135, 0.066), (1.35, 0.110, 0.048)], LEATHER)
     for s in (1, -1):
-        sack(s * 0.166, y, [(1.01, 0.022, 0.040), (1.025, 0.034, 0.055), (1.105, 0.036, 0.057), (1.14, 0.030, 0.050)], LEATHER_DARK, 8)
+        sack(s * 0.166, y, [(1.01, 0.022, 0.040), (1.025, 0.034, 0.055), (1.105, 0.036, 0.057), (1.14, 0.030, 0.050)], LEATHER_DARK, 6)
     # The bedroll, two straps round it.
     r = 0.056
     c = Vector((0.0, y + 0.004, 1.35 + r * 0.86))
     X = Vector((1, 0, 0))
-    h.tube([(c - X * 0.176, r * 0.45), (c - X * 0.186, r * 0.88), (c - X * 0.172, r), (c + X * 0.172, r), (c + X * 0.186, r * 0.88), (c + X * 0.176, r * 0.45)], CLOTH_RED, 9)
+    h.tube([(c - X * 0.176, r * 0.45), (c - X * 0.186, r * 0.88), (c - X * 0.172, r), (c + X * 0.172, r), (c + X * 0.186, r * 0.88), (c + X * 0.176, r * 0.45)], CLOTH_RED, 8)
     for x in (-0.095, 0.095):
-        h.tube([(c + X * (x - 0.012), r * 1.08), (c + X * (x + 0.012), r * 1.08)], LEATHER_DARK, 9)
+        h.tube([(c + X * (x - 0.012), r * 1.08), (c + X * (x + 0.012), r * 1.08)], LEATHER_DARK, 8)
     objs = [h.done()]
     # The flap: over the top and down the back, its two straps.
     bm, faces = bmesh.new(), {}
@@ -1280,7 +1280,7 @@ def face_mask():
 
     def lift(e, a):
         chin = 0.007 * max(0.0, 1 - off(a) / 30.0) * min(1.0, max(0.0, (-34 - e) / 12.0))
-        nose = 0.006 * max(0.0, 1 - off(a) / 12.0) * (1.0 if -22 < e < 14 else 0.2)
+        nose = 0.015 * max(0.0, 1 - off(a) / 24.0) * (1.0 if -22 < e < 5 else 0.35)
         brow = 0.005 * max(0.0, 1 - abs(e - 14) / 12.0)
         return 0.011 + nose + brow + chin
 

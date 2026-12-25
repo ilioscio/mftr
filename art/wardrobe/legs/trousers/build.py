@@ -42,6 +42,6 @@ for side in ("l", "r"):
     seams.append(((f"front_{side}", "crotch", "hem_in"), (f"back_{side}", "crotch", "hem_in")))
 seams.append((("front_l", "waist_c", "crotch"), ("front_r", "waist_c", "crotch")))
 seams.append((("back_l", "waist_c", "crotch"), ("back_r", "waist_c", "crotch")))
-garment = sewing.Garment(panels, seams, budget=1400, cloth=(0.30, 0.27, 0.24), trim_color=(0.20, 0.15, 0.11),
+garment = sewing.Garment(panels, seams, budget=sewing.WHOLE, spacing=0.042, lining=0.03, cloth=(0.30, 0.27, 0.24), trim_color=(0.20, 0.15, 0.11),
                          trim_slot="cloth", trim=0.025, mirror=None)
-sewing.build(garment, os.path.join(HERE, "item.blend"))
+sewing.build_ironed(garment, os.path.join(HERE, "item.blend"), 960)

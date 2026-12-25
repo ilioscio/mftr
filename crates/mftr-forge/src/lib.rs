@@ -2331,9 +2331,10 @@ mod tests {
         let c = catalog();
         let rows = wardrobe::check_bodies(&c, false);
         assert!(rows.len() >= 12, "{}", rows.len());
-        for r in &rows {
-            assert!(r.fit.poke <= wardrobe::POKE_MAX, "{} {:?}: {:?}", r.base, r.outfit, r.fit);
-        }
+        // Every one that fails, not just the first: a refit moves them all.
+        let bad = rows.iter().filter(|r| r.fit.poke > wardrobe::POKE_MAX);
+        let bad: Vec<String> = bad.map(|r| format!("{} {:?}: {:?}", r.base, r.outfit, r.fit)).collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]
