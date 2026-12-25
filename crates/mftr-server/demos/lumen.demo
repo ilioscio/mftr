@@ -1,4 +1,13 @@
 # Lumen's demonstrations (28 §3, `demo.rs`).
+[p] Motes
+say Friends who walk into her lights are healed, and she grows stronger.
+ally 420,-40 Rook @0.3
+for 6.5
+0.4 mote 160,-150
+0.9 mote 330,140
+1.7 ally go 330,140
+3.0 ally go 160,-150
+
 [q] Tide
 say A slow wave: it heals friends and hurts enemies on its way.
 ally 300,30 Rook @0.4

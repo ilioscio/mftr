@@ -225,6 +225,11 @@ func refresh_now() -> void:
 	var g := goal()
 	_next = client.next_part(g) if g != 0 else {}
 	if visible and not _cells.is_empty():
+		if _done_with != 0 and _holds(_done_with):
+			_done_with = 0
+			if g != 0:
+				choose(g)       # what was looked at is bought: on to what's next
+				return
 		_show()
 
 
@@ -244,6 +249,9 @@ func quick_buy() -> void:
 	buy(int(_next.id))
 
 
+var _done_with := 0                      # bought while it was looked at: move on once it's ours
+
+
 ## ---- Trades ---------------------------------------------------------------------------------
 
 func buy(id: int) -> void:
@@ -255,6 +263,7 @@ func buy(id: int) -> void:
 	if trades > 0:
 		_undo_sizes.append(trades)
 		_say("Bought %s." % catalog[id].name, false)
+		_done_with = id if id == _root and _node == 0 and not catalog[id].consumable else 0
 		bought.emit()
 	_refresh = 0.0
 
@@ -1085,13 +1094,15 @@ func _show_goal() -> void:
 	var g := goal()
 	var it: Dictionary = catalog.get(g, {})
 	_goal_cell.show_as("", {}, it)
+	_goal_cell.modulate.a = 1.0 if g != 0 else 0.0
+	_goal_buy.visible = g != 0
 	_goal_title.text = "YOUR GOAL" if _goal != 0 else "NEXT IN THE RECOMMENDED BUILD"
 	_goal_clear.modulate.a = 1.0 if _goal != 0 else 0.0
 	_goal_clear.disabled = _goal == 0
 	var ids := []
 	if g == 0:
 		_goal_name.text = "Your build is complete"
-		_goal_left.text = ""
+		_goal_left.text = "Swap something in from above if the match asks for it."
 		_goal_bar.value = 100.0
 	else:
 		var left := _price(g)

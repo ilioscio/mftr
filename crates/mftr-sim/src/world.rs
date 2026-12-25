@@ -2140,6 +2140,22 @@ impl World {
         id
     }
 
+    /// Light one of `owner`'s motes at `pos` now (demonstrations: a passive's own come when they come).
+    pub fn light_mote(&mut self, owner: UnitId, pos: Vec2) {
+        let Some(team) = self.unit(owner).map(|u| u.team) else { return };
+        let (id, now) = (self.next_id(), SimTime::end_of(self.tick));
+        self.units.push(crate::bonds::mote(id, team, pos, owner, now));
+    }
+
+    /// Heat `id`'s furnace all the way (demonstrations: three casts take a while).
+    pub fn stoke(&mut self, id: UnitId) {
+        let now = SimTime::end_of(self.tick);
+        let Some(u) = self.unit_mut(id) else { return };
+        if let Some(items::Passive::Furnace { stacks, ms }) = u.champion.map(|c| c.def().passive) {
+            (u.state.kit.heat, u.state.kit.heat_until) = (stacks, now.plus(SimDuration::from_millis(ms)));
+        }
+    }
+
     /// The map's jungle camps (server): each spawns `jungle::FIRST_SPAWN` into the match and
     /// comes back its respawn time after its last monster dies.
     fn update_camps(&mut self, now: SimTime) {
@@ -2776,7 +2792,7 @@ impl World {
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
         }
 
-        crate::bonds::carry(units, s1);
+        crate::bonds::carry(units, s1, map);
 
         // Phase 3: effects.
         let mut melee: Vec<(UnitId, UnitId, f32, SimTime)> = Vec::new();

@@ -23,7 +23,7 @@ Someone who has just installed the game wants to play it. So:
 | **Join a server** | An address, play or spectate, recent servers one click away. Advanced: the blind playtest and a champion for duel servers |
 | **Host for friends** | A match on this computer that friends on the home network join: the mode, the map, the bots, and whether friends play together or against each other, chosen as in Play vs bots ([13 §10](13-server-instances.md#10-host-for-friends)) |
 | **Champions** | The catalog ([28](28-champion-catalog.md)): everyone up close, their abilities with live demonstrations, and Play |
-| **Workshop** | The champion creator and the map editor: what each is for, what can be done with the result, and **Play it now** |
+| **Workshop** | The champion creator and the map editor: what each is for, what can be done with the result; each thing made has **Play it now** and **Edit** |
 | **Result** | After a match against bots: won or lost, everyone by name with the damage they dealt to champions, Play again |
 
 Queues, connecting, champion select, loading and the match menu use the same stage, colors and
@@ -32,6 +32,14 @@ type. The match menu is titled **Menu** and says that the match goes on: nothing
 **Keys.** Each page starts with its main button focused. Arrows and Tab move, Enter presses, and Esc
 goes back the way you came. At home Esc does nothing. Closing an
 editor returns to the Workshop; leaving a server returns to Join.
+
+**Nothing made is lost.** Closing an editor, or opening something else in it, with unsaved changes
+asks first (`unsaved.gd`). *Save* puts a new map or champion with the player's others, where the play
+page finds it, and never over one that's there.
+
+**The first match.** The loading screen shows the keys a match is played with, as they're bound. Over
+the ability bar, one line says how to move, and one how to find the champion again once they've been
+out of sight for two seconds. Each goes for good once its key has been used (`hints.gd`).
 
 **Sizes.** Pages are laid out for at least 1280×720; a smaller canvas (a small window at a large
 HUD scale) shows that layout shrunk to fit.

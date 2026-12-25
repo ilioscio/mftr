@@ -5,6 +5,7 @@ use mftr_net::lan;
 use mftr_net::msg::{self, ClientMessage, RejectReason, ServerMessage};
 use mftr_net::packet::PacketHeader;
 use mftr_net::secure::{self, Identity, SecureClient};
+use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -110,7 +111,20 @@ impl Player {
         let mut buf = [0u8; 2048];
         while Instant::now() < end {
             self.say(message);
-            while let Ok(n) = self.socket.recv(&mut buf) {
+            // As the game does: a refusal comes before what was sent earlier, so read on.
+            let mut refused = 0;
+            loop {
+                let n = match self.socket.recv(&mut buf) {
+                    Ok(n) => n,
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset)
+                            && refused < 8 =>
+                    {
+                        refused += 1;
+                        continue;
+                    }
+                    Err(_) => break,
+                };
                 if let Some(p) = self.secure.receive(&buf[..n])
                     && let Ok((_, m)) = msg::decode_server(&p)
                     && let Some(found) = wanted(&m)

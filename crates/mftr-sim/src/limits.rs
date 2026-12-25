@@ -762,7 +762,7 @@ mod tests {
     }
 
     fn with(edit: &str, to: &str) -> Vec<String> {
-        let text = write_champion(ChampionId::Ember.def(), "").replace(edit, to);
+        let text = write_champion(crate::classic::ember().def(), "").replace(edit, to);
         assert!(text.contains(to), "{edit} not found");
         problems(&read_champion(&text).unwrap())
     }

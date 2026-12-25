@@ -464,7 +464,7 @@ func _show_maps() -> void:
 	var list: Array = Solo.maps(solo.mode)
 	for m in list.slice(0, 6):
 		var b := _choice("map", "", solo.map == m.path, func(): solo.map = m.path)
-		b.custom_minimum_size = Vector2(0, 46)
+		b.custom_minimum_size = Vector2(0, 52)
 		b.disabled = m.problem != ""
 		_two_lines(b, m.name, "Can't be played yet: %s" % m.problem if m.problem != "" else ("The game's own" if m.path == "" else "Yours, from the workshop"), 16)
 		b.tooltip_text = m.problem
@@ -777,13 +777,14 @@ func _page_workshop() -> void:
 	var champion := _tool(cards, "Champion creator",
 		"Build a champion of your own: sculpt the face and body, dress them, pick a weapon and put together a kit of abilities.",
 		["Play it here against bots, right away.", "Bring it to champion select on servers that allow it.", "It's one small file: send it to anyone."])
-	var create := _button("New champion" if files.is_empty() else "Open the creator", host._open_creator)
+	var create := _button("New champion", func(): host._open_creator())
 	create.custom_minimum_size = Vector2(0, 48)
 	_result_row(champion, create, files.map(func(f): return {"path": f, "name": Solo.champion_label(f), "problem": ""}),
 		"Champions you save show up here, ready to play.",
 		func(e):
 			solo.champion = e.path
-			_start())
+			_start(),
+		func(e): host._open_creator(e.path))
 	_first = create
 
 	var drawn := []
@@ -794,13 +795,14 @@ func _page_workshop() -> void:
 	var map := _tool(cards, "Map editor",
 		"Draw a battlefield: lanes, river, jungle, walls and tall grass. The game turns your lines into cliffs, forest and roads as you go.",
 		["Play it here against bots, right away.", "A one-lane map plays ARAM, a three-lane map Classic.", "Export it and any server can host it."])
-	var draw := _button("New map" if drawn.is_empty() else "Open the editor", host._open_map_editor)
+	var draw := _button("New map", func(): host._open_map_editor())
 	draw.custom_minimum_size = Vector2(0, 48)
 	_result_row(map, draw, drawn, "Maps you save show up here, ready to play.", func(e):
 		if Solo.mode_info(solo.mode).kind != Solo.mode_info(e.mode).kind:
 			solo.mode = e.mode
 		solo.map = e.path
-		_start())
+		_start(),
+		func(e): host._open_map_editor(e.path))
 
 
 func _tool(parent: Control, title: String, what: String, uses: Array) -> VBoxContainer:
@@ -836,8 +838,8 @@ func _tool(parent: Control, title: String, what: String, uses: Array) -> VBoxCon
 	return v
 
 
-## The tool's button, and what was made with it: which one, and Play it now.
-func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, play: Callable) -> void:
+## The tool's button, and what was made with it: which one, Play it now, and Edit.
+func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, play: Callable, edit: Callable) -> void:
 	if made.is_empty():
 		card.add_child(_text(none))
 	else:
@@ -849,7 +851,9 @@ func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, p
 		for e in made:
 			pick.add_item(e.name)
 		var now := _button("Play it now", func(): play.call(made[pick.selected]), "PrimaryButton")
-		now.custom_minimum_size = Vector2(150, 48)
+		now.custom_minimum_size = Vector2(130, 48)
+		var change := _button("Edit", func(): edit.call(made[pick.selected]))
+		change.custom_minimum_size = Vector2(76, 48)
 		var why := _text("")
 		var show := func(i: int):
 			now.disabled = made[i].problem != ""
@@ -860,6 +864,7 @@ func _result_row(card: VBoxContainer, open: Button, made: Array, none: String, p
 		row.add_theme_constant_override("separation", 8)
 		row.add_child(pick)
 		row.add_child(now)
+		row.add_child(change)
 		card.add_child(row)
 		card.add_child(why)
 	card.add_child(open)

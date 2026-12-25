@@ -44,7 +44,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
 | **Rook** | Bruiser | The bell's rhythm: blows struck on the beat toll | 3 |
 | **Marrow** | Battlemage | Puppets: what dies near her gets up again | 2 |
 | **Lumen** | Enchanter | People become light: she rides in allies and calls them home | 2 |
-| **Ember** | Mage | Stolen fire: every third cast is white-hot, and her ultimate is somebody else's | 2 |
+| **Ember** | Mage | Stolen fire: three casts make the next one white-hot, and his ultimate is somebody else's | 2 |
 
 ## 3. The kits
 
@@ -221,7 +221,8 @@ your soul or run far: standing between is worst.
 - **Q Tide.** A slow wave of light that heals the allies it passes through and hurts and slows
   enemies.
 - **W Lanternheart.** She becomes light inside an ally for up to 4 s: nothing touches her, and the
-  ally carries a shield. Recast: she steps out toward the cursor.
+  ally carries a shield. Recast: she steps out toward the cursor; when the time is up she steps out
+  beside them, on her own side.
 - **E High Water.** A ring of light bursts from her, **or from whoever she's riding in**, half a
   second later, and slows.
 - **R Homecoming.** Calls an ally from anywhere within 2,000 u: they turn into light, untouchable,
@@ -232,12 +233,12 @@ your soul or run far: standing between is worst.
 they want to be. *Counterplay:* fight her when her friends are elsewhere; Homecoming's landing is
 marked on the ground.
 
-### 3.10 Ember: every third is white-hot
+### 3.10 Ember: three casts, then white-hot
 
 *Strong when he plans three casts ahead; weak right after the big one.*
 
-- **Furnace** (passive). Q, W and E each stoke him. At three, the next of them is **white-hot**
-  and does something else:
+- **Furnace** (passive). Q, W and E each stoke him, for 10 s. At three, the next of them is
+  **white-hot** and does something else:
 
   | | Cold | White-hot |
   |---|---|---|
@@ -247,7 +248,9 @@ marked on the ground.
 
 - **R Stolen Fire.** He takes a copy of an enemy champion's ultimate and keeps it for 25 s to cast
   **once**, as his own, at his rank, with his ability power. The same champion can't be robbed
-  again for 60 s.
+  again for 60 s, and an Ember has nothing another could take. The flame over his head shows
+  everyone which one he holds; what he casts looks and sounds like its owner's, and what scaled
+  with attack damage scales with 0.7 of that in ability power.
 
 *Decision:* which of the three gets the heat, and so in what order he casts. *Skill:* having
 three stokes ready when it counts. *Counterplay:* his hands glow at three: that's when to keep
@@ -373,8 +376,11 @@ a kill or at its end, a double left behind or sent ahead, a trade to get out or 
 follow-ups struck on the beat (learners mash). For friends it has a wave through whoever is
 hurt, a ride with one who's in a fight or when in trouble, the burst set off from inside, a call
 out of danger or into a fight, and a throw at whoever stands closest together; and everyone picks
-up a mote when they've a use for it. They don't spend abilities on a raised guard. They dodge a curving or speeding shot where it will be, not
-along a straight line, and step out of strikes while they're wound up.
+up a mote when they've a use for it. A furnace isn't spent on minions once it's hot, and somebody
+with two stokes hops aside for the third when the big one is ready. A thief takes whichever ultimate
+is worth the most against whoever he's fighting, steps in for one with a short reach, and doesn't
+let it burn out; enemies count burning hands and a held ultimate as what they are. They don't spend abilities on a raised guard. They dodge a curving or speeding
+shot where it will be, not along a straight line, and step out of strikes while they're wound up.
 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a
 game, its recasts, and where the damage came from. That table is how a kit's numbers are set.

@@ -270,8 +270,9 @@ pub fn stolen(mut a: Ability) -> Ability {
 // --- Riding -----------------------------------------------------------------------------------
 
 /// Everyone riding in somebody flies to them, or is where they are (after everyone moved; the
-/// client predicts it too). Ends when there's nobody to ride in.
-pub(crate) fn carry(units: &mut [Unit], s1: SimTime) {
+/// client predicts it too). Ends when there's nobody to ride in. Whoever's time runs out steps out
+/// beside their host, on the side their own base is: nobody stands inside anybody.
+pub(crate) fn carry(units: &mut [Unit], s1: SimTime, map: &Map) {
     for i in 0..units.len() {
         let k = &units[i].state.kit;
         if k.ride == UnitId(0) {
@@ -279,6 +280,9 @@ pub(crate) fn carry(units: &mut [Unit], s1: SimTime) {
         }
         let host = k.ride;
         let at = units.iter().find(|u| u.id == host && u.state.alive()).map(|u| u.state.pos);
+        let beside =
+            units[i].collision_radius + units.iter().find(|u| u.id == host).map_or(0.0, |u| u.collision_radius);
+        let (team, body) = (units[i].team, units[i].collision_radius);
         let st = &mut units[i].state;
         match at {
             Some(pos) if st.alive() && st.kit.riding(s1) => {
@@ -286,9 +290,29 @@ pub(crate) fn carry(units: &mut [Unit], s1: SimTime) {
                 let step = CARRY_SPEED * TICK_DT;
                 st.pos = if to.length() <= step { pos } else { st.pos + to.normalize_or_zero() * step };
             }
+            Some(pos) if st.alive() => {
+                st.kit.end_ride();
+                if st.pos.distance(pos) < beside {
+                    let home = map.layout.champion_spawn.get(team as usize).map_or(Vec2::ZERO, |h| *h - pos);
+                    st.pos = aside(map, pos, home, beside + 30.0, body);
+                    (st.detour, st.stuck) = (None, 0);
+                }
+            }
             _ => st.kit.end_ride(),
         }
     }
+}
+
+/// A walkable spot `far` from `from`, as nearly toward `way` as there is one.
+fn aside(map: &Map, from: Vec2, way: Vec2, far: f32, body: f32) -> Vec2 {
+    let ahead = if way == Vec2::ZERO { Vec2::new(-1.0, 0.0) } else { way.normalize_or_zero() };
+    let left = Vec2::new(-ahead.y, ahead.x);
+    const H: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [(1.0, 0.0), (H, H), (H, -H), (0.0, 1.0), (0.0, -1.0), (-H, H), (-H, -H), (-1.0, 0.0)]
+        .into_iter()
+        .map(|(a, l)| from + ahead * a * far + left * l * far)
+        .find(|p| map.walkable(*p, body) && map.in_bounds(*p, body))
+        .unwrap_or(from)
 }
 
 /// `target` turns to light and flies to `owner` (server).
@@ -875,11 +899,15 @@ pub(crate) fn settle(
         let (x, y) = AROUND[(rng.next_u32() % 8) as usize];
         let far = 260.0 + (rng.next_u32() % 160) as f32;
         let at = crate::world::blink_landing(map, pos, Vec2::new(x, y), far, 65.0);
-        let stats = crate::champion::Stats { max_health: 1.0, ..crate::champion::Stats::NONE };
-        let s = tied(SummonKind::Mote, owner, 0, s1.plus(MOTE_FOR), 0);
-        units.push(small(UnitId(*next), team, at, (0.0, 40.0), stats, s));
+        units.push(mote(UnitId(*next), team, at, owner, s1));
         *next += 1;
     }
+}
+
+/// A mote of `owner`'s light, lit at `now`.
+pub(crate) fn mote(id: UnitId, team: Team, at: Vec2, owner: UnitId, now: SimTime) -> Unit {
+    let stats = crate::champion::Stats { max_health: 1.0, ..crate::champion::Stats::NONE };
+    small(id, team, at, (0.0, 40.0), stats, tied(SummonKind::Mote, owner, 0, now.plus(MOTE_FOR), 0))
 }
 
 fn champion(units: &mut [Unit], id: UnitId) -> Option<&mut Unit> {
