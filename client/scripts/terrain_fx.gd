@@ -514,8 +514,8 @@ func _furrow(id: int, body: Node3D) -> void:
 	body.set_meta("furrow", p)
 	if main.client.in_wall(Vector2(p.x, p.z) / U):
 		return
-	main.vfx.play({"kit": "slabs", "ramp": PackedColorArray(EARTH), "count": 3, "size": 0.45, "lifetime": 0.4}, p, Vector3.ZERO, 0.4)
-	main.vfx.play({"kit": "dust", "ramp": PackedColorArray(EARTH_DUST), "count": 2, "speed": 0.7}, p)
+	main.vfx.play({"kit": "slabs", "ramp": PackedColorArray(EARTH), "count": 6, "size": 0.62, "lifetime": 0.6}, p, Vector3.ZERO, 0.55)
+	main.vfx.play({"kit": "dust", "ramp": PackedColorArray(EARTH_DUST), "count": 4, "speed": 0.8, "size": 1.3}, p)
 
 
 ## A form taken or lost, said once each way.

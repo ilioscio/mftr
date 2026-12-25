@@ -265,6 +265,28 @@ triangles, and with the old single batches they made Low a third slower.
 The paintings take about 40 MB of video memory with their mipmaps, and the noise texture they
 replace gave back 5 MB. They add nothing to the download.
 
+### 5.4 Script work won back, and what the effects cost
+
+Both builds run at once under the same load (one after the other can't be compared), ten bots, fps before and after:
+
+| View | Preset, graphics | before | after |
+|---|---|---|---|
+| Crossroads, forest, summer | High, RTX 5070 | 129 | **177** |
+| Crossroads, forest, winter | High, RTX 5070 | 102 | **134** |
+| ARAM, the middle, summer (with §4.12) | High, RTX 5070 | 169 | **186** |
+| ARAM, the middle, winter (with §4.12) | Low, RTX 5070 | 188 | **208** |
+
+The time was in posing champions nobody sees and moving eyes nobody can make out. A champion out of the
+camera's view keeps its animation's time and sounds, but its skeleton isn't written, so nothing poses or skins it;
+eyes and blinks run within 12 m of the camera. The forest view gains most, since most champions are elsewhere.
+
+At Low on integrated graphics (AMD Radeon), GPU ms a frame: the forest went from 17.0 (the old scenery) to **11.1** in
+summer and from 19.5 to **10.4** in winter. The ARAM middle, before and after §4.12, is level: 19.3 to 18.2 and 13.3 to 13.5.
+
+Rook's bell costs about 5 µs of script a frame while it hangs and two draw calls; an eruption 20 to 80 µs once
+and one draw call for each kind standing. The first one of a match took 24 ms, for its shader: what a kit may
+draw is now drawn once while the match loads (`vfx.gd` `_warm`).
+
 ## 6. Rules from here
 
 1. **Judge at the game camera,** before and after from the same place (§1), in summer and in winter,
