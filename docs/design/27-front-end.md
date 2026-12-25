@@ -64,6 +64,12 @@ and the camera glides from one to the next.
   second later, about 5 ms a frame over some 45 frames (`pace.gd`; the baked shade on a thread of
   its own), and fades in. The longest single piece takes 40 to 65 ms in a debug build; it was 350 ms
   when the map was built in three steps.
+- **The first page waits for its shaders under a cover.** On a first start the first frames take
+  0.25 s, or 1.8 s with two threads, while the graphics driver compiles. The page is drawn meanwhile
+  under a cover that looks like the empty backdrop, and slides in once frames come quickly (at most 12
+  of them). The map's shaders are read there too, so they compile before it needs them. The longest
+  frame anyone sees on a first start went from 0.25 s to 0.13 s, and from 2.0 s to 0.37 s with two
+  threads: the map's first picture, which is left.
 - **At most 30 pictures a second,** except while the camera glides, and at most 1440 lines.
 - **In layers where it would cost too much.** With World detail under High, on integrated graphics,
   or where a whole picture takes over 9 ms of GPU time, the map is a still and only the champion is
