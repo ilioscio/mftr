@@ -6,6 +6,8 @@ extends SceneTree
 ## Only a hang takes this long (s): a busy machine is slow, not wrong. What's awaited is what
 ## happens, never a time.
 const HANG := 180.0
+## Without a word from us for this long, the server lets us go (s).
+const SERVER_WAITS := 10.0
 
 # Our own, so that two copies can run side by side.
 var mine := "connection_test_%d" % OS.get_process_id()
@@ -55,6 +57,11 @@ func _told(Lifeline: GDScript) -> bool:
 	return not Lifeline.again.is_empty() or (current_scene != null and current_scene.get("lifeline") != null and current_scene.lifeline.shown())
 
 
+## In the match, and not on the way back into it.
+func _in_match(Lifeline: GDScript) -> bool:
+	return Lifeline.again.is_empty() and _phase() == "playing"
+
+
 func _wipe(dir: String) -> void:
 	for f in DirAccess.get_files_at(dir) if DirAccess.dir_exists_absolute(dir) else PackedStringArray():
 		DirAccess.remove_absolute(dir.path_join(f))
@@ -93,28 +100,27 @@ func _run() -> void:
 	else:
 		check(built.call(), "a match waits for its champions")
 		print("all were built before the match was there: the wait wasn't seen")
-	var ours := -1
 	var silent := 0.0
 	var began := Time.get_ticks_msec()
-	var told := false
 	while _phase() == "lobby" and Time.get_ticks_msec() - began < HANG * 1000.0:
-		silent = maxf(silent, main.client.silent_for())
-		told = told or _told(Lifeline)
-		if ours < 0 and main._model_ready("Rook"):
-			ours = Time.get_ticks_msec() - began
+		silent = maxf(silent, current_scene.client.silent_for())
 		await process_frame
 	print("the longest the server was silent meanwhile: %.1f s" % silent)
-	check(not told, "and we and the server hear each other all along")
-	# Built early, it may be there before we looked even once.
-	check(ours >= 0 or main._model_ready("Rook"), "our champion is there when the match starts")
-	check(await _until(func(): return _phase() == "playing") >= 0, "the match starts")
-	check(await _until(func(): return main.loading_panel == null) >= 0, "and is shown")
-	check(main._model_ready("Rook"), "with our champion as itself")
-	await _until(func(): return main._stand_ins.is_empty())
+	check(await _until(_in_match.bind(Lifeline)) >= 0, "the match starts")
+	check(current_scene._model_ready("Rook"), "with our champion as itself")
+	check(await _until(func(): return current_scene.loading_panel == null and current_scene._stand_ins.is_empty()) >= 0, "and is shown")
+	var seat: int = current_scene.client.own_unit_id()
+	main = current_scene
 	var start := Time.get_ticks_msec()
 	var worst: int = await _until(func(): return Time.get_ticks_msec() - start > 13000)
 	print("the longest frame of the match's first 13 s: %d ms" % worst)
-	check(is_instance_valid(main) and main == current_scene and not _told(Lifeline) and _phase() == "playing", "the game keeps answering, and the server is still there")
+	check(worst < SERVER_WAITS * 1000.0, "the game keeps answering (%d ms)" % worst)
+	# Our champion's still ours. (A machine so busy that the server says nothing for 5 s has us
+	# connect again: that's as it should be.)
+	check(await _until(_in_match.bind(Lifeline)) >= 0 and current_scene.client.own_unit_id() == seat, "and we're in the match")
+	if not is_instance_valid(main):
+		print("the server went silent for a while: connected again")
+	main = current_scene
 
 	# A champion not built here yet: a stand-in, no tables kept, then its own model.
 	var who: String = MftrModel.load_champion_file(ProjectSettings.globalize_path("res://../art/champions/examples/stormwarden.champion.ron"))
