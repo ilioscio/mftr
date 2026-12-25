@@ -64,13 +64,12 @@ outnumbered. **Against her**, bots need two habits: go for her while she's bare-
 **Silhouette.** Heavy build, a woman: the ten have three heavy men and no heavy woman. Wide hips and shoulders under
 an oilskin cape cut short, sleeves rolled over great forearms, sea boots folded at the knee, a knitted cap, one thick
 gray plait. The anchor is as tall as she is: old iron with a wooden crossbeam, a rope-bound ring, two broad
-flukes. From above: a cross and a crescent, over her shoulder or upright in the ground. The two states have to be told
+flukes. From above: a cross and a crescent, across her shoulders or biting the ground. The two states have to be told
 apart from the whole outline, with no icon.
 **Not a diver.** The first idea was a diver in a brass helmet, and it's dropped: a well-known champion elsewhere is a
 giant in a diving suit with an anchor for a hook. Hers is never a hook, never on a chain, and drags nobody.
-**Colors.** Oilskin in weathered ochre, tarred navy wool, rust, bleached rope. Signature hue **222**, deep-water blue with
-white foam: the widest gap left near the sea, though only 27° from Bastion (195) and 33° from Quill (255). It has to be
-tried on snow and on the river before any model; if it fails, the foam carries it and the blue goes dark.
+**Colors.** Oilskin in weathered ochre, tarred navy wool, rust, bleached rope. Signature hue **205**, dark sea-blue, always
+with white foam or bleached rope, which carry it. (The page first said 222; see below.)
 **Fighting style ([24](24-combat-styles-and-body-mechanics.md)): the docker.** Every movement is a lift: feet wide, hips
 under the load, the back straight. She carries the anchor across her shoulders like a yoke and strikes by turning her whole
 body under it, so the ends come round last. (Rook swings his weight and follows it; she never lets hers get away from her.)
@@ -101,6 +100,22 @@ can be heard. She hums while she hauls.
   limits, prices, tooltips, tests. A champion pack: a heavy woman's outfit, the anchor in hand and planted, about 24 clips
   (two sets of idles, runs and attacks), effects, sounds, icons.
 - The field and the tide would both fit the creator's library if Kedge is dropped.
+
+**Tried before any model** (`--kedge-lab`, a rough blockout and anchor over ten-bot fights; winter and summer, High and Low,
+the river). What it changed:
+
+- *Hue 222 failed.* Laid thinly over snow or dirt it turns violet, Quill's and Marrow's color. 205 reads as water; the wash on
+  the ground leans 10° further to green (195) and is dark, for warm dirt pulls it back to mauve. That is close to Bastion's
+  195, so blue alone must never say "Kedge": his is pale ice, hers dark water with foam or rope.
+- *The tide has to be quiet.* A first form in unbroken lines of foam covered the screen like lace for its eight seconds. Now
+  separate chevrons point the way the water runs, bright near the edge and faint in the middle. A still picture tells the
+  way. In the river the wash can't be seen, and the edge and chevrons do the work alone.
+- *The field is a mooring rope,* pegged down round the anchor. It stands still, so it isn't taken for the tide it may lie in.
+- *The planted anchor lies as anchors bite:* one fluke in the ground, the other in the air, its crescent always turned to the
+  camera. Driven in upright, it was a plank and two scraps from above.
+- *It needs a ring and a pennant in its side's color.* In the middle of a melee it's hidden behind bodies, Bastion's most.
+- *The two states pass by outline alone,* from three sides, standing and running, next to Rook and Bastion. The yoke carry
+  is the clearest, so idle and run both use it; the anchor held in front is only for blows.
 
 **Risks.** A field that refuses dashes can feel like a broken button, so the refusal must be seen and heard. The Banns also
 keeps people near a point, but it's a fence that hurts and this a slope that turns: the tide must never hold anyone or deal
