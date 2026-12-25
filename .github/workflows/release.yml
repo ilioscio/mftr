@@ -176,6 +176,12 @@ jobs:
             failed=1
           fi
           tail -n 40 "$RUNNER_TEMP/game.log"
+          # What it printed is lost when it's stopped; its match server's log says it got there.
+          if ! grep -rhE 'player .* connected' "$RUNNER_TEMP/home-game"; then
+            echo "::error::the exported game never reached its match"
+            find "$RUNNER_TEMP/home-game" -name '*.log' -exec tail -n 40 {} +
+            failed=1
+          fi
           exit $failed
 
       - name: Size report (budgets)

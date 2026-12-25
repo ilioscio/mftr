@@ -120,13 +120,19 @@ impl LocalServer {
     }
 
     pub fn status(&mut self) -> Status {
-        if self.lost.is_none()
-            && let Ok(Some(code)) = self.child.try_wait()
-        {
+        // An error means it's gone too: somebody else was told how it ended (on Linux and macOS
+        // only the first to ask is, and Godot's own `OS.kill` asks).
+        let ended = match self.child.try_wait() {
+            _ if self.lost.is_some() => None,
+            Ok(None) => None,
+            Ok(Some(code)) => Some(code.to_string()),
+            Err(_) => Some("it was ended".to_string()),
+        };
+        if let Some(code) = ended {
             // Give its last words a moment to arrive.
             std::thread::sleep(Duration::from_millis(30));
             let said = self.error.lock().unwrap().clone();
-            self.lost = Some(if said.is_empty() { code.to_string() } else { said });
+            self.lost = Some(if said.is_empty() { code } else { said });
         }
         if let Some(why) = &self.lost {
             return Status::Lost(why.clone());
