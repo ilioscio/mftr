@@ -1498,6 +1498,7 @@ mod tests {
     /// double stood at once. (Jackstraw, a champion file made of library moves.)
     #[test]
     fn a_thrown_double_and_the_trade_are_predicted() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
         use mftr_sim::Vec2;
         let file = include_str!("../../../art/champions/examples/jackstraw.champion.ron").to_string();
         let customs = mftr_server::customs::Customs::load(vec![file]).unwrap();
@@ -1564,6 +1565,47 @@ mod tests {
         assert!(trades >= 3, "{trades} trades");
         assert_eq!(session.stats.hard_resets, 0);
         assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
+    }
+
+    /// Asking for a champion the server doesn't offer (`--champion` with a file only the client
+    /// has): the server picks one, and the client can say which one was refused. One the server
+    /// offers in a file of its own is found by name.
+    #[test]
+    fn a_champion_the_server_lacks_is_said_so() {
+        let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
+        let file = include_str!("../../../art/champions/examples/jackstraw.champion.ron").to_string();
+        let ours = mftr_sim::ChampionId::by_name("Jackstraw").or_else(|| {
+            mftr_server::customs::Customs::load(vec![file.clone()]).unwrap();
+            mftr_sim::ChampionId::by_name("Jackstraw")
+        });
+        assert!(ours.is_some());
+        for offered in [false, true] {
+            let customs =
+                mftr_server::customs::Customs::load(if offered { vec![file.clone()] } else { vec![] }).unwrap();
+            let mut server =
+                ServerCore::new(ServerConfig { scenario: Scenario::Empty, customs, ..Default::default() }, 0.0);
+            let mut session = ClientSession::new();
+            session.set_champion_request(ours);
+            let mut t = 0.0;
+            while session.phase() != Phase::Playing && t < 10.0 {
+                let packet = match session.phase() {
+                    Phase::Connecting => session.hello_packet(t),
+                    _ => session.input_packet(t),
+                };
+                let mut replies = server.handle_packet(1, &packet, t);
+                if t >= server.next_tick_due() {
+                    replies.extend(server.step(t));
+                }
+                for (_, bytes) in replies {
+                    session.handle_packet(&bytes, t);
+                }
+                session.update(t);
+                t += 0.02;
+            }
+            assert_eq!(session.phase(), Phase::Playing);
+            assert_eq!(session.champion() == ours.unwrap(), offered);
+            assert_eq!(session.champion_not_offered(), (!offered).then_some("Jackstraw"));
+        }
     }
 
     /// Q13: over a lossy, jittery link with moving minions, every snapshot the client

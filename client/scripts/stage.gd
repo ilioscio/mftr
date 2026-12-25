@@ -10,6 +10,12 @@ extends Node
 
 signal shown_champion(champion: String)
 
+## Who should be standing there: on its way, or there.
+func wanted() -> String:
+	return _wanted if _wanted != "" else champion
+
+
+
 const MapView := preload("res://scripts/map_view.gd")
 const Seasons := preload("res://scripts/seasons.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
@@ -437,6 +443,12 @@ static func _face_of(skeleton: Skeleton3D) -> float:
 	return skeleton.get_bone_global_rest(head).origin.y + 0.12 if head >= 0 else 1.6
 
 
+func _here(on: bool) -> void:
+	if _body != null and _body.visible != on:
+		_body.visible = on
+		_dirty = REDRAW
+
+
 func _place_body() -> void:
 	if _body == null or not _loaded:
 		return
@@ -597,8 +609,13 @@ func _process(delta: float) -> void:
 	if frozen or not _loaded:
 		return
 	_t += delta
-	if _wanted != champion and _wanted != "" and _model_ready.call(_wanted):
-		_stand(_wanted)
+	if _wanted != champion and _wanted != "":
+		if _model_ready.call(_wanted):
+			_stand(_wanted)
+		else:
+			_here(false)                  # still being built: nobody stands in for it
+	elif _wanted != "":
+		_here(true)
 	if _glide < 1.0:
 		_glide = minf(1.0, _glide + delta / GLIDE_S)
 	if _dirty <= 0 or not layered:

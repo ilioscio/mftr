@@ -26,6 +26,7 @@ pub mod paint;
 pub mod passives;
 pub mod recipe;
 pub mod sculpt;
+pub mod threads;
 pub mod wardrobe;
 
 use std::path::Path;
@@ -128,7 +129,7 @@ impl Catalog {
     /// `load`, given up (`STOPPED`) before the next file once `stop` is set.
     pub fn load_unless(art: &Path, stop: &AtomicBool) -> Result<Catalog, String> {
         going(stop)?;
-        let library = mftr_pack::load_file(&art.join("library/biped/export/biped_library.glb"))?;
+        // The files first, all of them at once; then what each one is for.
         let mut bases = Vec::new();
         for (build, gendered) in looks::BUILDS {
             let keys: Vec<String> = if gendered {
@@ -139,11 +140,6 @@ impl Catalog {
             for key in keys {
                 let path = art.join(format!("creator/{build}/export/{key}.glb"));
                 if path.exists() {
-                    going(stop)?;
-                    let base = mftr_pack::load_file(&path)?;
-                    if base.kind != "base" {
-                        return Err(format!("{}: not a creator base", path.display()));
-                    }
                     let list = path.with_extension("parts.ron");
                     let parts = if list.exists() {
                         let text = std::fs::read_to_string(&list).map_err(|e| e.to_string())?;
@@ -156,32 +152,67 @@ impl Catalog {
                     } else {
                         Vec::new()
                     };
-                    bases.push((key, base, parts));
+                    bases.push((key, path, parts));
                 }
             }
         }
         if bases.is_empty() {
             return Err(format!("no creator bases under {}", art.join("creator").display()));
         }
-        // One with a mistake costs only the champions who use its moves: their effects or sounds,
-        // or the forge itself when it's the model.
-        let (mut packs, mut problems) = (Vec::new(), Vec::new());
+        let mut packs = Vec::new();
         for c in mftr_sim::ChampionId::ALL {
             let id = c.def().name.to_lowercase();
             // The hand-made packs bring the moves' clips, effects and sounds: in `old/` for the
             // champions the game now forges from their recipes, in the champion's folder for Bastion.
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
-                going(stop)?;
-                match mftr_pack::load_what_works(&path) {
-                    Ok((pack, lost)) => {
-                        packs.push((c, pack));
-                        problems.extend(lost.into_iter().map(|e| (c, e)));
-                    }
-                    Err(e) => problems.push((c, e)),
-                }
+                packs.push((c, path));
             }
         }
+        // Each file with what it lost to mistakes in it: only a champion's pack may lose something.
+        type Read = Result<(Loaded, Vec<String>), String>;
+        let whole = bases.len() + 1;
+        let mut files: Vec<(std::path::PathBuf, bool, Read)> = bases
+            .iter()
+            .map(|b| b.1.clone())
+            .chain([art.join("library/biped/export/biped_library.glb")])
+            .chain(packs.iter().map(|p| p.1.clone()))
+            .enumerate()
+            .map(|(i, p)| (p, i < whole, Err(STOPPED.to_string())))
+            .collect();
+        threads::each(&mut files, |(path, whole, read)| {
+            if going(stop).is_ok() {
+                *read = match whole {
+                    true => mftr_pack::load_file(path).map(|pack| (pack, Vec::new())),
+                    false => mftr_pack::load_what_works(path),
+                };
+            }
+        });
+        // One left unread because we were told to stop isn't a champion's mistake.
+        going(stop)?;
+        let mut files = files.into_iter();
+        let mut next = || files.next().expect("one for each").2;
+        let bases = bases
+            .into_iter()
+            .map(|(key, path, parts)| match next()?.0 {
+                base if base.kind == "base" => Ok((key, base, parts)),
+                _ => Err(format!("{}: not a creator base", path.display())),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let library = next()?.0;
+        // One with a mistake costs only the champions who use its moves: their effects or sounds,
+        // or the forge itself when it's the model.
+        let (mut loaded, mut problems) = (Vec::new(), Vec::new());
+        for (c, _) in packs {
+            match next() {
+                Ok((pack, lost)) => {
+                    loaded.push((c, pack));
+                    problems.extend(lost.into_iter().map(|e| (c, e)));
+                }
+                Err(e) => problems.push((c, e)),
+            }
+        }
+        let packs = loaded;
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");
@@ -1545,7 +1576,7 @@ mod tests {
                     "waist.tassets",
                     "legs.wool_trousers",
                     "feet.boots",
-                    "hair.topknot",
+                    "hair.buzz",
                     "beard.full",
                 ],
                 350,

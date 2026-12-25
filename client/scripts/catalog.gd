@@ -143,6 +143,10 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	front._outline(_hint)
 	_pad.add_child(_hint)
+	front._coming = front._coming_label()
+	front._coming.set_anchors_and_offsets_preset(Control.PRESET_HCENTER_WIDE)
+	front._coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pad.add_child(front._coming)
 
 	_screen = PanelContainer.new()
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

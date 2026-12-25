@@ -249,16 +249,11 @@ pub fn apply(model: &mut Model) {
     let rays = dome();
     for mesh in &mut model.meshes {
         let (mut spots, of) = spots(mesh);
-        // The rays are nearly all of the work: a share to each of a few threads.
-        let share = spots.len().div_ceil(4).max(1);
-        std::thread::scope(|s| {
-            for part in spots.chunks_mut(share) {
-                let (grid, rays) = (&grid, &rays);
-                s.spawn(move || {
-                    for spot in part {
-                        spot.open = openness(grid, rays, spot.at, spot.normal);
-                    }
-                });
+        // The rays are nearly all of the work.
+        let mut parts: Vec<&mut [Spot]> = spots.chunks_mut(256).collect();
+        crate::threads::each(&mut parts, |part| {
+            for spot in part.iter_mut() {
+                spot.open = openness(&grid, &rays, spot.at, spot.normal);
             }
         });
         for (p, of) in mesh.iter_mut().zip(&of) {

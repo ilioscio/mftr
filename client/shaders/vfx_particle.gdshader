@@ -143,11 +143,12 @@ void fragment() {
 	} else if (shape == 3) {
 		// Smoke: a puff with a ragged edge, lit from the sun, thinning as it ages.
 		float n = fbm(p * 1.7 + vec2(v_seed * 31.0, v_seed * 17.0 - TIME * 0.25));
-		float v = (1.0 - r) + (n - 0.5) * 0.85;
-		a = smoothstep(0.02, 0.55, v);
+		// Eaten into as it ages, so it breaks up instead of only fading.
+		float v = (1.0 - r) + (n - 0.5) * (1.25 + 0.7 * age) - age * 0.22;
+		a = smoothstep(0.02, 0.55, v) * (1.0 - smoothstep(0.8, 1.0, r));
 		vec3 nrm = normalize(vec3(p * 0.9, sqrt(max(1.0 - r * r, 0.0)) + 0.35));
 		vec3 l = normalize((VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
-		float lit = 0.55 + 0.6 * clamp(dot(nrm, l), 0.0, 1.0) + 0.15 * (n - 0.5);
+		float lit = 0.55 + 0.6 * clamp(dot(nrm, l), 0.0, 1.0) + 0.9 * (n - 0.5);
 		c = col * lit * glow;
 	} else if (shape == 4) {
 		// Shard: a chipped crystal or stone, faceted and lit, a glint on its face.

@@ -502,6 +502,13 @@ impl MatchClient {
         true
     }
 
+    /// The champion asked for, when this server turned out not to offer it (it picked another);
+    /// empty otherwise.
+    #[func]
+    fn champion_not_offered(&self) -> GString {
+        self.session.champion_not_offered().map_or_else(GString::new, GString::from)
+    }
+
     /// Reconnect: the token (hex, from `session_token` of an earlier session) to present when
     /// connecting. Empty = a new player.
     #[func]
@@ -1608,7 +1615,7 @@ impl MatchClient {
 
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
     /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
-    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`trade`, `ride`, `release`,
+    /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`guard`, `trade`, `ride`, `release`,
     /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
     #[func]
     fn action_of(&self, champion: GString, what: GString) -> GString {
@@ -1617,6 +1624,7 @@ impl MatchClient {
         let is = |a: &mftr_sim::ability::Ability, e: &Effect| match what.as_str() {
             "effigy" => matches!(e, Effect::Effigy(_)),
             "trade" => matches!(e, Effect::Trade(_)),
+            "guard" => matches!(e, Effect::Guard(_)),
             "ride" => matches!(e, Effect::Ride(_)),
             "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
             "call" => matches!(e, Effect::Call(_)),

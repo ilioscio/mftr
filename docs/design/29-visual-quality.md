@@ -195,9 +195,32 @@ Whoever Lumen throws is light all through, with a halo and such a trail; so is t
 
 ### 4.11 Rook's rings, spent
 
-The blow that spends his rings strikes a bell (`bell_toll.gd`): bronze light around the one who was hit,
-swinging from the blow, that holds for half a second and fades over 0.4 s. Each ring that was spent
-rolls out as a wave, so three rings are three waves. The waves show no area: only the one inside is hurt.
+The blow that spends his rings rings a small bronze bell over the victim's head (`bell_toll.gd`): solid
+metal with a dark lip and a clapper, clear of the health bar, its mouth tipped to the camera so its outline
+reads. It swings from the blow for 0.6 s and throws off one wave for each ring spent, so three rings are
+three waves. Nothing is drawn on the ground, since a shape there would say an area: the first version, a
+see-through bell round the victim, was taken for one and hid both fighters.
+
+### 4.12 The champions' effects, second pass
+
+What every effect says first, in this order: whose it is (the edge, in the side's color), where it hits
+(its true shape) and when (the fill). Only then may it say what it's made of.
+
+- **Eruptions** (`erupt.gd`, `erupt.gdshader`; kits `ice`, `fangs`, `slabs`): solid crystals, bones and
+  stones burst out of the circle that was hit, ringing its rim and leaning out, never past it. Each stands
+  0.5 to 0.8 s. The shader works out the whole motion from when a piece was born, so nothing is written
+  after that, and one kind is one draw call however many stand. Bastion's Rimeguard, his third blow and
+  Shatter; Marrow's Raise and Curtain Call; Cairn's Rolling Stone and the earth over whoever is in his tunnel.
+- **Motifs in strikes** (`motifs.gdshaderinc`): a strike's ground carries its champion's motif as an area's
+  does: frost for Bastion, cracks for Rook and Cairn, stars for Quill. A beam winding up is drawn in the same
+  grammar (it was a flat orange slab). Aim lines take the side's color; they were orange for friend and foe.
+- **Veils** (`veil.gd`, `mist.gdshader`): four layers of drifting mist over a line at the exact radius, in the
+  side's color. Clouds that run into each other show one outline.
+- **Rimeguard** stands crystals round him, low before the camera and tall behind, growing with what he holds.
+- **Rook's guard** is drawn at a bell's outline and bands only, and ends above the ground. His answer's
+  waves run to its true radius.
+- **Shots and hits** go from the champion's color to white only at the very middle. Smoke is ragged and
+  breaks up; a soul keeps its folds and face.
 
 ## 5. Cost
 
@@ -241,6 +264,28 @@ triangles, and with the old single batches they made Low a third slower.
 
 The paintings take about 40 MB of video memory with their mipmaps, and the noise texture they
 replace gave back 5 MB. They add nothing to the download.
+
+### 5.4 Script work won back, and what the effects cost
+
+Both builds run at once under the same load (one after the other can't be compared), ten bots, fps before and after:
+
+| View | Preset, graphics | before | after |
+|---|---|---|---|
+| Crossroads, forest, summer | High, RTX 5070 | 129 | **177** |
+| Crossroads, forest, winter | High, RTX 5070 | 102 | **134** |
+| ARAM, the middle, summer (with §4.12) | High, RTX 5070 | 169 | **186** |
+| ARAM, the middle, winter (with §4.12) | Low, RTX 5070 | 188 | **208** |
+
+The time was in posing champions nobody sees and moving eyes nobody can make out. A champion out of the
+camera's view keeps its animation's time and sounds, but its skeleton isn't written, so nothing poses or skins it;
+eyes and blinks run within 12 m of the camera. The forest view gains most, since most champions are elsewhere.
+
+At Low on integrated graphics (AMD Radeon), GPU ms a frame: the forest went from 17.0 (the old scenery) to **11.1** in
+summer and from 19.5 to **10.4** in winter. The ARAM middle, before and after §4.12, is level: 19.3 to 18.2 and 13.3 to 13.5.
+
+Rook's bell costs about 5 µs of script a frame while it hangs and two draw calls; an eruption 20 to 80 µs once
+and one draw call for each kind standing. The first one of a match took 24 ms, for its shader: what a kit may
+draw is now drawn once while the match loads (`vfx.gd` `_warm`).
 
 ## 6. Rules from here
 

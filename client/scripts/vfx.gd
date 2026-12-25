@@ -14,6 +14,7 @@
 ## gameplay data the caller passes in.
 extends Node3D
 
+const BellToll := preload("res://scripts/bell_toll.gd")
 const MAX_RIBBONS := 64
 
 # Particle shapes (vfx_particle.gdshader).
@@ -94,6 +95,11 @@ const KITS := {
 	# tenth of a second, `count` at a time), and `count` bolts of lightning striking it.
 	"fire": { "count": 7, "size": 0.55, "speed": 1.6, "lifetime": 1.0 },
 	"lightning": { "count": 1, "size": 1.0, "speed": 0.0, "lifetime": 0.35 },
+	# Solid things bursting out of the ground across the area (29 §4.12, erupt.gd): `size` is how
+	# tall they are (m), `lifetime` how long they stand.
+	"ice": { "count": 18, "size": 0.9, "speed": 0.0, "lifetime": 0.7 },
+	"fangs": { "count": 18, "size": 1.0, "speed": 0.0, "lifetime": 0.7 },
+	"slabs": { "count": 14, "size": 0.7, "speed": 0.0, "lifetime": 0.7 },
 }
 
 var sun: DirectionalLight3D              # lights smoke and debris; found on the parent if unset
@@ -104,6 +110,7 @@ var _mats: Array[ShaderMaterial] = []
 var _im: ImmediateMesh
 var _ribbon_mat: ShaderMaterial
 
+var _erupt := preload("res://scripts/erupt.gd").new()
 var _sim := MftrParticles.new()      # every live particle
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -120,8 +127,37 @@ var snowy := false                    # the ground here is white (`main.gd` says
 var _strikes := []
 
 
+## Shaders a kit first needs in the middle of a fight, where compiling one would stall the frame.
+const WARM := ["mist", "guard", "strike", "hollow", "kit_ghost", "burst", "area", "missile"]
+
+
+## Draws a speck with each of them for a moment, while the match is still loading.
+func _warm() -> void:
+	var specks := Node3D.new()
+	specks.position.y = -50.0
+	var meshes: Array[Mesh] = BellToll.meshes()
+	for file in WARM:
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 0.01
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/%s.gdshader" % file)
+		quad.material = m
+		meshes.append(quad)
+	for mesh in meshes:
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		if mesh is ArrayMesh:
+			node.material_override = BellToll.material()
+		node.custom_aabb = AABB(Vector3(-1e4, -1e4, -1e4), Vector3(2e4, 2e4, 2e4))
+		specks.add_child(node)
+	add_child(specks)
+	get_tree().create_timer(1.0).timeout.connect(specks.queue_free)
+
+
 func _ready() -> void:
 	_rng.seed = 7
+	add_child(_erupt)
+	_warm()
 	var shader: Shader = load("res://shaders/vfx_particle.gdshader")
 	_mm_cover = _layer(shader, 0)
 	_mm_glow = _layer(shader, 1)
@@ -180,6 +216,11 @@ func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorAr
 	_sim.emit(p, v, ramp, shape, PackedFloat32Array([life, size, o.get("grow", 0.0), o.get("grav", 0.0), o.get("drag", 0.9),
 		rot, o.get("spin", 0.0), o.get("flags", 0), o.get("add", d.add), o.get("heat", d.heat), o.get("soft", d.soft),
 		o.get("stretch", d.stretch)]))
+
+
+## A flat ring in the air opening from `r0` to `r1` m across the middle in `life` s: a sound's wave.
+func ripple(at: Vector3, r0: float, r1: float, life: float, ramp: Array) -> void:
+	_emit(at, Vector3.ZERO, life, r0 * 2.0, PackedColorArray(ramp), RING, {"grow": r1 / r0 - 1.0, "rot": 0.0})
 
 
 func _rand_dir(up_bias := 0.0) -> Vector3:
@@ -347,6 +388,8 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			for i in maxi(n, 1):
 				var at := _t + (0.0 if i == 0 else _rng.randf_range(0.05, 0.5) * life)
 				_strikes.append({"at": at, "pos": ground, "radius": r, "spec": spec, "m": m, "life": life})
+		"ice", "fangs", "slabs":
+			_erupt.burst(kit, ground, radius if radius > 0.0 else 0.9, n, size, life, ramp)
 		_:
 			# Projectile styles and trails emit along a moving node; see `decorate`.
 			pass

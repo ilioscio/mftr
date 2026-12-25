@@ -46,10 +46,15 @@ pub(crate) fn stop_painting() {
 
 #[godot_api]
 impl MftrPaint {
-    /// Start painting the materials on threads of their own; `take()` gives them.
+    /// Start painting the materials on threads of their own; `take()` gives them. A painting that
+    /// a scene left behind is the same one, and goes on: dropping its handle would leave a thread
+    /// that `stop_painting` can't wait for, running as the library is unloaded.
     #[func]
     fn start() {
-        *PAINTING.lock().unwrap() = Some(std::thread::spawn(|| (materials::layers(), materials::macro_noise())));
+        PAINTING
+            .lock()
+            .unwrap()
+            .get_or_insert_with(|| std::thread::spawn(|| (materials::layers(), materials::macro_noise())));
     }
 
     /// Whether `take()` would give the paintings without waiting.

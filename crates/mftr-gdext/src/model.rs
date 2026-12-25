@@ -32,6 +32,8 @@ pub struct MftrModel {
 /// The game's sound banks being decoded, with what was wrong with them.
 type Banks = std::thread::JoinHandle<(Vec<mftr_pack::sfx::Sound>, Vec<String>)>;
 static BANKS: std::sync::Mutex<Option<Banks>> = std::sync::Mutex::new(None);
+/// Banks still being decoded for a scene that's gone, kept so that `stop_banks` can wait for them.
+static LEFT_BANKS: std::sync::Mutex<Vec<Banks>> = std::sync::Mutex::new(Vec::new());
 
 /// Decoded sounds as `{name, events, volume, pitch, stream, loops}`.
 fn sounds_for_godot(sounds: &[mftr_pack::sfx::Sound]) -> VarArray {
@@ -114,6 +116,101 @@ const FORGE_CHECKING: u8 = 1;
 /// Not in the cache (or stale): forging it, seconds.
 const FORGE_BUILDING: u8 = 2;
 const FORGE_DONE: u8 = 3;
+/// Not in the cache, and waiting for a thread to forge it.
+const FORGE_WAITING: u8 = 4;
+
+/// A forge to do: first a look in the cache, then, if it isn't there, the forge itself.
+struct ForgeJob {
+    art: String,
+    champion: String,
+    text: String,
+    cache: Option<std::path::PathBuf>,
+    slot: Arc<ForgeSlot>,
+    looked: bool,
+}
+
+/// What's still to do, and who does it. The menu and matches run meanwhile, so only so many
+/// threads forge at once (`forge_budget`).
+struct ForgeQueue {
+    jobs: Vec<ForgeJob>,
+    /// Champions wanted sooner than the rest, the soonest first.
+    first: Vec<String>,
+    /// Threads alive, and those of them forging.
+    alive: usize,
+    forging: usize,
+}
+
+static QUEUE: std::sync::Mutex<ForgeQueue> =
+    std::sync::Mutex::new(ForgeQueue { jobs: Vec::new(), first: Vec::new(), alive: 0, forging: 0 });
+
+fn queue() -> std::sync::MutexGuard<'static, ForgeQueue> {
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl ForgeQueue {
+    /// The next to do: looks in the cache before any forge (they're quick), then whoever is
+    /// wanted first, then in the order they were asked for.
+    fn next(&mut self) -> Option<ForgeJob> {
+        let rank = |j: &ForgeJob| {
+            let wanted = self.first.iter().position(|c| *c == j.champion).unwrap_or(usize::MAX);
+            (j.looked, wanted)
+        };
+        let i = (0..self.jobs.len()).min_by_key(|&i| (rank(&self.jobs[i]), i))?;
+        Some(self.jobs.remove(i))
+    }
+
+    /// Threads for what there is to do.
+    fn staff(&mut self) {
+        while self.alive < forges_at_once(forge_budget()).min(self.jobs.len()) {
+            self.alive += 1;
+            // Kept even once finished: only joining says a thread is out of our code.
+            WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(std::thread::spawn(forge_worker));
+        }
+    }
+
+    /// One forge's own threads: its share of the budget.
+    fn share_threads(&self) {
+        mftr_forge::threads::use_threads(forge_budget() / self.forging.max(1));
+    }
+}
+
+/// How many threads forge at once: enough of the computer's are left for the game, which is in
+/// use meanwhile.
+fn forge_budget() -> usize {
+    static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| budget_of(processors()))
+}
+
+fn budget_of(processors: usize) -> usize {
+    processors.saturating_sub(2).max(1)
+}
+
+/// How many champions are forged at once. A few, with several threads each: whoever is wanted
+/// first is then done long before the rest.
+fn forges_at_once(budget: usize) -> usize {
+    budget.div_ceil(6)
+}
+
+/// The processors this game may use.
+fn processors() -> usize {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn GetProcessAffinityMask(process: isize, ours: *mut usize, all: *mut usize) -> i32;
+        }
+        let (mut ours, mut all) = (0usize, 0usize);
+        // SAFETY: a pseudo-handle to this process, and two masks of ours to fill.
+        let ok = unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut ours, &mut all) };
+        // 0 on computers with several groups of processors: then nothing holds us to a few.
+        if ok != 0 && ours != 0 {
+            return n.min(ours.count_ones() as usize);
+        }
+    }
+    n
+}
 
 /// Forges started, by champion and champion file (a custom champion's file can differ from one
 /// server to the next).
@@ -126,6 +223,14 @@ static FORGE_CACHE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mu
 /// Set as the game quits: running forges give up, and no more start.
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Move `champions` to the head of the line, the first of them first.
+fn put_first(mut champions: Vec<String>) {
+    let mut q = queue();
+    let rest = std::mem::take(&mut q.first);
+    champions.extend(rest.into_iter().filter(|c| !champions.contains(c)).collect::<Vec<_>>());
+    q.first = champions;
+}
+
 /// The forges' threads, for `stop_forges` to wait on.
 static WORKERS: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
 
@@ -134,6 +239,10 @@ static WORKERS: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::
 /// waited on through their slots: a thread runs our code a little past its result.
 pub(crate) fn stop_forges() {
     QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
+    let left = std::mem::take(&mut queue().jobs);
+    for job in left {
+        finish_forge(&job.slot, Err(mftr_forge::STOPPED.to_string()));
+    }
     let workers = std::mem::take(&mut *WORKERS.lock().unwrap_or_else(|e| e.into_inner()));
     for w in workers {
         let _ = w.join();
@@ -142,7 +251,9 @@ pub(crate) fn stop_forges() {
 
 /// Wait for sound banks nobody took, for the same reason (a second's work at most).
 pub(crate) fn stop_banks() {
-    if let Some(worker) = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    let last = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let left = std::mem::take(&mut *LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner()));
+    for worker in left.into_iter().chain(last) {
         let _ = worker.join();
     }
 }
@@ -156,8 +267,7 @@ fn start_forge(art: &str, champion: &str) -> Option<Arc<ForgeSlot>> {
     if QUITTING.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
-    let text = mftr_client::champion_file(champion)
-        .or_else(|| mftr_forge::official_recipe(std::path::Path::new(art), champion))?;
+    let text = mftr_client::champion_file(champion).or_else(|| official_recipe(art, champion))?;
     let mut all = FORGES.lock().unwrap_or_else(|e| e.into_inner());
     let key = (champion.to_string(), text.clone());
     if let Some(slot) = all.get_or_insert_with(Default::default).get(&key) {
@@ -169,57 +279,116 @@ fn start_forge(art: &str, champion: &str) -> Option<Arc<ForgeSlot>> {
         done: std::sync::Condvar::new(),
     });
     all.as_mut().expect("made above").insert(key, slot.clone());
-    let (art, name, out) = (art.to_string(), champion.to_string(), slot.clone());
     let cache = FORGE_CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let worker = std::thread::spawn(move || {
-        let r = forge_kept(&art, &name, &text, cache.as_deref(), &out);
-        *out.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
-        out.state.store(FORGE_DONE, std::sync::atomic::Ordering::Release);
-        out.done.notify_all();
-    });
-    // Kept even once finished: only joining says a thread is out of our code.
-    WORKERS.lock().unwrap_or_else(|e| e.into_inner()).push(worker);
+    let job = ForgeJob {
+        art: art.to_string(),
+        champion: champion.to_string(),
+        text,
+        cache,
+        slot: slot.clone(),
+        looked: false,
+    };
+    let mut q = queue();
+    q.jobs.push(job);
+    q.staff();
     Some(slot)
 }
 
-/// The forge, through the cache: a kept model built from the same code, art and recipe is
-/// read back; otherwise it's forged and kept for next time.
-fn forge_kept(art: &str, champion: &str, text: &str, cache: Option<&std::path::Path>, slot: &ForgeSlot) -> Forged {
-    let Some(dir) = cache else {
-        slot.state.store(FORGE_BUILDING, std::sync::atomic::Ordering::Release);
-        return forge_now(art, champion, text);
-    };
-    let print = ART_PRINT.get_or_init(|| art_fingerprint(std::path::Path::new(art)));
+/// An official champion's recipe, read once: `forge_state` is asked for every frame.
+fn official_recipe(art: &str, champion: &str) -> Option<String> {
+    type Read = std::collections::HashMap<(String, String), Option<String>>;
+    static READ: std::sync::Mutex<Option<Read>> = std::sync::Mutex::new(None);
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    read.get_or_insert_with(Default::default)
+        .entry((art.to_string(), champion.to_string()))
+        .or_insert_with(|| mftr_forge::official_recipe(std::path::Path::new(art), champion))
+        .clone()
+}
+
+/// A forge's thread: one job after another, until there are none.
+fn forge_worker() {
+    loop {
+        let mut job = {
+            let mut q = queue();
+            let Some(job) = q.next() else {
+                q.alive -= 1;
+                return;
+            };
+            if job.looked {
+                q.forging += 1;
+                q.share_threads();
+            }
+            job
+        };
+        if !job.looked {
+            job.looked = true;
+            // A kept file is read with care, but a panic must not leave anyone waiting.
+            let kept = std::panic::catch_unwind(|| kept_model(&job)).unwrap_or(None);
+            if let Some(pack) = kept {
+                finish_forge(&job.slot, Ok(Some(pack)));
+                continue;
+            }
+            let mut q = queue();
+            if QUITTING.load(std::sync::atomic::Ordering::Relaxed) {
+                finish_forge(&job.slot, Err(mftr_forge::STOPPED.to_string()));
+            } else {
+                job.slot.state.store(FORGE_WAITING, std::sync::atomic::Ordering::Release);
+                q.jobs.push(job);
+            }
+            continue;
+        }
+        job.slot.state.store(FORGE_BUILDING, std::sync::atomic::Ordering::Release);
+        let r = forge_now(&job.art, &job.champion, &job.text);
+        // One that lacks effects or sounds for a mistake in a pack isn't kept: it would go on lacking
+        // them without a word.
+        if let Ok(Some(pack)) = &r
+            && !lacks_something(&job.art, &job.text)
+        {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| keep_model(&job, pack)));
+        }
+        finish_forge(&job.slot, r);
+        let mut q = queue();
+        q.forging -= 1;
+        q.share_threads();
+    }
+}
+
+fn finish_forge(slot: &ForgeSlot, r: Forged) {
+    *slot.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    slot.state.store(FORGE_DONE, std::sync::atomic::Ordering::Release);
+    slot.done.notify_all();
+}
+
+/// Where a job's model is kept between launches, and the key it must have there.
+fn kept_at(job: &ForgeJob) -> Option<(std::path::PathBuf, String)> {
+    let dir = job.cache.as_deref()?;
+    let print = ART_PRINT.get_or_init(|| art_fingerprint(std::path::Path::new(&job.art)));
     // The recipe by content id (D83): a crafted file can't share another's kept model.
-    let recipe = mftr_net::content::ContentId::of(text);
+    let recipe = mftr_net::content::ContentId::of(&job.text);
     let key = format!("{}|{print}|{recipe}", env!("MFTR_FORGE_BUILD"));
     // Named by the recipe's content id alone, never by anything in the file (11 §6): a
     // champion's name comes from whoever made it, and one like `../x` or `C:/x` would put
     // the file outside the cache.
-    let stem = recipe.to_string();
-    let path = dir.join(format!("{stem}.forged"));
-    if let Ok(bytes) = std::fs::read(&path)
-        && let Ok(pack) = mftr_pack::cache::read(&bytes, &key)
-    {
-        // Used now: the quota removes the least recently used first.
-        let _ =
-            std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
-        return Ok(Some(Arc::new(pack)));
-    }
-    slot.state.store(FORGE_BUILDING, std::sync::atomic::Ordering::Release);
-    let r = forge_now(art, champion, text);
-    // One that lacks effects or sounds for a mistake in a pack isn't kept: it would go on lacking
-    // them without a word.
-    if let Ok(Some(pack)) = &r
-        && !lacks_something(art, text)
-    {
-        // Written aside, then moved over: a half-written file is never read as a whole one.
-        let tmp = dir.join(format!("{stem}.forged.tmp"));
-        let _ = std::fs::create_dir_all(dir)
-            .and_then(|_| std::fs::write(&tmp, mftr_pack::cache::write(pack, &key)))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-    }
-    r
+    Some((dir.join(format!("{recipe}.forged")), key))
+}
+
+/// The model kept from an earlier forge with the same code, art and recipe.
+fn kept_model(job: &ForgeJob) -> Option<Arc<mftr_pack::Loaded>> {
+    let (path, key) = kept_at(job)?;
+    let pack = mftr_pack::cache::read(&std::fs::read(&path).ok()?, &key).ok()?;
+    // Used now: the quota removes the least recently used first.
+    let _ = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+    Some(Arc::new(pack))
+}
+
+/// Keep a forged model for next time.
+fn keep_model(job: &ForgeJob, pack: &mftr_pack::Loaded) {
+    let Some((path, key)) = kept_at(job) else { return };
+    // Written aside, then moved over: a half-written file is never read as a whole one.
+    let tmp = path.with_extension("forged.tmp");
+    let _ = std::fs::create_dir_all(path.parent().expect("a file in the cache's folder"))
+        .and_then(|_| std::fs::write(&tmp, mftr_pack::cache::write(pack, &key)))
+        .and_then(|_| std::fs::rename(&tmp, &path));
 }
 
 /// How much the kept models may take on disk (11 §6): about 250 champions. Every custom
@@ -371,6 +540,7 @@ impl MftrModel {
     #[func]
     fn forge(art: GString, champion: GString) -> Option<Gd<MftrModel>> {
         let slot = start_forge(&art.to_string(), &champion.to_string())?;
+        put_first(vec![champion.to_string()]);
         let mut r = slot.result.lock().unwrap_or_else(|e| e.into_inner());
         while r.is_none() {
             r = slot.done.wait(r).unwrap_or_else(|e| e.into_inner());
@@ -406,6 +576,13 @@ impl MftrModel {
         start_forge(&art.to_string(), &champion.to_string());
     }
 
+    /// Forge these champions before any other still waiting, the first of them first: they're
+    /// about to be played or looked at.
+    #[func]
+    fn forge_first(champions: PackedStringArray) {
+        put_first(champions.as_slice().iter().map(|c| c.to_string()).collect());
+    }
+
     /// Whether `forge` would return at once: the forge is done, or there's nothing to forge.
     #[func]
     fn forge_ready(art: GString, champion: GString) -> bool {
@@ -413,8 +590,7 @@ impl MftrModel {
     }
 
     /// Where `champion`'s forge is: 0 nothing to forge, 1 looking in the cache, 2 forging
-    /// (not kept, or kept from other code, art or recipe), 3 done. The launch screen shows
-    /// while any is 2.
+    /// (not kept, or kept from other code, art or recipe), 3 done, 4 waiting to be forged.
     #[func]
     fn forge_state(art: GString, champion: GString) -> i64 {
         match start_forge(&art.to_string(), &champion.to_string()) {
@@ -635,7 +811,14 @@ impl MftrModel {
             }
             (sounds, problems)
         });
-        *BANKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker);
+        // One a scene started and left before taking it: never dropped while it runs, or it could
+        // still be running as the library is unloaded.
+        let before = BANKS.lock().unwrap_or_else(|e| e.into_inner()).replace(worker);
+        let mut left = LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner());
+        for done in left.extract_if(.., |w| w.is_finished()) {
+            let _ = done.join();
+        }
+        left.extend(before);
     }
 
     /// The banks' sounds, as `sounds()` gives a champion's, once they're decoded; nothing until
@@ -796,7 +979,10 @@ impl MftrAnimator {
         }
         let last = &mut self.written.1;
         let all = last.is_empty();
-        for (i, p) in pose.iter().enumerate() {
+        // Out of the camera's view (`unseen`): time goes on and its events play, but nobody
+        // sees the pose, and leaving the skeleton alone spares the engine posing and skinning it.
+        let unseen = flag("unseen") && !all;
+        for (i, p) in pose.iter().enumerate().filter(|_| !unseen) {
             let b = i as i32;
             skeleton.set_bone_pose_rotation(b, Quaternion::new(p.r[0], p.r[1], p.r[2], p.r[3]));
             if all || last[i].0 != p.t {
@@ -806,8 +992,10 @@ impl MftrAnimator {
                 skeleton.set_bone_pose_scale(b, Vector3::new(p.s[0], p.s[1], p.s[2]));
             }
         }
-        last.clear();
-        last.extend(pose.iter().map(|p| (p.t, p.s)));
+        if !unseen {
+            last.clear();
+            last.extend(pose.iter().map(|p| (p.t, p.s)));
+        }
         let action = |k: &ActionKind| match k {
             ActionKind::Attack { .. } => Some("attack"),
             ActionKind::Cast { slot, variant } => Some(variant::action(*slot, *variant)).filter(|a| !a.is_empty()),
@@ -1056,6 +1244,32 @@ mod tests {
         let r = slot.result.lock().unwrap();
         assert!(matches!(&*r, Some(Err(e)) if e == mftr_forge::STOPPED), "given up, not finished");
         assert!(start_forge(art, "Vesper").is_none(), "no forge starts while quitting");
+    }
+
+    #[test]
+    fn who_is_wanted_is_forged_first() {
+        let job = |name: &str, looked| ForgeJob {
+            art: String::new(),
+            champion: name.to_string(),
+            text: String::new(),
+            cache: None,
+            slot: Arc::new(ForgeSlot {
+                state: std::sync::atomic::AtomicU8::new(FORGE_CHECKING),
+                result: std::sync::Mutex::new(None),
+                done: std::sync::Condvar::new(),
+            }),
+            looked,
+        };
+        let mut q = ForgeQueue {
+            jobs: vec![job("Ember", true), job("Rook", true), job("Vesper", true), job("Lumen", false)],
+            first: vec!["Vesper".to_string(), "Rook".to_string()],
+            alive: 0,
+            forging: 0,
+        };
+        let order: Vec<String> = std::iter::from_fn(|| q.next()).map(|j| j.champion).collect();
+        assert_eq!(order, ["Lumen", "Vesper", "Rook", "Ember"], "the cache, then who's wanted, then the rest");
+        assert_eq!([1, 2, 3, 4, 8, 16].map(budget_of), [1, 1, 1, 2, 6, 14], "threads left for the game");
+        assert_eq!([1, 2, 6, 14].map(forges_at_once), [1, 1, 1, 3]);
     }
 
     #[test]
