@@ -7,6 +7,8 @@ extends Node
 ##   banns   one knot on the ground and everybody of one side near it
 ##   snow    one of each kind beside somebody, for the ground they lie over
 ##   clash   both sides have a Troth: four threads, one of them hauling
+##   real    draws nothing itself: watches the match's own threads (a server with
+##           `--champion-file`), and prints every moment told to the sounds
 
 const LIFE := 3.4
 const HAUL := 0.5
@@ -24,6 +26,7 @@ var _n := 0
 var _shot := 0
 var _pictures := []
 var _rest := 0.0
+var _moments := {}
 
 
 func setup(m, arg: String, dir: String) -> void:
@@ -43,6 +46,9 @@ func setup(m, arg: String, dir: String) -> void:
 func _process(delta: float) -> void:
 	if main.client.phase() != "playing" or main.client.match_seconds() < from:
 		return
+	if mode == "real":
+		_watch(delta)
+		return
 	_rest -= delta
 	if _age < 0.0:
 		if _rest <= 0.0:
@@ -51,6 +57,46 @@ func _process(delta: float) -> void:
 		_age += delta
 		_play()
 	ties.tick(delta)
+
+
+## Real threads: the camera goes to the busiest place, and stays there for a few pictures.
+func _watch(delta: float) -> void:
+	if _age < 0.0:
+		_rest -= delta
+		if not main.tie_fx.moment.is_connected(_heard):
+			main.tie_fx.moment.connect(_heard)
+		var best := 0
+		for t in main.client.ties():
+			var id: int = t.a if t.a != 0 else t.owner
+			var worth := 3 if t.kind == "spoke" else (2 if t.a != 0 and (t.b != 0 or t.has("at")) else 1)
+			if worth > best and main.remote_info.has(id):
+				best = worth
+				main._shot_look = main.remote_info[id].pos
+		if best >= 2 and _rest <= 0.0:
+			_age = 0.0
+			_shot = 0
+		return
+	_age += delta
+	if _shot < 6 and _age >= 0.3 + _shot * 0.3:
+		_pictures.append(["%d-%d" % [_n, _shot], main.get_viewport().get_texture().get_image()])
+		var on := []
+		for t in main.client.ties():
+			on.append("%s %s-%s%s" % [t.kind, _name(t.a), _name(t.b), " HAULS" if t.haul_in >= 0.0 else ""])
+		print("MFTR tie lab %d-%d: %s" % [_n, _shot, ", ".join(on)])
+		_shot += 1
+	if _age > 2.2:
+		_age = -1.0
+		_rest = 3.0
+		_n += 1
+		if _n >= left:
+			for p in _pictures:
+				p[1].save_png("%s/%s.png" % [out, p[0]])
+			print("MFTR: tie lab heard ", _moments)
+			main.get_tree().quit()
+
+
+func _heard(what: String, _champion: String, _at: Vector3, _on_us: bool, _count: int) -> void:
+	_moments[what] = _moments.get(what, 0) + 1
 
 
 func _alive() -> Array:

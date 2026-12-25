@@ -30,6 +30,7 @@ func tick(delta: float) -> void:
 		return
 	var all: Array = main.client.ties()
 	var held := {}                         # knot -> the people tied to it
+	var ours := {}                         # knots we're tied to
 	var pull := {}
 	for t in all:
 		if t.kind == "spoke":
@@ -37,6 +38,8 @@ func tick(delta: float) -> void:
 			if at != null:
 				held.get_or_add(t.knot, []).append(at)
 				_spokes[t.id] = [at, _ground(t.at)]
+			if t.on_us:
+				ours[t.knot] = true
 			pull[t.knot] = maxf(pull.get(t.knot, 0.0), _haul(t))
 	for t in all:
 		match t.kind:
@@ -47,7 +50,7 @@ func tick(delta: float) -> void:
 			_:
 				_show(t)
 	_ties.tick(delta)
-	_tell(all, held)
+	_tell(all, held, ours)
 
 
 func _show(t: Dictionary) -> void:
@@ -73,7 +76,7 @@ func _show(t: Dictionary) -> void:
 
 
 ## Every moment once, at the place it happens.
-func _tell(all: Array, held: Dictionary) -> void:
+func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 	for t in all:
 		var s: Dictionary = _seen.get_or_add(t.id, {"stage": "", "mark": 0, "haul": false})
 		var a = _at(t.a) if t.a != 0 else null
@@ -81,7 +84,8 @@ func _tell(all: Array, held: Dictionary) -> void:
 		var at = a if b == null else (b if a == null else (a + b) * 0.5)
 		if at != null:
 			s.at = at
-		s.on_us = t.on_us
+		var on_us: bool = t.on_us or ours.has(t.id)
+		s.on_us = on_us
 		s.champion = t.champion
 		if at == null or t.kind == "spoke":
 			continue
@@ -96,15 +100,15 @@ func _tell(all: Array, held: Dictionary) -> void:
 			stage = "tied"
 		if stage != s.stage:
 			s.stage = stage
-			moment.emit(stage, t.champion, b if stage == "nailed" else at, t.on_us, held.get(t.id, []).size())
+			moment.emit(stage, t.champion, b if stage == "nailed" else at, on_us, held.get(t.id, []).size())
 		if t.haul_in >= 0.0 and not s.haul:
-			moment.emit("haul", t.champion, at, t.on_us, 0)
+			moment.emit("haul", t.champion, at, on_us, 0)
 		s.haul = t.haul_in >= 0.0
 		if stage == "tied" and a != null and b != null:
 			var far: float = a.distance_to(b) / (t.len * 0.01)
 			var mark := MARKS.filter(func(m): return far >= m).size()
 			if mark > s.mark:
-				moment.emit("taut", t.champion, at, t.on_us, mark - 1)
+				moment.emit("taut", t.champion, at, on_us, mark - 1)
 			s.mark = mark
 
 

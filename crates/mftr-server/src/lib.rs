@@ -484,7 +484,10 @@ impl ServerCore {
         if !cfg.lobby {
             for _ in 0..cfg.bots.min(cfg.max_players) {
                 let Some(player) = game.free_player() else { break };
-                game.join(player, None);
+                // The host's own champions are there to be seen: one of each on both sides.
+                let hosts = cfg.champions != customs::ChampionPolicy::Official && cfg.scenario.is_match();
+                let own = cfg.customs.ids.get(player.0 as usize / 2).copied().filter(|_| hosts);
+                game.join(player, own);
                 bots.add(player, cfg.bot_tier);
             }
         }
