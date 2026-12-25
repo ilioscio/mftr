@@ -1119,6 +1119,7 @@ impl MatchClient {
             d.set("side", side_name(a.side));
             d.set("progress", a.progress);
             d.set("detonated", a.detonated);
+            d.set("pulses", a.pulses as i64);
             d.set("hard_cc", a.hard_cc);
             out.push(&d.to_variant());
         }
