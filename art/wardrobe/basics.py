@@ -53,7 +53,7 @@ ACCENT = ((0.18, 0.52, 0.95), "accent")
 GLOW = ((0.55, 0.85, 1.0), "emissive")
 
 # A garment's facets are set by its panels' spacing, not by reducing it after: that bites into its hems.
-WHOLE = 100000
+WHOLE = sewing.WHOLE
 
 UP = Vector((0.0, 0.0, 1.0))
 FRONT = Vector((0.0, -1.0, 0.0))
@@ -260,74 +260,6 @@ def skin_round(tree, a, z):
 
 # --- Sewn clothes ---------------------------------------------------------------------------
 
-def sew(garment, sheet=None, ironed=4):
-    """`garment` simulated on the reference body, its crumples ironed out and reduced to `sheet`
-    triangles, not yet trimmed or lined."""
-    body = cc0_body.load("male")
-    obj = sewing.simulate(garment, body)
-    bpy.data.objects.remove(body)
-    tree = body_tree()
-    press(obj, tree, ironed)
-    if sheet:
-        thin(obj, sheet)
-        press(obj, tree, 1)
-    return obj
-
-
-def press(obj, tree, rounds, clear=0.011):
-    """The sheet's crumples ironed out, its folds kept: each point eased toward its neighbours and
-    then a little back (so it doesn't shrink), never nearer the skin than `clear`. The open edges
-    ease along themselves, so they stay where they were cut."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    near = {}
-    for v in bm.verts:
-        on = [e.other_vert(v) for e in v.link_edges if e.is_boundary or not v.is_boundary]
-        if v.is_boundary and (len(on) != 2 or (on[0].co - v.co).normalized().dot((on[1].co - v.co).normalized()) > 0.1):
-            continue
-        near[v] = on
-    for _ in range(rounds):
-        for k in (0.5, -0.45):
-            moved = {v: v.co.lerp(sum((o.co for o in on), Vector()) / len(on), k) for v, on in near.items()}
-            for v, c in moved.items():
-                v.co = c
-        for v in bm.verts:
-            q, n, _i, d = tree.find_nearest(v.co)
-            s = (v.co - q).dot(n)
-            if d < 0.05 and s < clear:
-                v.co += n * (clear - s)
-        # And no facet cuts across the body between its corners.
-        for f in bm.faces:
-            c = f.calc_center_median()
-            q, n, _i, d = tree.find_nearest(c)
-            s = (c - q).dot(n)
-            if d < 0.05 and s < clear * 0.7:
-                for v in f.verts:
-                    v.co += n * (clear * 0.7 - s)
-    bm.to_mesh(obj.data)
-    bm.free()
-
-
-def thin(obj, triangles):
-    """`obj` reduced to about `triangles`, its open edges and what's beside them untouched."""
-    me = obj.data
-    tris = sum(len(p.vertices) - 2 for p in me.polygons)
-    if tris <= triangles:
-        return
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    held = {v.index for v in bm.verts if v.is_boundary}
-    held |= {o.index for v in bm.verts if v.is_boundary for e in v.link_edges for o in e.verts}
-    bm.free()
-    g = obj.vertex_groups.new(name="thin")
-    g.add([v.index for v in me.vertices if v.index not in held], 1.0, "REPLACE")
-    m = obj.modifiers.new("Decimate", "DECIMATE")
-    m.vertex_group = "thin"
-    m.ratio = triangles / tris
-    sewing._apply(obj, m)
-    obj.vertex_groups.clear()
-
-
 def outside(*objs):
     """The garments' own surface: what a belt over them is drawn round."""
     verts, tris = [], []
@@ -424,7 +356,7 @@ def torso_tunic():
                         sewing.Panel("back", shirt(1.44, (0.31, 0.60)), y=0.15, front=False)] + sl,
                        BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH[0], trim_color=CLOTH_SHADE[0], trim_slot="cloth",
                        trim=0.020, lining=0.03)
-    obj = sew(g, 640)
+    obj = sewing.sew(g, 640)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
@@ -442,7 +374,7 @@ def torso_robe():
                         sewing.Panel("back", shirt(1.45, (0.37, 0.09)), y=0.17, front=False)] + sl,
                        BODY_SEAMS + seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_BLUE[0], trim_color=BLUE_DARK[0],
                        trim_slot="cloth", trim=0.032, lining=0.035)
-    obj = sew(g, 860)
+    obj = sewing.sew(g, 860)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.15, 0.016)
     sewing.finish(obj, g)
@@ -474,7 +406,7 @@ def torso_coat():
                         sewing.Panel("back", shirt(1.45, (0.36, 0.40)), y=0.15, front=False)] + sl,
                        seams, spacing=0.043, budget=WHOLE, cloth=CLOTH_DARK[0], trim_color=CLOTH_BLACK[0], trim_slot="cloth",
                        trim=0.026, lining=0.03)
-    obj = sew(g, 900)
+    obj = sewing.sew(g, 900)
     skin = body_tree()
     cinch(obj, skin, 0.985, 0.13, 0.014)
     sewing.finish(obj, g)
@@ -554,7 +486,7 @@ def shoulders_mantle():
     g = sewing.Garment([sewing.Panel("front", panel(1.385, 1.10), y=-0.17), sewing.Panel("back", panel(1.45, 1.00), y=0.15, front=False)],
                        seams, spacing=0.046, budget=WHOLE, cloth=CLOTH_RED[0], trim_color=RED_DARK[0], trim_slot="cloth", trim=0.026,
                        lining=0.06, thickness=0.006)
-    obj = sew(g, 460)
+    obj = sewing.sew(g, 460)
     sewing.finish(obj, g)
     h = Hard()
     q, n = skin_at(body_tree(obj), 0.0, 1.365)
@@ -572,7 +504,7 @@ def back_cape():
                        [(("collar", f"shoulder_{s}", f"neck_{s}"), ("back", f"shoulder_{s}", f"neck_{s}")) for s in ("r", "l")],
                        spacing=0.062, budget=WHOLE, cloth=CLOTH_RED[0], trim_color=RED_DARK[0], trim_slot="cloth", thickness=0.005,
                        trim=0.024, lining=2.0, mirror=None)
-    obj = sew(g)
+    obj = sewing.sew(g)
     sewing.finish(obj, g)
     tree = body_tree(obj)
     h = Hard()

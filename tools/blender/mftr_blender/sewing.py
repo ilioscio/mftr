@@ -22,6 +22,7 @@ import os
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 
 
@@ -549,6 +550,113 @@ def _lay_over(obj, under, gap=OVER_GAP):
             v.co = axis + d * r_out
             moved += 1
     return moved
+
+
+# No reduction after the sewing: `sew` has done it already, sparing the edges.
+WHOLE = 100000
+
+
+def sew(garment, sheet=None, ironed=4):
+    """`garment` simulated on the reference body, its crumples ironed out and reduced to `sheet`
+    triangles, not yet trimmed or lined."""
+    from . import cc0_body
+    body = cc0_body.load("male")
+    obj = simulate(garment, body)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in body.data.vertices], [tuple(p.vertices) for p in body.data.polygons])
+    bpy.data.objects.remove(body)
+    press(obj, tree, ironed)
+    if sheet:
+        thin(obj, sheet)
+        press(obj, tree, 1)
+    return obj
+
+
+def press(obj, tree, rounds, clear=0.011):
+    """The sheet's crumples ironed out, its folds kept: each point eased toward its neighbours and
+    then a little back (so it doesn't shrink), never nearer the skin than `clear`. The open edges
+    ease along themselves, so they stay where they were cut."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    near = {}
+    for v in bm.verts:
+        on = [e.other_vert(v) for e in v.link_edges if e.is_boundary or not v.is_boundary]
+        if v.is_boundary and (len(on) != 2 or (on[0].co - v.co).normalized().dot((on[1].co - v.co).normalized()) > 0.1):
+            continue
+        near[v] = on
+    for _ in range(rounds):
+        for k in (0.5, -0.45):
+            moved = {v: v.co.lerp(sum((o.co for o in on), Vector()) / len(on), k) for v, on in near.items()}
+            for v, c in moved.items():
+                v.co = c
+        for v in bm.verts:
+            q, n, _i, d = tree.find_nearest(v.co)
+            s = (v.co - q).dot(n)
+            if d < 0.05 and s < clear:
+                v.co += n * (clear - s)
+        # And no facet cuts across the body between its corners.
+        for f in bm.faces:
+            c = f.calc_center_median()
+            q, n, _i, d = tree.find_nearest(c)
+            s = (c - q).dot(n)
+            if d < 0.05 and s < clear * 0.7:
+                for v in f.verts:
+                    v.co += n * (clear * 0.7 - s)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def thin(obj, triangles):
+    """`obj` reduced to about `triangles`, its open edges and what's beside them untouched."""
+    me = obj.data
+    tris = sum(len(p.vertices) - 2 for p in me.polygons)
+    if tris <= triangles:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    held = {v.index for v in bm.verts if v.is_boundary}
+    held |= {o.index for v in bm.verts if v.is_boundary for e in v.link_edges for o in e.verts}
+    bm.free()
+    g = obj.vertex_groups.new(name="thin")
+    g.add([v.index for v in me.vertices if v.index not in held], 1.0, "REPLACE")
+    m = obj.modifiers.new("Decimate", "DECIMATE")
+    m.vertex_group = "thin"
+    m.ratio = triangles / tris
+    _apply(obj, m)
+    obj.vertex_groups.clear()
+
+
+def drop_hem(obj, flare=0.006, rounds=2):
+    """A hem hanging round the body falls at least as wide as the cloth over it (and `flare` more):
+    curled under, its trim can't be seen from above, where the game looks from."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for _ in range(rounds):
+        moves = {}
+        for v in bm.verts:
+            over = [e.other_vert(v).co for e in v.link_edges if not e.is_boundary]
+            if not v.is_boundary or not over or abs(v.co.x) > 0.36:
+                continue
+            m = sum(over, Vector()) / len(over)
+            if m.z - v.co.z < 0.5 * (m - v.co).length:
+                continue
+            out = Vector((m.x, m.y - 0.02, 0.0)).normalized()
+            short = (m - v.co).dot(out) + flare
+            if short > 0.0:
+                moves[v] = v.co + out * short
+        for v, c in moves.items():
+            v.co = c
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def build_ironed(garment, path, sheet):
+    """`build` for clothes that want clean hems: the sheet ironed and reduced to `sheet` triangles
+    with its edges spared, then trimmed and lined (make `garment` with `budget=WHOLE`)."""
+    from . import plates
+    obj = sew(garment, sheet)
+    drop_hem(obj)
+    finish(obj, garment)
+    plates.save([obj], path)
 
 
 def build(garment, out_path):
