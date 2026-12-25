@@ -2572,7 +2572,12 @@ impl World {
         self.mark_walls();
         lane::update_protection(&mut self.units);
         let secs = self.match_secs(SimTime::end_of(self.tick));
-        lane::update_structure_amp(&mut self.units, secs, self.map.layout.backdoor);
+        lane::update_structure_amp(
+            &mut self.units,
+            secs,
+            self.map.layout.backdoor,
+            self.map.layout.lanes.len() == 1 && !self.rules.horde,
+        );
         lane::update_plating(&mut self.units, secs);
         if !prediction && self.game.winner.is_none() {
             if self.rules.horde {

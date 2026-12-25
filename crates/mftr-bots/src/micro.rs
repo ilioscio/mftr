@@ -122,53 +122,6 @@ pub fn siege_window(c: &Ctx, t: &Unit) -> bool {
     to_kill < survives * (0.7 + 0.25 * (ours.len() as f32 - 1.0)).min(1.5)
 }
 
-/// One lane, and most of the other team is dead: the next structure falls before they're back, so
-/// go and take it, wave or no wave (17 §13). Our team near us is three more than the enemies left
-/// alive (two of us, if none is), the walk and the work are done before anyone returns, and the
-/// sturdiest of us outlasts the turret's shots.
-pub fn overrun(c: &Ctx, t: &Unit) -> bool {
-    if c.strategy < 1 || c.k.lanes.len() != 1 || !t.targetable() || crate::tier::off("overrun") {
-        return false;
-    }
-    let me = c.me.state.pos;
-    let at = t.state.pos;
-    let ours: Vec<&Unit> =
-        c.b.allies
-            .iter()
-            .copied()
-            .filter(|a| a.state.alive() && a.state.pos.distance(me) < 2200.0)
-            .filter(|a| a.state.health > a.stats.max_health * 0.3)
-            .collect();
-    let foes = c.memory.enemies.iter().filter(|s| s.alive).count();
-    if ours.len() < if foes == 0 { 2 } else { foes + 3 } {
-        return false;
-    }
-    let home = c.k.homes[1 - c.b.team as usize];
-    let back = c
-        .memory
-        .enemies
-        .iter()
-        .filter(|s| !s.alive)
-        .filter_map(|s| s.respawn_at)
-        .map(|t| t.secs_since(c.now).max(0.0))
-        .fold(f32::MAX, f32::min)
-        + home.distance(at) / 345.0;
-    let dps: f32 = ours.iter().map(|a| a.stats.attack_damage * a.attack.map_or(0.7, |s| s.attack_speed)).sum::<f32>()
-        * t.champion_damage_taken
-        * mftr_sim::combat::resist_multiplier(t.stats.armor);
-    let to_kill = t.state.health / dps.max(1.0);
-    // Half of it done is worth the walk.
-    if me.distance(at) / c.me.stats.move_speed.max(200.0) + 0.5 * to_kill > back {
-        return false;
-    }
-    if t.kind != UnitKind::Turret {
-        return true;
-    }
-    let sturdiest = ours.iter().map(|a| a.state.health * (1.0 + a.stats.armor / 100.0)).fold(0.0, f32::max);
-    let survives = sturdiest / (t.stats.attack_damage * 2.0 * t.attack.map_or(0.83, |s| s.attack_speed)).max(1.0);
-    to_kill < survives * (0.7 + 0.25 * (ours.len() as f32 - 1.0)).min(1.5)
-}
-
 /// Our team's burst on `t` now: every ally within `reach` of it.
 pub fn team_burst(c: &Ctx, t: &Unit, reach: f32) -> f32 {
     c.b.allies
