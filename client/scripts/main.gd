@@ -4327,7 +4327,7 @@ func _update_combat_text(delta: float) -> void:
 				else:
 					match_banner_subtitle = "Base destroyed on wave %d. A new match starts shortly." % horde_status.get("wave", 0)
 			if Solo.active():
-				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "How it went, shortly")
+				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "The result in a moment")
 				var won: bool = n.won or horde_status.get("won", false)
 				_keep_last_match(won)
 			match_banner_age = 0.0
