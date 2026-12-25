@@ -36,7 +36,7 @@ func make(u: Dictionary, team: Color) -> Node3D:
 		"puppet":
 			_puppet(root, team, float(u.radius) * 0.01)
 		"mote":
-			_mote(root)
+			_mote(root, team)
 	return root
 
 
@@ -113,31 +113,32 @@ func _puppet(root: Node3D, team: Color, r: float) -> void:
 	root.set_meta("born", Time.get_ticks_msec() / 1000.0)
 
 
-func _mote(root: Node3D) -> void:
+## A drop of light to pick up: a little cut star, turning, in a small glow, over a ring in the
+## color of the side it's for. On snow the glow covers (light can't add to white), so there it's fainter.
+func _mote(root: Node3D, team: Color) -> void:
 	var core := MeshInstance3D.new()
 	core.name = "Core"
-	var ball := SphereMesh.new()
-	ball.radius = 0.13
-	ball.height = 0.26
-	ball.radial_segments = 10
-	ball.rings = 5
-	core.mesh = ball
-	core.material_override = main._unshaded(LIGHT.lightened(0.4), 1.0)
+	core.mesh = _mesh("star")
+	core.material_override = _glow_mat("star", Color.WHITE)
 	root.add_child(core)
-	for i in 2:
-		var halo := MeshInstance3D.new()
-		halo.name = "Halo%d" % i
-		var quad := QuadMesh.new()
-		quad.size = Vector2.ONE * (1.1 if i == 0 else 1.5)
-		if i == 1:
-			quad.orientation = PlaneMesh.FACE_Y
-			halo.position.y = 0.03
-		halo.mesh = quad
-		# On snow light can't add to white: there it covers, in a deeper gold.
-		var snowy: bool = main.vfx.snowy
-		var gold := Color(1.0, 0.76, 0.1, 1.0 if i == 0 else 0.9) if snowy else Color(LIGHT, 0.75 if i == 0 else 0.45)
-		halo.material_override = _glow_mat("mote%d%s" % [i, "s" if snowy else ""], gold, i == 1)
-		root.add_child(halo)
+	var snowy: bool = main.vfx.snowy
+	var halo := MeshInstance3D.new()
+	halo.name = "Halo0"
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * 1.1
+	halo.mesh = quad
+	halo.material_override = _glow_mat("mote" + ("s" if snowy else ""), Color(1.0, 0.72, 0.14, 0.5) if snowy else Color(LIGHT, 0.7))
+	root.add_child(halo)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.outer_radius = 0.36
+	torus.inner_radius = 0.31
+	torus.rings = 20
+	torus.ring_segments = 4
+	ring.mesh = torus
+	ring.position.y = 0.03
+	ring.material_override = main._unshaded(team)
+	root.add_child(ring)
 
 
 func _piece(parent: Node3D, mesh: String, at: Vector3) -> Node3D:
@@ -173,6 +174,7 @@ func tick(delta: float) -> void:
 			"mote":
 				var bob := 0.75 + 0.12 * sin(now * 2.2 + int(id))
 				body.get_node("Core").position.y = bob
+				body.get_node("Core").rotation.y = now * 1.6 + int(id)
 				var halo: Node3D = body.get_node("Halo0")
 				halo.position.y = bob
 				halo.look_at_from_position(halo.global_position, main.camera.global_position, Vector3.UP, true)
@@ -349,7 +351,7 @@ static func _glow_mat(key: String, color: Color, disc := false) -> Material:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		# (Strings cover rather than add: they have to show on snow.)
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if key == "string" or key.ends_with("s") else BaseMaterial3D.BLEND_MODE_ADD
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX if key in ["string", "star"] or key.ends_with("s") else BaseMaterial3D.BLEND_MODE_ADD
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.vertex_color_use_as_albedo = true
 		m.albedo_color = color
@@ -363,7 +365,7 @@ static func _glow_mat(key: String, color: Color, disc := false) -> Material:
 			var ramp := Gradient.new()
 			ramp.set_color(0, Color.WHITE)
 			ramp.set_color(1, Color(1, 1, 1, 0))
-			ramp.add_point(0.45, Color(1, 1, 1, 0.75 if key.ends_with("s") else 0.35))
+			ramp.add_point(0.45, Color(1, 1, 1, 0.35))
 			g.gradient = ramp
 			m.albedo_texture = g
 		_mats[key] = m
@@ -402,6 +404,17 @@ static func _mesh(name: String) -> Mesh:
 				for i in 3:
 					var a := Vector3(-0.22 + 0.10 * i, 0.02, -0.02 + 0.07 * i)
 					_spike(st, a, a + Vector3(-0.05, 0.26, 0.05), 0.02)
+			"star":
+				# Four long points and four short, thicker in the middle; light above, gold below.
+				var hub := [Vector3(0, 0, 0.07), Vector3(0, 0, -0.07)]
+				for k in 8:
+					var tip := func(n: int) -> Vector3: return Vector3(sin(TAU * n / 16.0), cos(TAU * n / 16.0), 0) * [0.30, 0.09, 0.17, 0.09][n % 4]
+					for side in 2:
+						for n in [2 * k - 1, 2 * k]:
+							var a: Vector3 = tip.call(posmod(n, 16))
+							var b: Vector3 = tip.call(posmod(n + 1, 16))
+							var lit := clampf(0.55 + (a.y + b.y) * 0.9 + (0.25 if n % 2 == 0 else -0.1), 0.0, 1.0)
+							_tri(st, hub[side], a, b, Color(0.93, 0.58, 0.10).lerp(Color(1.0, 0.97, 0.80), lit))
 			"string":
 				for d in [Vector3(0.011, 0, 0), Vector3(0, 0, 0.011)]:
 					var c0 := Color(0.95, 0.20, 0.66, 0.95)

@@ -18,6 +18,7 @@ uniform float progress = 0.0;     // 0 at cast, 1 at detonation
 uniform float detonated = 0.0;    // 0..1 flash fade after detonation
 uniform vec3 rim_color : source_color = vec3(1.0);  // hard CC: a gold outline (05 §1)
 uniform float hard_cc = 0.0;
+uniform float snowy = 0.0;        // 1 on snow: the outline is drawn broader and darker, or it drowns
 
 #include "motifs.gdshaderinc"
 
@@ -30,13 +31,14 @@ void fragment() {
 	vec2 q = p / radius;
 	float ang = atan(q.y, q.x);
 	float px = 2.0 / radius;                       // ~2 u of edge softness
-	float outline = smoothstep(1.0 - 6.0 * px, 1.0 - 3.0 * px, r) * (1.0 - smoothstep(1.0 - px, 1.0, r));
+	float wide = 6.0 + 2.0 * snowy + 3.0 * hard_cc;
+	float outline = smoothstep(1.0 - wide * px, 1.0 - (wide - 3.0) * px, r) * (1.0 - smoothstep(1.0 - px, 1.0, r));
 	float fill = 1.0 - smoothstep(progress - px * 2.0, progress, r);
 	float front = fill * smoothstep(progress - 0.08, progress, r);   // the growing fill's edge
 	float grain = hash(floor(p * 0.25) + floor(TIME * 12.0)) * 0.08;
 	float m = motif == 0 ? 0.0 : mark(motif, progress, q, r, ang);
 	vec3 c = mix(color, core, clamp(m * (0.55 + 0.45 * progress), 0.0, 1.0));
-	float a = 0.10 + 0.22 * fill + grain * fill + 0.55 * front + 0.6 * m;
+	float a = 0.10 + 0.22 * fill + grain * fill + 0.55 * front + 0.42 * m;
 	if (motif == 2) {
 		// Rock shadows read dark, not bright.
 		c = mix(color, color * 0.25, m);
@@ -45,7 +47,9 @@ void fragment() {
 		c = mix(c, mix(core, vec3(1.0, 0.95, 0.8), 0.3), 0.6 * detonated);
 		a = max(a, 0.85 * detonated);
 	}
-	vec3 rim = mix(edge_color, mix(vec3(1.0), rim_color, hard_cc), (0.35 + 0.55 * hard_cc));
+	// Gold says it holds whoever it catches; the side's own color still runs round the outside.
+	float inner = 1.0 - smoothstep(1.0 - 2.2 * px, 1.0 - 1.6 * px, r);
+	vec3 rim = mix(mix(edge_color, vec3(1.0), 0.12 - 0.12 * snowy), rim_color, 0.9 * hard_cc * inner) * (1.0 - 0.2 * snowy);
 	ALBEDO = mix(c, rim, outline);
 	ALPHA = clamp(max(a, 0.9 * outline), 0.0, 1.0);
 }

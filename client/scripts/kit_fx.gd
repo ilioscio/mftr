@@ -161,6 +161,11 @@ func hit(c: Dictionary) -> void:
 		add_child(toll)
 		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, main.vfx)
 		body.remove_meta("rung")
+		# The blow's own number, already up over their head, moves out from behind the bell.
+		for f in main.floaters:
+			if f.age < 0.3 and (f.pos as Vector3).distance_to(p) < 0.8:
+				f["aside"] = -1.2
+		body.set_meta("belled", Time.get_ticks_msec() + int((BellToll.HOLD + BellToll.GO) * 1000.0))
 	if champ != "" and p != null:
 		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])
 
@@ -235,6 +240,21 @@ func _bell() -> ArrayMesh:
 	return _bell_mesh
 
 
+## The metal of his bell. (They were flat orange light, and looked like the ring of gold that says
+## something is about to hold you.)
+static var _hoop_mat: StandardMaterial3D
+
+static func _bronze() -> StandardMaterial3D:
+	if _hoop_mat == null:
+		_hoop_mat = StandardMaterial3D.new()
+		_hoop_mat.albedo_color = Color(0.62, 0.32, 0.12)
+		_hoop_mat.metallic = 0.35
+		_hoop_mat.roughness = 0.35
+		_hoop_mat.emission_enabled = true
+		_hoop_mat.emission = Color(0.13, 0.055, 0.015)
+	return _hoop_mat
+
+
 ## Rook's rings on somebody: up to three thin hoops hanging round them, one above the other.
 func _show_rings(body: Node3D, count: int) -> void:
 	if count > 0:
@@ -248,12 +268,12 @@ func _show_rings(body: Node3D, count: int) -> void:
 		for i in 3:
 			var hoop := MeshInstance3D.new()
 			var torus := TorusMesh.new()
-			torus.inner_radius = 0.60 + 0.05 * i
-			torus.outer_radius = torus.inner_radius + 0.06
+			torus.inner_radius = 0.46 + 0.05 * i
+			torus.outer_radius = torus.inner_radius + 0.055
 			torus.rings = 32
 			torus.ring_segments = 5
 			hoop.mesh = torus
-			hoop.material_override = main._unshaded(BRONZE, 0.9)
+			hoop.material_override = _bronze()
 			hoops.add_child(hoop)
 		body.add_child(hoops)
 	var foot := -body.global_position.y
