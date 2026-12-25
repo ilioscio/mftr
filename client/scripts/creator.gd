@@ -1667,7 +1667,7 @@ func _place_camera() -> void:
 		# A step back, for what goes on around them; a move's numbers cover the feet's place.
 		dist *= 1.3 if _viewport.size.x > _viewport.size.y * 0.8 else 1.5
 		if creator.gender() == "":
-			dist = maxf(dist, _long * 2.6 / _zoom)     # a serpent is longer than it's tall
+			dist = maxf(dist, _long * 2.3 / minf(1.0, float(_viewport.size.x) / _viewport.size.y) / _zoom)     # a serpent is longer than it's tall
 		if _card != null and _card.visible:
 			target.y -= _top_y * 0.24
 	_camera.look_at_from_position(target + Vector3(0, 0.12 if face else 0.4, dist), target)
