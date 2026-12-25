@@ -1483,16 +1483,16 @@ mod tests {
         std::fs::write(&art, r.to_text()).unwrap();
     }
 
-    /// Wrote the examples made of the moves from the ground, from walls and from flight (25 §5):
-    /// `art/champions/examples/<name>.champion.ron`.
+    /// Wrote the examples made of the library's hooks (25 §5): three from the ground, from walls and
+    /// from flight, three from casts, bodies and units (`art/champions/examples/<name>.champion.ron`).
     #[test]
     #[ignore]
-    fn write_ground_and_flight_examples() {
+    fn write_hook_examples() {
         let c = catalog();
         let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples");
         type Example =
             (&'static str, &'static str, [&'static str; 5], &'static str, &'static [&'static str], u16, &'static str);
-        let examples: [Example; 3] = [
+        let examples: [Example; 6] = [
             (
                 "Stonehand",
                 "humanoid_heavy",
@@ -1534,6 +1534,56 @@ mod tests {
                 150,
                 "A poacher who is never where you look: fog, tunnels and a javelin over the wall.",
             ),
+            (
+                "Tambour",
+                "humanoid_heavy",
+                ["rook.attack", "lib.drumbeat", "lib.turn_aside", "lib.second_breath", "lib.war_shape"],
+                "last_stand",
+                &[
+                    "weapon.maul",
+                    "torso.breastplate",
+                    "waist.tassets",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "hair.topknot",
+                    "beard.full",
+                ],
+                350,
+                "A war drummer: three blows to a beat, and a larger shape to strike them in.",
+            ),
+            (
+                "Jackstraw",
+                "humanoid_slim",
+                ["shade.attack", "lib.shot_and_step", "lib.straw_man", "lib.out_of_sight", "lib.last_cut"],
+                "from_the_dark",
+                &[
+                    "weapon.shadow_blade",
+                    "torso.wren_tunic",
+                    "legs.wool_trousers",
+                    "feet.wraps",
+                    "head.wide_hat",
+                    "back.travel_cape",
+                ],
+                45,
+                "A scarecrow's apprentice: throws a straw man in, and is the straw man.",
+            ),
+            (
+                "Kilnwright",
+                "humanoid_heavy",
+                ["lumen.attack", "lib.arcane_bolt", "lib.kindle", "lib.cast_net", "lib.steel_rain"],
+                "furnace",
+                &[
+                    "weapon.staff",
+                    "torso.tunic",
+                    "waist.wrap_skirt",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "face.goggles",
+                    "hair.buzz",
+                ],
+                15,
+                "A potter who saves the white heat for the ground you're netted to.",
+            ),
         ];
         for (name, build, moves, passive, outfit, hue, blurb) in examples {
             let mut r = recipe::Recipe { name: name.into(), ..recipe::Recipe::default() };
@@ -1550,8 +1600,8 @@ mod tests {
             c.forge(name, &r.looks).unwrap();
             let body = r.to_text().lines().filter(|l| !l.starts_with("//")).collect::<Vec<_>>().join("\n");
             let text = format!(
-                "// {name}: an example of the library's moves from the ground, from walls and from flight (25 §5),\n\
-                 // written by mftr-forge's write_ground_and_flight_examples test. {blurb}\n{body}\n"
+                "// {name}: an example of the library's hooks (25 §5), written by mftr-forge's\n\
+                 // write_hook_examples test. {blurb}\n{body}\n"
             );
             std::fs::write(art.join(format!("{}.champion.ron", name.to_lowercase())), text).unwrap();
         }

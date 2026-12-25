@@ -1,5 +1,5 @@
-// Flint: an example of the library's moves from the ground, from walls and from flight (25 §5),
-// written by mftr-forge's write_ground_and_flight_examples test. A street trickster: shots off walls and off people, hops off anybody.
+// Flint: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A street trickster: shots off walls and off people, hops off anybody.
 Champion(
     format: 0,
     looks: (
@@ -16,7 +16,7 @@ Champion(
     growth: (max_health: 94, health_regen: 0.08, armor: 4.3, magic_resist: 1.3, attack_damage: 3.2),
     attack: (range: 500, attack_speed: 0.75, windup_fraction: 0.2, bolt_speed: 2000),
     passive: ThirdHit(base: 45, bonus_ad: 0.4),
-    about: (hook: "A street trickster: shots off walls and off people, hops off anybody."),
+    about: (hook: "A street trickster: shots off walls and off people, hops off anybody.", passive: "Third blow", passive_text: "Every third basic attack deals extra physical damage."),
     resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
     abilities: [
         (

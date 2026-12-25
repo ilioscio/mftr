@@ -1,5 +1,5 @@
-// Stonehand: an example of the library's moves from the ground, from walls and from flight (25 §5),
-// written by mftr-forge's write_ground_and_flight_examples test. A mason who builds the wall and then throws you into it.
+// Stonehand: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A mason who builds the wall and then throws you into it.
 Champion(
     format: 0,
     looks: (
@@ -16,7 +16,7 @@ Champion(
     growth: (max_health: 102, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
     attack: (range: 175, attack_speed: 0.7, windup_fraction: 0.28),
     passive: Rally(shield: 120, bonus_hp: 0.08, threshold: 0.3, duration_ms: 3000, cooldown_ms: 60000),
-    about: (hook: "A mason who builds the wall and then throws you into it."),
+    about: (hook: "A mason who builds the wall and then throws you into it.", passive: "Last stand", passive_text: "Dropping low on health grants a shield."),
     resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
     abilities: [
         (

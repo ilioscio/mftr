@@ -266,6 +266,9 @@ impl World {
                 Fired::Effigy { spec, center, dir, .. } => {
                     if spec.scatter > 0.0 {
                         put(AimRole::Place, AimShape::Circle { center, radius: spec.scatter });
+                    } else if spec.range > 0.0 {
+                        // Thrown ahead: it stands there.
+                        put(AimRole::Place, AimShape::Circle { center, radius: unit.collision_radius });
                     } else {
                         put(AimRole::Way, AimShape::Path { points: vec![from, from + dir * 300.0], radius: 0.0 });
                     }

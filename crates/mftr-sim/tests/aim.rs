@@ -231,3 +231,23 @@ fn a_look_leaves_no_trace() {
         assert_eq!(w.aim(me, 4, v(1700.0, 2000.0), None), None, "{}: cooling down", c.def().name);
     }
 }
+
+/// A double thrown ahead: the preview marks where it will stand, also when a wall is in the way.
+#[test]
+fn a_thrown_double_stands_where_the_preview_says() {
+    let mut def = *ChampionId::Shade.def();
+    def.name = "Straw Aimer";
+    let Effect::Effigy(e) = &mut def.abilities[1].effect else { panic!("Shade's W is his double") };
+    e.range = 600.0;
+    let c = ChampionId::register(def).unwrap();
+    for to in [v(-900.0, 0.0), v(100.0, 200.0), v(420.0, 0.0), v(700.0, 0.0)] {
+        let at = v(2000.0, 2000.0) + to;
+        let (mut w, me, _) = arena(c, v(400.0, 400.0));
+        let p = w.aim(me, 1, at, None).expect("ready");
+        let [AimShape::Circle { center, .. }] = of(&p, AimRole::Place)[..] else { panic!("one place: {p:?}") };
+        cast(&mut w, 1, at, 0.0);
+        let double = w.units().iter().find(|u| u.summon.is_some()).expect("a double");
+        assert!(center.distance(double.state.pos) < 2.0, "{to:?}: {center:?} {:?}", double.state.pos);
+        assert!(double.state.pos.distance(v(2000.0, 2000.0)) < 605.0);
+    }
+}
