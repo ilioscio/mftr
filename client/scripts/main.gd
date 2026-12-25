@@ -1078,7 +1078,7 @@ func _update_shot(delta: float) -> void:
 			print("MFTR: saved screenshot to ", _shot_path)
 			get_tree().quit()
 		return
-	if _shot_path == "" or client.phase() != "playing":
+	if _shot_path == "" or client.phase() != "playing" or not _map_built:
 		return
 	_shot_timer += delta
 	if _shot_inspect != "" and _inspect_id < 0 and _shot_timer > _shot_at - 1.5:
