@@ -52,7 +52,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
 
 *Strong when he had time to choose the ground; weak in the open with everything on cooldown.*
 
-- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 12% less
+- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 16% less
   damage.
 - **Q Rolling Stone.** A boulder rolls out along the aim, slowly at first and gathering speed,
   until it hits an enemy or a wall and bursts: magic damage and a 40% slow to all around. Against
@@ -218,7 +218,7 @@ your soul or run far: standing between is worst.
 *Strong beside somebody good; on her own she's a lantern.*
 
 - **Motes** (passive). Every 10 s a mote of light appears near her. An ally who takes it is healed
-  for 20 and hurries on; each gives her 1 ability power for good, 60 at most.
+  for 14 and hurries on; each gives her 1 ability power for good, 50 at most.
 - **Q Tide.** A slow wave of light that heals the allies it passes through and hurts and slows
   enemies.
 - **W Lanternheart.** She becomes light inside an ally for up to 4 s: nothing touches her, and the

@@ -33,7 +33,7 @@ Champion(
     about: (
         hook: "She turns people into light: rides inside a friend, or calls one home and throws them on.",
         passive: "Motes",
-        passive_text: "Every 10 s a mote of light appears near Lumen. An ally who takes it heals 20 and hurries on, and she keeps 1 ability power for good, 60 at most.",
+        passive_text: "Every 10 s a mote of light appears near Lumen. An ally who takes it heals 14 and hurries on, and she keeps 1 ability power for good, 50 at most.",
         difficulty: 3,
         playing: [
             "Ride whoever is going in. High Water bursts from them while you're inside.",
