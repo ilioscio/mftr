@@ -292,8 +292,7 @@ On a creature build it plays that build's clip for its shape. There are forty-on
 | Ultimate (25 §5), again | War Shape (a form), Last Cut (a lunge), Steel Rain (falls for a while) |
 
 Stonehand, Flint, Fenwick, Tambour, Jackstraw and Kilnwright in `art/champions/examples` are made
-of them. The last row's three and the classics borrow an official move's sounds until they have
-their own, as do the seven from casts, bodies and units.
+of them. Every move has sounds of its own ([26 §4](26-audio.md#4-banks-and-packs)).
 
 What a kit says of itself (its hook, its tips, its passive's text) belongs to the kit: a recipe
 that started from an official champion loses those words once its moves or passive aren't that
@@ -310,6 +309,26 @@ The humanoid bases also have 52 parts now. New this pass:
 | Weapons and offhand | spear, war hammer, lantern |
 | Feet | foot wraps | `art/champions/examples/stormwarden.champion.ron` is made from
 them. A new move is a new entry in the file and its clip; it needs no new code.
+
+*Status (2026-12-24), the browser:* the Moveset step (`move_browser.gd`) has the seven places along
+the top (attack, Q W E R, passive, resource) and under them a row for everything that can go in the
+one chosen: icon, name, whose it is, what it does, cooldown and what it takes of the points.
+
+- **Filters** by what a move is for: damage, control, movement, protection, summons
+  (`moves::uses`, worked out from the ability, so a new move sorts itself). Ultimates go to R and back.
+- **Marks:** white-hot needs, brings or has Furnace; Strings needs a move that raises puppets
+  (`moves::needs`, `brings`); the kit's sum as it would be with the move pointed at.
+- **Words:** a row says first what the move does and to whom, as "you", since anybody's champion can
+  have it (the official champions' texts too). How it looks is a library move's `gesture`, in the big card.
+- **A new champion** has a plain kit of 89 points (`Recipe::fresh`), so Balance opens without a warning.
+- **Pointing at a move plays it** on the champion (`move_look.gd`), on its own bones, with its
+  effects, its stages and its white-hot version; an attack comes with its weapon and stance. A
+  worker forges only that move's clips (`Catalog::forge_move`, about 70 ms against 300 for the whole
+  champion). Its numbers stand under the champion's feet.
+- **Whole kits** are a list too, and the kit there was can be put back.
+
+Q W E R choose the place in this step; elsewhere Q and E turn the model. Every step has Back and
+Next. Balance shows what each knob comes to (damage, seconds) and its sum follows the knob.
 
 *Status (2026-11-08), creature builds:* each move plays a clip for its shape, made in the
 build's own way (`moves::own_clip_for`):

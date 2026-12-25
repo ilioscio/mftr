@@ -14,7 +14,10 @@ const SOURCE: &str = include_str!("../../../art/library/biped/moves.ron");
 pub struct LibMove {
     /// `lib.<id>`.
     pub id: String,
+    /// What it does, and to whom, said to the player.
     pub about: String,
+    /// How it looks, for whoever wants to know more ("" for nothing).
+    pub gesture: String,
     /// The library clip it plays; a dash plays `<clip>_start`, `_travel` and `_land`. A recast's
     /// stages play `<clip>2` and `<clip>3` and the white-hot version `<clip>4`, where the
     /// library has them, else the first one's.
@@ -93,6 +96,11 @@ fn read(text: &str) -> Result<Vec<LibMove>, String> {
             return Err(format!("{at}: `{id}` is given twice"));
         }
         let about = text(&mut f, "about")?;
+        let gesture = match f.take("gesture") {
+            Some((Value::Str(s), _)) => s,
+            Some((_, a)) => return Err(format!("{a}: expected a string")),
+            None => String::new(),
+        };
         let clip = text(&mut f, "clip")?;
         let sounds_like = text(&mut f, "sounds_like")?;
         let ultimate = match f.take("ultimate") {
@@ -125,7 +133,7 @@ fn read(text: &str) -> Result<Vec<LibMove>, String> {
         if let Some(e) = effects.iter().find(|e| !stages.contains(&e.event.split('.').next().unwrap_or(""))) {
             return Err(format!("{at} ({id}): an effect for `{}`, a stage the move hasn't got", e.event));
         }
-        out.push(LibMove { id, about, clip, sounds_like, ultimate, ability, effects });
+        out.push(LibMove { id, about, gesture, clip, sounds_like, ultimate, ability, effects });
     }
     Ok(out)
 }

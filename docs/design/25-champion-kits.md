@@ -52,7 +52,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
 
 *Strong when he had time to choose the ground; weak in the open with everything on cooldown.*
 
-- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 12% less
+- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 16% less
   damage.
 - **Q Rolling Stone.** A boulder rolls out along the aim, slowly at first and gathering speed,
   until it hits an enemy or a wall and bursts: magic damage and a 40% slow to all around. Against
@@ -218,7 +218,7 @@ your soul or run far: standing between is worst.
 *Strong beside somebody good; on her own she's a lantern.*
 
 - **Motes** (passive). Every 10 s a mote of light appears near her. An ally who takes it is healed
-  for 20 and hurries on; each gives her 1 ability power for good, 60 at most.
+  for 14 and hurries on; each gives her 1 ability power for good, 50 at most.
 - **Q Tide.** A slow wave of light that heals the allies it passes through and hurts and slows
   enemies.
 - **W Lanternheart.** She becomes light inside an ally for up to 4 s: nothing touches her, and the
@@ -395,7 +395,7 @@ shot where it will be, not along a straight line, and step out of strikes while 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a
 game, its recasts, and where the damage came from. That table is how a kit's numbers are set.
 
-## 7. Factors for one lane
+## 7. Balance and the factors for one lane
 
 A correction from outside the kit, for a champion the budget can't bring near the others in
 one-lane games. `champion::one_lane` holds factors on the
@@ -444,6 +444,41 @@ strong, they go, and how the bots play him is what's wrong.
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
 with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
 finds the walls better than they do may find him too strong in one lane. Playtests decide.
+
+### 7.1 The round over all ten (2026-12-24)
+
+Nine passes of Veteran ARAM games with all ten in every game, each on fresh seeds. The table shows
+the last. At 360 games the noise is about 5 points either way. Games that reach 40 minutes without a winner are
+left out (29 of the last 360).
+
+| Champion | Before (180 games) | After (360 games) | What changed |
+|---|---|---|---|
+| Wren | 55% | 56% | up a little: health, attack damage, Q |
+| Marrow | 60% | 54% | down: ability power, Q, health growth |
+| Cairn | 30% | 54% | up: health, attack damage, Q and R damage, shorter Q, W and E cooldowns, Bedrock 16% |
+| Lumen | 58% | 53% | down: health, ability power, shield, motes, longer cooldowns |
+| Rook | 33% | 52% | up: health, Q and E damage |
+| Quill | 64% | 50% | down: ability power, health, Q and W damage |
+| Ember | 66% | 47% | down: ability power, health, Q and W damage, his white-hot stun 0.9 s |
+| Shade | 33% | 47% | up: health, armor, Q, the double's burst, shorter W and E cooldowns |
+| Vesper | 53% | 46% | 15 more health |
+| Bastion | 47% | 41% | nothing: he waits for the owner's playtest |
+
+Only numbers changed, never what an ability does. **Three more champions have one-lane factors**
+*(start)*, for the same reason as Bastion:
+
+| Champion | Dealt | Taken | Why |
+|---|---|---|---|
+| Shade | +28% | −26% | 33% at the old numbers; with much higher ones 31% of 180 ARAM games but 58% of 60 Classic games, so more in the kit would break Classic |
+| Rook | +23% | −18% | 36% of 180 with his kit already over the cap of 110 |
+| Cairn | +12% | −8% | 41% of 240 with 106.6 points |
+
+Shade's and Rook's factors are large, and both reward skill the bots lack (the trade, the toll): a good
+player may find them too strong there. Playtests decide.
+
+Classic wasn't tuned. Over 90 games on the last numbers (noise about 10 points): Marrow 64%, Vesper
+54%, Ember and Shade 52%, Cairn 49%, Quill and Lumen 48%, Wren 47%, Bastion 46%, Rook 40%. Marrow won 71%
+of 90 the batch before, so she is too strong there; that is open.
 
 ## 8. Aim previews
 

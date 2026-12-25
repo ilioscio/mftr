@@ -995,6 +995,7 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
+static var _practice_step := ""         # the creator's step it was started from
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -1814,8 +1815,10 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_root_indicator())
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
+		# Asked before it's drawn: a forge done meanwhile must still take the stand-in's place.
+		var ready := _model_ready(champion)
 		_attach_model(body, color, champion)
-		if not _model_ready(champion):
+		if not ready:
 			MftrModel.forge_first(PackedStringArray([champion]))
 			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
@@ -1947,6 +1950,8 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		var champ: String = info.get("champion", "")
 		var slot := int(body.get_meta("dash_slot", -1))
 		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
+		if body.get_meta("dash_says", "") != "":
+			action = body.get_meta("dash_says")
 		# Thrown back by a blow of their own: its start was told with the press.
 		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
 		if kicked != "":
@@ -2027,11 +2032,20 @@ func _flash(id: int) -> void:
 
 ## Which of a kit's dashes a body is doing (A10): the animator picks that slot's clips, and the
 ## dash effects that slot's. True if `slot` is a dash or lunge.
-func _note_dash(body: Node3D, champion: String, slot: int) -> bool:
+func _note_dash(body: Node3D, champion: String, slot: int, variant := 0) -> bool:
 	if body == null or champion == "" or slot >= SLOT_ACTIONS.size():
 		return false
-	if client.action_info(champion, ["q", "w", "e", "r", "d", "f"][slot]).get("shape", "") != "dash":
+	var action: String = ["q", "w", "e", "r", "d", "f"][slot]
+	if variant > 0 and client.action_info(champion, "%s%d" % [action, variant + 1]).get("shape", "") == "dash":
+		# A dash as a later stage (a shot, then a step): it has that stage's effects and sounds,
+		# not those of the kit's other dash.
+		body.set_meta("dash_says", "%s%d" % [action, variant + 1])
+	if client.action_info(champion, action).get("shape", "") != "dash":
+		if not body.get_meta("was_dashing", false):
+			body.set_meta("dash_slot", -1)   # moved by this one, they play its clip, not the last dash's
 		return false
+	if variant == 0:
+		body.set_meta("dash_says", "")
 	body.set_meta("dash_slot", slot)
 	return true
 
@@ -2608,7 +2622,7 @@ func _process_world(delta: float) -> void:
 			# A stolen ultimate: its owner's effects, the thief's own clip for it.
 			caster.set_meta("borrowed", int(c.variant))
 			caster.get_meta("rig").animator.pulse(3, 3)
-		elif not _note_dash(caster, who, int(c.slot)):
+		elif not _note_dash(caster, who, int(c.slot), int(c.variant) & 3):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
@@ -7263,6 +7277,7 @@ func _show_menu(error: String, page := "") -> void:
 	if practice != null and practice.running():
 		practice.stop()
 		_creator_load = _practice_file
+		_creator_step = _practice_step
 		_open_creator.call_deferred()
 		return
 	solo.stop()
@@ -7406,6 +7421,7 @@ func _open_creator(file := "") -> void:
 		screen.call_deferred("load_file", file)
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
+	_creator_step = ""
 	if _creator_brush != "":
 		await get_tree().create_timer(1.0).timeout
 		var parts := _creator_brush.split(":")
@@ -7440,7 +7456,9 @@ func _open_creator(file := "") -> void:
 			var bb := bp[2].split(",")
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
-	screen.test.connect(_start_practice)
+	screen.test.connect(func(path: String, champion: String):
+		_practice_step = screen.step
+		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
 		await get_tree().create_timer(maxf(_shot_at, 1.5)).timeout
@@ -7654,7 +7672,9 @@ func _update_connecting(phase: String) -> void:
 			+ "•  They have to be hosting right now, and the address has to be the one their game shows.\n" \
 			+ "•  You both have to be on the same home network; guest Wi-Fi is often kept apart.\n" \
 			+ "•  Their Windows may be blocking it: MFTR's server has to be allowed on private networks in the firewall, and their network set to Private."
-	connecting_label.text = (head % _server_address) + (("\n\n" + err) if err != "" else "")
+	if practice != null and practice.running() and not client.version_mismatch():
+		head = "Setting up the practice duel…%s"
+	connecting_label.text = (head % ("" if head.begins_with("Setting") else _server_address)) + (("\n\n" + err) if err != "" else "")
 	if _update_status != "":
 		connecting_label.text += "\n\n" + _update_status
 	connecting_trust.visible = not client.key_conflict().is_empty()

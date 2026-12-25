@@ -492,3 +492,61 @@ fn every_monster_has_a_pack_checked_against_its_kind() {
     let champ = side.replace(r#"kind: "monster""#, r#"kind: "champion""#);
     assert_error(&validate(&glb, &champ), "`creature` for a monster");
 }
+
+/// The packaged game's sounds leave out the headers they all share (26 §4): every one of ours
+/// comes back byte for byte, and a folder of them loads as the ordinary files do.
+#[test]
+fn every_sound_shortens_and_comes_back_the_same() {
+    use mftr_pack::{oggshort, sfx};
+    fn oggs(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                oggs(&p, out);
+            } else if p.extension().is_some_and(|e| e == "ogg") {
+                out.push(p);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    oggs(&art(""), &mut all);
+    assert!(all.len() > 700, "{}", all.len());
+    let (mut before, mut after) = (0, 0);
+    for p in &all {
+        let ogg = std::fs::read(p).unwrap();
+        let short = oggshort::shorten(&ogg)
+            .unwrap_or_else(|| panic!("{}: a new opening: run `mftr-tools sfx openings`", p.display()));
+        assert_eq!(oggshort::restore(&short).unwrap(), ogg, "{}", p.display());
+        before += ogg.len();
+        after += short.len();
+    }
+    println!("{} sounds: {before} bytes in the repository, {after} shipped", all.len());
+    // 26 §4: what's shipped, and what's in the repository.
+    assert!(after <= 8_000_000, "{after} bytes of sound shipped");
+    assert!(before <= 9_000_000, "{before} bytes of sound in the repository");
+
+    let dir = std::env::temp_dir().join(format!("mftr-oggshort-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sfx")).unwrap();
+    let from = art("audio/ambience/export");
+    std::fs::copy(from.join("ambience.sfx.ron"), dir.join("ambience.sfx.ron")).unwrap();
+    for p in std::fs::read_dir(from.join("sfx")).unwrap().map(|e| e.unwrap().path()) {
+        let to = dir.join("sfx").join(p.file_name().unwrap()).with_extension(oggshort::EXTENSION);
+        std::fs::write(to, oggshort::shorten(&std::fs::read(&p).unwrap()).unwrap()).unwrap();
+    }
+    let (plain, size, _) = sfx::load_bank(&from, "ambience");
+    let (short, short_size, problems) = sfx::load_bank(&dir, "ambience");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(size, short_size, "the caps count the whole files");
+    assert_eq!(plain.len(), short.len());
+    assert!(plain.iter().zip(&short).all(|(a, b)| a.spec.name == b.spec.name && a.pcm == b.pcm));
+
+    // One of them broken, and one there twice: each named, and the rest still play.
+    let name = &plain[0].spec.name;
+    std::fs::write(dir.join(format!("sfx/{name}.oggshort")), b"MFTRogg1\0\0\0\0\0\0\0\0OggS").unwrap();
+    let twice = &plain[1].spec.name;
+    std::fs::copy(from.join(format!("sfx/{twice}.ogg")), dir.join(format!("sfx/{twice}.ogg"))).unwrap();
+    let (left, _, problems) = sfx::load_bank(&dir, "ambience");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(left.len(), plain.len() - 1);
+    assert!(problems.iter().any(|p| p.contains(&format!("{name}.oggshort: shortened with"))), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains(&format!("{twice}.ogg is there twice"))), "{problems:?}");
+}

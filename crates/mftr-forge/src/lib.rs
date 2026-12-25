@@ -296,8 +296,10 @@ impl Catalog {
             }
             _ => false,
         });
-        for id in before.iter().filter(|id| !looks.outfit.contains(id)) {
-            dropped.push(format!("`{id}`, which this body has no fitting for"));
+        // A weapon goes without a word: it came with the attack, and creatures fight without.
+        for id in before.iter().filter(|id| !looks.outfit.contains(id) && !id.starts_with("weapon.")) {
+            let name = id.rsplit('.').next().unwrap_or(id).replace('_', " ");
+            dropped.push(format!("{name}, which doesn't fit this body"));
         }
         let worn = looks.outfit.clone();
         let n = looks.paint.len();
@@ -324,12 +326,24 @@ impl Catalog {
     /// `forge`, given up (`STOPPED`) within a clip's work once `stop` is set: a forge takes
     /// seconds, and the client can't quit with one still running.
     pub fn forge_unless(&self, name: &str, looks: &Looks, stop: &AtomicBool) -> Result<Loaded, String> {
+        self.forge_clips(name, looks, None, stop)
+    }
+
+    /// `forge_unless` with only what shows the move on `slot` ("attack", "q" … "r"): its clips and
+    /// the stance's idle, its effects and sounds. For a look at a move before it's taken (20 §8.2),
+    /// in a fraction of a forge's time. The looks are the champion's own but for the shading
+    /// (`finish`), which only an attack's has, whose weapons come with it.
+    pub fn forge_move(&self, looks: &Looks, slot: &str, stop: &AtomicBool) -> Result<Loaded, String> {
+        self.forge_clips("move", looks, Some(slot), stop)
+    }
+
+    fn forge_clips(&self, name: &str, looks: &Looks, only: Option<&str>, stop: &AtomicBool) -> Result<Loaded, String> {
         going(stop)?;
         let key = looks.base_key();
         let (mut model, base) = self.dressed(looks)?;
         going(stop)?;
         let scale = looks.proportions.factor(0) * looks.proportions.factor(1).sqrt();
-        let (clips, vfx, sounds) = if base.library.clips.is_empty() {
+        let (mut clips, vfx, sounds) = if base.library.clips.is_empty() {
             // A humanoid: the shared biped library, then the moves' clips from their champions.
             attach_clips(&mut model, &self.library.model, scale);
             let mut clips = library_clips(&self.library);
@@ -356,6 +370,10 @@ impl Catalog {
             let sounds = moves::sounds(&m, &self.packs);
             (side, Some(moves::effects(&m, &self.packs, looks.signature)), sounds)
         };
+        if let Some(slot) = only {
+            model.animations.retain(|a| moves::shows(slot, &a.name));
+            clips.retain(|c| moves::shows(slot, &c.name));
+        }
         if base.library.clips.is_empty() {
             // Hands close on what they hold, in every clip; free hands relax (22 §4.7).
             let held: Vec<&grip::Grasp> = self
@@ -377,7 +395,9 @@ impl Catalog {
             going(stop)?;
         }
         self.settle(&mut model, looks);
-        finish::apply(&mut model);
+        if only.is_none_or(|slot| slot == "attack") {
+            finish::apply(&mut model);
+        }
         let side = sidecar::Sidecar {
             id: name.to_string(),
             kind: "champion".to_string(),
@@ -1131,6 +1151,34 @@ mod tests {
     }
 
     /// A mistake in one champion's effects, sounds or model costs nobody else theirs.
+    /// A look at a move (20 §8.2) moves like the champion will once it has it, on the same bones.
+    #[test]
+    fn a_look_at_a_move_is_the_move() {
+        let cat = catalog();
+        let mut r = recipe::Recipe::default();
+        let stop = AtomicBool::new(false);
+        for (slot, id) in
+            [("q", "lib.arcane_bolt"), ("e", "lib.leap_strike"), ("r", "ember.r"), ("attack", "vesper.attack")]
+        {
+            assert!(r.set_move(slot, id));
+            let t = std::time::Instant::now();
+            let look = cat.forge_move(&r.looks, slot, &stop).unwrap();
+            let quick = t.elapsed();
+            let full = cat.forge("x", &r.looks).unwrap();
+            println!("{id}: {quick:?}, the whole champion {:?}", t.elapsed() - quick);
+            assert_eq!(look.library.rig.names, full.library.rig.names);
+            let shown: Vec<_> = full.library.clips.iter().filter(|c| moves::shows(slot, &c.name)).collect();
+            assert!(shown.len() >= 2, "{id}");
+            assert_eq!(look.library.clips.len(), shown.len(), "{id}");
+            for c in shown {
+                let (a, b) = (look.library.clip(&c.name).unwrap(), full.library.clip(&c.name).unwrap());
+                for (p, q) in look.library.sample(a, 0.2).iter().zip(&full.library.sample(b, 0.2)) {
+                    assert!(p.r.iter().zip(&q.r).all(|(x, y)| (x - y).abs() < 1e-3), "{id}: {}", c.name);
+                }
+            }
+        }
+    }
+
     #[test]
     fn one_bad_pack_costs_only_its_champion() {
         use mftr_sim::ChampionId as C;
@@ -2019,23 +2067,7 @@ mod tests {
             let own = |s: &mftr_pack::sfx::Sound| {
                 s.spec.events.iter().any(|e| e.starts_with(&format!("{}.", m.id.trim_start_matches("lib."))))
             };
-            // (These borrow `sounds_like`'s until they have their own.)
-            const BORROWING: [&str; 12] = [
-                "turn_aside",
-                "shot_and_step",
-                "drumbeat",
-                "decoy",
-                "out_of_sight",
-                "war_shape",
-                "kindle",
-                "straw_man",
-                "second_breath",
-                "cast_net",
-                "last_cut",
-                "steel_rain",
-            ];
-            let borrows = BORROWING.contains(&m.id.trim_start_matches("lib."));
-            assert!(borrows || c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
+            assert!(c.packs.1.iter().any(own), "`{}` has no sounds in art/audio/moves", m.id);
         }
         // The recipe takes the move's numbers.
         let mut r =

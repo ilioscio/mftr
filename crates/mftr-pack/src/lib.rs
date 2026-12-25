@@ -12,6 +12,7 @@ pub mod champion;
 pub mod face;
 pub mod glb;
 pub mod json;
+pub mod oggshort;
 pub mod pose;
 pub mod rules;
 pub mod sfx;
@@ -161,7 +162,7 @@ fn read_sounds(glb_path: &Path, summary: &mut Vec<String>) -> (Vec<sfx::Sound>, 
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            match name.strip_suffix(".ogg") {
+            match sfx::sound_name(&name) {
                 Some(stem) => present.push(stem.to_string()),
                 None => return (Vec::new(), vec![format!("sfx/{name}: only .ogg files belong in sfx/")]),
             }
@@ -177,14 +178,7 @@ fn read_sounds(glb_path: &Path, summary: &mut Vec<String>) -> (Vec<sfx::Sound>, 
         Ok(f) => f,
         Err(e) => return (Vec::new(), vec![e]),
     };
-    let read = |name: &str| {
-        let p = dir.join(format!("{name}.ogg"));
-        let len = std::fs::metadata(&p).map_err(|e| e.to_string())?.len() as usize;
-        if len > sfx::MAX_FILE_BYTES {
-            return Err(format!("{len} bytes, over the {} byte cap", sfx::MAX_FILE_BYTES));
-        }
-        std::fs::read(&p).map_err(|e| e.to_string())
-    };
+    let read = |name: &str| sfx::read_file(&dir, name, sfx::MAX_FILE_BYTES);
     let (sounds, total, problems) = sfx::load(&file, read, &present);
     summary.push(format!("sfx: {} sounds, {:.1} KB", file.sounds.len(), total as f32 / 1000.0));
     (sounds, problems)

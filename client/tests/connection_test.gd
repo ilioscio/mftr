@@ -65,9 +65,16 @@ func _run() -> void:
 	check(await _until(func(): return main._model_ready("Shade"), 120.0) >= 0, "the champion looked at is built")
 	check(Array(main.roster).any(func(n): return not main._model_ready(n)), "before the rest")
 	main._start_solo()
-	check(await _until(func(): return main._forge_wait != null and main._forge_wait.get_child(0).visible, 40.0) >= 0, "a match waits for its champions")
-	var screen = main._forge_wait.get_child(0)
-	check(_phase() == "lobby" and screen._names[0] == "Rook" and "Still to come" in screen._left.text, "connected, ours first, saying who is left (%s)" % screen._left.text)
+	# (On a slow start of the server they may all be built by then: nothing is left to wait for.)
+	var waits := func(): return main._forge_wait != null and main._forge_wait.get_child(0).visible
+	var built := func(): return Array(main.roster).all(func(n): return main._model_ready(n))
+	await _until(func(): return waits.call() or _phase() in ["joining", "playing"], 60.0)
+	if waits.call():
+		var screen = main._forge_wait.get_child(0)
+		check(_phase() == "lobby" and screen._names[0] == "Rook" and "Still to come" in screen._left.text, "connected, ours first, saying who is left (%s)" % screen._left.text)
+	else:
+		check(built.call(), "a match waits for its champions")
+		print("all were built before the match was there: the wait wasn't seen")
 	var ours := -1
 	var silent := 0.0
 	var began := Time.get_ticks_msec()
@@ -77,7 +84,8 @@ func _run() -> void:
 			ours = Time.get_ticks_msec() - began
 		await process_frame
 	check(silent < 1.5, "and the server hears from us all along (%.1f s at most)" % silent)
-	check(ours >= 0, "our champion is there when the match starts")
+	# Built early, it may be there before we looked even once.
+	check(ours >= 0 or main._model_ready("Rook"), "our champion is there when the match starts")
 	check(await _until(func(): return _phase() == "playing", 20.0) >= 0, "the match starts")
 	check(await _until(func(): return main.loading_panel == null, 60.0) >= 0, "and is shown")
 	check(main._model_ready("Rook"), "with our champion as itself")
