@@ -379,7 +379,7 @@ static func stall_node(key: String, spot: Dictionary, season: String, team: Colo
 ## `season`. They appear once the pair is known (`update` asks the scoreboard).
 func place(geo: Dictionary, season: String, ally: Color, enemy: Color) -> void:
 	_rng.randomize()
-	var at: Array = geo.get("shop_spots", spots(geo))
+	var at: Array = geo.shop_spots if geo.has("shop_spots") else spots(geo)
 	_placed = {"fountains": geo.get("fountains", []), "spots": at, "season": season, "ally": ally, "enemy": enemy}
 	_pending = _placed.duplicate()
 
@@ -389,8 +389,18 @@ func reset() -> void:
 	for s in shops:
 		s.node.queue_free()
 	shops.clear()
+	_to_build.clear()
 	_pending = _placed.duplicate()
 	_was_open = false
+
+
+## Whether the shops' pair is still to come, or going up.
+func setting_up() -> bool:
+	return not _pending.is_empty() or not _to_build.is_empty()
+
+
+## The stalls and their keepers, one a frame (27 §3).
+var _to_build: Array[Callable] = []
 
 
 func _build(keys_by_side: Array) -> void:
@@ -401,17 +411,25 @@ func _build(keys_by_side: Array) -> void:
 		var f: Dictionary = p.fountains[i]
 		var key: String = keys_by_side[i] if i < keys_by_side.size() else KEYS[0]
 		if i < p.spots.size() and not p.spots[i].get("none", false):
-			_build_shop(key, f, p.spots[i], p.season, p.ally if f.ally else p.enemy)
+			_to_build.append(_build_shop.bind(key, f, p.spots[i], p.ally if f.ally else p.enemy))
 
 
-func _build_shop(key: String, f: Dictionary, spot: Dictionary, season: String, team: Color) -> void:
+func _build_shop(key: String, f: Dictionary, spot: Dictionary, team: Color) -> void:
 	var at: Vector2 = spot.center
-	var node := stall_node(key, spot, season, team)
+	var node := stall_node(key, spot, _season, team)
 	add_child(node)
 	var shop := {"key": key, "ally": f.ally, "center": at, "node": node, "skel": null, "anim": null, "model": null,
 		"team": team, "dress": node.get_node_or_null("Dress"), "winter_bones": [],
 		"clip": "idle", "t": _rng.randf_range(0.0, 4.0), "from": "idle", "from_t": 0.0, "fade": 1.0,
 		"wait": 1.0 if tour else _rng.randf_range(FIDGET_EVERY.x, FIDGET_EVERY.y), "last": "", "held": false, "yaw": 0.0}
+	shops.append(shop)
+	_to_build.append(_bring_keeper.bind(shop))
+
+
+func _bring_keeper(shop: Dictionary) -> void:
+	var key: String = shop.key
+	var node: Node3D = shop.node
+	var team: Color = shop.team
 	var path := art_root.path_join("shopkeepers/%s/export/%s.glb" % [key, key]).simplify_path()
 	var pack: MftrModel = MftrModel.load(path) if FileAccess.file_exists(path) else null
 	if pack != null:
@@ -441,7 +459,6 @@ func _build_shop(key: String, f: Dictionary, spot: Dictionary, season: String, t
 		for i in skel.get_bone_count():
 			if skel.get_bone_name(i).begins_with("extra_winter"):
 				shop.winter_bones.append(i)
-	shops.append(shop)
 
 
 ## The stall's dressing for `season` (its own pack, on the plinth's top).
@@ -485,6 +502,8 @@ func update(delta: float, scoreboard: Callable, own, shop_open: bool) -> void:
 			var pair := pair_for(rows)
 			keys = pair
 		_build(keys)
+	elif not _to_build.is_empty():
+		_to_build.pop_front().call()
 	for s in shops:
 		_animate(s, delta, own)
 	_watch_shop(own, shop_open)
