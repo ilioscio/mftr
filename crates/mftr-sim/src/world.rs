@@ -2515,6 +2515,11 @@ impl World {
         &self.map
     }
 
+    /// The map as it was made, without the walls raised on it: the same one all match long.
+    pub fn ground(&self) -> &Arc<Map> {
+        self.terrain.ground().unwrap_or(&self.map)
+    }
+
     /// Use a map (server: at match start; client: from the welcome). Walls and paths then
     /// apply to every unit.
     pub fn set_map(&mut self, map: Arc<Map>) {

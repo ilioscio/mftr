@@ -48,6 +48,8 @@ pub struct LoadResult {
 /// and its least time is the game's own cost: what the others took on top is the machine being
 /// busy with something else.
 pub fn repeat(cfg: &LoadConfig, runs: usize) -> String {
+    // (The first of all fetches the champion files and makes ready what's kept: it doesn't count.)
+    run(&LoadConfig { seconds: 1.0, champion_files: cfg.champion_files.clone(), ..*cfg });
     let all: Vec<LoadResult> = (0..runs.max(1)).map(|_| run(cfg)).collect();
     let n = all.iter().map(|r| r.every_ms.len()).min().unwrap_or(0);
     let mut least: Vec<(f32, usize)> =
@@ -114,7 +116,15 @@ pub fn run(cfg: &LoadConfig) -> LoadResult {
     let queue = queues.iter().position(|q| !q.coop).expect("a Versus queue") as u8;
     let mut hub = Hub::new(HubConfig {
         queues,
-        base: ServerConfig { seed: cfg.seed, max_players: 10, bots: 10, lobby: !cfg.watch, customs, champions, ..Default::default() },
+        base: ServerConfig {
+            seed: cfg.seed,
+            max_players: 10,
+            bots: 10,
+            lobby: !cfg.watch,
+            customs,
+            champions,
+            ..Default::default()
+        },
         max_matches: cfg.matches,
         workers: cfg.workers,
         development: cfg.watch,

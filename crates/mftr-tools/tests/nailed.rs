@@ -161,7 +161,11 @@ fn a_nailed_walk_on_a_rough_link_is_not_corrected() {
             n.run(0.2);
         }
         assert!(n.nailed(), "seed {seed}: still held after a second of it");
-        println!("seed {seed}: {} corrected, most {:.1} u", n.players[1].session.stats.corrections.len(), n.most_corrected());
+        println!(
+            "seed {seed}: {} corrected, most {:.1} u",
+            n.players[1].session.stats.corrections.len(),
+            n.most_corrected()
+        );
         worst = worst.max(n.most_corrected());
     }
     assert!(worst < 25.0, "{worst}");
