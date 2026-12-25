@@ -59,11 +59,29 @@ func _run() -> void:
 	main.solo.mode = "aram"
 	main.solo.map = ""
 	main.solo.champion = "Rook"
-	check(main._forging, "nothing is forged yet")
+	check(not main._model_ready("Rook"), "nothing is built yet")
+	# Whoever is looked at goes to the head of the line.
+	main.menu_panel._show_on_stage("Shade")
+	check(await _until(func(): return main._model_ready("Shade"), 120.0) >= 0, "the champion looked at is built")
+	check(Array(main.roster).any(func(n): return not main._model_ready(n)), "before the rest")
 	main._start_solo()
-	await _until(func(): return main._join_after_forge != "", 20.0)
-	check(main.client.phase() == "" and main._forging, "joining waits for the champions")
-	check(await _until(func(): return _phase() == "playing", 120.0) >= 0, "the match starts")
+	check(await _until(func(): return main._forge_wait != null and main._forge_wait.get_child(0).visible, 40.0) >= 0, "a match waits for its champions")
+	var screen = main._forge_wait.get_child(0)
+	check(_phase() == "lobby" and screen._names[0] == "Rook" and "Still to come" in screen._left.text, "connected, ours first, saying who is left (%s)" % screen._left.text)
+	var ours := -1
+	var silent := 0.0
+	var began := Time.get_ticks_msec()
+	while _phase() == "lobby" and Time.get_ticks_msec() - began < 120000:
+		silent = maxf(silent, main.client.silent_for())
+		if ours < 0 and main._model_ready("Rook"):
+			ours = Time.get_ticks_msec() - began
+		await process_frame
+	check(silent < 1.5, "and the server hears from us all along (%.1f s at most)" % silent)
+	check(ours >= 0, "our champion is there when the match starts")
+	check(await _until(func(): return _phase() == "playing", 20.0) >= 0, "the match starts")
+	check(await _until(func(): return main.loading_panel == null, 60.0) >= 0, "and is shown")
+	check(main._model_ready("Rook"), "with our champion as itself")
+	await _until(func(): return main._stand_ins.is_empty(), 60.0)
 	var start := Time.get_ticks_msec()
 	var worst: int = await _until(func(): return Time.get_ticks_msec() - start > 13000, 60.0)
 	print("the longest frame of the match's first 13 s: %d ms" % worst)
@@ -100,7 +118,7 @@ func _run() -> void:
 	var pid := OS.create_process(Solo.program(), ["--bind", "127.0.0.1:%d" % PORT, "--modes", "aram-coop", "--key", OS.get_user_data_dir().path_join("connection_test.key")])
 	main = current_scene
 	main._connect("127.0.0.1:%d" % PORT)
-	check(await _until(func(): return _phase() == "lobby", 20.0) >= 0, "on a server (%s, %s, %s)" % [_phase(), main.client.last_error(), main._forging])
+	check(await _until(func(): return _phase() == "lobby", 20.0) >= 0, "on a server (%s, %s)" % [_phase(), main.client.last_error()])
 	Lifeline.give_up_s = 6.0
 	OS.kill(pid)
 	check(await _until(func(): return main.lifeline.shown(), 8.0) >= 0, "a server that stopped: the player is told")

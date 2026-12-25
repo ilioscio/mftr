@@ -965,12 +965,17 @@ def make_conform(old_head, fit, body):
 
     eye_z = new["face_eye_l"].z
 
-    def conform(obj):
+    def conform(obj, band=None, rigid=False, closed=False):
+        """`band` = (rows, columns) of a strap (`parts._band`), the part's last vertices: laid on
+        the skin itself, its outer rows sunk a little and the inner ones 4 mm proud. `rigid`: the rest
+        keeps its shape, each side of the face moving as one. `closed`: its lids are
+        real faces, which clear the skull too."""
         g = obj.vertex_groups.get("head")
         if g is None:
             return 0
         verts = [v for v in obj.data.vertices if next((x.weight for x in v.groups if x.group == g.index), 0.0) >= 0.5]
-        warped = {v.index: warp(v.co) for v in verts}
+        flat = {v.index: v.co.copy() for v in verts}
+        warped = {i: warp(p) for i, p in flat.items()}
         # Headwear rests on the skull: one that floats (its nearest point above the eyes more
         # than a centimetre off the skin) settles down until it touches.
         if obj.name.startswith("part.head.") and verts:
@@ -991,10 +996,28 @@ def make_conform(old_head, fit, body):
             if loc is not None and (p - loc).dot(normal) < 0.006:
                 p = loc + normal * 0.006
             v.co = p
+        strap = set()
+        first = len(obj.data.vertices) - (band[0] * band[1] if band else 0)
+        if rigid:
+            for side in (1, -1):
+                own = [v for v in verts if v.index < first and flat[v.index].x * side >= 0]
+                if own:
+                    by = sum((warped[v.index] - flat[v.index] for v in own), Vector()) / len(own)
+                    for v in own:
+                        v.co = flat[v.index] + by
+                        strap.add(v.index)
+        if band:
+            rows, cols = band
+            for i in range(rows * cols):
+                loc, normal, _, _ = tree.find_nearest(warped[first + i])
+                obj.data.vertices[first + i].co = loc + normal * (-0.002 if i // cols in (0, rows - 1) else 0.004)
+                strap.add(first + i)
         # A part's faces are bigger than the skin's: where one's middle or an edge's midpoint
         # dips into the skin (the skull's curve between its corners), its corners move out.
         on_head = {v.index for v in verts}
-        polys = [p for p in obj.data.polygons if all(i in on_head for i in p.vertices)]
+        # Not a loft's end caps, though: a ring's cap runs right through the skull, and pushing
+        # its middle out of the skin threw the whole ring to one side.
+        polys = [p for p in obj.data.polygons if (closed or len(p.vertices) <= 6) and all(i in on_head and i not in strap for i in p.vertices)]
         for _ in range(6):
             push = {}
             for poly in polys:

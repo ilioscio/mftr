@@ -502,6 +502,13 @@ impl MatchClient {
         true
     }
 
+    /// The champion asked for, when this server turned out not to offer it (it picked another);
+    /// empty otherwise.
+    #[func]
+    fn champion_not_offered(&self) -> GString {
+        self.session.champion_not_offered().map_or_else(GString::new, GString::from)
+    }
+
     /// Reconnect: the token (hex, from `session_token` of an earlier session) to present when
     /// connecting. Empty = a new player.
     #[func]

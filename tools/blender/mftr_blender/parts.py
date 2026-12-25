@@ -30,12 +30,17 @@ CLOTH_BLUE = (0.14, 0.18, 0.36)
 FUR = (0.48, 0.40, 0.30)
 IRON = (0.42, 0.43, 0.47)
 GOLD = (0.66, 0.50, 0.20)
+GLASS = (0.06, 0.12, 0.13)
 WOOD = (0.32, 0.20, 0.10)
 HAIR = (0.24, 0.16, 0.11)
 ACCENT = (0.18, 0.52, 0.95)
 GLOW = (0.55, 0.85, 1.0)
 
 TORSO_BONES = ["pelvis", "spine_01", "spine_02", "chest"]
+# Hard things worn on the face: moved to it, not bent to it (`conform`).
+RIGID = ("face.goggles", "face.eyepatch")
+# Closed over the skull: its lid has to clear the crown.
+CLOSED = ("head.great_helm",)
 LEG_BONES = ["thigh_l", "thigh_r", "calf_l", "calf_r"]
 
 
@@ -104,6 +109,32 @@ def _line(front, side, back):
     return line
 
 
+def _band(head, line, width, color, slot, sides=24, gap=0.0):
+    """A strap round the head, its middle at `line(angle) -> t`: an open band, which `conform` lays
+    on the finished skin (`band` counts its vertices: rows of `sides`, the edges sunk in the skin
+    and the face between them proud of it). With a `gap` (an angle), it stops that far short of the
+    middle of the face on each side. It must be its part's last item."""
+    def build(bm, layers, groups, mats):
+        deform, col = layers
+        rings = []
+        if gap:
+            angles = [-math.pi / 2 + gap + (2 * math.pi - 2 * gap) * i / (sides - 1) for i in range(sides)]
+        else:
+            angles = [2 * math.pi * (i + 0.5) / sides for i in range(sides)]
+        for off in (-0.5, -0.4, 0.4, 0.5):
+            rings.append([bm.verts.new(head.surface(line(a), a) + Vector((0, 0, off * width))) for a in angles])
+        for r0, r1 in zip(rings, rings[1:]):
+            for i in range(sides - 1 if gap else sides):
+                f = bm.faces.new((r0[i], r0[(i + 1) % sides], r1[(i + 1) % sides], r1[i]))
+                f.material_index = mats[slot]
+                f.smooth = False
+        for v in [v for r in rings for v in r]:
+            v[deform][groups["head"]] = 1.0
+            v[col] = (*color, 1.0)
+    build.band = (4, sides)
+    return build
+
+
 # --- The catalog ---------------------------------------------------------------------------------
 
 def catalog(head):
@@ -127,24 +158,31 @@ def catalog(head):
     add("head.wide_hat", "head", "Wide hat", [
         loft("head", tuple(hc + Vector((0, 0, 0.07 * k))), tuple(hc + Vector((0, 0, 0.085 * k))), 16,
              [(0, 0.27 * k, 0.27 * k), (1, 0.27 * k, 0.27 * k)], "cloth", CLOTH_BLUE),
-        loft("head", tuple(hc + Vector((0, 0, 0.08 * k))), tuple(hc + Vector((0, 0.03, 0.30 * k))), 12,
+        loft("head", tuple(hc + Vector((0, 0, 0.068 * k))), tuple(hc + Vector((0, 0.03, 0.30 * k))), 12,
              [(0, 0.12 * k, 0.12 * k), (0.6, 0.09 * k, 0.09 * k), (1, 0, 0)], "cloth", CLOTH_BLUE)])
     add("head.circlet", "head", "Circlet", [
-        loft("head", tuple(hc + Vector((0, 0, 0.035 * k))), tuple(hc + Vector((0, 0, 0.055 * k))), 16,
-             [(0, 0.112 * k, 0.118 * k), (1, 0.11 * k, 0.116 * k)], "metal", GOLD),
-        mesh.box_part("head", tuple(head.front(0.79, 0) + Vector((0, -0.012, 0))), (0.03, 0.012, 0.03), "emissive", GLOW,
-                      rot=(0, 45, 0))])
+        mesh.box_part("head", tuple(head.front(0.77, 0) + Vector((0, -0.006, 0))), (0.026, 0.012, 0.026), "emissive", GLOW,
+                      rot=(0, 45, 0)),
+        _band(head, _line(0.77, 0.79, 0.72), 0.022, GOLD, "metal")])
     add("head.horns", "head", "Horns", [
         mesh.path_part("head", [tuple(hc + Vector((s * 0.07 * k, 0, 0.08 * k))), tuple(hc + Vector((s * 0.14 * k, 0.02, 0.16 * k))),
                                 tuple(hc + Vector((s * 0.15 * k, 0.07, 0.24 * k)))], 6, [(0.03, 0.03), (0.022, 0.022), (0.0, 0.0)],
                        "cloth", (0.62, 0.56, 0.44)) for s in (1, -1)])
     # Face.
     add("face.mask", "face", "Mask", [_head_shell(head, lambda a: 0.12, 1.07, CLOTH_DARK, "cloth", thick=False)])
-    add("face.goggles", "face", "Goggles", [
-        mesh.box_part("head", tuple(head.front(0.585, s * 0.034 * k) + Vector((0, -0.012, 0))), (0.04, 0.02, 0.035), "metal", GOLD)
-        for s in (1, -1)] + [
-        loft("head", tuple(hc + Vector((0, 0, 0.0))), tuple(hc + Vector((0, 0, 0.015))), 16,
-             [(0, 0.11 * k, 0.115 * k), (1, 0.11 * k, 0.115 * k)], "cloth", LEATHER_DARK)])
+    # Round brass cups with dark glass, on a strap that passes over the ears.
+    cups = []
+    for s in (1, -1):
+        at = head.front(0.585, s * 0.034 * k)
+        out_ = Vector((s * 0.22, -1.0, 0.0)).normalized()
+        back, rim = at - out_ * 0.012, at + out_ * 0.016
+        cups += [loft("head", tuple(back), tuple(rim), 8, [(0, 0.024 * k, 0.024 * k), (0.6, 0.027 * k, 0.027 * k),
+                                                           (1, 0.025 * k, 0.025 * k)], "metal", GOLD),
+                 loft("head", tuple(rim - out_ * 0.002), tuple(rim + out_ * 0.003), 8,
+                      [(0, 0.020 * k, 0.020 * k), (1, 0.015 * k, 0.015 * k)], "metal", GLASS)]
+    add("face.goggles", "face", "Goggles", cups + [
+        mesh.box_part("head", tuple(head.front(0.60, 0) + Vector((0, 0.004, 0))), (0.026 * k, 0.008, 0.010), "metal", GOLD),
+        _band(head, _line(0.585, 0.73, 0.62), 0.020, LEATHER_DARK, "cloth", sides=18, gap=0.62)])
     # Beards are grown by physics on each base (`grooming`, 22 §7 item 5), not made here.
     # Torso.
     sash = loft("pelvis", P("pelvis", 0.45), P("pelvis", 0.85), 16, [(0, 0.205, 0.155), (1, 0.205, 0.155)], "accent", ACCENT)
@@ -251,15 +289,16 @@ def catalog(head):
     # armor, gear on the back, a spear and a hammer, a lantern, wrapped feet.
     add("head.crown", "head", "Crown", [
         loft("head", tuple(hc + Vector((0, 0, 0.05 * k))), tuple(hc + Vector((0, 0, 0.10 * k))), 16,
-             [(0, 0.118 * k, 0.122 * k), (1, 0.122 * k, 0.126 * k)], "metal", GOLD)] + [
-        mesh.path_part("head", [tuple(hc + Vector((math.cos(a_) * 0.12 * k, math.sin(a_) * 0.12 * k, 0.095 * k))),
-                                tuple(hc + Vector((math.cos(a_) * 0.125 * k, math.sin(a_) * 0.125 * k, 0.16 * k)))], 4, [(0.022, 0.022), (0, 0)],
+             [(0, 0.102 * k, 0.114 * k), (1, 0.106 * k, 0.118 * k)], "metal", GOLD)] + [
+        mesh.path_part("head", [tuple(hc + Vector((math.cos(a_) * 0.104 * k, math.sin(a_) * 0.115 * k, 0.095 * k))),
+                                tuple(hc + Vector((math.cos(a_) * 0.108 * k, math.sin(a_) * 0.119 * k, 0.16 * k)))], 4, [(0.022, 0.022), (0, 0)],
                        "metal", GOLD) for a_ in [2 * math.pi * j / 8 for j in range(8)]] + [
         mesh.box_part("head", tuple(head.front(0.86, 0) + Vector((0, -0.02, 0))), (0.035, 0.015, 0.035), "emissive", GLOW, rot=(0, 45, 0))])
     add("face.eyepatch", "face", "Eyepatch", [
-        mesh.box_part("head", tuple(head.front(0.585, 0.034 * k) + Vector((0, -0.014, 0))), (0.055, 0.012, 0.045), "cloth", LEATHER_DARK),
-        loft("head", tuple(hc + Vector((0, 0, 0.005))), tuple(hc + Vector((0, 0, 0.015))), 16,
-             [(0, 0.113 * k, 0.118 * k), (1, 0.113 * k, 0.118 * k)], "cloth", LEATHER_DARK)])
+        loft("head", tuple(head.front(0.585, 0.034 * k) + Vector((0, 0.010, 0))),
+             tuple(head.front(0.585, 0.034 * k) + Vector((0.004, -0.016, 0))), 10,
+             [(0, 0.029 * k, 0.026 * k), (0.7, 0.027 * k, 0.024 * k), (1, 0.018 * k, 0.016 * k)], "cloth", LEATHER_DARK),
+        _band(head, _line(0.60, 0.73, 0.62), 0.012, LEATHER_DARK, "cloth")])
     add("face.scarf", "face", "Bandit scarf", [
         loft("neck", P("neck", 0.0), tuple(Vector((0, hc.y - 0.005, head.front(0.32, 0).z))), 12,
              [(0, 0.12, 0.11), (0.6, 0.125 * k, 0.12 * k), (1, 0.12 * k, 0.118 * k)], "cloth", CLOTH_RED),
@@ -339,14 +378,16 @@ def build_parts(armature, body, head, conform=None):
     for pid, slot, name, hides, accent, items in catalog(head):
         obj = mesh.build_mannequin(armature, name=f"part.{pid}", part_list=items)
         if conform is not None:
-            conform(obj)
+            conform(obj, band=next((i.band for i in items if hasattr(i, "band")), None), rigid=pid in RIGID,
+                    closed=pid in CLOSED)
         n = transfer_shape_keys(body, obj)
         made.append((pid, slot, name, hides, accent, mesh.triangle_count(obj), n))
     return made
 
 
-def write_catalog(path, base, made):
-    """`<base>.parts.ron`: what the forge and the creator know of each part."""
+def write_catalog(path, base, made, only=False):
+    """`<base>.parts.ron`: what the forge and the creator know of each part. `only`: `made` is some
+    of them, and the file keeps its other lines."""
     lines = ["// Generated by tools/blender/mftr_blender (parts). The creator's parts for this base (20 §7).",
              "(", f'    base: "{base}",', "    parts: ["]
     for pid, slot, name, hides, accent, tris, _, *more in made:
@@ -362,5 +403,9 @@ def write_catalog(path, base, made):
                       f'back: {vec(g["back"])}, span: {vec(g["span"])}, edge: {"true" if g["edge"] else "false"}, on_hand: {"true" if g["on_hand"] else "false"}, upright: {"true" if g["upright"] else "false"}, strap: {"true" if g["strap"] else "false"})')
         lines.append(f'        (id: "{pid}", slot: "{slot}", name: "{name}", hides: [{hide}], accent: {"true" if accent else "false"}, triangles: {tris}{flags}),')
     lines += ["    ],", ")", ""]
+    if only:
+        new = {x.split('"')[1]: x for x in lines if x.startswith('        (id: "')}
+        with open(path, encoding="utf-8") as f:
+            lines = [new.get(x.split('"')[1], x) if x.startswith('        (id: "') else x for x in f.read().split("\n")]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))

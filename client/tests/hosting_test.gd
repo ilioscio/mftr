@@ -44,7 +44,7 @@ func _run() -> void:
 	Solo.listen = "127.0.0.1"
 	Solo.port = PORT
 	change_scene_to_file("res://scenes/main.tscn")
-	await _until(func(): return _menu_is("home") and get_nodes_in_group("forge_screen").is_empty(), 90.0)
+	await _until(func(): return _menu_is("home") and Array(current_scene.roster).all(current_scene._model_ready), 120.0)
 
 	# What to give friends: home addresses only, the likeliest first.
 	for a in Hosting.addresses():
