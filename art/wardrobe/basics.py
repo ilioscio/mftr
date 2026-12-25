@@ -766,7 +766,7 @@ def waist_tassets():
     team's color."""
     tree = body_tree()
     objs = [belt(tree, [0.950, 0.978, 1.006], lambda r: 0.028 if r == 1 else 0.022, lambda _r: ACCENT, 16, 0.007)]
-    at, centre = hung(tree, 0.960, 0.020, 0.62)
+    at, centre = hung(tree, 0.960, 0.028, 0.62)
     bm, faces = bmesh.new(), {}
     h = Hard()
     for mid, wide, n in ((0.115, 0.150, 3), (-0.115, 0.150, 3), (0.285, 0.130, 2), (-0.285, 0.130, 2), (0.5, 0.17, 2)):
@@ -775,17 +775,16 @@ def waist_tassets():
             w = wide * (1.0 - 0.07 * k)
             cols = 2
             grid = []
-            for r, z in enumerate((top, (top + low) / 2 + 0.008, low)):
+            for r, z in enumerate((top, low)):
                 row = []
                 for c in range(cols + 1):
                     v = 2 * c / cols - 1
                     # A dip in the middle of the low edge, a keel down it.
-                    dip = 0.020 * (1 - abs(v)) if r == 2 else 0.0
-                    row.append(bm.verts.new(at(mid + v * w / 2, z - dip, 0.014 - 0.006 * k + 0.012 * (1 - abs(v)) + (0.006 if r == 2 else 0.0))))
+                    dip = 0.020 * (1 - abs(v)) if r == 1 else 0.0
+                    row.append(bm.verts.new(at(mid + v * w / 2, z - dip, 0.014 - 0.006 * k + 0.012 * (1 - abs(v)) + (0.006 if r == 1 else 0.0))))
                 grid.append(row)
-            for r in range(2):
-                for c in range(cols):
-                    faces[bm.faces.new((grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]))] = IRON if r == 0 or k < n - 1 else IRON_DARK
+            for c in range(cols):
+                faces[bm.faces.new((grid[0][c], grid[0][c + 1], grid[1][c + 1], grid[1][c]))] = IRON if k < n - 1 else IRON_DARK
         for v in (-0.3, 0.3):
             p = at(mid + v * wide, 0.945, 0.022)
             h.stud(p, Vector((p.x - centre.x, p.y - centre.y, 0.0)), 0.010, 0.007, GOLD)
@@ -825,12 +824,16 @@ def boot_shafts(tree, rings, lift, color, sides=8, thickness=0.005):
     return plates.finish(bm, faces, lambda c: round_the(tree, c.z, math.copysign(0.165, c.x), 0.04), thickness, "shafts", inner="none")
 
 
+# A boot's foot with two of `plates.FOOT`'s stations fewer, where the leather runs straight.
+BOOT = [st for i, st in enumerate(plates.FOOT) if i not in (1, 5)]
+
+
 def feet_boots():
     """Tall riding boots: a turned cuff, two buckled straps, a sole with a heel."""
     tree = body_tree()
     bm, faces = bmesh.new(), {}
     for s in (1, -1):
-        plates.foot(bm, faces, s, lambda i, part: SOLE if part == "sole" else LEATHER, bulk=0.006)
+        plates.foot(bm, faces, s, lambda i, part: SOLE if part == "sole" else LEATHER, BOOT, bulk=0.006)
     objs = [plates.finish(bm, faces, None, None, "feet")]
     rings = [0.085, 0.125, 0.145, 0.31, 0.335, 0.400]
     lifts = [0.023, 0.020, 0.018, 0.017, 0.026, 0.034]

@@ -2657,9 +2657,12 @@ mod tests {
             l.set_slider("head_width", width);
             widths(&c.forge("A", &l).unwrap().model, part)
         };
-        // A circlet is weighted to the face bones under it (FR2), so it widens with them.
-        let gain = forged("head.circlet", 1.0).0 / forged("head.circlet", 0.0).0;
-        assert!(gain > 1.008, "{gain}");
+        // A beard grows on the jaw and goggles sit round the eyes: both are weighted to the face
+        // bones under them (FR2), and widen with the head.
+        for (part, least) in [("beard.full", 1.04), ("face.goggles", 1.008)] {
+            let gain = forged(part, 1.0).0 / forged(part, 0.0).0;
+            assert!(gain > least, "{part}: {gain}");
+        }
         // A helmet is iron: it keeps its shape, with room for the widest head.
         for width in [-1.0, 0.0, 1.0] {
             let (helmet, head) = forged("head.helmet", width);
