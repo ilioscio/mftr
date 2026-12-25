@@ -2151,12 +2151,12 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
-			sfx.play(champion + "/" + key, t[key], pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, t[key], pos, how), champion, keys[0], pos, how)
 			return
 	for key in keys:
 		var shared: Array = sfx.bank(key)
 		if not shared.is_empty():
-			sfx.play(champion + "/" + key, shared, pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, shared, pos, how), champion, keys[0], pos, how)
 			return
 
 
@@ -4143,13 +4143,14 @@ func _update_areas() -> void:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
 				# A thrown area's release (a nova around the caster has its cast sound, and what a
 				# bolt or a boulder bursts into was never thrown).
-				var opens: String = client.action_info(champ, action).get("shape", "") if owner != null else ""
+				var opens: String = client.action_info(champ, action).get("shape", "")
+				var from: Vector3 = owner.global_position if owner != null else center   # cast from out of sight
 				if opens == "area" and _sfx_table(champ).has(action + ".start"):
 					# Its mark on the ground, for whoever stands there to hear; the throw is its `fire`.
 					_sfx_play(champ, [action + ".start"], center)
 				elif opens == "area":
-					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
-				elif opens == "nova" and _sfx_table(champ).has(action + ".cast") \
+					_sfx_play(champ, _action_keys(action, "release"), from)
+				elif opens == "nova" and owner != null and _sfx_table(champ).has(action + ".cast") \
 						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.
 					_sfx_play(champ, [action + ".cast"], center)

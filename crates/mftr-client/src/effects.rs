@@ -36,7 +36,8 @@ fn st(ticks: f64) -> f64 {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AreaRender {
-    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own area not yet confirmed.
+    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own area we predicted, which keeps it
+    /// once confirmed.
     pub key: u32,
     pub side: Side,
     pub center: Vec2,

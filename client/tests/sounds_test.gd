@@ -19,6 +19,20 @@ class Kits:
 		return {"shape": {"w": "ride", "r": "call"}.get(action, "line") if champion == "Lumen" else "line"}
 
 
+## Stands in for the client while someone winds up an ultimate: nothing in the air yet.
+class Winding:
+	var walls := []
+	func action_info(champion: String, _action: String) -> Dictionary:
+		return {"Quill": {"shape": "beam", "radius": 0.7, "reach": 17.0}, "Marrow": {"shape": "area", "radius": 3.25, "reach": 7.0},
+			"Vesper": {"shape": "support", "radius": 0.0, "reach": 0.0}}.get(champion, {})
+	func fixtures() -> Array: return walls
+	func missiles() -> Array: return []
+	var circles := []
+	func areas() -> Array: return circles
+	func strikes() -> Array: return []
+	func beams() -> Array: return []
+
+
 func _init() -> void:
 	_run.call_deferred()
 
@@ -189,6 +203,7 @@ func _aimed() -> void:
 	var miss: bool = sounds.aimed("Rook", "q.impact", far, [shot], [], [], [])
 	fails += 0 if hit and not miss else 1
 	print("%s  a hit on us, not one beside us" % ("PASS" if hit and not miss else "FAIL"))
+	_winding()
 	# A friend inside us, or calling and throwing us, is ours to hear; what they do elsewhere is theirs.
 	sounds.client = Kits.new()
 	var here := Vector3(0.5, 1, 0)
@@ -199,3 +214,52 @@ func _aimed() -> void:
 	sounds.client = null
 	fails += 0 if held else 1
 	print("%s  being ridden, called and thrown are ours to hear" % ("PASS" if held else "FAIL"))
+
+
+## An ultimate wound up at us is a warning before anything flies; a stolen one is the thief's.
+func _winding() -> void:
+	var w := Winding.new()
+	sounds.client = w
+	var there := Vector3(8, 1.2, 0)
+	var turned := {"champion": "Quill", "pos": Vector2(800, 0), "windup_dir": Vector2(-1, 0), "windup_slot": 3}
+	for c in [
+		["wound up at us", "Quill", turned, "Warning"],
+		["wound up past us", "Quill", turned.merged({"windup_dir": Vector2(-0.8, 0.6)}, true), "Abilities"],
+		["wound up by a friend", "Quill", turned.merged({"ally": true}, true), "Abilities"],
+		["another ability wound up at us", "Quill", turned.merged({"windup_slot": 0}, true), "Abilities"],
+		["one that may land on us", "Marrow", turned.merged({"champion": "Marrow"}, true), "Warning"],
+		["one that lands on nobody", "Vesper", turned.merged({"champion": "Vesper"}, true), "Abilities"],
+		["one stolen from a friend's champion", "Quill", turned.merged({"champion": "Ember", "lent": true}, true), "Warning"],
+	]:
+		remotes = {9: _unit("champion", false, c[2])}
+		_frame()
+		var bus: String = sounds.place("r.cast", false, c[1], there).bus
+		fails += 0 if bus == c[3] else 1
+		print("%s  an ultimate %s (%s)" % ["PASS" if bus == c[3] else "FAIL", c[0], bus])
+	# Our own, stolen from us and turned on us, isn't ours.
+	var bus: String = sounds.place("r.cast", true, "Quill", there).bus
+	fails += 0 if bus == "Warning" else 1
+	print("%s  our own ultimate, stolen (%s)" % ["PASS" if bus == "Warning" else "FAIL", bus])
+	remotes = {9: _unit("champion", false, {"champion": "Cairn", "pos": Vector2(800, 0)})}
+	_frame()
+	var wall := {"ours": false, "kind": "wall", "champion": "Cairn", "action": "r", "a": Vector2(800, 0), "b": Vector2(-600, 50), "radius": 60.0, "until_up": 0.4}
+	for c in [["under us", wall, "Warning"], ["elsewhere", wall.merged({"b": Vector2(800, 1400)}, true), "Abilities"]]:
+		w.walls = [c[1]]
+		bus = sounds.place("r.fire", false, "Cairn", there).bus
+		fails += 0 if bus == c[2] else 1
+		print("%s  a wall coming up %s (%s)" % ["PASS" if bus == c[2] else "FAIL", c[0], bus])
+	# A circle beside us that we're thrown into goes on as a warning.
+	remotes = {9: _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})}
+	_frame()
+	var circle := {"side": "enemy", "champion": "Marrow", "action": "r", "center": Vector2(900, 0), "radius": 325.0}
+	w.circles = [circle]
+	var how: Dictionary = sounds.place("r.release", false, "Marrow", there)
+	var voice = sfx.play("Marrow/r.release", sfx.bank("structure.fall"), there, how)
+	sounds.follow(voice, "Marrow", "r.release", there, how)
+	_frame()
+	var first: String = voice.bus
+	w.circles = [circle.merged({"center": Vector2(200, 0)}, true)]
+	_frame()
+	var moved: bool = first == "Abilities" and voice.bus == "Warning"
+	fails += 0 if moved else 1
+	print("%s  a circle we end up in becomes a warning (%s, then %s)" % ["PASS" if moved else "FAIL", first, voice.bus])
