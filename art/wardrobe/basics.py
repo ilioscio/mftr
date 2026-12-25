@@ -404,14 +404,14 @@ def torso_jerkin():
 
     def top(a):
         side, front = abs(math.sin(math.radians(a))), math.cos(math.radians(a)) > 0
-        t = min(1.0, max(0.0, (side - 0.60) / 0.36))
+        t = min(1.0, max(0.0, (side - 0.53) / 0.43))
         t = t * t * (3 - 2 * t)
         # A slit at the throat, high shoulders, deep armholes.
         return (1.395 if front else 1.415) - (0.085 * max(0.0, 1.0 - side / 0.45) if front else 0.0) - 0.215 * t
 
     def lift(r, c):
         t = r / rows
-        return 0.020 + 0.014 * max(0.0, 1.0 - abs(t - 0.62) / 0.4) + 0.016 * max(0.0, 1.0 - t / 0.25) + (0.004 if r in (0, rows) else 0.0)
+        return 0.022 + 0.014 * max(0.0, 1.0 - abs(t - 0.62) / 0.4) + 0.016 * max(0.0, 1.0 - t / 0.25) + (0.004 if r in (0, rows) else 0.0)
 
     def color(r, c):
         # Dark facings: the hem, the armholes, down the front.
@@ -505,10 +505,10 @@ def torso_breastplate():
         side = abs(math.sin(math.radians(a)))
         neck = 1.375 if math.cos(math.radians(a)) > 0 else 1.40
         # Down under the arms, a scoop at the throat.
-        t = min(1.0, max(0.0, (side - 0.62) / 0.34))
+        t = min(1.0, max(0.0, (side - 0.55) / 0.42))
         t = t * t * (3 - 2 * t)
         scoop = 0.030 * max(0.0, 1.0 - side / 0.5) if math.cos(math.radians(a)) > 0 else 0.0
-        return neck - scoop - 0.195 * t
+        return neck - scoop - 0.216 * t
 
     angles = [360.0 * c / cols for c in range(cols)]
 
@@ -516,19 +516,20 @@ def torso_breastplate():
         front = max(0.0, math.cos(math.radians(angles[c])))
         t = r / rows
         # A keel down the front, fuller at the breast, drawn in at the waist.
-        return 0.020 + (0.016 * front + 0.010 * front ** 8) * max(0.0, 1.0 - abs(t - 0.52) / 0.5) + (0.006 if r == rows else 0.0)
+        side = abs(math.sin(math.radians(angles[c])))
+        return 0.020 + 0.008 * side ** 4 + (0.016 * front + 0.010 * front ** 8) * max(0.0, 1.0 - abs(t - 0.52) / 0.5) + (0.006 if r == rows else 0.0)
 
     bm, faces = bmesh.new(), {}
     plates.lathe(bm, faces, tree, rows, angles, lambda r, a: 1.055 + (top(a) - 1.055) * r / rows,
                  lambda z: Vector((0.0, -0.02, z)), lift, lambda r, _c: IRON_DARK if r in (0, rows - 1) else IRON, smooth=8)
     for k, (z0, z1) in enumerate(((1.010, 1.066), (0.965, 1.021))):
         plates.lathe(bm, faces, tree, 1, [360.0 * c / 14 for c in range(14)], lambda r, _a, z0=z0, z1=z1: (z0, z1)[r],
-                     lambda z: Vector((0.0, -0.03, z)), lambda r, _c, k=k: 0.028 + 0.005 * k - 0.010 * r, lambda _r, _c: IRON, smooth=6)
+                     lambda z: Vector((0.0, -0.03, z)), lambda r, _c, k=k: 0.032 + 0.009 * k - 0.003 * r, lambda _r, _c: IRON, smooth=6)
     objs = [plates.finish(bm, faces, lambda c: Vector((0.0, -0.02, c.z)), 0.007, "cuirass", inner="edge")]
     h = Hard()
     for s in (1, -1):
-        band, path = strap(tree, [(s * 0.115, -0.13, 1.345), (s * 0.125, -0.06, 1.42), (s * 0.125, 0.0, 1.44), (s * 0.12, 0.07, 1.40),
-                                  (s * 0.115, 0.12, 1.34)], 0.046, 0.022, LEATHER, steps=2, thickness=0.007)
+        band, path = strap(tree, [(s * 0.094, -0.13, 1.335), (s * 0.115, -0.06, 1.42), (s * 0.125, 0.0, 1.44), (s * 0.12, 0.07, 1.40),
+                                  (s * 0.095, 0.12, 1.34)], 0.046, 0.022, LEATHER, steps=2, thickness=0.007)
         objs.append(band)
         h.stud(path[1], Vector((0.0, -0.6, 0.8)), 0.011, 0.007, GOLD)
     return objs + [h.done()]

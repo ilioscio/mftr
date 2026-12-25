@@ -273,8 +273,8 @@ def _cuts(j, sex):
     return out
 
 
-def _garment(c, j, sex):
-    """What a face centred at `c` (source) is: "trim", "under" or None (skin)."""
+def _garment(c, j, sex, n=None):
+    """What a face centred at `c` (source), looking along `n`, is: "trim", "under" or None (skin)."""
     hip = j["hip_l"]
     waist, crotch = hip.z + 0.085, hip.z - 0.075
     s = 1 if c.x >= 0 else -1
@@ -284,7 +284,9 @@ def _garment(c, j, sex):
         return "trim" if c.z > waist - BAND else "under"
     if sex == "female":
         lo, hi = j["chest"].z + 0.015, j["chest"].z + 0.135
-        if lo < c.z < hi and abs(c.x) < j["shoulder_l"].x + BAND_SIDE:
+        # (Not the inside of the arm, which looks back at the ribs.)
+        inner = n is not None and abs(c.x) > 0.7 * j["shoulder_l"].x and n.x * s < -0.1
+        if lo < c.z < hi and abs(c.x) < j["shoulder_l"].x + BAND_SIDE and not inner:
             return "trim" if c.z < lo + BAND else "under"
     return None
 
@@ -321,16 +323,17 @@ def make(armature, gender, build, girth=None):
         faces = [f for f in bm.faces if all(abs(v.co.x) < half and z0 < v.co.z < z1 for v in f.verts)]
         geom = list({v for f in faces for v in f.verts}) + list({e for f in faces for e in f.edges}) + faces
         bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=co, plane_no=no)
+    bm.normal_update()
     kind = {}
     for f in bm.faces:
         f.smooth = False
-        kind[f] = _garment(f.calc_center_median(), j, sex)
+        kind[f] = _garment(f.calc_center_median(), j, sex, f.normal)
         f.material_index = cloth_i if kind[f] else skin_i
     # Split where the colors change (skin, cloth, trim), so each stays crisp.
     edge = [e for e in bm.edges if len(e.link_faces) == 2 and kind[e.link_faces[0]] != kind[e.link_faces[1]]]
     bmesh.ops.split_edges(bm, edges=edge)
     for f in bm.faces:
-        k = _garment(f.calc_center_median(), j, sex)
+        k = _garment(f.calc_center_median(), j, sex, f.normal)
         if k:
             for v in f.verts:
                 v[col] = (*(TRIM if k == "trim" else UNDER), 1.0)
