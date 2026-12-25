@@ -6,7 +6,7 @@
 # Needs: the Godot 4.5 editor (GODOT, default `godot` on PATH) with its 4.5 export templates
 # installed, and the platform's Godot extension and server built with `cargo build --profile dist
 # -p mftr-gdext -p mftr-server` (for another OS, put its library into client/bin/ and its server
-# into dist/server/<platform>/ yourself; CI does that).
+# into dist/server/<platform>/ yourself; CI does that). Rust's cargo runs mftr-tools on the packs.
 set -euo pipefail
 
 platform="${1:?usage: $0 linux|windows|macos [GODOT]}"
@@ -74,6 +74,9 @@ copy_packs() {
     case "$d" in art/rigs/*) continue ;; esac
     [ -d "$dest/${d#art/}" ] || { echo "$d is not packaged: add it to copy_packs" >&2; exit 1; }
   done
+  # The sounds without the headers they all share, a third of their bytes (doc 26 §4). Only in this
+  # copy: the repository's stay ordinary .ogg files.
+  cargo run -q --release --locked -p mftr-tools -- sfx shorten "$dest"
 }
 # Copied artifacts lose their executable bit; the server needs it.
 copy_server() {
