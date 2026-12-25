@@ -106,7 +106,7 @@ func _run() -> void:
 	# Someone who has played on dozens of servers.
 	var many := ConfigFile.new()
 	many.set_value("servers", "list", range(40).map(func(i): return {"address": "a-long-name-%d.example.org:7777" % i, "game": "ARAM", "at": 0.0}))
-	Main.servers_path = "user://servers_test.cfg"
+	Main.servers_path = "user://servers_test_%d.cfg" % OS.get_process_id()
 	many.save(Main.servers_path)
 	change_scene_to_file("res://scenes/main.tscn")
 	while current_scene == null or current_scene.menu_panel == null:
@@ -120,6 +120,9 @@ func _run() -> void:
 	check(front.page == "home", "the game opens on home")
 	check(root.gui_get_focus_owner() != null and root.gui_get_focus_owner().get_meta("name", "") == "PLAY", "home starts on Play")
 	check(not _texts(front).any(func(t): return "Blind" in t or "editor" in t or "creator" in t), "no tools on home")
+	for w in [[4, 3, false, "You fell on wave 4  ·  3 waves cleared"], [2, 1, false, "You fell on wave 2  ·  1 wave cleared"], [20, 20, true, "20 waves cleared"], [23, 22, true, "You fell on wave 23  ·  22 waves cleared"]]:
+		var words: String = Front._horde_words({"wave": w[0], "cleared": w[1], "won": w[2], "goal": 20})
+		check(words == w[3], "a Horde match's result: %s" % words)
 	for size in SIZES:
 		root.size = size
 		await _frames(2)

@@ -449,7 +449,8 @@ pub struct ServerCore {
     missiles: BTreeMap<u32, Missile>,
     areas: BTreeMap<u32, Area>,
     channels: BTreeMap<u32, Channel>,
-    /// What each champion has dealt to enemy champions in the match that began then.
+    /// What each champion has dealt to enemy champions (in Horde, where there are none, to every
+    /// enemy) in the match that began then.
     dealt: (SimTime, BTreeMap<UnitId, f32>),
     /// Packet sequences for clients that haven't joined yet (fetching champion files, CR1d):
     /// the client drops a repeated sequence as a duplicate.
@@ -1484,12 +1485,14 @@ impl ServerCore {
         if self.dealt.0 != began {
             self.dealt = (began, BTreeMap::new());
         }
+        let horde = self.game.world.rules().horde;
         for e in &events {
             match *e {
                 SimEvent::Damage { source, target, amount, absorbed, .. } => {
-                    let champion = |id| self.game.world.unit(id).filter(|u| u.champion.is_some()).map(|u| u.team);
-                    if let (Some(a), Some(b)) = (champion(source), champion(target))
+                    let unit = |id| self.game.world.unit(id).map(|u| (u.team, u.champion.is_some()));
+                    if let (Some((a, true)), Some((b, champion))) = (unit(source), unit(target))
                         && a != b
+                        && (champion || horde)
                     {
                         *self.dealt.1.entry(source).or_default() += amount + absorbed;
                     }

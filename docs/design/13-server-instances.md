@@ -195,7 +195,8 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   and the server ends when that closes. The operating system closes it however the client ends:
   leaving the match, quitting, a crash, a kill. A thread of its own waits for it, so a busy
   server ends too. When told to stop, the client also waits for it to be gone (milliseconds),
-  and kills it after 1.5 s.
+  and kills it after 1.5 s. What it prints goes to files of its own beside the log, which the
+  client reads as it looks (`localserver.rs`): no threads read pipes, which could outlast the game.
 - **If the server dies**, the client notices at once, goes back to the menu, says so, and offers
   the server's log (`match-server.log` in the game's data folder, replaced on every start).
 - **No second champion select.** The player has chosen already: the client takes the champion
@@ -203,7 +204,7 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   be picked in the all-random modes. If the server refuses the choice (a champion file with a
   problem), champion select opens and says why.
 - **When the match ends**, the client shows how it went on a page of its own, with Play again, and
-  the server stops. It isn't remembered as a server, and has no seat to come back to.
+  the server stops. For Horde that's the wave reached, minions killed and damage to the waves. It isn't remembered as a server, and has no seat to come back to.
 
 The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
 champion, opened and closed often.
