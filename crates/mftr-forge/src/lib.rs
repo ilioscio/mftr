@@ -1407,6 +1407,65 @@ mod tests {
         std::fs::write(&art, r.to_text()).unwrap();
     }
 
+    /// Wrote the examples made of the moves from the ground, from walls and from flight (25 §5):
+    /// `art/champions/examples/<name>.champion.ron`.
+    #[test]
+    #[ignore]
+    fn write_ground_and_flight_examples() {
+        let c = catalog();
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples");
+        type Example =
+            (&'static str, &'static str, [&'static str; 5], &'static str, &'static [&'static str], u16, &'static str);
+        let examples: [Example; 3] = [
+            (
+                "Stonehand",
+                "humanoid_heavy",
+                ["rook.attack", "lib.runaway_boulder", "lib.rampart", "lib.wall_slam", "lib.ridgeback"],
+                "last_stand",
+                &["weapon.maul", "shoulders.pauldrons", "torso.tunic", "feet.boots"],
+                30,
+                "A mason who builds the wall and then throws you into it.",
+            ),
+            (
+                "Flint",
+                "humanoid",
+                ["wren.attack", "lib.skipping_disc", "lib.leaping_spark", "lib.springheel", "lib.skyborne"],
+                "third_blow",
+                &["torso.jerkin", "feet.boots", "face.bandit_scarf"],
+                55,
+                "A street trickster: shots off walls and off people, hops off anybody.",
+            ),
+            (
+                "Fenwick",
+                "humanoid",
+                ["vesper.attack", "lib.far_javelin", "lib.creeping_fog", "lib.undermine", "lib.skyborne"],
+                "arcane_strikes",
+                &["weapon.spear", "torso.tunic", "back.travelers_pack", "feet.boots"],
+                150,
+                "A poacher who is never where you look: fog, tunnels and a javelin over the wall.",
+            ),
+        ];
+        for (name, build, moves, passive, outfit, hue, blurb) in examples {
+            let mut r = recipe::Recipe { name: name.into(), ..recipe::Recipe::default() };
+            r.looks.build = build.into();
+            for (slot, id) in moves::SLOTS.iter().zip(moves) {
+                assert!(r.set_move(slot, id), "{name}: {slot} {id}");
+            }
+            assert!(r.set_passive(passive) && r.set_resource("mana"));
+            r.looks.outfit = outfit.iter().map(|s| s.to_string()).collect();
+            r.looks.signature = hue;
+            r.auto_fit();
+            assert!(r.problems().is_empty(), "{name}: {:?}", r.problems());
+            c.forge(name, &r.looks).unwrap();
+            let body = r.to_text().lines().filter(|l| !l.starts_with("//")).collect::<Vec<_>>().join("\n");
+            let text = format!(
+                "// {name}: an example of the library's moves from the ground, from walls and from flight (25 §5),\n\
+                 // written by mftr-forge's write_ground_and_flight_examples test. {blurb}\n{body}\n"
+            );
+            std::fs::write(art.join(format!("{}.champion.ron", name.to_lowercase())), text).unwrap();
+        }
+    }
+
     /// Wrote the examples of the serpentoid, spectre and machine builds
     /// (`art/champions/examples/<name>.champion.ron`).
     #[test]
