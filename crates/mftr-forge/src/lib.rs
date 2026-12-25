@@ -1545,7 +1545,7 @@ mod tests {
                     "waist.tassets",
                     "legs.wool_trousers",
                     "feet.boots",
-                    "hair.topknot",
+                    "hair.buzz",
                     "beard.full",
                 ],
                 350,

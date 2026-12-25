@@ -6,7 +6,7 @@ Champion(
         build: "humanoid_heavy",
         gender: Masculine,
         skin: 2,
-        outfit: ["weapon.maul", "torso.breastplate", "waist.tassets", "legs.wool_trousers", "feet.boots", "hair.topknot", "beard.full"],
+        outfit: ["weapon.maul", "torso.breastplate", "waist.tassets", "legs.wool_trousers", "feet.boots", "hair.buzz", "beard.full"],
         signature: 350,
         moves: (attack: "rook.attack", q: "lib.drumbeat", w: "lib.turn_aside", e: "lib.second_breath", r: "lib.war_shape"),
     ),
