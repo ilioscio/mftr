@@ -2634,19 +2634,36 @@ mod tests {
     #[test]
     fn parts_follow_the_sliders() {
         let c = catalog();
-        let mut l = Looks { outfit: vec!["head.helmet".into()], ..Looks::default() };
-        let narrow = c.forge("A", &l).unwrap();
-        l.set_slider("head_width", 1.0);
-        let wide = c.forge("B", &l).unwrap();
-        // The helmet is weighted to the face bones under it (FR2), so it widens with them; a
-        // little, as the face widens more than the skull it covers.
-        let width = |m: &Model| {
-            let node = m.nodes.iter().find(|n| n.name == "part.head.helmet").unwrap();
-            let xs: Vec<f32> = face::skinned(m)[node.mesh.unwrap()].iter().flatten().map(|v| v[0]).collect();
-            xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min)
+        // How wide a part is, and the body beside it (between its lowest point and its highest).
+        let widths = |m: &Model, part: &str| {
+            let skinned = face::skinned(m);
+            let id = format!("part.{part}");
+            let of = |keep: &dyn Fn(&str) -> bool| -> Vec<[f32; 3]> {
+                let nodes = m.nodes.iter().filter(|n| keep(&n.name));
+                nodes.filter_map(|n| n.mesh).flat_map(|i| skinned[i].iter().flatten().copied()).collect()
+            };
+            let wide = |v: &[[f32; 3]]| {
+                v.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - v.iter().map(|p| p[0]).fold(f32::MAX, f32::min)
+            };
+            let worn = of(&|n| n == id);
+            let (lo, hi) = worn.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            let mut body = of(&|n| !n.starts_with("part."));
+            body.retain(|p| p[1] > lo && p[1] < hi);
+            (wide(&worn), wide(&body))
         };
-        let gain = width(&wide.model) / width(&narrow.model);
+        let forged = |part: &str, width: f32| {
+            let mut l = Looks { outfit: vec![part.into()], ..Looks::default() };
+            l.set_slider("head_width", width);
+            widths(&c.forge("A", &l).unwrap().model, part)
+        };
+        // A circlet is weighted to the face bones under it (FR2), so it widens with them.
+        let gain = forged("head.circlet", 1.0).0 / forged("head.circlet", 0.0).0;
         assert!(gain > 1.008, "{gain}");
+        // A helmet is iron: it keeps its shape, with room for the widest head.
+        for width in [-1.0, 0.0, 1.0] {
+            let (helmet, head) = forged("head.helmet", width);
+            assert!(helmet > head, "at {width}: the helmet is {helmet} m across, the head {head}");
+        }
     }
 
     #[test]

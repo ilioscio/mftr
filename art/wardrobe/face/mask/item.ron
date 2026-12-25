@@ -7,6 +7,8 @@
     accent: false,
     rigid: true,
     // On the head bone, scaled with the base's head (`grip_scale`: the head it was made on).
+    // The longest nose stays behind it.
+    hides: "face_nose_tip face_nostril_l face_nostril_r face_lip_upper face_lip_lower face_chin",
     grip: "head",
     grip_at: 0.0,
     grip_up: (0.0, 1.0, 0.0),

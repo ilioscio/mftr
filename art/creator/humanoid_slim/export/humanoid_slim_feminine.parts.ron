@@ -7,7 +7,7 @@
         (id: "head.wide_hat", slot: "head", name: "Wide hat", hides: [], accent: false, triangles: 106),
         (id: "head.circlet", slot: "head", name: "Circlet", hides: [], accent: false, triangles: 156),
         (id: "head.horns", slot: "head", name: "Horns", hides: [], accent: false, triangles: 436, rigid: true),
-        (id: "face.mask", slot: "face", name: "Mask", hides: [], accent: false, triangles: 472, rigid: true),
+        (id: "face.mask", slot: "face", name: "Mask", hides: ["face_nose_tip", "face_nostril_l", "face_nostril_r", "face_lip_upper", "face_lip_lower", "face_chin"], accent: false, triangles: 472, rigid: true),
         (id: "face.goggles", slot: "face", name: "Goggles", hides: [], accent: false, triangles: 258),
         (id: "torso.tunic", slot: "torso", name: "Tunic", hides: [], accent: true, triangles: 1458, covers: true, layer: "over"),
         (id: "torso.robe", slot: "torso", name: "Robe", hides: [], accent: true, triangles: 1916, covers: true, layer: "over"),

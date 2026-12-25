@@ -491,6 +491,52 @@ def _on_cloth(obj, rest, pieces):
             v.co -= out * over
 
 
+def _follow_cloth(obj, rest, pieces):
+    """What's on the garment (`_on_cloth`) moves as the cloth under it does: with its bones, its
+    helpers and its sliders. On weights of their own, buttons sank into a coat on a thin build.
+    A small piece goes as the cloth at its middle, whole."""
+    me = obj.data
+    size = {}
+    for p in me.polygons:
+        k = pieces[p.vertices[0]]
+        size[k] = size.get(k, 0.0) + p.area
+    main = max(size, key=size.get)
+    tris = [t for t in _tris(me) if pieces[t[0]] == main]
+    tree = BVHTree.FromPolygons(rest, tris)
+    members = {}
+    for i, k in enumerate(pieces):
+        if k != main:
+            members.setdefault(k, []).append(i)
+    keys = [k for k in me.shape_keys.key_blocks[1:]] if me.shape_keys else []
+    base = me.shape_keys.key_blocks[0] if me.shape_keys else None
+    weights = [{g.group: g.weight for g in v.groups} for v in me.vertices]
+    todo = []
+    for ids in members.values():
+        if max(tree.find_nearest(rest[i])[3] for i in ids) > 0.04:
+            continue
+        extent = max(max(rest[i][k] for i in ids) - min(rest[i][k] for i in ids) for k in range(3))
+        mid = sum((rest[i] for i in ids), Vector()) / len(ids)
+        for i in ids:
+            q, _n, fi, _d = tree.find_nearest(mid if extent < WHOLE else rest[i])
+            t = tris[fi]
+            todo.append((i, t, _bary(q, *(rest[j] for j in t))))
+    for i, t, bary in todo:
+        acc = {}
+        for j, b in zip(t, bary):
+            for g, w in weights[j].items():
+                acc[g] = acc.get(g, 0.0) + w * max(0.0, b)
+        top = sorted(acc.items(), key=lambda e: -e[1])[:4]
+        total = sum(w for _, w in top) or 1.0
+        for g in weights[i]:
+            obj.vertex_groups[g].remove([i])
+        for g, w in top:
+            obj.vertex_groups[g].add([i], w / total, "REPLACE")
+    for key in keys:
+        off = [(i, sum(((key.data[j].co - base.data[j].co) * b for j, b in zip(t, bary)), Vector())) for i, t, bary in todo]
+        for i, d in off:
+            key.data[i].co = base.data[i].co + d
+
+
 # Bones a garment on the torso, the waist or the legs never follows: a coat's side beside the
 # hand must not swing out with it.
 HANDS = ("forearm_", "hand_", "fingers_", "thumb_", "prop_")
@@ -865,6 +911,9 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             body_rig.limit_steps(obj, max_step=0.28, rounds=240)
         body_rig.clamp_steps(obj)
         parts.transfer_shape_keys(body, obj)
+        if info.get("on_cloth", False):
+            _follow_cloth(obj, rest, pieces)
+            body_rig.clamp_steps(obj)
         made.append((info["id"], info["slot"], info["name"], hides, bool(info["accent"]), mesh.triangle_count(obj), 0,
                      {"covers": True, "rigid": bool(info["rigid"]), "layer": info["layer"]}))
     return made
