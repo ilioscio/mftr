@@ -9,6 +9,12 @@
     pack: "kedge",
     sounds: [
         // ==== Q, Slew: a ton of iron turned at arm's length, and the same round its own fluke ===
+        // She takes its weight: boots in the mud, wet oilskin, iron shifting on her shoulder.
+        (name: "takes_weight", events: ["q.cast", "w.cast"], level: -29, pitch: 0.05, layers: [
+            (strike: (of: "earth", size: 2.0, hard: 0.45, rough: 0.9)),
+            (gain: 1, eq: [(1900, 8, 0.7)], scrape: (of: "leather", size: 1.6, rate: [(0, 90), (0.16, 38)], over: 0.17, rough: 0.9, grit: 0.4)),
+            (at: 0.05, gain: -4, strike: (of: "iron", size: 2.4, hard: 0.3, ring: 0.18)),
+        ]),
         (name: "swings_iron", events: ["q.start"], level: -25, pitch: 0.04, layers: [
             (whoosh: (of: "heavy", over: 0.46, peak: 0.8, speed: 0.8, size: 1.4)),
             (gain: 0, eq: [(2200, 9, 0.7)], scrape: (of: "leather", size: 1.6, rate: [(0, 40), (0.3, 110)], over: 0.32, rough: 0.8, grit: 0.4)),
@@ -38,15 +44,22 @@
             // Coils going over the side, quicker and quicker.
             (at: 0.05, gain: 2, swell: [(0, -3), (0.35, 0), (0.6, -8)], eq: [(2000, 10, 0.7)], scrape: (of: "leather", size: 1.3, rate: [(0, 60), (0.55, 210)], over: 0.6, rough: 0.9, grit: 0.7)),
         ]),
-        // What carries: a dull clang, mud thrown up, the rope slapping down. Then its one long note.
-        (name: "bites", events: ["w.rise"], level: -18, glue: 0.85, warm: 6, room: (of: "canyon", wet: -13), layers: [
-            (strike: (of: "iron", size: 4.6, hard: 0.6, ring: 0.45, rough: 0.5)),
+        // It comes down in two sounds at once. The blow to whoever is under it: ground and mud thrown up.
+        (name: "mud_flies", events: ["w.detonate"], level: -20, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "earth", size: 3.2, hard: 0.6, rough: 1.0)),
             (gain: 2, thump: (from: 120, to: 38, fall: 0.05, t60: 0.36)),
-            (gain: 0, strike: (of: "earth", size: 3.2, hard: 0.6, rough: 1.0)),
-            (gain: -2, env: (0.001, 0.012, 0.16), noise: (band: [(0, 2300), (0.14, 420)], q: 0.6, gust: (0.6, 30))),
-            (at: 0.09, gain: -4, strike: (of: "leather", size: 2.2, hard: 0.6, rough: 0.8)),
-            (at: 0.17, gain: -7, strike: (of: "leather", size: 1.8, hard: 0.5, rough: 0.8)),
-            (at: 0.02, gain: -7, low: [(0, 900)], strike: (of: "bell", size: 5.0, hard: 0.2, ring: 0.5)),
+            (gain: 0, env: (0.001, 0.012, 0.16), noise: (band: [(0, 2300), (0.14, 420)], q: 0.6, gust: (0.6, 30))),
+            (at: 0.1, gain: -5, grains: (of: "earth", count: 16, size: (0.2, 0.7), over: 0.25, bounce: 0.2)),
+        ]),
+        // And the anchor biting, which carries off screen: a dull clang, the rope slapping down after it,
+        // and its one long note, for as long as it takes to look where it stands.
+        (name: "bites", events: ["w.rise"], level: -19, glue: 0.85, warm: 5, room: (of: "canyon", wet: -13), layers: [
+            (strike: (of: "iron", size: 4.6, hard: 0.6, ring: 0.45, rough: 0.5)),
+            (gain: -2, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3000), (0.05, 1000)], q: 0.5)),
+            (gain: 0, thump: (from: 130, to: 50, fall: 0.03, t60: 0.2)),
+            (at: 0.09, gain: -2, strike: (of: "leather", size: 2.2, hard: 0.6, rough: 0.8)),
+            (at: 0.17, gain: -5, strike: (of: "leather", size: 1.8, hard: 0.5, rough: 0.8)),
+            (at: 0.02, gain: -6, low: [(0, 900)], strike: (of: "bell", size: 5.0, hard: 0.2, ring: 0.5)),
         ]),
         (name: "under_it", events: ["w.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.85, warm: 8, layers: [
             (strike: (of: "flesh", size: 2.4, hard: 0.55)),

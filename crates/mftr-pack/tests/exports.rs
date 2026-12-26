@@ -428,6 +428,9 @@ fn kedges_sounds_are_ready_for_her_model() {
     let events: Vec<_> = sounds.iter().flat_map(|s| &s.spec.events).collect();
     assert!(!events.iter().any(|e| e.starts_with("*.")), "{events:?}");
     for event in [
+        "q.cast",
+        "w.cast",
+        "w.detonate",
         "q.start",
         "q4.start",
         "q.impact",
