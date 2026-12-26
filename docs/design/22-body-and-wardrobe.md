@@ -1978,5 +1978,5 @@ through any item, on all four bodies.
 *(2026-12-26)* **A neck inside an open collar stays** (`wardrobe::seen_into`). The forge hides skin that has cloth within
 12 cm straight outside it, so a standing collar hid the whole neck, and from the camera, which looks down into the collar, one saw
 through the champion to the grass. Skin of the neck now goes only where there is cloth over it as well.
-Found with Kedge's oilskin cape, whose seven parts are in `art/wardrobe/README.md`.
 Every champion with a standing collar had the fault; test `a_neck_inside_an_open_collar_stays`.
+Found with Kedge's oilskin cape, whose seven parts are in `art/wardrobe/README.md`.
