@@ -72,7 +72,9 @@ The editor shows every broken rule; a map that breaks one can be saved but not e
 - **What's next:** a new map asks what to start from (an empty one-lane map, a copy of The Bridge,
   an empty map with a jungle, a copy of Crossroads), and a line at the top right says the one thing
   to do now, from the first point of the lane to *Play it*.
-- **Play it**, Undo and Save stay in sight under the tools. Play it saves and starts a match on the
+- **Problems are shown where they are:** drawn ground that isn't joined to the rest is marked red.
+- **Esc** drops the line under way or what's picked, then closes the editor, asking first.
+- **Play it**, Undo, Redo and Save stay in sight under the tools. Play it saves and starts a match on the
   map against bots; leaving that comes back to the editor.
 - **Files:** new, open, save, export (a validated copy to share). **Load default map** (above
   them) opens a built-in map, Crossroads or The Bridge, to edit or start from.

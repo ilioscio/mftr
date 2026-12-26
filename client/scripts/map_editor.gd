@@ -1398,7 +1398,7 @@ func _next_step() -> String:
 		if (spec.objectives as PackedVector2Array).is_empty():
 			return "Press Great objective and click by the river: its twin comes with it."
 	if not (built.get("cut_off", PackedVector4Array()) as PackedVector4Array).is_empty():
-		return "The ground marked red isn't joined to anything: draw a lane or a path up to it, or pick it with Select / move and press Delete."
+		return "The ground marked red isn't joined to anything: draw a Jungle path up to it, or pick it with Select / move and press Delete."
 	if not problems.is_empty():
 		return "Solve what's listed below, and it can be played."
 	if aram and (spec.relics as PackedVector2Array).is_empty():
