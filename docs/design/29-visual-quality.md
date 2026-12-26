@@ -314,6 +314,12 @@ work on the machine a pair can differ by 10% either way, so measure a build agai
 official champions, which wear little of the plain set. The eight example champions, which wear most of it, went from 72,331
 triangles together to 75,962 (5% more), each under 10,000.
 
+### 5.6 The rings at the feet
+
+Godot's own torus has 4096 triangles, and every unit stands on one. In an ARAM fight at Low on integrated graphics (up to
+45 rings), with and without them in random order within one run: 13.39 ms of GPU time with them, 0.86 less with none, 0.87
+less with coarse ones (`main.gd` `_hoop`, 384 triangles), 0.01 between two rounds of the same. They look the same.
+
 ## 6. Rules from here
 
 1. **Judge at the game camera,** before and after from the same place (§1), in summer and in winter,
