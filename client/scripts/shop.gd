@@ -14,6 +14,7 @@ extends PanelContainer
 ## Buying and selling work while dead or in the own fountain, or at the own shop (the sim decides). Right-click or
 ## double-click buys; in the inventory it sells. Undo takes back a whole purchase.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Windows := preload("res://scripts/windows.gd")
 const ItemIcons := preload("res://scripts/item_icons.gd")
@@ -1294,6 +1295,30 @@ func strip_note() -> Array:
 	return ["%s: buy it at home [%s]" % [catalog[_next.id].name, home], true]
 
 
+const CALL_S := 15.0                     # how long the strip calls us home for something…
+const CALL_AGAIN_S := 90.0               # …and then leaves us alone
+var _call_age := 0.0
+var _drawn_ms := 0
+var _called := 0                         # what for
+
+## The note, and whether it's a call to act on now: one that has been up for a while is only the
+## goal again, until it's worth calling anew.
+func _note_now(delta: float) -> Array:
+	var note := strip_note()
+	if not note[1] or _open or at_home:
+		if _open or at_home:
+			_call_age = 0.0
+			_called = 0
+		return note
+	if _called == 0:
+		_called = int(_next.id)
+	_call_age += delta
+	if _call_age > CALL_AGAIN_S and int(_next.id) != _called:
+		_call_age = 0.0
+		_called = int(_next.id)
+	return note if _call_age < CALL_S else ["%s gold" % _n(int(_gold)), false]
+
+
 ## Over the ability bar's right end: the goal, how far along it is, and the part our gold buys
 ## now. It lights up where it can be bought. Drawn by main on its overlay.
 func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -> void:
@@ -1306,16 +1331,19 @@ func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -
 	# and says when the gold is there.
 	var ready := not _next.is_empty() and _open
 	var h := 44.0 * k
-	var note := strip_note()
+	var now := MatchClock.ms()
+	var note := _note_now(clampf((now - _drawn_ms) / 1000.0, 0.0, 0.5))
+	_drawn_ms = now
 	var hint: bool = note[1]
-	var text_w := maxf(126.0 * k, font.get_string_size(note[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(11.0 * k)).x + 2.0 * k)
+	var note_size := roundi((13.0 if hint else 11.0) * k)      # a call has to be read in passing
+	var text_w := maxf(126.0 * k, font.get_string_size(note[0], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x + 2.0 * k)
 	var w := (136.0 if ready else 56.0) * k + text_w
 	var r := Rect2(bar.end.x - w, bar.position.y - h - 6.0 * k - lift, w, h)
 	strip_rect = r
-	var faint := 1.0 if _open else 0.6
+	var faint := 1.0 if _open or hint else 0.6
 	Hud.panel(ci, r, k)
 	if ready:
-		var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)
+		var beat := 0.5 + 0.5 * sin(MatchClock.ms() / 260.0)
 		ci.draw_rect(r, Color(ItemCell.GOLD, 0.35 + 0.5 * beat), false, 2.0 * k)
 	var s := 32.0 * k
 	var icon := Rect2(r.position + Vector2(6.0, 6.0) * k, Vector2(s, s))
@@ -1326,7 +1354,7 @@ func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -
 	var track := Rect2(Vector2(x, r.position.y + 22.0 * k), Vector2(text_w, 4.0 * k))
 	ci.draw_rect(track, Color(0, 0, 0, 0.6))
 	ci.draw_rect(Rect2(track.position, Vector2(track.size.x * (1.0 - left / maxf(it.cost, 1.0)), track.size.y)), ItemCell.GREEN.darkened(0.1))
-	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), note[0], HORIZONTAL_ALIGNMENT_LEFT, text_w, roundi(11.0 * k), ItemCell.GOLD if hint else Hud.DIM)
+	ci.draw_string(font, Vector2(x, r.position.y + 38.0 * k), note[0], HORIZONTAL_ALIGNMENT_LEFT, text_w, note_size, ItemCell.GOLD if hint else Hud.DIM)
 	if ready:
 		# The part our gold buys: its icon, its price and, at the fountain, the key.
 		var p := Rect2(Vector2(x + text_w + 8.0 * k, icon.position.y), Vector2(s, s))

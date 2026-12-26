@@ -54,7 +54,7 @@ pub const PACK: Caps = Caps {
 /// The game's own banks (26 §5): long loops, many events.
 pub const BANK: Caps = Caps { binding: 64 * 1024, sounds: 400, file: 640 * 1024, total: 4_000_000, seconds: 40.0 };
 
-pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive", "*"];
+pub const ACTIONS: &[&str] = &["attack", "attack4", "q", "w", "e", "r", "d", "f", "passive", "*"];
 /// What can happen in an ability (26 §6). The first seven every shape has; the rest belong to the
 /// mechanics of the redesigned kits (25 §4).
 pub const PHASES: &[&str] = &[

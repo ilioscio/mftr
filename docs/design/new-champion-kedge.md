@@ -144,8 +144,8 @@ The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`),
 
 ## Built: playable, with her body and anchor
 
-She can be played in a match with her own body, clothes and anchor but borrowed moves
-(`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
+She can be played in a match with her own body, clothes, anchor and stance, but borrowed moves
+for her abilities (`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
 
     .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','..\art\champions\examples\kedge.champion.ron','--champion','Kedge'
 
@@ -185,11 +185,19 @@ Ochre over navy with pale cuffs is hers alone among the eleven, and it's what th
 
 **Her anchor** is a prop of its own (`art/props/kedge_anchor`), the same one in her hands, in the air and in
 the ground: rust climbing the iron, broad flukes with worn edges, a wooden crossbeam in iron bands, a ring
-served in rope with a frayed end, barnacles at the crown. She has 12,289 triangles and it 1,424: 13,713
+served in rope with a frayed end, barnacles at the crown. She has 12,503 triangles and it 1,404: 13,907
 together, under a champion's cap of 14,000. Planted it costs +0.04 ms at Low on integrated graphics.
 
-**Not there yet.** Her own moves: she stands and runs as somebody with empty hands does. The rope round her forearms
-stands a little off them. Bots play her but only throw and strike: no haul, held ground or tide. Bare hands and anchor in hand use the same idle, run and attack.
+**How she moves** (24 §3, "the docker"; `art/library/docker`). The anchor lies across her shoulders and she turns under it:
+its ends come round last and carry on after her. Four blows in turn: the crossbeam, the flukes the other way and further,
+a drop off the shoulder with her weight behind it, a shove crown first. Each ends with the work of getting it back up. Thrown, she's
+another woman: fists on her hips, long springy steps, short clubbing forearms, an open slap. Both sets have their own idle, ready
+stance, walk, run, fast run and four attacks; which one plays follows what the player sees in her hands, and a blow ends with
+the hands it began with. In menus and portraits, which show no anchor, she stands with empty hands.
+
+**Not there yet.** Her abilities' own moves: they are borrowed until she's approved, and the anchor lies in them wherever the
+lender's weapon did. From behind, with an arm drawn back, a sliver of jersey still shows through the cape at the armpit. The left fist
+leaves the shank by up to a hand's breadth for some frames of a lift overhead. Bots play her but only throw and strike: no haul, held ground or tide.
 
 ## Built: the engine's half
 

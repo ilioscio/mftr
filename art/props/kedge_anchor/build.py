@@ -107,7 +107,7 @@ def arm(p, s):
                     p.face(pts, "metal", c, 0.10, out=out, center=mid if out is None else None)
 
 
-def rope(p, path, radius, sides=6, start=0):
+def rope(p, path, radius, sides=5, start=0):
     """Rope along `path`: a tube whose strands turn round it, light and dark."""
     pts = [Vector(q) for q in path]
     u, rings = None, []

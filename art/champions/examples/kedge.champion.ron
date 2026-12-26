@@ -12,7 +12,7 @@ Champion(
         outfit: ["torso.dock_jersey", "shoulders.oilskin", "waist.rope_belt", "legs.wool_trousers", "feet.sea_boots", "arms.docker_wraps", "head.knit_cap", "hair.plait"],
         paint: [("hair.plait", 0, 1), ("legs.wool_trousers", 0, 4), ("legs.wool_trousers", 1, 5)],
         signature: 205,
-        moves: (attack: "rook.attack", q: "rook.q", w: "lib.runaway_boulder", e: "lib.frost_nova", r: "lib.meteor_call"),
+        moves: (attack: "lib.docker", q: "rook.q", w: "lib.runaway_boulder", e: "lib.frost_nova", r: "lib.meteor_call"),
     ),
     name: "Kedge", class: Bruiser,
     stats: (max_health: 680, health_regen: 1.7, armor: 36, magic_resist: 32, attack_damage: 66, move_speed: 330),

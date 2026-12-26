@@ -816,10 +816,13 @@ Measured over matches cut at 10 minutes, in a lane:
 | Share of the minions dying nearby | Recruit | Veteran | Elite | Nightmare |
 |---|---|---|---|---|
 | Before | 35% | 36% | 37% | 36% |
-| After | about 34% | 50% | 52% | 52% |
+| After | 32% | 50% | 52% | 53% |
 
-Walking cancelled 10% of swings at champions before and 2% after. Over 240 Classic matches the win
-rates stayed where they were: everyone farms more, so no champion gains on the others.
+Walking cancelled 10% of swings at champions before and 2% after. Over 240 Classic matches most
+champions' win rates stayed within two points, tanks' included: everyone farms more, so few gain on
+the others. Two moved: Vesper 53% to 42% and Wren 45% to 55%. ARAM leaned the same way in 120
+matches (47% to 44%, 44% to 53%), too few to be sure of there. Veterans beat Recruits in 30 matches
+of 30; Elites beat Veterans in 31 of 60, so those two tiers can't be told apart by results.
 
 **Not done:** a spell cast in the middle of a swing throws the hit away too, for 12% of swings at
 champions and nearly 40% of Rook's. Some of Rook's may be his recasts, which keep their own time.

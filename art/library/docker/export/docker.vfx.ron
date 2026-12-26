@@ -1,0 +1,17 @@
+// The docker's VFX (24 §3): what an anchor does to what it meets, and what a forearm does. Iron and
+// ground, no color that glows: her abilities own the ochre and the sea.
+// Instances of the client's VFX kit (05 §5.1); hand-authored next to the export; validated by
+// `mftr-tools pack validate`.
+(
+    effects: [
+        // The anchor: a broad iron smear at the height it's swung, a hard star, chips and cracks.
+        (event: "attack.fire", kit: "slash", ramp: [(0.96, 0.94, 0.90), (0.72, 0.62, 0.52), (0.44, 0.30, 0.22), (0.20, 0.14, 0.12)], count: 32, size: 1.45, arc: 130),
+        (event: "attack.fire", kit: "flash", ramp: [(1.0, 0.98, 0.92), (0.98, 0.80, 0.52), (0.62, 0.36, 0.18)], count: 9, size: 1.2),
+        (event: "attack.fire", kit: "crack", ramp: [(0.86, 0.72, 0.52), (0.50, 0.38, 0.28), (0.30, 0.25, 0.22), (0.20, 0.18, 0.17)], count: 6, size: 1.1, lifetime: 0.9),
+        (event: "attack.fire", kit: "burst", ramp: [(0.84, 0.76, 0.64), (0.60, 0.44, 0.32), (0.42, 0.34, 0.28), (0.28, 0.25, 0.23)], count: 14, speed: 3.4, lifetime: 0.38),
+
+        // Bare hands: a quick slap of air and a puff, half the size, and nothing breaks.
+        (event: "attack4.fire", kit: "flash", ramp: [(1.0, 0.98, 0.94), (0.94, 0.84, 0.68), (0.62, 0.50, 0.38)], count: 6, size: 0.7),
+        (event: "attack4.fire", kit: "burst", ramp: [(0.90, 0.86, 0.78), (0.66, 0.60, 0.52), (0.44, 0.40, 0.36)], count: 7, speed: 2.4, size: 0.7, lifetime: 0.25),
+    ],
+)

@@ -4,6 +4,7 @@ extends Node3D
 ## `terrain_fx.gd` makes one and hands it the fixtures that are hers; `marks` draws on the overlay.
 
 const MapView := preload("res://scripts/map_view.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const SeenThrough := preload("res://scripts/seen_through.gd")
 const U := 0.01
 const HUE := 205.0
@@ -70,6 +71,15 @@ static func anchor() -> MeshInstance3D:
 	for m in node.get_meta("prop_mats"):
 		m.set_shader_parameter("snow", 0.0)
 	return node
+
+
+## The anchor as the bone `prop_r` carries it: the fist on its shank under the crossbeam, the crown down
+## the bone's +Y, its arms along X (`grip.rs`, and `art/library/docker/build.py`, which has the 1.36).
+static func in_hand() -> MeshInstance3D:
+	var held := anchor()
+	held.position = Vector3(0, 1.36, 0)
+	held.rotation.z = PI
+	return held
 
 
 ## The mesh with its normals smoothed over the creases in TANGENT, as `MftrModel` keeps them.
@@ -330,6 +340,12 @@ func tick(delta: float, fixtures: Array) -> void:
 		r[0].transparency = clampf((t - 0.6) / 0.4, 0.0, 1.0)
 
 
+## Whether what `body` carries is out of its hands (its `_bare` clips play then).
+static func bare(body: Node3D) -> bool:
+	var held = body.get_meta("anchor") if body.has_meta("anchor") else null
+	return held != null and is_instance_valid(held) and not held.visible
+
+
 func _carry(id: int, body: Node3D, champion: String) -> void:
 	var held = body.get_meta("anchor") if body.has_meta("anchor") else null
 	if held != null and is_instance_valid(held):
@@ -343,10 +359,7 @@ func _carry(id: int, body: Node3D, champion: String) -> void:
 	var hold := BoneAttachment3D.new()
 	hold.bone_name = "prop_r"
 	rig.skeleton.add_child(hold)
-	held = anchor()
-	# The fist closes on the shank under the crossbeam; the flukes go where a maul's head does.
-	held.position = Vector3(0, 1.35, 0)
-	held.rotation.z = PI
+	held = in_hand()
 	hold.add_child(held)
 	body.set_meta("anchor", held)
 
@@ -404,7 +417,7 @@ func notice(n: Dictionary) -> bool:
 		return false
 	var id := int(n.unit)
 	var body = main._body_of(id)
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	# (A pull says so again every tick it pulls.)
 	if body == null or now - float(_said.get(id, -9.0)) < 0.3:
 		return true

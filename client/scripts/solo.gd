@@ -10,6 +10,10 @@ signal ready_to_join(address: String)
 signal lost(why: String)
 
 const PATH := "user://play.cfg"
+static var saved := PATH                # tests have their own
+## The first match is played with somebody easy, unless another is picked; after that it's random.
+const FIRST := "Vesper"
+const FIRST_WHY := "Good to begin with: she shoots from afar, and has a dash and mist to get away"
 const LOG := "user://match-server.log"
 ## The modes, by the server's name for each. `kind` is the kind of map it's played on.
 const MODES := [
@@ -43,6 +47,7 @@ var map := ""                          # a map file, or "" for the mode's own
 var tier := 0
 var versus := false                    # hosting: friends against each other, not all against bots
 var champion := ""                     # "" = random; a name, or a champion file's path
+var suggested := false                 # it's `FIRST`, for somebody who has never played
 
 var _waited := 0.0
 var _joined := false
@@ -56,7 +61,9 @@ func _ready() -> void:
 
 func load_choices() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
+	suggested = cfg.load(saved) != OK
+	if suggested:
+		champion = FIRST
 		return
 	mode = cfg.get_value("solo", "mode", mode)
 	map = cfg.get_value("solo", "map", map)
@@ -76,9 +83,9 @@ func save_choices() -> void:
 	cfg.set_value("solo", "mode", mode)
 	cfg.set_value("solo", "map", map)
 	cfg.set_value("solo", "tier", tier)
-	cfg.set_value("solo", "champion", champion)
+	cfg.set_value("solo", "champion", "" if suggested and champion == FIRST else champion)
 	cfg.set_value("solo", "versus", versus)
-	cfg.save(PATH)
+	cfg.save(saved)
 
 
 static func mode_info(id: String) -> Dictionary:
@@ -182,6 +189,8 @@ func start(for_friends := false) -> String:
 	_asked = 0.0
 	if not server.start(exe, args, ProjectSettings.globalize_path(LOG)):
 		return "The match server didn't start: %s" % server.error()
+	if suggested and not for_friends:
+		save_choices()                         # the next one isn't the first
 	print("MFTR: match server %d started: %s" % [server.pid(), " ".join(args)])
 	return ""
 

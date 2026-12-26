@@ -10,6 +10,7 @@
 class_name ClipReview
 extends Node
 
+const KedgeFx := preload("res://scripts/kedge_fx.gd")
 const YAWS := [35.0, 90.0, -145.0]
 const SPACING := 2.7
 const FPS := 30.0
@@ -86,9 +87,21 @@ func _champion(id: String) -> Array:
 		_host.add_child(body)
 		if body.has_meta("rig"):
 			body.get_meta("rig").model.rotation.y = deg_to_rad(YAWS[i])
+			_carry(body, name)
 		made.append(body)
 	_bodies[id] = made
 	return made
+
+
+## What `name` carries besides their clothes, in the hand (kedge_fx.gd).
+func _carry(body: Node3D, name: String) -> void:
+	if _host.client.action_of(name, "moor") == "":
+		return
+	var hold := BoneAttachment3D.new()
+	hold.bone_name = "prop_r"
+	body.get_meta("rig").skeleton.add_child(hold)
+	hold.add_child(KedgeFx.in_hand())
+	body.set_meta("carries", hold)
 
 
 func _run() -> void:
@@ -107,6 +120,9 @@ func _run() -> void:
 		if length < 0.0:
 			push_error("clip review: %s has no clip %s" % [id, clip])
 			continue
+		for b in bodies:
+			if b.has_meta("carries"):
+				b.get_meta("carries").visible = not clip.ends_with("_bare")
 		_tiles.clear()
 		var frames := int(round(length * FPS))
 		var fire := int(round(animator.clip_marker(clip, "fire") * FPS))
