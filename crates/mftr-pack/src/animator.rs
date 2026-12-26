@@ -134,6 +134,39 @@ struct Playing {
     timed: bool,
 }
 
+/// How fast a unit's basic attacks follow each other, as seen: nobody is told it of others.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swings {
+    /// Seconds since the latest swing began.
+    since: f32,
+    /// How long the latest one that landed was wound up, and from its beginning to the next one's.
+    windup: Option<f32>,
+    every: Option<f32>,
+}
+
+/// A clip is hurried to keep up with quick attacks at most this much.
+const HURRY: f32 = 4.0;
+
+impl Swings {
+    fn begin(&mut self) {
+        self.every = self.windup.and(Some(self.since));
+        self.since = 0.0;
+    }
+
+    /// How much faster than its own time a wind-up of `len` seconds plays.
+    fn windup_rate(&self, len: f32) -> f32 {
+        self.windup.map_or(1.0, |w| (len / w.max(0.01)).clamp(1.0, HURRY))
+    }
+
+    /// The same of a follow-through, to be over when the next swing begins.
+    fn follow_rate(&self, len: f32) -> f32 {
+        match (self.every, self.windup) {
+            (Some(every), Some(w)) => (len / (every - w).max(0.01)).clamp(1.0, HURRY),
+            _ => 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Flourish {
     DashStart,
@@ -166,6 +199,7 @@ pub struct Animator {
     /// unit stands still, instead of being cut, wherever in it that was. Everybody else's does
     /// once the blow has landed (`Drive::landed`).
     pub finish_attacks: bool,
+    swings: Swings,
     upper: Vec<bool>,
     /// The rest: root, pelvis and legs.
     lower: Vec<bool>,
@@ -236,6 +270,7 @@ impl Animator {
             flinch: lib.clip("flinch"),
             flinch_t: None,
             finish_attacks: false,
+            swings: Swings::default(),
             lower: lib.rig.subtree("spine_01").iter().map(|u| !u).collect(),
             upper: lib.rig.subtree("spine_01"),
             idle_time: 0.0,
@@ -537,6 +572,7 @@ impl Animator {
     }
 
     fn update_action(&mut self, lib: &Library, d: &Drive, dt: f32) {
+        self.swings.since += dt;
         let mut want = if d.dead || d.stunned { None } else { d.action };
         if let Some(a) = want
             && a.kind == ActionKind::Continue
@@ -574,9 +610,20 @@ impl Animator {
                     p.leaving || p.kind != Some(a.kind) || (a.phase == Phase::Windup && p.time > c.fire())
                 });
                 let start = if a.phase == Phase::Windup { 0.0 } else { c.fire() };
+                let attack = matches!(a.kind, ActionKind::Attack { .. });
                 if fresh && a.phase == Phase::Windup {
                     self.events.push(AnimEvent::Start(a.kind));
+                    if attack {
+                        self.swings.begin();
+                    }
                 }
+                // Another champion's swing: how it ends is told when it has. Until then its clip
+                // waits just short of the blow.
+                let (rate, ready) = if attack && !self.finish_attacks {
+                    (self.swings.windup_rate(c.fire()), c.fire() - 0.001)
+                } else {
+                    (1.0, c.fire())
+                };
                 let mut p = if fresh {
                     Playing {
                         clip,
@@ -606,7 +653,7 @@ impl Animator {
                 p.time = match (a.phase, a.progress) {
                     (Phase::Windup, Some(x)) => x.clamp(0.0, 1.0) * c.fire(),
                     (Phase::FollowThrough, Some(x)) => c.fire() + x.clamp(0.0, 1.0) * (c.end() - c.fire()),
-                    (Phase::Windup, None) => (p.time + dt).min(c.fire()),
+                    (Phase::Windup, None) => (p.time + dt * rate).min(ready),
                     (Phase::FollowThrough, None) => (p.time.max(c.fire()) + dt).min(c.end()),
                 };
                 if !p.fired && before < c.fire() && p.time >= c.fire() {
@@ -641,6 +688,9 @@ impl Animator {
                         && d.speed < MOVING
                         && !d.dead
                         && !d.stunned;
+                    if landed && !p.fired {
+                        self.swings.windup = Some(self.swings.since);
+                    }
                     if follow && p.time < end {
                         if landed
                             && !p.fired
@@ -649,7 +699,9 @@ impl Animator {
                             p.fired = true;
                             self.events.push(AnimEvent::Fire(kind));
                         }
-                        p.time = (p.time.max(lib.clips[p.clip].fire()) + dt).min(end);
+                        let fire = lib.clips[p.clip].fire();
+                        let rate = if landed { self.swings.follow_rate(end - fire) } else { 1.0 };
+                        p.time = (p.time.max(fire) + dt * rate).min(end);
                         p.weight = (p.weight + dt / ACTION_OUT).min(1.0);
                         p.upper_w = (p.upper_w + dt / ACTION_OUT).min(1.0);
                         return;

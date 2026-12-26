@@ -368,6 +368,34 @@ fn a_swing_of_ones_own_that_was_stopped_stays_stopped() {
     assert!(anim.action_time().is_none());
 }
 
+#[test]
+fn anothers_quick_blows_keep_up_and_a_slow_one_waits_for_its_end() {
+    // Nobody is told how fast another champion attacks: the animator sees it from its swings.
+    let lib = rook();
+    let clip = |v: u8| &lib.clips[lib.clip(&format!("attack_{v}")).unwrap()];
+    for (windup, every) in [(8, 28), (60, 150)] {
+        let mut anim = Animator::new(&lib);
+        for swing in 0..5u8 {
+            let variant = swing % 4 + 1;
+            let kind = ActionKind::Attack { variant };
+            for i in 0..every {
+                let action = (i < windup).then_some(Action { kind, phase: Phase::Windup, progress: None });
+                let before = anim.action_time();
+                anim.update(&lib, &Drive { dt: 0.016, action, landed: i >= windup, ..Default::default() });
+                let told: Vec<_> = anim.events.iter().filter(|e| matches!(e, AnimEvent::Fire(_))).collect();
+                assert_eq!(told.len(), usize::from(i == windup), "swing {swing}, frame {i}: the blow falls when told");
+                if i == windup && swing > 0 {
+                    let short = clip(variant).fire() - before.unwrap().1;
+                    assert!(short < 0.1, "swing {swing} was wound up when it fell ({short:.2} s short)");
+                }
+            }
+            if let Some((_, t)) = anim.action_time().filter(|_| swing > 1) {
+                assert!(clip(variant).end() - t < 0.1, "swing {swing} was over when the next began");
+            }
+        }
+    }
+}
+
 fn rook() -> Library {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/old/rook/export/rook.glb");
     mftr_pack::load_file(&path).expect("Rook's pack loads").library

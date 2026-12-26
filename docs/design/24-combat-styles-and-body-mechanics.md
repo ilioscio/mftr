@@ -80,6 +80,9 @@ changed there. All of them fire on the sim's frame (the validator checks).
   far the clip got: one's own by the prediction (the windup ran out, no order reset the attack timer, no stun, the target
   still there), anybody else's by the damage or the shot the server tells of. A swing stopped a frame before the blow
   shows, sounds and flashes nothing. (An order that reaches the server too late stops the picture but not the blow.)
+  Quick attacks: the animator sees from a unit's last swings how long they take and how far apart they are, and hurries
+  the wind-up and the way back (up to four times) so that each is over when the next begins. Others' swings wait just
+  short of the blow until it's told.
 - **Cancelled follow-throughs.** The legs are free after 50 ms, as before; the upper body
   settles over 160 ms. Walking out of a swing is just as responsive, and looks like a person
   doing it.
