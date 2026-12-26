@@ -173,10 +173,12 @@ Looked at as a stranger would, full-size pictures of ten-bot fights in summer, w
 | The densest, golden area and numbers | ally | the golden area | the disc |
 | Mid-size | enemy | the red disc | |
 
+An anchor that isn't in view is on the minimap instead, a small one in its side's color. An enemy's is there
+only once somebody on our team has seen it.
+
 The mark costs +0.02 ms at Low on integrated graphics, which is within the noise.
 
-**Not there yet.** Bots play her but only throw and strike: no haul, held ground or tide. An anchor off
-screen isn't shown on the minimap. Bare hands and anchor in hand use the same idle, run and attack.
+**Not there yet.** Bots play her but only throw and strike: no haul, held ground or tide. Bare hands and anchor in hand use the same idle, run and attack.
 
 ## Built: the engine's half
 

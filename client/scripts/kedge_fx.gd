@@ -292,7 +292,7 @@ func move(node: Node3D, f: Dictionary, delta: float) -> void:
 					flies.queue_free()
 					flies.name = "Gone"
 			var was: Dictionary = _anchors.get(f.owner, {})
-			_anchors[f.owner] = {"action": f.action, "hauled": was.get("hauled", false), "age": was.get("age", 0.0), "at": at, "stands": f.until_up <= 0.0, "spot": Vector3(f.a.x * U, 0, f.a.y * U), "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": was.get("y", 0.0)}
+			_anchors[f.owner] = {"action": f.action, "team": "own" if f.own else ("ally" if f.ours else "enemy"), "hauled": was.get("hauled", false), "age": was.get("age", 0.0), "at": at, "stands": f.until_up <= 0.0, "spot": Vector3(f.a.x * U, 0, f.a.y * U), "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": was.get("y", 0.0)}
 		"hold":
 			# The rope is laid round, holds, and runs back when it lets go.
 			_tell(node.get_node("Ground"), "shown", minf(up, clampf(f.left / 0.2, 0.0, 1.0)))
@@ -501,6 +501,19 @@ func marks(ci: CanvasItem, k: float) -> void:
 		draw_mark(ci, _anchors[id], k)
 
 
+## The planted anchors that aren't in view on a screen of `size`, as icons for the minimap (minimap.gd).
+func far_marks(size: Vector2) -> Array:
+	var out := []
+	for id in _anchors:
+		var a: Dictionary = _anchors[id]
+		if not a.stands or not a.has("team"):
+			continue
+		var foot = main._screen(a.spot)
+		if foot == null or not Rect2(Vector2.ZERO, size).has_point(foot):
+			out.append({"pos": Vector2(a.spot.x, a.spot.z) / U, "kind": "anchor", "team": a.team})
+	return out
+
+
 func draw_mark(ci: CanvasItem, a: Dictionary, k: float) -> void:
 	if not a.stands:
 		return
@@ -536,7 +549,7 @@ func draw_mark(ci: CanvasItem, a: Dictionary, k: float) -> void:
 	_glyph(ci, c, r * 0.66, Color.WHITE, 3.4 * k)
 
 
-func _glyph(ci: CanvasItem, c: Vector2, r: float, color: Color, w: float) -> void:
+static func _glyph(ci: CanvasItem, c: Vector2, r: float, color: Color, w: float) -> void:
 	ci.draw_arc(c + Vector2(0, -r * 0.82), r * 0.24, 0.0, TAU, 12, color, w * 0.7)
 	ci.draw_line(c + Vector2(0, -r * 0.58), c + Vector2(0, r), color, w)
 	ci.draw_line(c + Vector2(-r * 0.5, -r * 0.3), c + Vector2(r * 0.5, -r * 0.3), color, w)

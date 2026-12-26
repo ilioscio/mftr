@@ -8303,7 +8303,7 @@ func _update_minimap(delta: float, playing: bool) -> void:
 				"color": CHAMPION_COLORS.get(own_champion, Color.GRAY), "face": portraits.portrait(own_champion, "small")})
 		# Champions above everything else.
 		icons.sort_custom(func(a, b): return a.kind != "champion" and b.kind == "champion")
-		minimap.icons = icons
+		minimap.icons = icons + terrain_fx.kedge.far_marks(overlay.size)
 		var corners := []
 		var r := get_viewport().get_visible_rect().size
 		for c in [Vector2(0, 0), Vector2(r.x, 0), Vector2(r.x, r.y), Vector2(0, r.y)]:
