@@ -173,7 +173,9 @@ pub struct Animator {
     /// Seconds into the flinch playing, if one is.
     flinch_t: Option<f32>,
     /// Minions (A5): an attack whose windup ended plays its follow-through to the end while the
-    /// unit stands still, instead of being cut. Their attacks repeat with nothing else in between.
+    /// unit stands still, instead of being cut, wherever in it that was. Everybody else's does once
+    /// the blow has landed: nobody is told how long another champion's attack takes to end, and
+    /// one's own has a way to go (to its target) all the while it stands there hitting.
     pub finish_attacks: bool,
     upper: Vec<bool>,
     /// The rest: root, pelvis and legs.
@@ -659,13 +661,21 @@ impl Animator {
             None => {
                 if let Some(p) = &mut self.action {
                     let end = lib.clips[p.clip].end();
-                    let follow = self.finish_attacks
+                    let landed = p.fired || p.time >= 0.85 * lib.clips[p.clip].fire();
+                    let follow = (self.finish_attacks || landed)
                         && !p.leaving
                         && matches!(p.kind, Some(ActionKind::Attack { .. }))
                         && d.speed < MOVING
                         && !d.dead
                         && !d.stunned;
                     if follow && p.time < end {
+                        if landed
+                            && !p.fired
+                            && let Some(kind) = p.kind
+                        {
+                            p.fired = true;
+                            self.events.push(AnimEvent::Fire(kind));
+                        }
                         p.time = (p.time.max(lib.clips[p.clip].fire()) + dt).min(end);
                         return;
                     }
