@@ -2787,16 +2787,8 @@ func _update_remotes(delta: float) -> void:
 			made += 1
 		remote_info[id] = u
 		if not remote_bodies.has(id):
-			# A Gatehouse rises again where it fell: its ruin goes.
-			if _fallen.has(id):
-				var ruin: Node3D = _fallen[id]
-				_fallen.erase(id)
-				if is_instance_valid(ruin):
-					_structure_stands(ruin, true)
-					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
-					if pile != null and is_instance_valid(pile):
-						pile.queue_free()
-					ruin.queue_free()
+			if u.turret or u.kind in ["gatehouse", "base"]:
+				_clear_ruins(_to_world(u.pos))
 			var b: Node3D
 			var team_color := ALLY_COLOR if u.ally else ENEMY_COLOR
 			if u.kind == "gatehouse":
@@ -2898,6 +2890,9 @@ func _update_remotes(delta: float) -> void:
 			# Structures are always visible: one that's gone fell. It collapses (15 §5): the
 			# plinth and the stump stay, under rubble.
 			if gone.has_meta("prop"):
+				if remote_bodies.values().any(func(b): return b.has_meta("prop") and _same_spot(b.position, gone.position)):
+					gone.queue_free()    # the next match's stands there already
+					continue
 				_fallen[id] = gone
 				_collapse(gone)
 				continue
@@ -3573,6 +3568,26 @@ func _leave_rubble(gone: Node3D) -> void:
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
 	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+static func _same_spot(a: Vector3, b: Vector3) -> bool:
+	return Vector2(a.x - b.x, a.z - b.z).length() < 1.0
+
+
+## A structure stands at `at` again (a Gatehouse that rose, or the next match's): what was left of
+## the one that fell there goes.
+func _clear_ruins(at: Vector3) -> void:
+	for id in _fallen.keys():
+		var ruin = _fallen[id]
+		if not is_instance_valid(ruin):
+			_fallen.erase(id)
+		elif _same_spot(ruin.position, at):
+			_fallen.erase(id)
+			_structure_stands(ruin, true)
+			var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
+			if pile != null and is_instance_valid(pile):
+				pile.queue_free()
+			ruin.queue_free()
 
 
 ## The map's baked shade follows what stands (29 W2).
