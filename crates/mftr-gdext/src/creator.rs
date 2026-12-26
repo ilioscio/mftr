@@ -750,6 +750,7 @@ impl MftrCreator {
             ability_power: kit.stats.ability_power,
             haste: 0.0,
             camps: 0,
+            planted: matches!(kit.passive, mftr_sim::items::Passive::DeadWeight { .. }),
         };
         let mut d = crate::abilityinfo::info(&a, &caster);
         d.set("gesture", mftr_forge::libmoves::get(&id).map_or("", |m| m.gesture.as_str()));

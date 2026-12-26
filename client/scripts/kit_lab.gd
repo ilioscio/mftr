@@ -5,7 +5,7 @@ extends Node
 ## one can show what the other's enemy sees), WHAT one of `q w e r d f` (cast), `go`, `hit` (attack
 ## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `aim:SLOT,X,Y` (show what slot q w e r d f would do there; `aim` alone puts it away), `shot` (save a picture) or `film:N,EVERY` (N
 ## pictures EVERY seconds apart). `down:KEY`, `up:KEY` and `click:left|right` go through the game's own
-## input as a player's would, at the cursor; `say` prints what is being aimed and the cooldowns. X,Y are game units on the map, or from our champion with a `~`
+## input as a player's would, at the cursor; `say` prints where we stand, what is being aimed and the cooldowns. X,Y are game units on the map, or from our champion with a `~`
 ## before them.
 ##
 ##     godot --path client -- 127.0.0.1:45001 --champion Shade --zoom 1.6 \
@@ -95,7 +95,7 @@ func _do(s: Dictionary) -> void:
 				e.position = main.get_viewport().get_mouse_position()
 				Input.parse_input_event(e)
 		"say":
-			print("MFTR: kit lab %.2f aiming %d, %d shapes, cooldowns %s" % [main.client.match_seconds(), main.aim_preview.held,
+			print("MFTR: kit lab %.2f at %s, aiming %d, %d shapes, cooldowns %s" % [main.client.match_seconds(), main.client.own_position().round(), main.aim_preview.held,
 				main.aim_preview._shapes.filter(func(m): return m.visible).size(), main.own_status.get("cooldowns", [])])
 		"shot":
 			_save()

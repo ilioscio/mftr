@@ -9,6 +9,7 @@ extends Node3D
 const SHOT_FLIES := 1.5                  # how long after it was sent a hit is still that shot's (s)
 const U := 0.01
 const STRIKE := preload("res://shaders/strike.gdshader")
+const KedgeFx := preload("res://scripts/kedge_fx.gd")
 const Erupt := preload("res://scripts/erupt.gd")
 const HOLLOW := preload("res://shaders/hollow.gdshader")
 const WALL_HEIGHT := 1.9
@@ -29,6 +30,13 @@ var _thrown := {}                       # unit id -> who is sending it through w
 var _boulders := []                     # [the rolling mesh, its radius, where it was]
 var _legs_at := {}                      # "owner action leg" -> when it was shown
 var _stone: ShaderMaterial
+var kedge: KedgeFx                       # her anchor, held ground and tide
+
+
+func _ready() -> void:
+	kedge = KedgeFx.new()
+	kedge.main = main
+	add_child(kedge)
 
 
 func _now() -> float:
@@ -52,6 +60,8 @@ func tick(delta: float) -> void:
 
 ## A kit's notice (`MatchClient.take_notices`); true if it was one.
 func notice(n: Dictionary) -> bool:
+	if kedge.notice(n):
+		return true
 	if n.kind != "slammed":
 		return false
 	# Driven into a wall: the stone cracks where they met it.
@@ -143,6 +153,10 @@ func _shape(m: ShaderMaterial, kind: String, dims: String, s: Dictionary) -> Vec
 			m.set_shader_parameter(kind, 1)
 			m.set_shader_parameter(dims, Vector3(s.radius, s.angle * 0.5, 0.0))
 			out = Vector3(0.0, s.radius, s.radius * sin(minf(s.angle * 0.5, PI * 0.5)))
+		"arc":
+			m.set_shader_parameter(kind, 4)
+			m.set_shader_parameter(dims, Vector3(s.radius, s.angle * 0.5, s.from))
+			out = Vector3(0.0, s.radius, s.radius * sin(minf(s.angle * 0.5, PI * 0.5)))
 		"circle":
 			m.set_shader_parameter(kind, 2)
 			m.set_shader_parameter(dims, Vector3(s.ahead, s.radius, 0.0))
@@ -168,7 +182,8 @@ func _lay(node: MeshInstance3D, at: Vector2, dir: Vector2, b: Vector3) -> void:
 
 func _show_fixtures(delta: float) -> void:
 	var seen := {}
-	for f in main.client.fixtures():
+	var all: Array = main.client.fixtures()
+	for f in all:
 		seen[f.key] = true
 		if not _fixtures.has(f.key):
 			var made := _make_fixture(f)
@@ -183,12 +198,19 @@ func _show_fixtures(delta: float) -> void:
 				_move_tunnel(node, f)
 			"mirror":
 				_move_mirror(node, f, delta)
+			"anchor", "hold", "tide":
+				kedge.move(node, f, delta)
+				for phase in KedgeFx.phases(f):
+					_say(node, phase, f, _middle(f), f.radius * U)
+	kedge.tick(delta, all)
 	for key in _fixtures.keys():
 		if not seen.has(key):
 			var f: Dictionary = _fixtures[key].get_meta("f")
 			# Gone early (a trinket's last shot, its owner's death) or sunk back: either way it
 			# says so once.
-			_say(_fixtures[key], "expire", f, _middle(f))
+			# (A tide that was turned goes on as the one that turned it.)
+			if not f.get("slack", false):
+				_say(_fixtures[key], "expire", f, _middle(f))
 			_fixtures[key].queue_free()
 			_fixtures.erase(key)
 
@@ -210,6 +232,8 @@ func _make_fixture(f: Dictionary) -> Node3D:
 	var side: String = "own" if f.own else ("ally" if f.ours else "enemy")
 	var dir: Vector2 = (f.b - f.a).normalized() if f.a.distance_to(f.b) > 1.0 else Vector2.RIGHT
 	match f.kind:
+		"anchor", "hold", "tide":
+			return kedge.make(f)
 		"wall":
 			var mark := _decal(f.champion, f.action, side)
 			remove_child(mark)

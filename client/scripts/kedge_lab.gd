@@ -11,7 +11,6 @@ extends Node
 ##   outline  every pose at the game's height, black on white: told apart by shape alone?
 
 const KedgeFx := preload("res://scripts/kedge_fx.gd")
-const SeenThrough := preload("res://scripts/seen_through.gd")
 const GAP := 0.45                       # between a fight's pictures (s)
 const TOWARD := 2                       # pictures while the water runs in, before it turns
 
@@ -74,166 +73,20 @@ func _process(delta: float) -> void:
 			_outline()
 
 
-## An old iron anchor: shank, wooden crossbeam, ring, two arms and their flukes. Its crown (the
-## bottom) at the origin, the ring at `TALL`.
-const TALL := 2.0
-static func anchor() -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var iron := Color(0.20, 0.20, 0.22)
-	var rust := Color(0.42, 0.24, 0.15)
-	var wood := Color(0.45, 0.32, 0.20)
-	_bar(st, Vector3(0, 0, 0), Vector3(0, TALL - 0.2, 0), 0.085, 0.065, iron)
-	_bar(st, Vector3(0, TALL - 0.45, -0.72), Vector3(0, TALL - 0.45, 0.72), 0.095, 0.095, wood)
-	for s in [-1.0, 1.0]:
-		var was := Vector3(0, 0, 0)
-		for k in range(1, 6):
-			var a := deg_to_rad(16.0 * k)
-			var p := Vector3(s * sin(a) * 0.82, 0.78 - cos(a) * 0.78, 0)
-			_bar(st, was, p, 0.1 - 0.008 * k, 0.092 - 0.008 * k, iron)
-			was = p
-		# The fluke: a broad spade inside the arm's end.
-		var tip := Vector3(s * 0.86, 0.98, 0)
-		var root := Vector3(s * 0.66, 0.36, 0)
-		var inward := Vector3(-s * 0.09, 0.03, 0)
-		var ridge := root.lerp(tip, 0.35) + inward * 1.6
-		for z in [-1.0, 1.0]:
-			var wing := ridge + Vector3(0, 0, z * 0.27)
-			# Wound so both sides of either arm's fluke face out.
-			var turned: bool = z * s > 0.0
-			_tri(st, tip, wing if turned else root + inward, root + inward if turned else wing, rust)
-			_tri(st, tip, root if turned else wing, wing if turned else root, rust)
-	var c := Vector3(0, TALL - 0.06, 0)
-	var last := c + Vector3(0, 0, 0.17)
-	for k in range(1, 11):
-		var a := TAU * k / 10.0
-		var p := c + Vector3(0, sin(a) * 0.17, cos(a) * 0.17)
-		_bar(st, last, p, 0.035, 0.035, iron)
-		last = p
-	st.generate_normals()
-	var node := MeshInstance3D.new()
-	node.mesh = _hulled(st.commit())
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.75
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	node.material_override = mat
-	return node
-
-
-## The mesh with its normals smoothed over the creases in TANGENT, as `MftrModel` keeps them.
-static func _hulled(mesh: ArrayMesh) -> ArrayMesh:
-	var a := mesh.surface_get_arrays(0)
-	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var sum := {}
-	for i in at.size():
-		var k := Vector3i(at[i] * 500.0)
-		sum[k] = sum.get(k, Vector3.ZERO) + normals[i]
-	var t := PackedFloat32Array()
-	for i in at.size():
-		var n: Vector3 = sum[Vector3i(at[i] * 500.0)].normalized()
-		t.append_array([n.x, n.y, n.z, 1.0])
-	a[Mesh.ARRAY_TANGENT] = t
-	var out_mesh := ArrayMesh.new()
-	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	return out_mesh
-
-
-static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
-	st.set_smooth_group(-1)
-	for p in [a, b, c]:
-		st.set_color(col)
-		st.add_vertex(p)
-
-
-static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: Color) -> void:
-	var y := (b - a).normalized()
-	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.8 else Vector3.RIGHT).normalized()
-	var z := x.cross(y)
-	var ring := func(p: Vector3, r: float, k: int) -> Vector3:
-		var t := TAU * (k + 0.5) / 6.0
-		return p + (x * cos(t) + z * sin(t)) * r
-	for k in 6:
-		_tri(st, ring.call(a, ra, k), ring.call(b, rb, k + 1), ring.call(b, rb, k), col)
-		_tri(st, ring.call(a, ra, k), ring.call(a, ra, k + 1), ring.call(b, rb, k + 1), col)
-		_tri(st, b, ring.call(b, rb, k), ring.call(b, rb, k + 1), col)
-		_tri(st, a, ring.call(a, ra, k + 1), ring.call(a, ra, k), col)
-
-
-## Standing where it bit, as `how`: "sunk" upright to its flukes; "bitten", as anchors really hold,
-## one fluke in the ground and the other in the air, its crescent turned to the camera (which never
-## turns, so it can always face it, wherever it was thrown from).
 func planted(at: Vector3, how := "bitten", yaw := 0.0, side = null) -> Node3D:
-	var n := Node3D.new()
-	var a := anchor()
-	if how == "sunk":
-		a.position = Vector3(0, -0.42, 0)
-		a.rotation = Vector3(deg_to_rad(9), 0, deg_to_rad(-13))
-	else:
-		a.position = Vector3(-0.35, 0.42, 0.25)
-		a.rotation = Vector3(deg_to_rad(-24), deg_to_rad(12), deg_to_rad(-38))
-	n.add_child(a)
-	if side != null:
-		# Whose it is: a ring at its foot like a champion's, and a pennant from the ring at its top,
-		# over the heads of whoever is fighting round it.
-		if through:
-			SeenThrough.add(a, side)
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.outer_radius = 0.75
-		torus.inner_radius = 0.69
-		torus.rings = 48                     # the default 64 by 32 costs 0.9 ms on integrated graphics
-		torus.ring_segments = 4
-		ring.mesh = torus
-		ring.position.y = 0.03
-		ring.material_override = main._unshaded(side)
-		n.add_child(ring)
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var top := a.transform * Vector3(0, TALL + 0.1, 0)
-		_tri(st, top, top + Vector3(0.02, -0.42, 0.1), top + Vector3(1.0, -0.12, 0.05), side)
-		st.generate_normals()
-		var flag := MeshInstance3D.new()
-		flag.mesh = _hulled(st.commit())
-		var mat: StandardMaterial3D = main._unshaded(side)
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		flag.material_override = mat
-		n.add_child(flag)
-		if through:
-			SeenThrough.add(flag, side)
-	n.position = Vector3(at.x, 0, at.z)
-	n.rotation.y = yaw
-	return n
+	return KedgeFx.planted(at, how, yaw, side, through)
 
 
 func tide(at: Vector3, side: Color, hue_deg: float) -> MeshInstance3D:
-	var q := MeshInstance3D.new()
-	q.mesh = KedgeFx.disc()
-	q.scale = Vector3(8, 1, 8)
-	_tide = ShaderMaterial.new()
-	_tide.shader = preload("res://shaders/tide.gdshader")
-	_tide.set_shader_parameter("deep", Color.from_hsv((hue_deg - 10.0) / 360.0, 1.0, 0.40))
-	_tide.set_shader_parameter("foam", Color.from_hsv(hue_deg / 360.0, 0.06, 1.0))
-	_tide.set_shader_parameter("edge_color", side)
-	_tide.set_shader_parameter("snowy", 1.0 if main.vfx.snowy else 0.0)
-	q.material_override = _tide
-	q.position = Vector3(at.x, 0.045, at.z)
+	var q := KedgeFx.tide(at, side, main.vfx.snowy, hue_deg)
+	KedgeFx.size(q, 800.0)
+	_tide = q.material_override
 	return q
 
 
 func holding(at: Vector3, side: Color) -> MeshInstance3D:
-	var q := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(7, 7)
-	q.mesh = plane
-	var m := ShaderMaterial.new()
-	m.shader = preload("res://shaders/holding.gdshader")
-	m.set_shader_parameter("edge_color", side)
-	m.set_shader_parameter("snowy", 1.0 if main.vfx.snowy else 0.0)
-	q.material_override = m
-	q.position = Vector3(at.x, 0.05, at.z)
+	var q := KedgeFx.holding(at, side, main.vfx.snowy)
+	KedgeFx.size(q, 350.0)
 	return q
 
 
@@ -259,7 +112,7 @@ func figure(who: String, at: Vector3, side: Color, clip := "idle", yaw := 0.6, a
 		var back := BoneAttachment3D.new()
 		back.bone_name = "chest"
 		rig.skeleton.add_child(back)
-		var y := anchor()
+		var y := KedgeFx.anchor()
 		y.rotation = Vector3(deg_to_rad(90), 0, deg_to_rad(90))
 		y.position = Vector3(1.05, 0.34, -0.2)
 		back.add_child(y)
@@ -267,7 +120,7 @@ func figure(who: String, at: Vector3, side: Color, clip := "idle", yaw := 0.6, a
 		var hold := BoneAttachment3D.new()
 		hold.bone_name = "prop_r"
 		rig.skeleton.add_child(hold)
-		var a := anchor()
+		var a := KedgeFx.anchor()
 		# The fist closes on the shank under the crossbeam; the flukes go where a maul's head does.
 		a.rotation.x = 0.0
 		a.position = Vector3(0, 1.35, 0)

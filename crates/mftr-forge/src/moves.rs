@@ -640,6 +640,16 @@ mod tests {
         }
     }
 
+    /// The Kedge anyone can load and play has the kit the sim's tests are about.
+    #[test]
+    fn the_playable_kedge_has_her_kit() {
+        let kit = |path: &str| {
+            let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
+            mftr_sim::data::read_champion_and_looks(&std::fs::read_to_string(path).unwrap()).unwrap().0
+        };
+        assert_eq!(kit("art/champions/examples/kedge.champion.ron"), kit("crates/mftr-sim/tests/kedge.ron"));
+    }
+
     /// Every ability in the library can be found by what it's for, and says what it does.
     #[test]
     fn every_move_has_a_use_and_a_line() {

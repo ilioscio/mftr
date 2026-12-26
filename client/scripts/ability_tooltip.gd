@@ -178,7 +178,7 @@ func _build(info: Dictionary, key: String, level_key: String, full: bool) -> voi
 		facts.append("Range %d" % roundi(info.range))
 	if info.kind == "strike" and info.get("cone", false):
 		pass  # a fan: its indicator shows how wide
-	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy", "strings", "throw"]:
+	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy", "strings", "throw", "moor", "hold", "tide"]:
 		facts.append("Radius %d" % roundi(info.radius))
 	elif info.has("radius") and info.kind != "wall":
 		facts.append("Width %d" % roundi(info.radius * 2.0))
@@ -257,7 +257,7 @@ func _brief(info: Dictionary, now: int, level_key: String) -> void:
 	if info.has("recast") and info.recast.has("beat_amp"):
 		_row("On the beat", "[color=#%s]%d%%[/color] damage" % [C_NUM, roundi(info.recast.beat_amp * 100.0)])
 	if info.has("hot"):
-		_numbers(info.hot, now, "White-hot")
+		_numbers(info.hot, now, info.hot_name)
 	for r in info.get("riders", []):
 		_rider_row(r, now)
 	var cds: PackedFloat32Array = info.cooldowns
@@ -306,7 +306,7 @@ func _numbers(info: Dictionary, now: int, when: String) -> void:
 	if info.has("pulses"):
 		lead.call("Burns on")
 		t.append_text("[color=#%s]%s s[/color], %d%% every %s s" % [C_NUM, _num(info.pulses.every * info.pulses.count, 1), roundi(info.pulses.share * 100.0), _num(info.pulses.every, 2)])
-	if info.kind in ["effigy", "wall", "tunnel", "mirror", "mist", "guard", "brace", "ride", "steal", "form"] and info.has("duration"):
+	if info.kind in ["effigy", "wall", "tunnel", "mirror", "mist", "guard", "brace", "ride", "steal", "form", "hold", "tide"] and info.has("duration"):
 		lead.call("Lasts")
 		t.append_text("[color=#%s]%s s[/color]" % [C_NUM, _num(info.duration, 1)])
 
@@ -445,6 +445,19 @@ func _describe(info: Dictionary, now: int) -> void:
 			_damage(info.damage, now)
 			_cc(info, "them", true)
 			t.append_text(".")
+		"moor":
+			t.append_text("Throws the anchor to the point, over anything. It lands after [color=#%s]%s s[/color] and deals " % [C_NUM, _num(info.delay, 2)])
+			_damage(info.damage, now)
+			_cc(info, "everyone under it", true)
+			t.append_text(". It stays there until you walk up to it: meanwhile you're quick and easier to hurt, and your abilities come from where it stands. The cooldown starts when you have it back.")
+		"haul_in":
+			t.append_text("You haul yourself in to the anchor, over walls too, from up to [color=#%s]%d[/color] away. A stun or a root stops you. You have it in hand when you arrive." % [C_NUM, roundi(info.range)])
+		"hold":
+			t.append_text("After [color=#%s]%s s[/color], for [color=#%s]%s s[/color], nobody within [color=#%s]%d[/color] can dash, blink, be pushed or be pulled: friend, foe or you. Walking is free, and a dash refused isn't spent." % [C_NUM, _num(info.delay, 1), C_NUM, _num(info.duration, 1), C_NUM, roundi(info.radius)])
+		"tide":
+			t.append_text("After [color=#%s]%s s[/color] water runs to the middle for [color=#%s]%s s[/color]. Your side walks in [color=#%s]%d%%[/color] faster, enemies walk out [color=#%s]%d%%[/color] slower." % [C_NUM, _num(info.delay, 1), C_NUM, _num(info.duration, 1), C_NUM, info.with_pct, C_SLOW, info.against_pct])
+		"turn":
+			t.append_text("The tide turns, after [color=#%s]%s s[/color]: your side walks out faster, enemies walk in slower." % [C_NUM, _num(info.delay, 1)])
 		"steal":
 			t.append_text("Copies the ultimate of the enemy champion nearest the cursor. You keep it for [color=#%s]%s s[/color] and can cast it once, at your own rank; what it did with attack damage it does with ability power. The same champion can't be robbed again for [color=#%s]%s s[/color]." % [C_NUM, _num(info.duration, 0), C_NUM, _num(info.again, 0)])
 		"strike":
@@ -601,7 +614,7 @@ func _stages(info: Dictionary, now: int) -> void:
 		if r.has("beat_amp"):
 			t.append_text(" Pressed on the beat, [color=#%s]%s[/color] to [color=#%s]%s s[/color] after the last, it deals [color=#%s]%d%%[/color] damage." % [C_NUM, _num(r.beat_from, 2), C_NUM, _num(r.beat_to, 2), C_NUM, roundi(r.beat_amp * 100.0)])
 	if info.has("hot"):
-		t.append_text("\n\n[color=#%s]Empowered:[/color] " % C_CC)
+		t.append_text("\n\n[color=#%s]%s:[/color] " % [C_CC, "Planted" if info.hot_name == "Planted" else "Empowered"])
 		_describe(info.hot, now)
 
 

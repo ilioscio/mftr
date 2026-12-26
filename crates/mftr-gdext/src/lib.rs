@@ -1537,6 +1537,7 @@ impl MatchClient {
                 ability_power: stats.ability_power,
                 haste,
                 camps: st.progress.camps,
+                planted: matches!(champ.def().passive, mftr_sim::items::Passive::DeadWeight { .. }),
             },
         );
         let one_lane = self.session.map().layout.lanes.len() == 1 && !self.session.rules().horde;
@@ -1583,6 +1584,7 @@ impl MatchClient {
                 ability_power: def.stats.ability_power,
                 haste: 0.0,
                 camps: 0,
+                planted: matches!(def.passive, mftr_sim::items::Passive::DeadWeight { .. }),
             };
             list.push(&abilityinfo::info(a, &caster).to_variant());
         }
@@ -1654,7 +1656,7 @@ impl MatchClient {
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
     /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
     /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`guard`, `trade`, `ride`, `release`,
-    /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
+    /// `call`, `throw`, `moor`); "" if it doesn't. A creator's champion has them on any slot.
     #[func]
     fn action_of(&self, champion: GString, what: GString) -> GString {
         use mftr_sim::ability::{Effect, Rider};
@@ -1667,6 +1669,7 @@ impl MatchClient {
             "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
             "call" => matches!(e, Effect::Call(_)),
             "throw" => matches!(e, Effect::Throw(_)),
+            "moor" => matches!(e, Effect::Moor(_)),
             "puppet" => *e == a.effect && a.has(|r| matches!(r, Rider::Wake { .. })),
             "soul" => *e == a.effect && a.has(|r| matches!(r, Rider::Soul { .. })),
             "risen" => *e == a.effect && a.has(|r| matches!(r, Rider::Doom { .. })),

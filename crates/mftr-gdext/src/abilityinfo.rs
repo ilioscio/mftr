@@ -16,6 +16,8 @@ pub struct Caster {
     pub ability_power: f32,
     pub haste: f32,
     pub camps: u8,
+    /// Its empowered abilities come from a planted anchor (Dead Weight), not from heat.
+    pub planted: bool,
 }
 
 fn secs(t: mftr_sim::SimDuration) -> f32 {
@@ -58,6 +60,7 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         let mut m = VarDictionary::new();
         effect(&mut m, a, e, who);
         d.set("hot", &m);
+        d.set("hot_name", if who.planted { "Planted" } else { "White-hot" });
     }
     let mut riders = VarArray::new();
     for r in a.riders {
