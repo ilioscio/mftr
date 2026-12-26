@@ -11,6 +11,7 @@ extends Control
 const Catalog := preload("res://scripts/catalog.gd")
 const Solo := preload("res://scripts/solo.gd")
 const Hosting := preload("res://scripts/hosting.gd")
+const Recovery := preload("res://scripts/recovery.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 ## The smallest canvas the pages are laid out for; a smaller one (a small window at a big HUD
 ## scale) gets this much, shrunk to fit.
@@ -840,6 +841,7 @@ func _page_workshop() -> void:
 		["Play it here against bots, right away.", "Bring it to champion select on servers that allow it.", "It's one small file: send it to anyone."])
 	var create := _button("New champion", func(): host._open_creator("", true))
 	create.custom_minimum_size = Vector2(0, 48)
+	_left_line(champion, "user://champions", "New champion")
 	_result_row(champion, create, files.map(func(f): return {"path": f, "name": Solo.champion_label(f), "problem": ""}),
 		"Champions you save show up here, ready to play.",
 		func(e):
@@ -858,12 +860,24 @@ func _page_workshop() -> void:
 		["Play it here against bots, right away.", "A one-lane map plays ARAM, a three-lane map Classic.", "Export it and any server can host it."])
 	var draw := _button("New map", func(): host._open_map_editor("", true))
 	draw.custom_minimum_size = Vector2(0, 48)
+	_left_line(map, "user://maps", "New map")
 	_result_row(map, draw, drawn, "Maps you save show up here, ready to play.", func(e):
 		if Solo.mode_info(solo.mode).kind != Solo.mode_info(e.mode).kind:
 			solo.mode = e.mode
 		solo.map = e.path
 		_start(),
 		func(e): host._open_map_editor(e.path, true))
+
+
+## What an editor left unsaved when the game stopped (recovery.gd): `button` offers it.
+func _left_line(card: VBoxContainer, where: String, button: String) -> void:
+	var left := Recovery.left(where)
+	if left.is_empty():
+		return
+	var it: Dictionary = left[0]
+	var l := _text("There's unsaved work from %s%s: %s asks about it." % [Recovery.when(it.at), " on %s" % it.name if it.name.strip_edges() != "" else "", button])
+	l.add_theme_color_override("font_color", UiTheme.GOLD)
+	card.add_child(l)
 
 
 func _tool(parent: Control, title: String, what: String, uses: Array) -> VBoxContainer:
