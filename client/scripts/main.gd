@@ -6084,6 +6084,14 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	title.text = "Killed by %s" % r.killer
 	title.theme_type_variation = "TitleLabel"
 	box.add_child(title)
+	if r.killer == "Turret":
+		# The first thing that kills a newcomer, and nothing on the map says why.
+		var why := Label.new()
+		why.text = "A turret shoots minions first: go in behind yours, and don't hit an enemy champion next to it."
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		why.custom_minimum_size = Vector2(400, 0)
+		why.theme_type_variation = "HintLabel"
+		box.add_child(why)
 	var sum := RichTextLabel.new()
 	sum.bbcode_enabled = true
 	sum.fit_content = true
@@ -8050,7 +8058,7 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
+	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open." + (" Leaving ends it." if Solo.active() else "")
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)

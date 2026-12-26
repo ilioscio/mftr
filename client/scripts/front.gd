@@ -137,7 +137,7 @@ func _process(delta: float) -> void:
 			_show_on_stage(_random)
 	if _caption != null and is_instance_valid(_caption):
 		var who: String = stage.wanted()
-		_caption.text = who.to_upper()
+		_caption.text = who.to_upper() if page != "play" or solo.champion != "" else "RANDOM"
 	if _coming != null and is_instance_valid(_coming):
 		var who: String = stage.wanted()
 		_coming.modulate.a = 0.0 if who == "" or host._model_ready(who) else 1.0
