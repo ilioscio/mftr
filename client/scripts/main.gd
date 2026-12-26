@@ -7951,6 +7951,8 @@ func _open_map_editor(file := "") -> void:
 	_close_menu()
 	var editor: Control = preload("res://scripts/map_editor.gd").new()
 	editor.add_to_group("editors")
+	editor.season_choice = settings.season
+	editor.hemisphere = settings.hemisphere
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)

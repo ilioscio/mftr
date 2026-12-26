@@ -59,6 +59,8 @@ const HANDLE_PX := 9.0
 var spec := {}
 var built := {}
 var problems := PackedStringArray()
+var season_choice := "map"               # the player's own setting (settings.gd `season`)
+var hemisphere := "north"
 var play_button: Button
 var undo_button: Button
 var next_label: Label
@@ -228,6 +230,12 @@ func _build_ui() -> void:
 		_changed(false))
 	grid.add_child(season_pick)
 	lv.add_child(grid)
+	if season_choice != "map":
+		var worn := Label.new()
+		worn.text = "You'll play it in %s: your settings %s." % [Seasons.resolve(season_choice, "", Time.get_date_dict_from_system(), hemisphere), "follow the calendar" if season_choice == "calendar" else "say so on every map"]
+		worn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		worn.theme_type_variation = "HintLabel"
+		lv.add_child(worn)
 
 	lv.add_child(_header("TOOLS"))
 	var group := ButtonGroup.new()
@@ -1637,7 +1645,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_leaving_it(func(): get_tree().quit())
+		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:

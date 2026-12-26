@@ -2096,7 +2096,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_leaving_it(func(): get_tree().quit())
+		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
