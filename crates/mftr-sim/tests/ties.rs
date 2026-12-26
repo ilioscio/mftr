@@ -508,9 +508,15 @@ fn a_spindle_flies_past_minions() {
     f.cast(ME, 0, v(2800.0, 2000.0));
     f.until(1.5, |f| !f.w.ties().is_empty());
     assert_eq!((f.tie().a, f.health(m)), (TieEnd::Unit(f.a), whole));
-    f.wait(0.4);
-    f.cast(ME, 0, v(2700.0, 2900.0));
-    f.until(1.5, |f| f.tie().nail().is_some());
+
+    let mut f = Field::new(v(9000.0, 8000.0), v(9000.0, 9000.0));
+    let m = f.w.spawn_minion(MinionKind::Siege, Team::Red, v(2400.0, 2000.0), None);
+    let whole = f.health(m);
+    f.cast(ME, 0, v(2800.0, 2000.0));
+    f.until(1.5, |f| !f.w.ties().is_empty());
+    assert_eq!((f.tie().a, f.health(m)), (TieEnd::Loose, whole));
+    let TieEnd::At(end) = f.tie().b else { panic!("it stands in the ground: {:?}", f.tie()) };
+    assert!(end.x > 2900.0, "well past the wave: {end:?}");
 }
 
 /// The nailed player's own client, which knows nothing of threads, walks exactly as the server says,
