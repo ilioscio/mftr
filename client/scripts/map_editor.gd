@@ -11,6 +11,8 @@ extends Control
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
+const Recovery := preload("res://scripts/recovery.gd")
+const Names := preload("res://scripts/names.gd")
 
 signal closed
 ## Play the map that was just saved (its file, its kind).
@@ -19,16 +21,17 @@ signal play(path: String, kind: String)
 const MAPS_DIR := "user://maps"
 const CONFIG := "user://map_editor.cfg"
 const TOOLS := [
-	["select", "Select / move", "Drag points, camps, objectives, clearings and turrets (along their lane). Delete removes; Ctrl+Z undoes."],
-	["lane", "Lane", "From inside the base out to the river line (the dashed diagonal). Click points; double-click, Enter or right-click to finish. 1–5 lanes; turrets place themselves. The top and bottom lanes pair up (each runs on into the other's turned half), so their ends snap to matching spots; a middle lane ends at the center. ARAM: one lane, from where the base should be (its first point is the back of the base) to the center."],
-	["river", "River", "Along the river line. Its turned copy makes the other bank."],
-	["jungle", "Jungle path", "Paths must join a lane, the river or the base."],
-	["grass", "Tall grass", "Brush: hides what's inside from outside."],
-	["clearing", "Clearing", "Open ground: click to place (radius from the slider)."],
-	["camp", "Camp", "Click to place the chosen camp (it carves its own clearing). Each side needs 3, with both buff camps. Red's copy is turned: blue's top-side camps are red's bottom side."],
-	["objective", "Great objective", "Click to place one and its twin across the center. Shift-click for a single one (1-lane maps only)."],
-	["rock", "Rock", "A small wall in the open, for cover: click to place (radius from the slider)."],
-	["relic", "Health relic", "ARAM: click to place a health relic (red's is its turned copy)."],
+	["select", "Select / move", "Click something, then drag it, or press Delete. Turrets slide along their lane."],
+	["lane", "Lane", {"aram": "From the back of your base to the middle of the dashed line. Click point by point, right-click to finish.",
+		"classic": "From your base to the dashed line. Click point by point, right-click to finish. One to five lanes; the top and bottom ones meet, a middle one ends at the center."}],
+	["river", "River", "Along the dashed line. Click point by point, right-click to finish."],
+	["jungle", "Jungle path", {"aram": "A side path. It must touch the lane.", "classic": "It must touch a lane, the river or the base."}],
+	["grass", "Tall grass", "Hides whoever stands in it from those outside."],
+	["clearing", "Clearing", "Open ground. Click to place it."],
+	["camp", "Camp", "Click to place it, with its clearing. Each side needs three, both buff camps among them."],
+	["objective", "Great objective", "Click to place it; its twin comes with it. On a map with one lane, Shift-click places one alone."],
+	["rock", "Rock", "Cover in the open. Click to place it."],
+	["relic", "Health relic", "Heals whoever walks over it. Click to place it."],
 ]
 ## The built-in maps the editor opens from "Load default map": id, name. Add a map here and to
 ## `_default_map_text`.
@@ -61,10 +64,12 @@ var built := {}
 var problems := PackedStringArray()
 var season_choice := "map"               # the player's own setting (settings.gd `season`)
 var hemisphere := "north"
+var _kept := Recovery.new(MAPS_DIR)     # what's unsaved, in case the game stops
 var play_button: Button
 var undo_button: Button
 var next_label: Label
 var _start: Control                      # the question a new map begins with
+var _start_back: Callable                # …and its last button's: away from it
 var _picked := false                    # something's held, but not moved yet
 var tool := "select"
 var widths := {}
@@ -72,6 +77,9 @@ var camp_kind := "warden"
 var drawing := PackedVector2Array()
 var file_path := ""
 var dirty := false
+var future: Array = []                  # what was undone, for redo
+var saved_text := ""                    # the map as it's saved (or as it was opened)
+var redo_button: Button
 var history: Array = []
 var selected := {}
 var dragging := false
@@ -198,6 +206,7 @@ func _build_ui() -> void:
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.text_changed.connect(func(t: String):
 		spec["name"] = t
+		future.clear()
 		_changed(false))
 	grid.add_child(name_edit)
 	var kl := Label.new()
@@ -248,7 +257,6 @@ func _build_ui() -> void:
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = t[2]
 		var id: String = t[0]
 		b.pressed.connect(func(): _set_tool(id))
 		tools.add_child(b)
@@ -267,6 +275,9 @@ func _build_ui() -> void:
 	width_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	width_slider.step = 10.0
 	width_slider.value_changed.connect(_width_changed)
+	width_slider.drag_started.connect(func():     # one step to undo
+		if (selected.get("what", "") == "line" and tool == "select") or selected.get("what", "") in ["clearing", "rock"]:
+			_snapshot())
 	width_row.add_child(width_slider)
 	lv.add_child(width_row)
 	help_label = Label.new()
@@ -373,7 +384,11 @@ func _build_ui() -> void:
 	save.text = "Save"
 	save.tooltip_text = "Ctrl+S"
 	save.pressed.connect(_save)
-	for b in [undo_button, save]:
+	redo_button = Button.new()
+	redo_button.text = "Redo"
+	redo_button.tooltip_text = "Put back what was undone (Ctrl+Y)"
+	redo_button.pressed.connect(_redo)
+	for b in [undo_button, redo_button, save]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.focus_mode = Control.FOCUS_NONE
 		pair.add_child(b)
@@ -443,14 +458,20 @@ func _header(text: String) -> Label:
 	return l
 
 
+## What a tool does, on this kind of map.
+func _help(id: String) -> String:
+	for t in TOOLS:
+		if t[0] == id:
+			return t[2] if t[2] is String else t[2][spec.get("kind", "classic")]
+	return ""
+
+
 func _set_tool(id: String) -> void:
 	if drawing.size() > 0:
 		_finish_line()
 	tool = id
 	(tool_buttons[id] as Button).button_pressed = true
-	for t in TOOLS:
-		if t[0] == id:
-			help_label.text = t[2]
+	help_label.text = _help(id)
 	camp_row.visible = id == "camp"
 	var sized := WIDTHS.has(id)
 	width_row.visible = sized
@@ -500,6 +521,8 @@ func _sync_kind_ui() -> void:
 	var off: Array = KIND_TOOLS_OFF.get(kind, [])
 	for id in tool_buttons:
 		(tool_buttons[id] as Button).disabled = id in off
+		(tool_buttons[id] as Button).tooltip_text = _help(id) if not id in off else "Not for this kind of map."
+	help_label.text = _help(tool)
 	if tool in off:
 		_set_tool("select")
 
@@ -539,6 +562,7 @@ func _open_text(text: String, path: String) -> void:
 	file_path = path
 	dirty = false
 	history.clear()
+	future.clear()
 	selected = {}
 	drawing = PackedVector2Array()
 	name_edit.text = spec.name
@@ -579,6 +603,7 @@ func to_text() -> String:
 
 ## Remember the spec before an edit (Ctrl+Z goes back to it).
 func _snapshot() -> void:
+	future.clear()
 	history.append(spec.duplicate(true))
 	if history.size() > 80:
 		history.pop_front()
@@ -592,11 +617,24 @@ func _undo() -> void:
 		return
 	if history.is_empty():
 		return
-	spec = history.pop_back()
+	future.append(spec.duplicate(true))
+	_back_to(history.pop_back())
+
+
+func _redo() -> void:
+	if not drawing.is_empty() or future.is_empty():
+		return
+	history.append(spec.duplicate(true))
+	_back_to(future.pop_back())
+
+
+func _back_to(was: Dictionary) -> void:
+	spec = was
 	selected = {}
 	name_edit.text = spec.name
 	_sync_kind_ui()
 	_changed(false)
+	dirty = to_text() != saved_text
 
 
 func _changed(snapshot := true) -> void:
@@ -621,15 +659,42 @@ func _rebuild_now() -> void:
 	next_label.text = _next_step()
 	play_button.disabled = not problems.is_empty()
 	play_button.tooltip_text = "Save, then play it against bots (leave the match to come back here)." if problems.is_empty() else "Once the problems on the right are solved."
-	undo_button.disabled = history.is_empty() and drawing.is_empty()
+	_say_undo()
 	title_label.text = "Map editor%s" % ("  •" if dirty else "")
+	if dirty:
+		_kept.soon()
+	else:
+		_kept.drop()
+		saved_text = to_text()
 	view_stale = true
 	if view_box != null and view_box.visible:
 		view_rebuild_in = 0.4
 	canvas.queue_redraw()
 
 
+## Opened by the player: what an earlier time left unsaved is offered (for one of their maps,
+## `file`, only its own), then a new map's question.
+func offer(file := "") -> void:
+	Recovery.ask(self, Recovery.left(MAPS_DIR).filter(func(r): return file == "" or r.of == file), take,
+		ask_start.bind(false) if file == "" else Callable())
+
+
+## Go on with what was left (`Recovery.left`).
+func take(it: Dictionary) -> void:
+	if not MftrMaps.parse(it.text).get("ok", false):
+		status_label.text = "What was left can't be read."
+		return
+	_open_text(it.text, it.of if FileAccess.file_exists(it.of) else "")
+	status_label.text = "Not saved yet: Save keeps it."
+	_kept.path = it.path
+	dirty = true
+	saved_text = ""                       # it isn't what's in the file
+	_rebuild_now()
+
+
 func _process(delta: float) -> void:
+	if _kept.tick(delta):
+		_kept.keep(file_path, str(spec.name), to_text())
 	if rebuild_in > 0.0:
 		rebuild_in -= delta
 		if rebuild_in <= 0.0:
@@ -727,6 +792,9 @@ func _draw_canvas() -> void:
 			_fill(_screen_poly(poly), wall_color)
 		for poly in built.brush:
 			_fill(_screen_poly(poly), Color(0.2, 0.5, 0.18, 0.7))
+	# Ground that isn't joined to the rest: it can't stay so.
+	for r in (built.get("cut_off", PackedVector4Array()) as PackedVector4Array):
+		c.draw_rect(Rect2(to_screen(Vector2(r.x, r.y)), Vector2(r.z, r.w) * k + Vector2.ONE), Color(1.0, 0.25, 0.2, 0.75))
 	# Red's half (blue's turned), shaded; the river line.
 	c.draw_colored_polygon(PackedVector2Array([to_screen(Vector2.ZERO), to_screen(Vector2(s, 0)), to_screen(Vector2(s, s))]), Color(0.6, 0.1, 0.1, 0.12))
 	_dashed(to_screen(Vector2.ZERO), to_screen(Vector2(s, s)), Color(0.6, 0.8, 1.0, 0.6))
@@ -925,27 +993,41 @@ func _canvas_input(event: InputEvent) -> void:
 		match ke.keycode:
 			KEY_ENTER, KEY_KP_ENTER:
 				_finish_line()
-			KEY_ESCAPE:
-				drawing = PackedVector2Array()
-				_say_next()
-				selected = {}
-				canvas.queue_redraw()
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected(ke.shift_pressed)
 			_:
-				return                       # (Ctrl+S and Ctrl+Z work wherever the focus is)
+				return                       # (Esc, Ctrl+S, Ctrl+Z and Ctrl+Y work wherever the focus is)
 		canvas.accept_event()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.ctrl_pressed and _start == null:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()   # (or the menu we close to takes it too)
+		if not event.echo:
+			_escape()
+	elif event is InputEventKey and event.pressed and event.ctrl_pressed and _start == null:
 		if event.keycode == KEY_S:
 			_save()
+		elif event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
+			_redo()
 		elif event.keycode == KEY_Z:
 			_undo()
 		else:
 			return
 		get_viewport().set_input_as_handled()
+
+
+## Out of the innermost thing: the question, the line under way, what's picked; then the editor.
+func _escape() -> void:
+	if _start != null:
+		_start_back.call()
+	elif not drawing.is_empty() or not selected.is_empty():
+		drawing = PackedVector2Array()
+		selected = {}
+		_say_next()
+		canvas.queue_redraw()
+	else:
+		_leaving_it(_close)
 
 
 func _press(p: Vector2, double: bool, shift: bool) -> void:
@@ -1281,13 +1363,19 @@ func ask_start(cancel: bool) -> void:
 		v.add_child(about)
 	var back := Button.new()
 	back.text = "Cancel" if cancel else "Back to the Workshop"
-	back.pressed.connect(func(): go.call(_close if not cancel else func(): pass))
+	_start_back = func(): go.call(_close if not cancel else func(): pass)
+	back.pressed.connect(_start_back)
 	v.add_child(back)
 
 
 func _say_next() -> void:
 	next_label.text = _next_step()
+	_say_undo()
+
+
+func _say_undo() -> void:
 	undo_button.disabled = history.is_empty() and drawing.is_empty()
+	redo_button.disabled = future.is_empty() or not drawing.is_empty()
 
 
 ## The one thing to do now, for somebody who's never made a map.
@@ -1309,6 +1397,8 @@ func _next_step() -> String:
 			return "Press Camp and place at least three, with an Azure Warden and an Ember Brute among them."
 		if (spec.objectives as PackedVector2Array).is_empty():
 			return "Press Great objective and click by the river: its twin comes with it."
+	if not (built.get("cut_off", PackedVector4Array()) as PackedVector4Array).is_empty():
+		return "The ground marked red isn't joined to anything: draw a Jungle path up to it, or pick it with Select / move and press Delete."
 	if not problems.is_empty():
 		return "Solve what's listed below, and it can be played."
 	if aram and (spec.relics as PackedVector2Array).is_empty():
@@ -1333,9 +1423,11 @@ func _new_map(of := "") -> void:
 	var kind: String = of if of != "" else spec.get("kind", "classic") if not spec.is_empty() else "classic"
 	var sizes: PackedFloat32Array = MftrMaps.sizes(kind)
 	spec = _empty_spec(sizes[mini(size_pick.selected, sizes.size() - 1)] if size_pick.selected >= 0 else sizes[1], kind)
+	spec.name = Names.unused(spec.name, MAPS_DIR, ".mftrmap")
 	_sync_kind_ui()
 	file_path = ""
 	history.clear()
+	future.clear()
 	selected = {}
 	drawing = PackedVector2Array()
 	name_edit.text = spec.name
@@ -1388,7 +1480,7 @@ func _save() -> void:
 	if file_path == "":
 		var named := name_edit.text.strip_edges()
 		if named == "" or DEFAULT_MAPS.any(func(d): return d[1].to_lower() == named.to_lower()):
-			named = "My %s" % (named.trim_prefix("The ") if named != "" else "map")
+			named = Names.unused("My %s" % (named.trim_prefix("The ") if named != "" else "map"), MAPS_DIR, ".mftrmap")
 			spec.name = named
 			name_edit.text = named
 		file_path = _free_path(named)
@@ -1645,10 +1737,11 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
+		_leaving_it.call_deferred(func(): _kept.drop(); get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
+	_kept.drop()
 	_save_config()
 	closed.emit()
 	queue_free()
