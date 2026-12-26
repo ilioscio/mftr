@@ -236,7 +236,9 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
                   └─ Ambience                                             ducks under Own
 ```
 
-- **Ducking** is a sidechained compressor on each bus: 4 to 6 dB, back in a quarter of a second.
+- **Ducking** is a sidechained compressor on each bus: 4 to 6 dB as a rule, 10 (our own) to 13 under the loudest warning,
+  back in a quarter of a second. Godot's compressor turns down 2.08 times what its ratio says, so `ensure_buses`
+  converts; before that a warning took up to 40 dB off everything else, and our own blows were gone for a second.
 - **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
   what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
   lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.
