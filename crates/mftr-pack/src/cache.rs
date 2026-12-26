@@ -277,7 +277,8 @@ fn sound(w: &mut W, s: &Sound) {
     w.u8(u8::from(s.spec.looped));
     w.u32(s.rate);
     w.u8(s.channels);
-    w.vec(&s.pcm, |w, x| w.0.extend_from_slice(&x.to_le_bytes()));
+    w.len(s.pcm.len() / 2);
+    w.0.extend_from_slice(&s.pcm);
 }
 
 // --- Reading ---------------------------------------------------------------------------------
@@ -469,10 +470,10 @@ fn read_sound(r: &mut R) -> Res<Sound> {
         },
         rate: r.u32()?,
         channels: r.u8()?,
-        pcm: Arc::new(r.vec(|r| {
-            let b = r.take(2)?;
-            Ok(i16::from_le_bytes([b[0], b[1]]))
-        })?),
+        pcm: Arc::new({
+            let n = r.count()?;
+            r.take(n * 2)?.to_vec()
+        }),
     })
 }
 

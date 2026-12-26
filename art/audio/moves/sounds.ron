@@ -68,17 +68,17 @@
             (strike: (of: "blade", size: 0.8, hard: 0.9, ring: 0.14, rough: 0.6)),
             (gain: 1, strike: (of: "flesh", size: 1.0, hard: 0.8)),
         ]),
-        (name: "heaves_high", events: ["earthsplitter.cast"], level: -23, layers: [
+        (name: "heaves_high", events: ["earthsplitter.cast"], whole: true, level: -23, layers: [
             (whoosh: (of: "heavy", over: 0.58, peak: 0.88, speed: 1.2, size: 1.3)),
             (gain: -2, scrape: (of: "earth", size: 2.4, rate: [(0, 24), (0.5, 80)], over: 0.52, rough: 1.0, grit: 0.6)),
         ]),
-        (name: "earth_splits", events: ["earthsplitter.release"], level: -16, stereo: true, glue: 0.85, room: (of: "canyon", wet: -12), warm: 2.1, layers: [
+        (name: "earth_splits", events: ["earthsplitter.release"], whole: true, level: -16, stereo: true, glue: 0.85, room: (of: "canyon", wet: -12), warm: 2.1, layers: [
             (boom: (size: 1.2, crack: 0.7, bright: 0.4, rumble: 0.9)),
             (gain: 1, strike: (of: "earth", size: 4, hard: 0.8, rough: 1.0)),
             (at: 0.05, gain: 0, scrape: (of: "stone", size: 5, rate: [(0, 140), (0.7, 40)], over: 0.75, rough: 1.0, grit: 0.8)),
             (at: 0.05, gain: -3, grains: (of: "stone", count: 60, size: (0.12, 1.4), over: 0.9, shape: "even", bounce: 0.35, ring: 0.55, wide: 1.0)),
         ]),
-        (name: "split_under", events: ["earthsplitter.impact"], level: -19, pitch: 0.04, glue: 0.85, warm: 4.6, layers: [
+        (name: "split_under", events: ["earthsplitter.impact"], whole: true, level: -19, pitch: 0.04, glue: 0.85, warm: 4.6, layers: [
             (gain: 2, boom: (size: 0.7, crack: 0.4, bright: 0.3, rumble: 0.6)),
             (gain: 0, strike: (of: "stone", size: 3, hard: 0.7, rough: 0.9)),
             (gain: -1, strike: (of: "flesh", size: 2, hard: 0.6)),
@@ -105,15 +105,15 @@
         ]),
 
         // ---- Fire, frost, storm, light, and raw magic
-        (name: "star_called", events: ["meteor_call.cast"], level: -22, stereo: true, room: (of: "canyon", wet: -13), layers: [
+        (name: "star_called", events: ["meteor_call.cast"], whole: true, level: -22, stereo: true, room: (of: "canyon", wet: -13), layers: [
             (swell: [(0, -14), (0.6, 0)], env: (0.4, 0.15, 0.15), noise: (band: [(0, 90), (0.6, 300)], q: 0.9, color: "brown", gust: (0.4, 12), wide: true)),
             (gain: -5, swell: [(0, -14), (0.6, 0)], env: (0.19, 0.37, 0.06), fire: (roar: 1.0, hiss: 0.3)),
         ]),
-        (name: "star_falls", events: ["meteor_call.release"], level: -23, stereo: true, layers: [
+        (name: "star_falls", events: ["meteor_call.release"], whole: true, level: -23, stereo: true, layers: [
             (swell: [(0, -18), (0.85, 0)], env: (0.5, 0.35, 0.05), noise: (band: [(0, 1500), (0.9, 380)], q: 1.0, color: "pink", gust: (0.5, 26), wide: true)),
             (gain: -4, swell: [(0, -16), (0.85, 0)], env: (0.27, 0.54, 0.06), fire: (roar: 1.0, hiss: 0.3)),
         ]),
-        (name: "star_lands", events: ["meteor_call.detonate"], level: -14, stereo: true, glue: 0.85, room: (of: "canyon", wet: -9), warm: 2, layers: [
+        (name: "star_lands", events: ["meteor_call.detonate"], whole: true, level: -14, stereo: true, glue: 0.85, room: (of: "canyon", wet: -9), warm: 2, layers: [
             (boom: (size: 1.8, crack: 0.9, bright: 0.6, rumble: 1.0)),
             (gain: -1, strike: (of: "stone", size: 6.5, hard: 0.8, rough: 1.0)),
             (at: 0.03, gain: -3, env: (0.02, 0.4, 0.8), fire: (roar: 1.0, hiss: 0.3)),
@@ -140,16 +140,16 @@
             (at: 0.02, gain: -2, boom: (size: 0.8, crack: 0.9, bright: 0.8, rumble: 0.7)),
             (gain: -2, env: (0.001, 0.05, 0.3), spark: (rate: 90, wild: 0.8, edge: 2200, snap: 0.5)),
         ]),
-        (name: "light_gathers", events: ["lance_of_light.cast"], level: -23, stereo: true, room: (of: "hall", wet: -13), layers: [
+        (name: "light_gathers", events: ["lance_of_light.cast"], whole: true, level: -23, stereo: true, room: (of: "hall", wet: -13), layers: [
             (swell: [(0, -18), (0.85, 0)], env: (0.6, 0.18, 0.08), noise: (band: [(0, 260), (0.85, 1500)], q: 0.9, color: "pink", gust: (0.3, 11), wide: true)),
             (gain: -5, swell: [(0, -16), (0.85, 0)], env: (0.5, 0.3, 0.08), tone: (of: "breath", notes: [146.8, 220], glide: [(0, -5), (0.85, 0)])),
         ]),
-        (name: "light_pours", events: ["lance_of_light.release"], level: -18, stereo: true, glue: 0.6, room: (of: "hall", wet: -13), layers: [
+        (name: "light_pours", events: ["lance_of_light.release"], whole: true, level: -18, stereo: true, glue: 0.6, room: (of: "hall", wet: -13), layers: [
             (gain: 1, boom: (size: 0.8, crack: 0.6, bright: 0.7, rumble: 0.4)),
             (gain: 0, env: (0.03, 1.75, 0.3), noise: (band: [(0, 900), (2.0, 700)], q: 0.6, color: "pink", gust: (0.55, 26), wide: true)),
             (gain: -2, env: (0.03, 1.75, 0.3), noise: (band: [(0, 170), (2.0, 140)], q: 0.8, color: "brown", gust: (0.5, 19), wide: true)),
         ]),
-        (name: "light_burns", events: ["lance_of_light.impact"], level: -28, pitch: 0.07, takes: 2, layers: [
+        (name: "light_burns", events: ["lance_of_light.impact"], whole: true, level: -28, pitch: 0.07, takes: 2, layers: [
             (env: (0.004, 0.03, 0.12), noise: (band: [(0, 2400), (0.14, 900)], q: 0.7, color: "pink", gust: (0.6, 60))),
             (gain: -2, strike: (of: "flesh", size: 1.2, hard: 0.4)),
         ]),
@@ -228,7 +228,7 @@
             (gain: 0, strike: (of: "leather", size: 1.8, hard: 0.8)),
             (gain: 1, thump: (from: 120, to: 45, fall: 0.04, t60: 0.25)),
         ]),
-        (name: "blade_out", events: ["homing_blade.cast", "last_cut.cast"], level: -30, layers: [
+        (name: "blade_out", events: ["homing_blade.cast", "last_cut.cast"], whole: true, level: -30, layers: [
             (scrape: (of: "blade", size: 1.0, rate: [(0, 280), (0.16, 800)], over: 0.17, rough: 0.9, ring: 0.12)),
             (at: 0.08, whoosh: (of: "cloth", over: 0.2, peak: 0.7)),
         ]),
@@ -312,30 +312,30 @@
             (boom: (size: 0.35, crack: 0.7, bright: 0.7, rumble: 0.2)),
             (gain: -1, strike: (of: "flesh", size: 1.1, hard: 0.7)),
         ]),
-        (name: "takes_off", events: ["skyborne.fire"], level: -19, stereo: true, room: (of: "field", wet: -13), layers: [
+        (name: "takes_off", events: ["skyborne.fire"], whole: true, level: -19, stereo: true, room: (of: "field", wet: -13), layers: [
             (thump: (from: 120, to: 48, fall: 0.05, t60: 0.28)),
             (gain: 1, env: (0.12, 0.35, 0.8), noise: (band: [(0, 260), (0.5, 1200), (1.2, 600)], q: 0.8, color: "pink", gust: (0.4, 9), wide: true)),
             (gain: 0, whoosh: (of: "body", over: 0.5, peak: 0.3, speed: 1.2)),
         ]),
-        (name: "comes_down", events: ["skyborne.expire"], level: -26, layers: [
+        (name: "comes_down", events: ["skyborne.expire"], whole: true, level: -26, layers: [
             (whoosh: (of: "body", over: 0.4, peak: 0.5)),
             (at: 0.25, gain: 1, strike: (of: "earth", size: 1.4, hard: 0.5, rough: 0.8)),
         ]),
-        (name: "ridge_raised", events: ["ridgeback.cast"], level: -23, layers: [
+        (name: "ridge_raised", events: ["ridgeback.cast"], whole: true, level: -23, layers: [
             (whoosh: (of: "heavy", over: 0.56, peak: 0.88, speed: 1.2, size: 1.3)),
             (gain: -1, scrape: (of: "stone", size: 5, rate: [(0, 18), (0.5, 80)], over: 0.52, rough: 1.0, grit: 0.7)),
         ]),
-        (name: "ridge_struck", events: ["ridgeback.fire"], level: -17, stereo: true, glue: 0.6, room: (of: "canyon", wet: -11), layers: [
+        (name: "ridge_struck", events: ["ridgeback.fire"], whole: true, level: -17, stereo: true, glue: 0.6, room: (of: "canyon", wet: -11), layers: [
             (boom: (size: 1.3, crack: 0.6, bright: 0.4, rumble: 1.0)),
             (gain: 1, strike: (of: "earth", size: 4.5, hard: 0.8, rough: 1.0)),
             (at: 0.05, gain: -3, grains: (of: "stone", ring: 0.55, count: 50, size: (0.12, 1.4), over: 0.9, bounce: 0.35, wide: 1.0)),
         ]),
-        (name: "ridge_runs", events: ["ridgeback.rise"], level: -19, pitch: 0.05, takes: 2, room: (of: "field", wet: -13), glue: 0.85, warm: 3, layers: [
+        (name: "ridge_runs", events: ["ridgeback.rise"], whole: true, level: -19, pitch: 0.05, takes: 2, room: (of: "field", wet: -13), glue: 0.85, warm: 3, layers: [
             (env: (0.02, 0.06, 0.08), scrape: (of: "stone", size: 5.5, rate: [(0, 160), (0.12, 80)], over: 0.13, rough: 1.0, grit: 0.7)),
             (at: 0.08, gain: 3, strike: (of: "stone", size: 5.5, hard: 0.6, rough: 0.8)),
             (at: 0.08, gain: 2, thump: (from: 115, to: 40, fall: 0.05, t60: 0.3)),
         ]),
-        (name: "ridge_sinks", events: ["ridgeback.expire"], level: -30, pitch: 0.06, layers: [
+        (name: "ridge_sinks", events: ["ridgeback.expire"], whole: true, level: -30, pitch: 0.06, layers: [
             (swell: [(0, -2), (0.6, -10)], scrape: (of: "stone", size: 6, rate: [(0, 90), (0.6, 20)], over: 0.65, rough: 1.0, grit: 0.8)),
         ]),
 
@@ -434,17 +434,17 @@
         ]),
 
         // War Shape: hide and sinew stretch, and something larger stands up. No voice: it's anybody.
-        (name: "doubles_over", events: ["war_shape.fire"], level: -22, layers: [
+        (name: "doubles_over", events: ["war_shape.fire"], whole: true, level: -22, layers: [
             (swell: [(0, -10), (0.4, 0)], scrape: (of: "leather", size: 3.2, rate: [(0, 18), (0.42, 75)], over: 0.44, rough: 0.9, grit: 0.5)),
             (gain: 1, swell: [(0, -12), (0.42, 0)], env: (0.3, 0.12, 0.08), noise: (band: [(0, 110), (0.45, 480)], q: 0.8, color: "brown", gust: (0.5, 14))),
         ]),
-        (name: "stands_larger", events: ["war_shape.empower"], level: -16, stereo: true, room: (of: "canyon", wet: -12), glue: 0.85, warm: 5, cut: 1.1, layers: [
+        (name: "stands_larger", events: ["war_shape.empower"], whole: true, level: -16, stereo: true, room: (of: "canyon", wet: -12), glue: 0.85, warm: 5, cut: 1.1, layers: [
             (gain: 2, boom: (size: 1.4, crack: 0.6, bright: 0.4, rumble: 0.7)),
             (gain: 1, strike: (of: "leather", size: 4, hard: 0.8)),
             (gain: 0, strike: (of: "earth", size: 4, hard: 0.7, rough: 0.9)),
             (at: 0.03, gain: 0, env: (0.05, 0.25, 0.6), noise: (band: [(0, 620), (0.3, 300), (0.9, 140)], q: 0.8, color: "brown", gust: (0.6, 24), wide: true)),
         ]),
-        (name: "shape_let_go", events: ["war_shape.expire"], level: -28, layers: [
+        (name: "shape_let_go", events: ["war_shape.expire"], whole: true, level: -28, layers: [
             (swell: [(0, 0), (0.45, -10)], scrape: (of: "leather", size: 2.6, rate: [(0, 65), (0.45, 16)], over: 0.46, rough: 0.9, grit: 0.4)),
             (gain: 1, env: (0.05, 0.1, 0.4), noise: (band: [(0, 520), (0.5, 170)], q: 0.8, color: "pink")),
         ]),
@@ -495,12 +495,12 @@
         ]),
 
         // Last Cut: one push off, one long edge through them, and what's cut open after.
-        (name: "crosses", events: ["last_cut.start"], level: -21, layers: [
+        (name: "crosses", events: ["last_cut.start"], whole: true, level: -21, layers: [
             (strike: (of: "earth", size: 2.0, hard: 0.7, rough: 0.8)),
             (gain: 1, whoosh: (of: "body", over: 0.34, peak: 0.5, speed: 1.8, size: 1.2)),
             (gain: -1, whoosh: (of: "blade", over: 0.34, peak: 0.7, speed: 1.4, size: 1.8)),
         ]),
-        (name: "drawn_through", events: ["last_cut.land"], level: -15, pitch: 0.02, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 5, cut: 1.2, layers: [
+        (name: "drawn_through", events: ["last_cut.land"], whole: true, level: -15, pitch: 0.02, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 5, cut: 1.2, layers: [
             (strike: (of: "blade", size: 2.4, hard: 0.95, ring: 0.2, rough: 0.7)),
             (gain: 2, strike: (of: "flesh", size: 2.4, hard: 0.9)),
             (gain: 2, boom: (size: 0.9, crack: 0.8, bright: 0.5, rumble: 0.4)),
@@ -509,21 +509,21 @@
         ]),
 
         // Steel Rain: an arm to the sky; air parted by many edges, nearer and nearer; then points in earth.
-        (name: "sky_pointed", events: ["steel_rain.cast"], level: -26, layers: [
+        (name: "sky_pointed", events: ["steel_rain.cast"], whole: true, level: -26, layers: [
             (whoosh: (of: "body", over: 0.4, peak: 0.8, speed: 1.2)),
             (at: 0.08, gain: -4, scrape: (of: "blade", size: 1.6, rate: [(0, 120), (0.28, 420)], over: 0.3, rough: 1.0, ring: 0.1)),
         ]),
-        (name: "steel_comes", events: ["steel_rain.start"], level: -23, layers: [
+        (name: "steel_comes", events: ["steel_rain.start"], whole: true, level: -23, layers: [
             (swell: [(0, -14), (1.05, 0)], env: (0.3, 0.74, 0.04), noise: (band: [(0, 2100), (1.05, 620)], q: 0.8, color: "pink", gust: (0.6, 30), wide: true)),
             (at: 0.3, gain: -5, whoosh: (of: "blade", over: 0.26, peak: 0.6, speed: 1.4, size: 1.6), again: (4, 0.14, -2)),
         ]),
-        (name: "steel_lands", events: ["steel_rain.detonate"], level: -15, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 7.8, cut: 1.1, layers: [
+        (name: "steel_lands", events: ["steel_rain.detonate"], whole: true, level: -15, stereo: true, room: (of: "canyon", wet: -13), glue: 0.85, warm: 7.8, cut: 1.1, layers: [
             (gain: 2, boom: (size: 1.2, crack: 0.8, bright: 0.5, rumble: 0.6)),
             (gain: 0, strike: (of: "blade", size: 2.6, hard: 0.95, ring: 0.2, rough: 0.8)),
             (gain: 1, strike: (of: "earth", size: 3.4, hard: 0.9, rough: 1.0)),
             (gain: 0, grains: (of: "blade", count: 24, size: (1.2, 2.4), over: 0.45, ring: 0.14, wide: 1.0)),
         ]),
-        (name: "steel_falls", events: ["steel_rain.beat"], level: -22, pitch: 0.06, takes: 2, layers: [
+        (name: "steel_falls", events: ["steel_rain.beat"], whole: true, level: -22, pitch: 0.06, takes: 2, layers: [
             (grains: (of: "blade", count: 9, size: (1.2, 2.4), over: 0.36, shape: "even", ring: 0.14)),
             (gain: 2, grains: (of: "earth", count: 9, size: (1.2, 2.4), over: 0.36, shape: "even")),
             (gain: -1, whoosh: (of: "blade", over: 0.2, peak: 0.6, speed: 1.6, size: 1.4), again: (2, 0.15, 0)),
