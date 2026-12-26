@@ -156,6 +156,11 @@ fn validate_parts(glb_path: &Path) -> (Report, Extras) {
 }
 
 /// `<id>.sfx.ron` and `sfx/*.ogg`, checked and decoded; `sfx/` without a binding file is an error.
+/// The sounds of a pack whose model isn't there yet, `glb_path` being where it will be.
+pub fn sounds_ahead(glb_path: &Path) -> (Vec<sfx::Sound>, Vec<String>) {
+    read_sounds(glb_path, &mut Vec::new())
+}
+
 fn read_sounds(glb_path: &Path, summary: &mut Vec<String>) -> (Vec<sfx::Sound>, Vec<String>) {
     let (bind, dir) = (sfx_path(glb_path), sfx_dir(glb_path));
     let mut present = Vec::new();

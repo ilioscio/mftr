@@ -796,6 +796,21 @@ impl MftrModel {
         sounds_for_godot(&self.pack.sounds)
     }
 
+    /// The sounds of a champion whose own model isn't there yet, as `sounds()` gives them: `glb` is
+    /// where it will be. Nothing once it is.
+    #[func]
+    fn sounds_ahead(glb: GString) -> VarArray {
+        let glb = std::path::PathBuf::from(glb.to_string());
+        if glb.exists() || !mftr_pack::sfx_path(&glb).exists() {
+            return VarArray::new();
+        }
+        let (sounds, problems) = mftr_pack::sounds_ahead(&glb);
+        for p in problems {
+            godot_error!("MFTR: {}: {p}", glb.display());
+        }
+        sounds_for_godot(&sounds)
+    }
+
     /// Starts decoding the game's own sound banks, `<art>/audio/<id>/export` for each of `ids`
     /// (26 §5), on a thread of their own. `bank_take` collects them.
     #[func]

@@ -111,6 +111,22 @@
             (at: 0.2, gain: -4, env: (0.004, 0.02, 0.28), noise: (band: [(0, 900), (0.2, 260)], q: 0.7, color: "pink", gust: (0.6, 40))),
         ]),
 
+        // Held ground (`kedge_fx.gd`): a dash or a push it refuses; and a tide that goes slack and turns.
+        (name: "held", events: ["*.held"], level: -19, pitch: 0.04, glue: 0.9, warm: 8, layers: [
+            (strike: (of: "leather", size: 2.1, hard: 0.95, ring: 0.4)),
+            (gain: 0, strike: (of: "wood", size: 2.0, hard: 0.8, ring: 0.3)),
+            (gain: 1, thump: (from: 200, to: 70, fall: 0.018, t60: 0.14)),
+            (gain: -2, env: (0.0006, 0.01, 0.06), noise: (band: [(0, 2900), (0.05, 900)], q: 0.5)),
+        ]),
+        (name: "slack_water", events: ["*.slack"], level: -25, layers: [
+            (env: (0.01, 0.04, 0.26), noise: (band: [(0, 700), (0.3, 170)], q: 0.9, color: "pink", gust: (0.6, 13))),
+            (at: 0.1, gain: -2, grains: (of: "water", count: 10, size: (0.5, 1.4), over: 0.28)),
+        ]),
+        (name: "water_turns", events: ["*.turn"], level: -20, layers: [
+            (env: (0.004, 0.1, 0.45), noise: (band: [(0, 1500), (0.3, 520), (0.7, 180)], q: 0.65, color: "pink", gust: (0.55, 12))),
+            (gain: 1, thump: (from: 105, to: 38, fall: 0.06, t60: 0.35)),
+        ]),
+
         // ==== Bodies ============================================================================
         (name: "step", events: ["unit.foot"], level: -41, pitch: 0.09, takes: 4, layers: [
             (strike: (of: "earth", size: 0.85, hard: 0.3, rough: 0.8)),

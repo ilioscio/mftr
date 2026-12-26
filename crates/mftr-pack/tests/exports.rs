@@ -419,6 +419,41 @@ fn committed_sounds_decode_and_cover_the_kit() {
     }
 }
 
+/// Kedge's sounds are there before her model: what the client tells of her anchor, ground and tide
+/// (`kedge_fx.gd`), each on its own slot, for her moves will bring no other.
+#[test]
+fn kedges_sounds_are_ready_for_her_model() {
+    let (sounds, problems) = mftr_pack::sounds_ahead(&art("champions/old/kedge/export/kedge.glb"));
+    assert!(problems.is_empty(), "{problems:?}");
+    let events: Vec<_> = sounds.iter().flat_map(|s| &s.spec.events).collect();
+    assert!(!events.iter().any(|e| e.starts_with("*.")), "{events:?}");
+    for event in [
+        "q.cast",
+        "w.cast",
+        "w.detonate",
+        "q.start",
+        "q4.start",
+        "q.impact",
+        "q4.impact",
+        "w.start",
+        "w.rise",
+        "w.impact",
+        "w4.start",
+        "w.expire",
+        "e.start",
+        "e.rise",
+        "e.held",
+        "e.expire",
+        "r.start",
+        "r.rise",
+        "r.slack",
+        "r.turn",
+        "r.expire",
+    ] {
+        assert!(events.iter().any(|e| *e == event), "kedge lacks {event}");
+    }
+}
+
 #[test]
 fn generated_sounds_are_built_from_the_current_recipe() {
     // Edit a `sounds.ron` and forget `mftr-tools sfx build`, and this fails.
@@ -435,6 +470,7 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/cairn/sounds.ron", "champions/old/cairn/export/cairn.sfx.ron"),
         ("champions/old/marrow/sounds.ron", "champions/old/marrow/export/marrow.sfx.ron"),
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
+        ("champions/old/kedge/sounds.ron", "champions/old/kedge/export/kedge.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
         let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
