@@ -91,6 +91,43 @@ fn a_bot_ties_two_and_hauls() {
     assert!(tied >= 6 && hauled >= 5 && knots >= 6, "{tied} tied, {hauled} hauled, {knots} knots");
 }
 
+/// With one of them held, the second throw goes to whoever it's surest to find: somebody close who
+/// stands still, not somebody far off and walking who's nearer the first.
+#[test]
+fn a_second_throw_goes_to_the_surest() {
+    let foe = ChampionId::Bastion;
+    let (mut at_near, mut thrown) = (0, 0);
+    for seed in 0..12 {
+        let at = [Vec2::new(480.0, 0.0), Vec2::new(830.0, -60.0), Vec2::new(240.0, -400.0)].map(|v| MID + v);
+        let mut who = vec![(troth(), Team::Blue, MID, false)];
+        who.extend(at.map(|p| (foe, Team::Red, p, false)));
+        let mut s = Scene::new(seed, &who);
+        let mut order = vec![(0, CommandKind::Cast { slot: 0, target: QPoint::from_vec2(at[0]) })];
+        // (She's a bot from when the first throw has caught.)
+        'scene: for _ in 0..(3 * 30) {
+            order.push((2, CommandKind::MoveTo(QPoint::from_vec2(at[1] + Vec2::new(0.0, 900.0)))));
+            for e in s.step(&std::mem::take(&mut order)) {
+                match e {
+                    SimEvent::Tied(t) if t.a == TieEnd::Unit(s.ids[1]) && t.b == TieEnd::Loose => {
+                        s.bots.add(PlayerId(0), Tier::Elite);
+                    }
+                    SimEvent::CastStarted { unit, slot: 0, point, variant, .. }
+                        if unit == s.ids[0] && mftr_sim::ability::variant::effect(variant) != 0 =>
+                    {
+                        thrown += 1;
+                        let way = |p: Vec2| (p - MID).normalize_or_zero();
+                        at_near += (way(point).dot(way(at[2])) > 0.9) as u32;
+                        break 'scene;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    println!("{thrown} thrown, {at_near} at the near one");
+    assert!(thrown >= 10 && at_near * 10 >= thrown * 9, "{thrown} thrown, {at_near} at the near one");
+}
+
 /// A friend who's being hit is bound to her; not when she's nearly dead herself.
 #[test]
 fn a_bot_binds_whoever_is_hit() {

@@ -62,10 +62,14 @@ fn open_until(c: &Ctx, to: Vec2) -> f32 {
     (1..=n).map(|i| i as f32 / n as f32).find(|k| !map.walkable(from.lerp(to, *k), 10.0)).unwrap_or(1.0)
 }
 
-/// How likely the second throw must be to find somebody, with `left` seconds of the thread to go:
-/// a good moment is waited for, and near the end any chance is taken.
-fn sure_enough(left: f32) -> f32 {
-    0.25 + 0.55 * ((left - 0.9) / 1.6).clamp(0.0, 1.0)
+/// How well a throw at `x` would do now, 0 to 1: how wide it is against how far `x` could walk
+/// while it flies. Finer than `kit::hit_chance`, which takes anything close for certain: what
+/// tells a good moment is that they're held, or busy with a swing or a cast of their own.
+fn catches(c: &Ctx, ab: &Ability, x: &Unit) -> f32 {
+    let t = kit::impact_time(ab, c.me.state.pos.distance(x.state.pos));
+    let free = (t - kit::locked_for(x, c.now) - kit::DODGE_REACTION * 0.5).max(0.0);
+    let wide = kit::width(ab) + x.gameplay_radius;
+    wide / (wide + x.state.speed_at(c.now) * free)
 }
 
 /// The first throw's target: whoever it's likely to find who has somebody by them to be tied to,
@@ -81,7 +85,7 @@ pub fn first<'w>(a: &Agent, c: &Ctx<'_, 'w>, ab: &Ability, target: &'w Unit) -> 
             .map(|y| y.state.pos.distance(x.state.pos))
             .fold(f32::MAX, f32::min);
         let tied = if partner < len as f32 * 0.55 { 0.8 } else { 0.0 };
-        kit::hit_chance(ab, c.me, x, c.now, false) * (1.0 + tied + if x.id == target.id { 0.35 } else { 0.0 })
+        catches(c, ab, x) * (1.0 + tied + if x.id == target.id { 0.35 } else { 0.0 })
     };
     champions(c).filter(|x| near(x)).max_by(|x, y| worth(x).total_cmp(&worth(y))).unwrap_or(target)
 }
@@ -102,31 +106,22 @@ fn second(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         (TieEnd::Unit(held), TieEnd::Loose) => {
             let u = c.b.world.unit(held)?;
             let near = |x: &&Unit| x.id != held && reach(x) && x.state.pos.distance(u.state.pos) < t.len * 0.85;
-            // To another champion, or to the wall behind them. Whoever's in the way of one will do
-            // as well, if they're near enough to be tied.
+            // To another champion, or to the wall behind them: at once, for whoever could be tied
+            // walks out of it sooner than a better moment comes. Learners take whoever's nearest
+            // the first; the others the surest, and whoever's in the way of one will do as well.
             let learned = a.p.strategy >= 1 && !crate::tier::off("second_throw");
-            let left = t.until.min(me.state.kit.stage_until[slot as usize]).secs_since(now);
-            let close: Vec<UnitId> = champions(c).filter(near).map(|x| x.id).chain([held]).collect();
-            let likely = champions(c)
-                .filter(near)
-                .filter(|x| learned && clear(c, &l, x.state.pos, &close))
-                .map(|x| {
-                    // (Near each other, a haul makes them meet.)
-                    let meet = if x.state.pos.distance(u.state.pos) < 450.0 { 1.25 } else { 1.0 };
-                    (kit::hit_chance(&ab, me, x, now, false), meet, x)
-                })
-                .max_by(|x, y| (x.0 * x.1).total_cmp(&(y.0 * y.1)));
-            if let Some((_, _, x)) = likely.filter(|x| x.0 >= sure_enough(left)) {
-                return Some(cast(slot, at(a, x)));
-            }
-            if likely.is_some() && left > 1.3 {
-                return None;
-            }
-            let other = champions(c)
-                .filter(|_| !learned)
-                .filter(near)
-                .filter(|x| clear(c, &l, x.state.pos, &[held, x.id]))
-                .min_by(|x, y| x.state.pos.distance(u.state.pos).total_cmp(&y.state.pos.distance(u.state.pos)));
+            let all: Vec<&Unit> = champions(c).filter(near).collect();
+            let ids: Vec<UnitId> = all.iter().map(|x| x.id).chain([held]).collect();
+            let gap = |x: &Unit| x.state.pos.distance(u.state.pos);
+            let other = if learned {
+                // (Near each other, a haul makes them meet.)
+                let worth = |x: &Unit| catches(c, &ab, x) * if gap(x) < 450.0 { 1.25 } else { 1.0 };
+                let open = all.iter().filter(|x| clear(c, &l, x.state.pos, &ids));
+                open.max_by(|x, y| worth(x).total_cmp(&worth(y)))
+            } else {
+                let open = all.iter().filter(|x| clear(c, &l, x.state.pos, &[held, x.id]));
+                open.min_by(|x, y| gap(x).total_cmp(&gap(y)))
+            };
             if let Some(x) = other {
                 return Some(cast(slot, at(a, x)));
             }
@@ -141,9 +136,12 @@ fn second(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             wall.map(|end| cast(slot, end))
         }
         (TieEnd::Loose, TieEnd::At(_)) => {
+            // Whoever's weakest, by how surely it finds them.
+            let learned = a.p.strategy >= 1 && !crate::tier::off("second_throw");
+            let ground = |x: &Unit| (1.5 - share(x)) * if learned { catches(c, &ab, x) } else { 1.0 };
             let x = champions(c)
                 .filter(|x| reach(x) && clear(c, &l, x.state.pos, &[x.id]))
-                .min_by(|x, y| share(x).total_cmp(&share(y)))?;
+                .max_by(|x, y| ground(x).total_cmp(&ground(y)))?;
             Some(cast(slot, at(a, x)))
         }
         _ => None,
