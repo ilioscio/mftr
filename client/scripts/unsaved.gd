@@ -8,6 +8,8 @@ static func ask(over: Control, dirty: bool, what: String, save: Callable, go: Ca
 	if not dirty:
 		go.call()
 		return null
+	if over.has_meta("asking") and is_instance_valid(over.get_meta("asking")) and not over.get_meta("asking").is_queued_for_deletion():
+		return over.get_meta("asking")        # already asked: the answer to that comes first
 	var d := ConfirmationDialog.new()
 	d.title = "Unsaved changes"
 	d.dialog_text = "%s has changes that aren't saved." % what
@@ -23,5 +25,6 @@ static func ask(over: Control, dirty: bool, what: String, save: Callable, go: Ca
 		go.call())
 	d.canceled.connect(d.queue_free)
 	over.add_child(d)
+	over.set_meta("asking", d)
 	d.popup_centered(Vector2i(460, 0))
 	return d

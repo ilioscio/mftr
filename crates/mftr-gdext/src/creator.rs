@@ -1291,6 +1291,20 @@ impl MftrCreator {
         GString::from(self.recipe.to_text().as_str())
     }
 
+    /// Take the champion of a champion file's text (undo): "" or the reason it can't be.
+    #[func]
+    fn set_text(&mut self, text: GString) -> GString {
+        match Recipe::from_text(&text.to_string()) {
+            Ok(r) => {
+                self.recipe = r;
+                let key = self.recipe.looks.base_key();
+                self.refit(&key);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
     /// Save to `path` and register it here (so it can be played and tested): "" or the reason
     /// it wasn't.
     #[func]

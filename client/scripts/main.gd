@@ -1004,6 +1004,7 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
+static var _drawn := ""                 # the map being played out of the map editor
 static var _practice_step := ""         # the creator's step it was started from
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
@@ -7622,6 +7623,13 @@ func _show_menu(error: String, page := "") -> void:
 		_open_creator.call_deferred()
 		return
 	solo.stop()
+	var drawn := _drawn
+	_drawn = ""
+	if drawn != "" and page == "" and error == "":
+		# Back from playing a map out of the map editor: to it again.
+		_editor_map = drawn
+		_open_map_editor.call_deferred()
+		return
 	print("MFTR: start menu")
 	if menu_panel != null:
 		menu_panel.queue_free()
@@ -7946,11 +7954,20 @@ func _open_map_editor(file := "") -> void:
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)
-	if file != "":
-		editor.call_deferred("open_map", file)
 	if _editor_actual:
 		editor.call_deferred("show_actual_view", _editor_angle)
+	if file != "":
+		editor.call_deferred("open_map", file)
+	elif not _editor_actual and _dev_overlay == "":
+		editor.call_deferred("ask_start", false)
 	editor.closed.connect(func(): _show_menu("", "workshop"))
+	editor.play.connect(func(path: String, kind: String):
+		if solo.map != path:
+			if Solo.mode_info(solo.mode).kind != kind:
+				solo.mode = kind
+			solo.map = path
+		_drawn = path
+		_start_solo())
 
 
 func _menu_join(address: String) -> void:
@@ -8171,8 +8188,12 @@ func _match_menu_open() -> bool:
 
 
 func _say_paused() -> void:
-	_pause_says.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
+	_pause_says.text = (solo.summary() if Solo.active() else "A practice duel for %s" % _menu_champion if _practicing() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
 		+ ("\nThe match waits while this is open." if match_pause.can() else "\nThe match goes on while this is open.") + (" Leaving ends it." if Solo.active() else "")
+
+
+func _practicing() -> bool:
+	return practice != null and practice.running()
 
 
 func _toggle_pause_menu() -> void:
@@ -8204,7 +8225,7 @@ func _toggle_pause_menu() -> void:
 	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings(); _back_to_pause = Solo.active())
 	v.add_child(open_settings)
 	var leave := Button.new()
-	leave.text = "Leave match" if Solo.active() else "Leave server"
+	leave.text = "Back to the creator" if _practicing() else "Back to the map editor" if _drawn != "" else "Leave match" if Solo.active() else "Leave server"
 	leave.pressed.connect(_leave)
 	leave.visible = not Solo.is_hosting()    # the card below has Stop hosting
 	v.add_child(leave)
