@@ -2368,7 +2368,7 @@ fn minion_from_wire(v: u64) -> MinionKind {
     }
 }
 
-/// Six bits: the official ten are 0–9, the match's customs 10–62 (`champions`), 63 none.
+/// Six bits: the official champions come first, then the match's customs, to 62 (`champions`), 63 none.
 fn write_champion(w: &mut BitWriter, c: Option<ChampionId>) {
     let v = c.and_then(crate::champions::to_wire);
     debug_assert!(c.is_none() || v.is_some(), "{c:?} isn't on this match's roster");

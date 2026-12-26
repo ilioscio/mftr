@@ -1,19 +1,7 @@
-// Kedge, the Harborwoman, to be played before she has her own moves (docs/design/new-champion-kedge.md): the
-// kit is a copy of crates/mftr-sim/tests/kedge.ron (a test checks they match), the looks her own, with
-// borrowed moves. Her anchor comes with the kit (client/scripts/kedge_fx.gd).
+// Kedge: Bruiser. She sets her anchor down, and every ability comes from where it stands.
+// Its design is docs/design/new-champion-kedge.md; the format is in crates/mftr-sim/src/data.rs.
 Champion(
     format: 0,
-    looks: (
-        build: "humanoid_heavy",
-        gender: Feminine,
-        shape: (cheekbones: 0.5, cheeks_hollow: 0.4, nose_length: 0.3, brow_ridge: 0.2, chin_length: 0.2, body_bulk: 0.7, body_shoulders: 0.7, body_hips: 0.6, body_muscle: 0.5, body_belly: 0.3, neck_thickness: 0.4),
-        proportions: (height: 0.1, arms: 0.2, hands: 0.5),
-        skin: 2,
-        outfit: ["torso.dock_jersey", "shoulders.oilskin", "waist.rope_belt", "legs.wool_trousers", "feet.sea_boots", "arms.docker_wraps", "head.knit_cap", "hair.plait"],
-        paint: [("hair.plait", 0, 1), ("legs.wool_trousers", 0, 4), ("legs.wool_trousers", 1, 5)],
-        signature: 205,
-        moves: (attack: "lib.docker", q: "rook.q", w: "lib.runaway_boulder", e: "lib.frost_nova", r: "lib.meteor_call"),
-    ),
     name: "Kedge", class: Bruiser,
     stats: (max_health: 680, health_regen: 1.7, armor: 36, magic_resist: 32, attack_damage: 66, move_speed: 330),
     growth: (max_health: 105, health_regen: 0.1, armor: 4.6, magic_resist: 1.6, attack_damage: 3.5),

@@ -158,11 +158,10 @@ The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`),
 ## Built: playable, with her body and anchor
 
 She can be played in a match with her own body, clothes, anchor and stance, but borrowed moves
-for her abilities (`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
-
-    .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','..\art\champions\examples\kedge.champion.ron','--champion','Kedge'
-
-(The client starts in `client`, so its path goes up one.)
+for her abilities, her own sounds and all her own effects. She is the twelfth official champion (id 11): the kit in
+`crates/mftr-sim/champions/kedge.ron`, the recipe in `art/champions/kedge`, demonstrations in
+`crates/mftr-server/demos/kedge.demo`. Until she has clips of her own, `forge::moves` lists what she borrows, and the
+creator offers no moves of hers.
 
 **What a match shows** (`kedge_fx.gd`). The anchor hangs from her hand until she throws it, flies over
 everybody's heads and stands where it lands; her planted Slew swings it round once there. A rope is laid

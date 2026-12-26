@@ -1695,7 +1695,7 @@ mod tests {
     #[test]
     fn an_anchor_lies_as_its_clip_laid_it_with_both_fists_on_it() {
         let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
-        let text = std::fs::read_to_string(art.join("champions/examples/kedge.champion.ron")).unwrap();
+        let text = std::fs::read_to_string(art.join("champions/kedge/kedge.champion.ron")).unwrap();
         let r = crate::recipe::Recipe::from_text(&text).unwrap();
         let cat = crate::Catalog::load(&art).unwrap();
         let m = cat.forge(&r.name, &r.looks).unwrap().model;

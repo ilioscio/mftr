@@ -1383,7 +1383,10 @@ mod tests {
             // The brutes on the heavy build (CR8), the rest on the slim one.
             let heavy = matches!(
                 champ,
-                mftr_sim::ChampionId::Rook | mftr_sim::ChampionId::Bastion | mftr_sim::ChampionId::Cairn
+                mftr_sim::ChampionId::Rook
+                    | mftr_sim::ChampionId::Bastion
+                    | mftr_sim::ChampionId::Cairn
+                    | mftr_sim::ChampionId::Kedge
             );
             assert_eq!(r.looks.build, if heavy { "humanoid_heavy" } else { "humanoid_slim" }, "{id}");
             let f = c.forge(&r.name, &r.looks).unwrap();
@@ -2264,7 +2267,8 @@ mod tests {
                 continue;
             }
             assert!(!own.exists(), "{id}: a pack in its folder would hide the redesign");
-            assert!(art.join(format!("champions/old/{id}/export/{id}.glb")).exists(), "{id}: the original is kept");
+            let original = art.join(format!("champions/old/{id}/export/{id}.glb")).exists();
+            assert_eq!(original, moves::has_own(champ), "{id}: the original is kept, if there was one");
             assert!(!art.join(format!("champions/neo/{id}-neo.champion.ron")).exists(), "{id}: neo is retired");
             c.forge(name, &r.looks).unwrap();
         }

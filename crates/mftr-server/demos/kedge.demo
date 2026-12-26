@@ -1,0 +1,47 @@
+# Kedge's demonstrations (28 §3, `demo.rs`).
+[p] Dead Weight
+say Anchor in hand she's slow and heavy. Without it she's quick, and easier to hurt.
+foe 330,0
+for 6
+0.4 hit foe
+2.4 w 420,-160
+3.6 hit foe
+
+[q] Slew
+say One slow swing; the flukes at its end hit hardest. Planted, the anchor swings round where it stands.
+foe 250,0
+foe2 760,-120 Vesper
+for 7
+0.5 q foe
+2.0 w foe2
+3.6 stop
+4.2 q foe2
+
+[w] Let Go
+say Throws the anchor over anything; it stays there. Again: she hauls herself in to it, over walls too.
+wall 330
+foe 560,60
+for 6
+0.6 w foe
+2.4 w foe
+
+[e] Holding Ground
+say On this ground nobody can dash, blink, be pushed or be pulled. Walking is free.
+foe 200,40 Bastion
+foe2 260,-120 Vesper
+for 5
+0.6 e me
+1.8 hit foe
+2.6 foe2 go 700,-300
+
+[r] Tide Race
+say Water runs to where she stands: friends walk in faster, enemies walk out slower. Again: the tide turns.
+ally 620,240 Rook
+foe 260,60
+foe2 380,-200 Vesper
+for 8
+0.6 r me
+1.4 foe go 900,200
+1.4 foe2 go 900,-300
+1.6 ally go 200,120
+4.0 r me

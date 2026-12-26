@@ -1,4 +1,4 @@
-//! Champions on the wire (CR1d, D73, D83): the official ten are numbers 0–9 everywhere; a
+//! Champions on the wire (CR1d, D73, D83): the official champions are the first numbers everywhere; a
 //! match's custom champions are 10 and up, in the order of its **roster**: the server's own
 //! champion files first, then the ones its players brought (D83). A process's registry ids
 //! for customs differ from another's, so messages carry these wire numbers and each side maps

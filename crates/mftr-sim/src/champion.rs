@@ -1,9 +1,9 @@
 //! Champions as data (CR1, D8, D73): stats, a basic attack and four abilities, read from
-//! champion files ([`crate::data`]). The official eleven are `champions/<id>.ron`, embedded at
+//! champion files ([`crate::data`]). The official twelve are `champions/<id>.ron`, embedded at
 //! build time; the champion creator's recipes carry the same kit (20 §11).
 //!
 //! A [`ChampionId`] is a handle into a process-wide **registry** of champion definitions. The
-//! official ones always hold ids 0–10, in the order of [`ChampionId::ALL`], so the wire and
+//! official ones always hold ids 0–11, in the order of [`ChampionId::ALL`], so the wire and
 //! replays see the same numbers as before. Any other definition is added with
 //! [`ChampionId::register`], which returns the same id for the same definition, so a recipe
 //! read twice is one champion. Definitions are never removed: the registry is append-only and
@@ -28,7 +28,7 @@ pub struct ChampionId(u16);
 pub const REGISTRY_CAPACITY: usize = 4096;
 
 /// The official champions' files, in id order.
-const OFFICIAL: [&str; 11] = [
+const OFFICIAL: [&str; 12] = [
     include_str!("../champions/ember.ron"),
     include_str!("../champions/vesper.ron"),
     include_str!("../champions/bastion.ron"),
@@ -40,6 +40,7 @@ const OFFICIAL: [&str; 11] = [
     include_str!("../champions/marrow.ron"),
     include_str!("../champions/wren.ron"),
     include_str!("../champions/troth.ron"),
+    include_str!("../champions/kedge.ron"),
 ];
 
 static SLOTS: [OnceLock<&'static ChampionDef>; REGISTRY_CAPACITY] = [const { OnceLock::new() }; REGISTRY_CAPACITY];
@@ -103,9 +104,11 @@ impl ChampionId {
     pub const Wren: ChampionId = ChampionId(9);
     /// Enchanter: threads that tie two units together.
     pub const Troth: ChampionId = ChampionId(10);
+    /// Bruiser: an anchor, and the ground around it.
+    pub const Kedge: ChampionId = ChampionId(11);
 
     /// The official roster, in id order.
-    pub const ALL: [ChampionId; 11] = [
+    pub const ALL: [ChampionId; 12] = [
         ChampionId::Ember,
         ChampionId::Vesper,
         ChampionId::Bastion,
@@ -117,6 +120,7 @@ impl ChampionId {
         ChampionId::Marrow,
         ChampionId::Wren,
         ChampionId::Troth,
+        ChampionId::Kedge,
     ];
 
     /// The registry index.

@@ -179,6 +179,7 @@ fn written(champion: &str) -> &'static str {
         "Bastion" => include_str!("../demos/bastion.demo"),
         "Cairn" => include_str!("../demos/cairn.demo"),
         "Ember" => include_str!("../demos/ember.demo"),
+        "Kedge" => include_str!("../demos/kedge.demo"),
         "Lumen" => include_str!("../demos/lumen.demo"),
         "Marrow" => include_str!("../demos/marrow.demo"),
         "Quill" => include_str!("../demos/quill.demo"),

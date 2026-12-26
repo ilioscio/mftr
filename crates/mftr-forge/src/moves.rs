@@ -22,8 +22,11 @@ pub struct Moves {
 }
 
 impl Moves {
-    /// One champion's own moves.
+    /// One champion's own moves, or those it plays with until it has some.
     pub fn of(champion: ChampionId) -> Moves {
+        if let Some((_, ids)) = BORROWERS.iter().find(|(c, _)| *c == champion) {
+            return Moves { ids: ids.map(str::to_string) };
+        }
         let n = champion.def().name.to_lowercase();
         Moves { ids: SLOTS.map(|s| format!("{n}.{s}")) }
     }
@@ -39,10 +42,20 @@ impl Moves {
     }
 }
 
+/// Official champions without a pack of their own: the moves their recipes play with. The creator
+/// has nothing of theirs to offer.
+const BORROWERS: [(ChampionId, [&str; 5]); 1] =
+    [(ChampionId::Kedge, ["lib.docker", "rook.q", "lib.runaway_boulder", "lib.frost_nova", "lib.meteor_call"])];
+
+/// Whether this champion's abilities have clips of their own, for others to take.
+pub fn has_own(champion: ChampionId) -> bool {
+    BORROWERS.iter().all(|(c, _)| *c != champion)
+}
+
 /// A move id's champion and slot, if it names one: `ember.q` → (Ember, "q").
 pub fn parse(id: &str) -> Option<(ChampionId, &'static str)> {
     let (who, slot) = id.split_once('.')?;
-    let c = ChampionId::ALL.into_iter().find(|c| c.def().name.eq_ignore_ascii_case(who))?;
+    let c = ChampionId::ALL.into_iter().find(|c| has_own(*c) && c.def().name.eq_ignore_ascii_case(who))?;
     let slot = SLOTS.into_iter().find(|s| *s == slot)?;
     Some((c, slot))
 }
@@ -299,7 +312,7 @@ pub fn fits(id: &str, slot: &str) -> bool {
 /// Every move, in roster order: (id, the champion's name and the ability's).
 pub fn library() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for c in ChampionId::ALL {
+    for c in ChampionId::ALL.into_iter().filter(|c| has_own(*c)) {
         let d = c.def();
         let n = d.name.to_lowercase();
         let kind = if d.attack.bolt_speed == 0.0 { "melee attack" } else { "ranged attack" };
@@ -666,7 +679,7 @@ mod tests {
         assert!(!fits("ember.q", "r"));
         assert!(fits("rook.r", "r"));
         assert!(!fits("rook.attack", "q"));
-        assert_eq!(library().len(), ChampionId::ALL.len() * 5 + crate::libmoves::all().len());
+        assert_eq!(library().len(), (ChampionId::ALL.len() - BORROWERS.len()) * 5 + crate::libmoves::all().len());
         assert!(fits("lib.whirlwind", "q") && !fits("lib.whirlwind", "r") && !fits("lib.whirlwind", "attack"));
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
         assert!(fits("lib.docker", "attack") && !fits("lib.docker", "q") && !fits("lib.dock", "attack"));
@@ -702,14 +715,18 @@ mod tests {
         }
     }
 
-    /// The Kedge anyone can load and play has the kit the sim's tests are about.
+    /// Kedge has the kit the sim's tests are about, and plays with the moves `Moves::of` says.
     #[test]
-    fn the_playable_kedge_has_her_kit() {
+    fn kedge_has_her_kit_and_her_borrowed_moves() {
         let kit = |path: &str| {
             let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
             mftr_sim::data::read_champion_and_looks(&std::fs::read_to_string(path).unwrap()).unwrap().0
         };
-        assert_eq!(kit("art/champions/examples/kedge.champion.ron"), kit("crates/mftr-sim/tests/kedge.ron"));
+        assert_eq!(kit("crates/mftr-sim/champions/kedge.ron"), kit("crates/mftr-sim/tests/kedge.ron"));
+        let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let r = crate::recipe::Recipe::from_text(&crate::official_recipe(&art, "Kedge").unwrap()).unwrap();
+        assert_eq!(r.moves(), Moves::of(ChampionId::Kedge));
+        assert!(parse("kedge.q").is_none() && parse("troth.q").is_some());
     }
 
     /// Every ability in the library can be found by what it's for, and says what it does.
