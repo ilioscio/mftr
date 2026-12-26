@@ -1637,8 +1637,8 @@ mod tests {
                     sessions[0].cast(0, spots[1], t);
                 }
                 let views = [
-                    sessions[0].remote_render_units(t).iter().find(|u| u.id == ids[1]).map(|u| (u.dashing, u.own_dash)),
-                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash())),
+                    sessions[0].remote_render_units(t).iter().find(|u| u.id == ids[1]).map(|u| (u.dashing, u.own_dash.is_some())),
+                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash().is_some())),
                 ];
                 for (i, view) in views.into_iter().enumerate() {
                     let (dashing, own) = view.unwrap_or_default();
