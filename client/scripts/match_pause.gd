@@ -6,6 +6,7 @@ extends RefCounted
 ## Nothing is to be won by it: no order is taken, the camera stays, and what's behind is dimmed.
 
 const Solo := preload("res://scripts/solo.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const ANSWER_MS := 1500                  # the server says so within this, or the match goes on
 
 var host                                 # main.gd
@@ -53,6 +54,8 @@ func _stand(now_on: bool) -> void:
 	host.client.hold(on)
 	# What moves by itself (effects, animations, water) stands too.
 	Engine.time_scale = 0.0 if on else 1.0
+	MatchClock.hold(on)
+	host.sfx.hold(on)
 	if on and _shade == null:
 		_make()
 	if _shade != null:

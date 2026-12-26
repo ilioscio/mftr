@@ -7,6 +7,7 @@ extends Node3D
 ## What an enemy must not be told never gets here: the server sends a double as the champion it
 ## looks like (25 §4.7). Only our own side's doubles say what they are.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
 const KitFire := preload("res://scripts/kit_fire.gd")
 const BellToll := preload("res://scripts/bell_toll.gd")
@@ -28,7 +29,7 @@ var _cloth: ShaderMaterial              # laid over our body while nobody sees i
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 func tick(delta: float) -> void:
@@ -168,7 +169,7 @@ func hit(c: Dictionary) -> void:
 		for f in main.floaters:
 			if f.age < 0.3 and (f.pos as Vector3).distance_to(p) < 0.8:
 				f["aside"] = -1.2
-		body.set_meta("belled", Time.get_ticks_msec() + int((BellToll.HOLD + BellToll.GO) * 1000.0))
+		body.set_meta("belled", MatchClock.ms() + int((BellToll.HOLD + BellToll.GO) * 1000.0))
 	if champ != "" and p != null:
 		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])
 

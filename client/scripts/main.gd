@@ -18,6 +18,7 @@ extends Node3D
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Splashes = preload("res://scripts/splashes.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Springs := preload("res://scripts/springs.gd")
 const PerfReport := preload("res://scripts/perf_report.gd")
 
@@ -2021,7 +2022,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 			vfx.side.a = 0.0
 		else:
-			body.set_meta("wound_" + e, Time.get_ticks_msec())
+			body.set_meta("wound_" + e, MatchClock.ms())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	info["dashing"] = dashing
 	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
@@ -2136,7 +2137,7 @@ func _vfx_table(champion: String) -> Dictionary:
 func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, dir := Vector3.ZERO, radius := 0.0, dedupe := "") -> void:
 	if champion == "" or action == "":
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	if dedupe != "":
 		if now - float(_vfx_recent.get(dedupe, -10.0)) < 0.4:
 			return
@@ -2773,7 +2774,7 @@ func _show_recall(body: Node3D, on: bool, color: Color, champion: String) -> voi
 		body.add_child(beam)
 	beam.visible = on
 	if on:
-		beam.rotation.y = Time.get_ticks_msec() / 600.0
+		beam.rotation.y = MatchClock.ms() / 600.0
 
 
 var remote_info := {}                   # unit_id -> latest dictionary (for bars and numbers)
@@ -3934,7 +3935,7 @@ func _update_missiles() -> void:
 			var arm: Node3D = node.get_node_or_null("Arm")
 			if arm != null and is_instance_valid(owner_node):
 				arm.visible = true
-				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
+				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), MatchClock.ms() * 0.001)
 		node.get_node("Body").visible = not m.impact
 		if m.impact and node.has_meta("flash"):
 			var f: Array = node.get_meta("flash")
@@ -3964,9 +3965,9 @@ func _update_missiles() -> void:
 					_hold_hand(gone.get_meta("chain_owner"), false)
 			gone.queue_free()
 			missile_nodes.erase(key)
-			_flown[key] = [Time.get_ticks_msec(), gone.has_meta("impacted")]
+			_flown[key] = [MatchClock.ms(), gone.has_meta("impacted")]
 	for key in _flown.keys():
-		if Time.get_ticks_msec() - int(_flown[key][0]) > 2000:
+		if MatchClock.ms() - int(_flown[key][0]) > 2000:
 			_flown.erase(key)
 	_update_reels()
 
@@ -4046,7 +4047,7 @@ func _update_reels() -> void:
 		var f: float = r.t / REEL_SECONDS
 		var p: Vector3 = r.from.lerp(a - r.wrist, f * f)
 		r.hand.global_position = p
-		vfx.string_arm(r.arm, a, p + r.wrist, Time.get_ticks_msec() * 0.001)
+		vfx.string_arm(r.arm, a, p + r.wrist, MatchClock.ms() * 0.001)
 
 
 ## Delayed ground AoE telegraph (05 §1): the outline appears at cast and the inside fills
@@ -4114,7 +4115,7 @@ func _update_beams() -> void:
 		var a3: Vector3 = _socket_world(owner_body, "socket_projectile") if owner_body != null else start + Vector3(0, 1.2, 0)
 		var b3 := end + Vector3(0, 1.0, 0)
 		var span := b3 - a3
-		var flick := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.04)
+		var flick := 1.0 + 0.18 * sin(MatchClock.ms() * 0.04)
 		for name in ["Glow", "Core"]:
 			var shaft: MeshInstance3D = node.get_node(name)
 			shaft.global_position = (a3 + b3) * 0.5
@@ -4170,7 +4171,7 @@ func _update_areas() -> void:
 			var node := _make_area(a.side, a.radius, a.get("hard_cc", false), champ, action)
 			add_child(node)
 			area_nodes[key] = node
-			var now := Time.get_ticks_msec() / 1000.0
+			var now := MatchClock.ms() / 1000.0
 			if champ != "" and now - float(_vfx_recent.get(tag, -10.0)) > 1.5:
 				_vfx_recent[tag] = now
 				var owner = _body_of(a.get("owner", -1))
@@ -4187,7 +4188,7 @@ func _update_areas() -> void:
 				elif opens == "area":
 					_sfx_play(champ, _action_keys(action, "release"), from)
 				elif opens == "nova" and owner != null and _sfx_table(champ).has(action + ".cast") \
-						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
+						and MatchClock.ms() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.
 					_sfx_play(champ, [action + ".cast"], center)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
@@ -4246,7 +4247,7 @@ func _update_veils() -> void:
 		node.position = center
 		node.show_at(fade)
 		var next: float = float(node.get_meta("puff_at", 0.0))
-		var now_s := Time.get_ticks_msec() / 1000.0
+		var now_s := MatchClock.ms() / 1000.0
 		if now_s >= next and fade > 0.3:
 			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
@@ -4482,7 +4483,7 @@ func _update_combat_text(delta: float) -> void:
 			continue
 		var total: float = c.amount + c.absorbed
 		var aside := 0.0
-		if Time.get_ticks_msec() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
+		if MatchClock.ms() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
 			aside = 1.3     # (Rook's bell hangs over them: the number goes beside it)
 		if total < 0.5:
 			continue
@@ -4736,7 +4737,7 @@ var _edge_texture: GradientTexture2D
 
 
 func _draw_screen_edges() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	var dt := clampf((now - _edges_ms) / 1000.0, 0.0, 0.1)
 	_edges_ms = now
 	var playing: bool = client.phase() == "playing" and not client.is_spectator() and not own_status.is_empty()
@@ -4941,7 +4942,7 @@ func _draw_bottom_hud(font: Font) -> void:
 				var on := btn.has_point(mouse)
 				var tri := PackedVector2Array([btn.position + Vector2(btn.size.x / 2.0, 3.0 * k), Vector2(btn.end.x - 4.0 * k, btn.end.y - 4.0 * k), Vector2(btn.position.x + 4.0 * k, btn.end.y - 4.0 * k)])
 				Hud.panel(overlay, btn, k, Color(0.3, 0.22, 0.05, 0.95) if not on else Color(0.5, 0.38, 0.1, 0.98), Hud.GOLD)
-				var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 180.0)
+				var pulse := 0.75 + 0.25 * sin(MatchClock.ms() / 180.0)
 				overlay.draw_colored_polygon(tri, Color(1.0, 0.86, 0.4, pulse))
 		kit_hud.box(overlay, own_status, slot, box, k)
 		if slot == 5 and names[5] != "Barrier" and names[5] != "":
@@ -5021,7 +5022,7 @@ func _bold_font() -> Font:
 ## Each ability's kind (line, area, dash…) for its icon, refreshed now and then: an augment can
 ## replace F, and the champion can change between matches.
 func _refresh_ability_kinds() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	if now < _ability_kinds_at:
 		return
 	_ability_kinds_at = now + 500

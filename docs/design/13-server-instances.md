@@ -210,7 +210,8 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   match's time (`clock::Stopwatch`), so timeouts, prediction and interpolation don't see a pause,
   however long. The connection has its own time, and a packet a second keeps it up. Nothing is won by
   it: the client takes no orders, the server drops what comes anyway, the camera stays and the
-  view is dimmed.
+  view is dimmed. The match goes quiet, loops too, and sounds under way go on after;
+  what's timed by a clock asks `match_clock.gd`, and `delta` is 0 meanwhile.
 - **When the match ends**, the client shows how it went on a page of its own, with Play again, and
   the server stops. For Horde that's the wave reached, minions killed and damage to the waves. It isn't remembered as a server, and has no seat to come back to.
 

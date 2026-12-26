@@ -14,6 +14,7 @@ extends PanelContainer
 ## Buying and selling work while dead or in the own fountain, or at the own shop (the sim decides). Right-click or
 ## double-click buys; in the inventory it sells. Undo takes back a whole purchase.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Windows := preload("res://scripts/windows.gd")
 const ItemIcons := preload("res://scripts/item_icons.gd")
@@ -1315,7 +1316,7 @@ func draw_strip(ci: CanvasItem, bar: Rect2, lift: float, k: float, font: Font) -
 	var faint := 1.0 if _open else 0.6
 	Hud.panel(ci, r, k)
 	if ready:
-		var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)
+		var beat := 0.5 + 0.5 * sin(MatchClock.ms() / 260.0)
 		ci.draw_rect(r, Color(ItemCell.GOLD, 0.35 + 0.5 * beat), false, 2.0 * k)
 	var s := 32.0 * k
 	var icon := Rect2(r.position + Vector2(6.0, 6.0) * k, Vector2(s, s))

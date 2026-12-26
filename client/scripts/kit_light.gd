@@ -9,6 +9,7 @@ const GOLD := Color(1.0, 0.84, 0.42)
 const WHITE := Color(1.0, 0.98, 0.86)
 const TAIL := Color(1.0, 0.76, 0.18)
 const NEAR := 1.3                    # this near a friend it's riding in them (m)
+const MatchClock := preload("res://scripts/match_clock.gd")
 const LightTrail := preload("res://scripts/light_trail.gd")
 const HALO := 2.5                    # how wide the light round somebody thrown is (m)
 const ARC := 2.6                     # how high a throw goes (m)
@@ -28,7 +29,7 @@ static var _mats := {}
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 ## Everyone who can be light: [id, body, is riding, is dashing, is on our side, champion]
