@@ -15,6 +15,14 @@ fn kedge() -> ChampionId {
     })
 }
 
+#[test]
+fn somebody_else_takes_the_jungle() {
+    use mftr_bots::kit::{Role, assign_roles};
+    // Even a tank goes before her.
+    let team = [kedge(), ChampionId::Bastion, ChampionId::Ember, ChampionId::Quill, ChampionId::Lumen];
+    assert_eq!(assign_roles(&team, &[None; 5])[0], Role::Top);
+}
+
 const MID: Vec2 = Vec2::new(5000.0, 5000.0);
 
 /// Champions on an open map at level 11, each at an offset from the middle: bots, or not.

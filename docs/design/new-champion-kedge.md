@@ -225,7 +225,8 @@ leaves the shank by up to a hand's breadth for some frames of a lift overhead.
 - **Two numbers break the ten's dodge rule (D10)** for who stands in the middle: Slew gives 0.80 s where 1.06 s (in hand) and
   1.44 s (planted) are needed, Let Go 0.85 s where 1.06 s is. They're filed as not meant to be dodged from the middle, only
   from the edge. To meet the rule instead, Let Go needs 0.82 s in the air or a radius under 80 units; the ring can't, at that size.
-- **Prices** are guesses until bots play her: they don't yet haul, hold ground, use the tide, or answer any of it.
+- **Prices** are guesses still. In Veteran bots' hands she wins 40% of Classic matches (240; 44% in a lane, 31% in the
+  jungle, which they now leave to others) and 22% of ARAM ones (120). How much of that is her and how much them isn't known.
 
 **Risks.** A field that refuses dashes can feel like a broken button, so the refusal must be seen and heard. The Banns also
 keeps people near a point, but it's a fence that hurts and this a slope that turns: the tide must never hold anyone or deal

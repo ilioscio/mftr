@@ -80,6 +80,10 @@ impl Role {
     /// How well `c` plays this role, 0–1.
     pub fn fit(self, c: ChampionId) -> f32 {
         use Archetype as A;
+        // An anchor thrown at a camp leaves its owner bare-handed there: 31% won against 44% in a lane.
+        if self == Role::Jungle && c.def().abilities.iter().any(|a| matches!(a.effect, Effect::Moor(_))) {
+            return 0.2;
+        }
         match (Archetype::of(c), self) {
             (A::Mage, Role::Mid) => 1.0,
             (A::Mage, Role::Support) => 0.5,
