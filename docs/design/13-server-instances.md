@@ -131,7 +131,9 @@ match click around the whole map (moves and stops, 3–8 clicks a second in burs
 bots fight in the other seats. It times only the server's work (no sockets or encryption).
 With `--watch` the ten seats are bots and the players only watch, so every tick is a real fight; `--runs N`
 repeats the same match and keeps each tick's least time, which tells our own slow ticks from the
-machine's; `--champion-file` brings champions along.
+machine's; `--champion-file` brings champions along,
+and `--team NAME,...` says who plays, blue and red in turn: without it ten seats never see the eleventh champion
+(a development server has `--lineup` for that).
 Measured on a 16-thread desktop (release build, Windows), 20 s per run, with jump-point
 search (D58):
 

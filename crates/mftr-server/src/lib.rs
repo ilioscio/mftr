@@ -185,6 +185,9 @@ pub struct ServerConfig {
     /// it for sandbox play, D83; the limits always apply). Ranked queues, when there are any
     /// (M5), keep it whatever this says.
     pub champion_budget: bool,
+    /// Who the bots of a match without a champion select play, seat by seat, blue and red in turn
+    /// (`--lineup`, for development: dealt out in turn, ten seats never see an eleventh champion).
+    pub lineup: Vec<ChampionId>,
     /// Players pick their champion in every mode, the all-random ones too (`--pick`): the
     /// player's own server (13 §9).
     pub pick: bool,
@@ -212,6 +215,7 @@ impl Default for ServerConfig {
             champions: customs::ChampionPolicy::Official,
             player_champions: false,
             champion_budget: true,
+            lineup: Vec::new(),
             pick: false,
             ready_seconds: lobby::READY_SECONDS,
             waits_for_host: false,
@@ -488,6 +492,7 @@ impl ServerCore {
                 // The host's own champions are there to be seen: one of each on both sides.
                 let hosts = cfg.champions != customs::ChampionPolicy::Official && cfg.scenario.is_match();
                 let own = cfg.customs.ids.get(player.0 as usize / 2).copied().filter(|_| hosts);
+                let own = cfg.lineup.get(player.0 as usize).copied().or(own);
                 game.join(player, own);
                 bots.add(player, cfg.bot_tier);
             }

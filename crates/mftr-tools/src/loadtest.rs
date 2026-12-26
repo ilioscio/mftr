@@ -23,6 +23,8 @@ pub struct LoadConfig {
     pub watch: bool,
     /// A host's own champion files; the bots play them too.
     pub champion_files: Vec<String>,
+    /// Who the bots play while the players watch, seat by seat (else in turn).
+    pub lineup: Vec<mftr_sim::ChampionId>,
 }
 
 #[derive(Debug)]
@@ -49,7 +51,7 @@ pub struct LoadResult {
 /// busy with something else.
 pub fn repeat(cfg: &LoadConfig, runs: usize) -> String {
     // (The first of all fetches the champion files and makes ready what's kept: it doesn't count.)
-    run(&LoadConfig { seconds: 1.0, champion_files: cfg.champion_files.clone(), ..*cfg });
+    run(&LoadConfig { seconds: 1.0, champion_files: cfg.champion_files.clone(), lineup: cfg.lineup.clone(), ..*cfg });
     let all: Vec<LoadResult> = (0..runs.max(1)).map(|_| run(cfg)).collect();
     let n = all.iter().map(|r| r.every_ms.len()).min().unwrap_or(0);
     let mut least: Vec<(f32, usize)> =
@@ -121,6 +123,7 @@ pub fn run(cfg: &LoadConfig) -> LoadResult {
             max_players: 10,
             bots: 10,
             lobby: !cfg.watch,
+            lineup: cfg.lineup.clone(),
             customs,
             champions,
             ..Default::default()
