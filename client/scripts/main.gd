@@ -2081,7 +2081,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 		return
 	var key := champion + "/" + action
 	if not _action_info.has(key):
-		_action_info[key] = client.action_info(champion, action)
+		_action_info[key] = client.action_info(champion, "attack" if action == "attack4" else action)
 	var info: Dictionary = _action_info[key]
 	var ground := Vector3(at.x, 0.0, at.z)
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
