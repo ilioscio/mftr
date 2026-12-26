@@ -86,6 +86,11 @@ once, long and far off, so its place is heard even off screen. Holding Ground is
 low end until it lets go. The tide is filtered noise that rises while it runs in and falls while it runs out, so its direction
 can be heard. She hums while she hauls.
 
+**Made** (`art/champions/old/kedge/sounds.ron`, 21 sounds, 0.20 MB; [26 §5](26-audio.md#5-identities)): everything the
+anchor, the ground and the tide do. While the ground holds nothing sounds; the rest of the match isn't quieted for it.
+Her attacks, bare hands, steps, voice and death wait for her clips. Until she has a model `kedge_sounds.gd` lays these
+over the sounds of the moves she borrows.
+
 ## What it would take
 
 - **The anchor as a thing of hers in the world, from which abilities are cast.** Small to medium: a new kind of summon, as

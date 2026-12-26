@@ -141,12 +141,14 @@ Each champion has materials, a register and a motif, so they're told apart in a 
 | **Shade** | Cloth, straw, thin steel, cold breath | Quiet, dry, above the voice | A breath in, and the cut comes out of the silence |
 | **Rook** | A cast bell with a stone maul inside it, iron, leather | Low-middle, long tails | The toll. The only champion who rings |
 | **Marrow** | Dry bone, sinew, gravel, her own breath | Middle, brittle, uneven | Bones rattle together, then stand up |
+| **Kedge** | Old iron with a wooden crossbeam, wet hawser, mud, running water | Low, wet, heavy | The anchor biting: a dull clang, the rope slapping down after it |
 | **Lumen** | Water, breath, a bowed glass rim | Middle-high, soft edges, no crack | A wave drawing in and letting go |
 | **Ember** | Gas and flame, soot, a furnace's draught | Wide: a hiss on top, a body below | Air sucked in, then ignition |
 
 Three champions could be mistaken for one another in stone or metal, so each keeps to its own: Bastion *grinds* and
 is wet with frost, Cairn *knocks* and is dry, Rook *rings*. Marrow's bones are never struck like Cairn's stones: many
-small ones, not one large one.
+small ones, not one large one. Kedge's iron is one great lump, dull and wet, where Bastion's is a dry chain; Lumen's water
+is a glass and a breath, Kedge's a current with weight in it.
 
 **Each ability has a shape in time**, so it is known by its outline even under other sounds:
 
@@ -168,6 +170,12 @@ small ones, not one large one.
 - **Marrow.** Q: spikes cracking upward through gravel, then rattles gathering into something that stands. W: sinew
   drawn tight and let go, many small landings. E: a gasp pulled backwards, tearing. R: a circle of bones chattering,
   a low breath under it; a champion rising is the same rattle, larger.
+- **Kedge.** Q: weight taken, then iron and air coming round; planted, it drags through mud. W: heaved off, the hawser
+  running out faster and faster; it lands as two sounds, mud thrown up and the iron, whose one long low note carries off
+  screen (`CARRIES` in `sounds.gd`), since where it stands matters. Hauling: three pulls on wet rope, and she hums. E: rope
+  pulled round, a hard stop as it holds, nothing while it holds, a sag as it lets go. A dash it refuses (`e.held`) is a
+  warning to whoever it happens to: a rope snapping tight, no note. R: the tide can be told by ear: it rises and comes nearer
+  as it runs in, goes slack in a few drops, and breaks and falls away as it runs out. Attacks, steps and voice wait for her clips.
 - **Lumen.** Q: a slow wave, in and out. W: water closing overhead, and opening again. E: a drop, half a second of
   drawing in, a ring going outward. R: a call that swells toward her; the throw ends in a wave breaking. The friend
   hears which it is: being ridden sinks and closes over them (`w.enter`, for them alone), being called rises, being
@@ -189,7 +197,8 @@ Champion events are `<action>.<phase>`: actions `attack q w e r d f passive`, an
 - `ready recast empower expire beat`: charges, recasts, empowered states, stacks reaching full; `beat` is also each
   tick of ground that goes on hurting;
 - `rise enter exit wall slam bounce split`: walls and tunnels, shots meeting terrain;
-- `swap hatch`: doubles and puppets.
+- `swap hatch`: doubles and puppets;
+- `held slack turn`: a dash or push that held ground refuses; a tide going slack, and turning.
 
 The client plays them with their effects through `_vfx_play`. Everything else is decided in
 `client/scripts/sounds.gd`, which watches the same facts the picture is drawn from:
