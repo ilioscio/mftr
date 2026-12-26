@@ -11,11 +11,12 @@ vec4 cord(float v, float along, float px, float pull, vec4 side) {
 	vec3 chalk = mix(vec3(0.93, 0.90, 0.83), side.rgb, side.a);
 	vec3 burn = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 1.0, 1.0), twist);
 	// It keeps its side's color while it burns: loops take much of it, the thread itself little.
-	burn = mix(burn, side.rgb * 1.15, side.a * 0.55);
-	core = mix(core, burn * 1.5, smoothstep(0.15, 0.85, pull));
+	// (Brighter than white it would bloom white again, so what is the side's stays under that.)
+	burn = mix(burn * 1.5, side.rgb * 1.1, side.a * side.a);
+	core = mix(core, burn, smoothstep(0.15, 0.85, pull));
 	float edge = smoothstep(0.42 - px, 0.42 + px, a);
 	float outside = smoothstep(0.72 - px, 0.72 + px, a);
-	vec3 c = mix(core, chalk * (1.0 + 0.35 * pull), edge);
+	vec3 c = mix(core, chalk * (1.0 + 0.35 * pull * (1.0 - side.a)), edge);
 	c = mix(c, vec3(0.02, 0.018, 0.025), outside);
 	return vec4(c, 1.0 - smoothstep(1.0 - px * 1.5, 1.0, a));
 }

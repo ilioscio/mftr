@@ -250,21 +250,31 @@ def emote_taunt(armature):
 
 
 def emote_joke(armature):
-    # The spindle is let down, bobs, and won't come back up; she peers at it.
-    low = merge(IDLE, body(-10, lean=10, nod=22), spindle(0.24, 0.36, 1.10))
-    keys = [(0, IDLE, None), (10, low, None)]
-    keys += [(10 + 4 * i, merge(low, spindle(0.24, 0.36, 1.10 + (0.16 if i % 2 else 0.0))), None, "snap") for i in range(1, 7)]
-    keys += [(42, merge(IDLE, body(-10, lean=26, nod=30, tilt=16), spindle(0.24, 0.36, 1.12)), hips(0.05)), (54, IDLE, None)]
-    return _clip(armature, "emote_joke", 54, keys)
+    # The spindle goes down and up on its cord like a toy, higher each time; then it stays down, she
+    # bends right over it, looks up, and throws her hand out: well, that was that.
+    up = merge(IDLE, body(-14, lean=-4, nod=-6), spindle(0.26, 0.40, 1.42))
+    top = merge(IDLE, body(-18, lean=-10, nod=-16), spindle(0.28, 0.42, 1.62))
+    low = merge(IDLE, body(-8, lean=12, nod=24), spindle(0.24, 0.40, 0.88))
+    bent = merge(IDLE, body(-12, lean=40, nod=34, tilt=18), spindle(0.24, 0.48, 0.74))
+    told = merge(IDLE, body(14, lean=-8, nod=-10, tilt=-16), spindle(0.62, 0.22, 1.24, (0.6, 0.6, 0.4)))
+    keys = [(0, IDLE, None), (6, up, None), (11, low, hips(0.03), "snap"), (16, up, None), (21, low, hips(0.04), "snap"),
+            (26, top, hips(-0.01)), (32, low, hips(0.05), "snap"), (40, bent, hips(0.10)), (52, bent, hips(0.10)),
+            (60, told, hips(0.0)), (72, told, hips(0.01)), (82, IDLE, None)]
+    return _clip(armature, "emote_joke", 82, keys)
 
 
 def emote_laugh(armature):
+    # Head back and shaking, a hand to her middle; then it doubles her up over the distaff.
     keys = [(0, IDLE, None)]
-    for i in range(1, 9):
-        s = 1.0 if i % 2 else 0.4
-        keys.append((4 * i, merge(IDLE, body(-6, lean=-7 * s, nod=-12 * s)), hips(0.012 * s)))
-    keys.append((44, IDLE, None))
-    return _clip(armature, "emote_laugh", 44, keys)
+    held = spindle(0.16, 0.26, 1.08, (0.9, 0.2, -0.3))
+    for i in range(6):
+        s = 1.0 if i % 2 == 0 else 0.0
+        keys.append((6 + 4 * i, merge(IDLE, body(-8, lean=-10 - 8 * s, nod=-16 - 14 * s, side=4 * s), held), hips(0.015 + 0.03 * s)))
+    for i in range(5):
+        s = 1.0 if i % 2 == 0 else 0.0
+        keys.append((32 + 4 * i, merge(IDLE, body(-4, lean=20 + 9 * s, nod=16 + 10 * s, side=-3 * s), held), hips(0.05 + 0.03 * s)))
+    keys.append((60, IDLE, None))
+    return _clip(armature, "emote_laugh", 60, keys)
 
 
 def emote_dance(armature):
