@@ -829,6 +829,7 @@ impl UnitState {
     /// R01 §2), blocked by `obstacles` and the map's walls. A `halt` circle (attack range
     /// around a target) stops the move where it enters the circle. Returns
     /// `(desired, achieved, fraction of dt used)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &mut self,
         dt: f32,
