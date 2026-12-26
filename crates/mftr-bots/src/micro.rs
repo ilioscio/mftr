@@ -323,6 +323,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         if !u.damage || matches!(ab.effect, Effect::Claim(_)) || crate::threads::aims(c, slot, &ab) {
             continue;
         }
+        let target = crate::threads::first(a, c, &ab, target);
         if a.rng_f32() > a.p.ability_use {
             continue;
         }
