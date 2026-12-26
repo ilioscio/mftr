@@ -1,5 +1,5 @@
-//! Champions on the wire (CR1d, D73, D83): the official ten are numbers 0–9 everywhere; a
-//! match's custom champions are 10 and up, in the order of its **roster**: the server's own
+//! Champions on the wire (CR1d, D73, D83): the official champions are the first numbers everywhere; a
+//! match's custom champions come after them, in the order of its **roster**: the server's own
 //! champion files first, then the ones its players brought (D83). A process's registry ids
 //! for customs differ from another's, so messages carry these wire numbers and each side maps
 //! them to its own registry here.
@@ -17,7 +17,7 @@ use mftr_sim::ChampionId;
 use crate::content::ContentId;
 
 /// Customs one match can name: six bits carry 0–62, and 63 means "none".
-pub const MAX_CUSTOMS: usize = 53;
+pub const MAX_CUSTOMS: usize = NONE as usize - ChampionId::ALL.len();
 /// Champion files a server may be started with (`--champion-file`), leaving room for players'.
 pub const HOST_CUSTOMS: usize = 21;
 /// Champions a match's players may bring (one each: D83).
@@ -27,6 +27,8 @@ pub const MAX_ROSTER: usize = HOST_CUSTOMS + MAX_BROUGHT;
 /// The wire number for "no champion".
 pub const NONE: u8 = 63;
 const OFFICIAL: u8 = ChampionId::ALL.len() as u8;
+/// (A new official champion takes a number from the customs: a full roster must still fit.)
+const _: () = assert!(MAX_ROSTER <= MAX_CUSTOMS);
 
 static CUSTOMS: RwLock<Vec<ChampionId>> = RwLock::new(Vec::new());
 

@@ -172,6 +172,7 @@ fn shape(v: Value, at: &str) -> Result<Shape, DataError> {
     let out = match name.as_str() {
         "Rect" => Shape::Rect { from: f.f32_or("from", 0.0)?, to: f.f32("to")?, half_width: f.f32("half_width")? },
         "Cone" => Shape::Cone { radius: f.f32("radius")?, angle: f.f32("angle")? },
+        "Arc" => Shape::Arc { from: f.f32("from")?, radius: f.f32("radius")?, angle: f.f32("angle")? },
         "Circle" => Shape::Circle { ahead: f.f32_or("ahead", 0.0)?, radius: f.f32("radius")? },
         other => return err(at, format!("`{other}`: expected Rect, Cone or Circle")),
     };
@@ -183,6 +184,9 @@ fn write_shape(s: Shape) -> String {
     match s {
         Shape::Rect { from, to, half_width } => {
             Line::new().opt("from", from).put("to", to).put("half_width", half_width).wrap("Rect")
+        }
+        Shape::Arc { from, radius, angle } => {
+            Line::new().put("from", from).put("radius", radius).put("angle", angle).wrap("Arc")
         }
         Shape::Cone { radius, angle } => Line::new().put("radius", radius).put("angle", angle).wrap("Cone"),
         Shape::Circle { ahead, radius } => Line::new().opt("ahead", ahead).put("radius", radius).wrap("Circle"),
@@ -384,6 +388,14 @@ mod tests {
             "Mist(range: 700, reach: 300, clouds: 5, gap: 200, radius: 170, duration_ms: 5000)",
             "Brace(duration_ms: 2000, reduction: 35, stored: 0.6, cap: 300, radius: 300, damage: (kind: Magic, base: 50))",
             "Dash(range: 300, speed: 900, through: true, skim: 900, hop: true)",
+            "Strike(windup_ms: 450, shape: Cone(radius: 300, angle: 170), damage: (kind: Physical, base: 70), sweet: \
+             (shape: Arc(from: 210, radius: 300, angle: 170), amp: 1.4))",
+            "Moor(windup_ms: 250, range: 600, radius: 150, delay_ms: 600, damage: (kind: Physical, base: 60), cc: \
+             Slow(pct: 30, ms: 1500))",
+            "HaulIn(range: 1000, speed: 800)",
+            "Hold(radius: 350, delay_ms: 400, duration_ms: 2500)",
+            "Tide(radius: 800, delay_ms: 400, duration_ms: 8000, with_pct: 25, against_pct: 35)",
+            "Turn(delay_ms: 400)",
         ] {
             let file = |e: &str| format!("(name: \"T\", cooldown_ms: 5000, effect: {e}, reaction: None)");
             let a = read_ability(parse(&file(text)).unwrap(), "t").unwrap_or_else(|e| panic!("{e}: {text}"));

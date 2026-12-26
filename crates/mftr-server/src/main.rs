@@ -82,7 +82,7 @@ fn on_off(v: Option<String>, flag: &str) -> bool {
     }
 }
 
-const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --home [--bind ADDR] [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
+const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --home [--bind ADDR] [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lineup NAME,...] [--lobby] [--max-players N] [...]\n       mftr-server --version";
 /// Told to end while hosting for friends: they're told, then it does.
 static CLOSING: AtomicBool = AtomicBool::new(false);
 /// The player asks for their own match to be paused (`--local`, 13 §9).
@@ -299,6 +299,12 @@ fn main() -> std::io::Result<()> {
                 let name = args.next().expect("--champions needs official, customs or both");
                 base.champions = mftr_server::customs::ChampionPolicy::by_name(&name)
                     .unwrap_or_else(|| panic!("--champions {name}: official, customs or both\n{USAGE}"));
+            }
+            "--lineup" => {
+                let names = args.next().expect("--lineup needs NAME,NAME,...");
+                let of =
+                    |n: &str| mftr_sim::ChampionId::by_name(n).unwrap_or_else(|| panic!("--lineup: no champion {n}"));
+                base.lineup = names.split(',').map(of).collect();
             }
             "--player-champions" => {
                 base.player_champions = on_off(args.next(), "--player-champions");

@@ -22,8 +22,11 @@ pub struct Moves {
 }
 
 impl Moves {
-    /// One champion's own moves.
+    /// One champion's own moves, or those it plays with until it has some.
     pub fn of(champion: ChampionId) -> Moves {
+        if let Some((_, ids)) = BORROWERS.iter().find(|(c, _)| *c == champion) {
+            return Moves { ids: ids.map(str::to_string) };
+        }
         let n = champion.def().name.to_lowercase();
         Moves { ids: SLOTS.map(|s| format!("{n}.{s}")) }
     }
@@ -39,12 +42,45 @@ impl Moves {
     }
 }
 
+/// Official champions without a pack of their own: the moves their recipes play with. The creator
+/// has nothing of theirs to offer.
+const BORROWERS: [(ChampionId, [&str; 5]); 1] =
+    [(ChampionId::Kedge, ["lib.docker", "rook.q", "lib.runaway_boulder", "lib.frost_nova", "lib.meteor_call"])];
+
+/// Whether this champion's abilities have clips of their own, for others to take.
+pub fn has_own(champion: ChampionId) -> bool {
+    BORROWERS.iter().all(|(c, _)| *c != champion)
+}
+
 /// A move id's champion and slot, if it names one: `ember.q` → (Ember, "q").
 pub fn parse(id: &str) -> Option<(ChampionId, &'static str)> {
     let (who, slot) = id.split_once('.')?;
-    let c = ChampionId::ALL.into_iter().find(|c| c.def().name.eq_ignore_ascii_case(who))?;
+    let c = ChampionId::ALL.into_iter().find(|c| has_own(*c) && c.def().name.eq_ignore_ascii_case(who))?;
     let slot = SLOTS.into_iter().find(|s| *s == slot)?;
     Some((c, slot))
+}
+
+/// A way to stand, walk and strike that no official champion has (24 §3): its clips in a library pack
+/// of its own (`art/library/<id>`, kind `stance`), taken as the attack `lib.<id>`. The creator doesn't
+/// offer it: it carries something only its own kit has.
+#[derive(Debug)]
+pub struct Stance {
+    pub id: &'static str,
+    /// Who lends what it hasn't of its own: death, recall and emotes, effects and sounds.
+    pub like: ChampionId,
+}
+
+/// Every one there is.
+pub const STANCES: [Stance; 1] = [Stance { id: "docker", like: ChampionId::Rook }];
+
+/// The stance an attack's id names, if it's one of [`STANCES`].
+pub fn stance(id: &str) -> Option<&'static Stance> {
+    STANCES.iter().find(|s| id.strip_prefix("lib.") == Some(s.id))
+}
+
+/// Whether a clip is for empty hands: what is carried is somewhere else just then (`Drive::bare`).
+pub fn bare(clip: &str) -> bool {
+    clip.ends_with(mftr_pack::animator::BARE)
 }
 
 /// The ability a move id brings: an official champion's (by its slot) or a library move's.
@@ -169,7 +205,11 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
             Effect::Raise(_) => (&["control"], Cc::None),
             Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
             Effect::Form(_) => (&["damage"], Cc::None),
-            Effect::Release => (&[], Cc::None),
+            Effect::Haul(h) => (if hurts(&h.damage) { &["control", "damage"] } else { &["control"] }, Cc::None),
+            Effect::Moor(m) => (&["damage"], m.cc),
+            Effect::HaulIn(_) => (&["movement"], Cc::None),
+            Effect::Hold(_) | Effect::Tide(_) => (&["control"], Cc::None),
+            Effect::Release | Effect::Turn(_) => (&[], Cc::None),
         };
         // A hook, a net or a stun is for holding, whatever it also deals.
         if cc.is_hard() && out.is_empty() && main[0] == "damage" {
@@ -189,9 +229,9 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
     }
     for r in &a.riders {
         match r {
-            Rider::Stealth { .. } | Rider::Mend { .. } => add(&mut out, "protection"),
+            Rider::Stealth { .. } | Rider::Mend { .. } | Rider::Bind { .. } => add(&mut out, "protection"),
             Rider::Haste { .. } => add(&mut out, "movement"),
-            Rider::Soul { .. } => add(&mut out, "control"),
+            Rider::Soul { .. } | Rider::Thread { .. } | Rider::Knot { .. } => add(&mut out, "control"),
             _ => {}
         }
     }
@@ -257,6 +297,9 @@ pub fn fits(id: &str, slot: &str) -> bool {
     if let Some(m) = crate::libmoves::get(id) {
         return slot != "attack" && SLOTS.contains(&slot) && m.ultimate == (slot == "r");
     }
+    if stance(id).is_some() {
+        return slot == "attack";
+    }
     let Some((_, from)) = parse(id) else { return false };
     match (from, slot) {
         ("attack", "attack") => true,
@@ -269,7 +312,7 @@ pub fn fits(id: &str, slot: &str) -> bool {
 /// Every move, in roster order: (id, the champion's name and the ability's).
 pub fn library() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for c in ChampionId::ALL {
+    for c in ChampionId::ALL.into_iter().filter(|c| has_own(*c)) {
         let d = c.def();
         let n = d.name.to_lowercase();
         let kind = if d.attack.bolt_speed == 0.0 { "melee attack" } else { "ranged attack" };
@@ -295,16 +338,24 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
         ChampionId::Cairn => ("staff", &["weapon.warden_staff"]),
         ChampionId::Quill | ChampionId::Marrow => ("staff", &["weapon.staff"]),
         ChampionId::Wren => ("crossbow", &[]),
+        ChampionId::Troth => ("spindle", &["weapon.spindle", "offhand.distaff"]),
         _ => ("unarmed", &[]),
     }
 }
 
-/// The official champion packs, by champion (loaded with the catalog when present).
-pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>);
+/// The official champion packs, by champion (loaded with the catalog when present), the library
+/// moves' sounds, and the stances' packs by their id.
+pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>, pub Vec<(&'static str, Loaded)>);
 
 impl Packs {
     pub fn get(&self, c: ChampionId) -> Option<&Loaded> {
         self.0.iter().find(|(k, _)| *k == c).map(|(_, p)| p)
+    }
+
+    /// The pack of the stance that attack `id` names.
+    pub fn stance(&self, id: &str) -> Option<&Loaded> {
+        let s = stance(id)?;
+        self.2.iter().find(|(k, _)| *k == s.id).map(|(_, p)| p)
     }
 }
 
@@ -334,7 +385,12 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Strings(_) | Effect::Throw(_) => &["slam"],
         Effect::Ride(_) | Effect::Call(_) => &["empower", "howl"],
         Effect::Steal(_) => &["beam", "howl"],
-        Effect::Claim(_) | Effect::Release => &["howl"],
+        Effect::Haul(_) => &["empower", "howl"],
+        Effect::Moor(_) => &["slam"],
+        Effect::HaulIn(_) => &["dash"],
+        Effect::Hold(_) => &["guard", "howl"],
+        Effect::Tide(_) => &["nova", "slam"],
+        Effect::Claim(_) | Effect::Turn(_) | Effect::Release => &["howl"],
     }
 }
 
@@ -426,11 +482,21 @@ pub fn clips(
             }
         }
     };
-    let (stance, _) = parse(moves.get("attack")).ok_or(format!("`{}` isn't an attack move", moves.get("attack")))?;
-    let stance_pack =
-        packs.get(stance).ok_or(format!("{}'s pack isn't in the catalog, or has errors", stance.def().name))?;
+    let attack = moves.get("attack");
+    let own = stance(attack);
+    let who = own.map(|s| s.like).or_else(|| parse(attack).map(|(c, _)| c));
+    let who = who.ok_or(format!("`{attack}` isn't an attack move"))?;
+    if own.is_some() {
+        let pack = packs.stance(attack).ok_or(format!("`{attack}`'s pack isn't in the catalog, or has errors"))?;
+        for a in &pack.model.animations {
+            take(pack, &a.name, &a.name);
+        }
+    }
+    let stance_pack = packs.get(who).ok_or(format!("{}'s pack isn't in the catalog, or has errors", who.def().name))?;
     for a in &stance_pack.model.animations {
-        if !is_ability_clip(&a.name) {
+        // Whoever has a stance of their own stands, walks and strikes in nobody else's.
+        let theirs = ["idle", "walk", "run", "attack"].iter().any(|f| a.name.starts_with(f));
+        if !is_ability_clip(&a.name) && !(own.is_some() && theirs) {
             take(stance_pack, &a.name, &a.name);
         }
     }
@@ -507,10 +573,22 @@ fn rehue(c: (f32, f32, f32), hue: u16) -> (f32, f32, f32) {
     (k(5.0), k(3.0), k(1.0))
 }
 
+/// The official move `id` borrows from where it has nothing of its own: itself, if it is one.
+pub fn official(id: &str) -> String {
+    match (stance(id), crate::libmoves::get(id)) {
+        (Some(s), _) => format!("{}.attack", s.like.def().name.to_lowercase()),
+        (_, Some(m)) => m.sounds_like.clone(),
+        _ => id.to_string(),
+    }
+}
+
 /// The effects the moves bring, renamed for their slots, in the signature hue.
 pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     let mut out = Vec::new();
     for slot in SLOTS {
+        // A stance's own effects, in their own colors; without any, those of the one it's like.
+        let own = packs.stance(moves.get(slot)).and_then(|p| p.vfx.as_ref());
+        out.extend(own.into_iter().flat_map(|f| f.effects.iter().cloned()));
         if let Some(m) = crate::libmoves::get(moves.get(slot)) {
             for e in &m.effects {
                 let mut e = e.clone();
@@ -520,7 +598,10 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
             }
             continue;
         }
-        let Some((c, from)) = parse(moves.get(slot)) else { continue };
+        if own.is_some() {
+            continue;
+        }
+        let Some((c, from)) = parse(&official(moves.get(slot))) else { continue };
         let Some(file) = packs.get(c).and_then(|p| p.vfx.as_ref()) else { continue };
         for e in &file.effects {
             let event = if slot == "attack" && (e.event.starts_with("*.") || e.event.starts_with("passive.")) {
@@ -567,8 +648,7 @@ pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
                 continue;
             }
         }
-        let id = crate::libmoves::get(moves.get(slot)).map_or(moves.get(slot), |m| m.sounds_like.as_str());
-        let Some((c, from)) = parse(id) else { continue };
+        let Some((c, from)) = parse(&official(moves.get(slot))) else { continue };
         let Some(pack) = packs.get(c) else { continue };
         for s in &pack.sounds {
             let mut events: Vec<String> = s.spec.events.iter().filter_map(|e| rename(e, from, slot)).collect();
@@ -599,9 +679,11 @@ mod tests {
         assert!(!fits("ember.q", "r"));
         assert!(fits("rook.r", "r"));
         assert!(!fits("rook.attack", "q"));
-        assert_eq!(library().len(), 50 + crate::libmoves::all().len());
+        assert_eq!(library().len(), (ChampionId::ALL.len() - BORROWERS.len()) * 5 + crate::libmoves::all().len());
         assert!(fits("lib.whirlwind", "q") && !fits("lib.whirlwind", "r") && !fits("lib.whirlwind", "attack"));
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
+        assert!(fits("lib.docker", "attack") && !fits("lib.docker", "q") && !fits("lib.dock", "attack"));
+        assert_eq!(official("lib.docker"), "rook.attack");
         assert_eq!(rename("q.release", "q", "w").as_deref(), Some("w.release"));
         assert_eq!(rename("w.release", "q", "w"), None);
         assert_eq!(rename("q3.fire", "q", "e").as_deref(), Some("e3.fire"));
@@ -631,6 +713,20 @@ mod tests {
         for name in ["gearback", "hollow_warden", "stormwarden", "thornmaw", "venomcoil"] {
             println!("{name}: {:?}", read(name).moves().ids);
         }
+    }
+
+    /// Kedge has the kit the sim's tests are about, and plays with the moves `Moves::of` says.
+    #[test]
+    fn kedge_has_her_kit_and_her_borrowed_moves() {
+        let kit = |path: &str| {
+            let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
+            mftr_sim::data::read_champion_and_looks(&std::fs::read_to_string(path).unwrap()).unwrap().0
+        };
+        assert_eq!(kit("crates/mftr-sim/champions/kedge.ron"), kit("crates/mftr-sim/tests/kedge.ron"));
+        let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let r = crate::recipe::Recipe::from_text(&crate::official_recipe(&art, "Kedge").unwrap()).unwrap();
+        assert_eq!(r.moves(), Moves::of(ChampionId::Kedge));
+        assert!(parse("kedge.q").is_none() && parse("troth.q").is_some());
     }
 
     /// Every ability in the library can be found by what it's for, and says what it does.

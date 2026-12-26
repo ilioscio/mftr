@@ -57,7 +57,9 @@ states it above the clips.
 | Quill | **The gunner** | The staff is a field piece and she's its crew: lay it, dig in, fire, be shoved back, look where it fell |
 | Lumen | **The tide** | Nothing starts or stops: the lantern makes one long circle and the light is let go where it points |
 | Cairn | **The mountain** | The foot comes down, the hips settle, and only then the staff arrives, with the ground behind it. Long stillness after |
+| Kedge (new, not one of the ten yet) | **The docker** | Every movement is a lift: feet wide, hips under the load, the anchor across her shoulders and she turning under it, its ends last. Without it, up on her toes with short forearms. Four blows each |
 | Marrow | **The puppeteer** | Folded and still, then a string is pulled and one part of her is elsewhere. The free hand does the work |
+| Troth | **The maypole** | The distaff stands and she turns about it. Her feet hardly move; the spindle never stops, is thrown like a rope dart, and every blow ends with the cord drawn tight across her |
 
 A creator champion gets a style with its attack: the stance's idles, runs and whole attack chain
 come from the pack its attack is taken from ([20 §8](20-champion-creator.md)).
@@ -83,6 +85,8 @@ changed there. All of them fire on the sim's frame (the validator checks).
   Quick attacks: the animator sees from a unit's last swings how long they take and how far apart they are, and hurries
   the wind-up and the way back (up to four times) so that each is over when the next begins. Others' swings wait just
   short of the blow until it's told.
+- **Empty hands.** What a stance carries can be out of its hands (`Drive::bare`): clips named `<clip>_bare` play then.
+  A blow under way ends with the set it began with; its effects and sounds are `attack4.*`, or `attack.*` without them.
 - **Cancelled follow-throughs.** The legs are free after 50 ms, as before; the upper body
   settles over 160 ms. Walking out of a swing is just as responsive, and looks like a person
   doing it.

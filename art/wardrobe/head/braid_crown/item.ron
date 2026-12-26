@@ -1,0 +1,16 @@
+// A wardrobe item (22 §4): one thick grey plait pinned up round the head like a crown (Troth's),
+// modelled by build.py: bound behind with black thread, two bone pins through it. Worn on the head
+// bone over short hair, scaled to each base's head (`grip_scale`).
+(
+    id: "head.braid_crown",
+    slot: "head",
+    name: "Braid crown",
+    layer: "accessory",
+    accent: false,
+    rigid: true,
+    grip: "head",
+    grip_at: 0.0,
+    grip_up: (0.0, 1.0, 0.0),
+    grip_back: (0.0, 0.0, -1.0),
+    grip_scale: 0.228,
+)

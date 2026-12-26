@@ -24,6 +24,7 @@ signal rendered(champion: String)
 const BUST_PX := 256
 const ICON_PX := 128                     # item icons (18 §8)
 const FULL_PX := Vector2i(384, 576)
+const FROM_RIGHT := ["Troth"]            # seen from their right: something tall is in the left hand
 const HUMAN_DEPTH := 0.5                # a human-sized champion's chest, front to back, meters
 const ACCENT := Color(0.78, 0.65, 0.38)  # a neutral gold where team colors would go
 const SLOTS := ["skin", "cloth", "metal", "emissive", "accent", "accent_glow"]
@@ -169,7 +170,7 @@ func _render(champion: String) -> void:
 	if not prop:
 		var animator = source.new_animator()
 		for i in 12:
-			animator.drive(skeleton, {}, 0.0, 0.1)
+			animator.drive(skeleton, {"bare": true}, 0.0, 0.1)
 	await get_tree().process_frame
 	var head_i := skeleton.find_bone("head")
 	var head := Vector3(0, 1.55, 0)
@@ -186,7 +187,8 @@ func _render(champion: String) -> void:
 	cam.make_current()
 	# Bust: a three-quarter view of the head and shoulders, from a little above.
 	var aim := head + Vector3(0, 0.04, 0)
-	var dir := Vector3(sin(deg_to_rad(28.0)), 0.18, cos(deg_to_rad(28.0))).normalized()
+	var turn := deg_to_rad(-28.0 if champion in FROM_RIGHT else 28.0)
+	var dir := Vector3(sin(turn), 0.18, cos(turn)).normalized()
 	cam.fov = 26.0
 	# Framed for a human-sized champion; bigger ones (Bastion) are framed wider.
 	cam.position = aim + dir * (0.31 * bulk / tan(deg_to_rad(13.0)))

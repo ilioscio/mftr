@@ -10,7 +10,7 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
 uniform vec3 color : source_color = vec3(0.95, 0.35, 0.25);
 uniform vec3 edge_color : source_color = vec3(0.95, 0.35, 0.25);
 uniform vec3 bounds = vec3(0.0, 100.0, 50.0);
-uniform int shape = 0;                // 0 rectangle, 1 cone, 2 circle, 3 capsule
+uniform int shape = 0;                // 0 rectangle, 1 cone, 2 circle, 3 capsule, 4 arc
 uniform vec3 dims = vec3(0.0, 100.0, 50.0);
 uniform int sweet = -1;               // the same, or -1: none
 uniform vec3 sweet_dims = vec3(0.0);
@@ -35,6 +35,10 @@ float edge(int s, vec3 d, vec2 p) {
 		// d: radius, half the angle.
 		return max(length(p) - d.x, abs(p.y) * cos(d.y) - p.x * sin(d.y));
 	}
+	if (s == 4) {
+		// d: radius, half the angle, where it begins.
+		return max(max(length(p) - d.x, d.z - length(p)), abs(p.y) * cos(d.y) - p.x * sin(d.y));
+	}
 	if (s == 2) {
 		return length(p - vec2(d.x, 0.0)) - d.y;
 	}
@@ -47,7 +51,7 @@ float along(vec2 p) {
 	if (shape == 0) {
 		return (p.x - dims.x) / max(dims.y - dims.x, 1.0);
 	}
-	if (shape == 1) {
+	if (shape == 1 || shape == 4) {
 		return length(p) / dims.x;
 	}
 	if (shape == 2) {

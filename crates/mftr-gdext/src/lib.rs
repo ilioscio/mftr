@@ -1207,8 +1207,10 @@ impl MatchClient {
     }
 
     /// Walls, tunnels and mirrors (25 §4.1), standing or on their way: `[{ key, owner, champion,
-    /// action, ours, own, kind: "wall"|"tunnel"|"mirror", a, b, radius, stops_shots, reach,
-    /// until_up (seconds, negative once it stands), left (seconds) }]`.
+    /// action, ours, own, kind:
+    /// "wall"|"tunnel"|"mirror"|"anchor"|"hold"|"tide", a, b, radius, stops_shots, reach, out and slack
+    /// (tides: running outward; turned, so still until the next one runs), until_up (seconds, negative
+    /// once it stands), left (seconds; an anchor's never runs out) }]`.
     #[func]
     fn fixtures(&self) -> VarArray {
         use mftr_sim::terrain::FixtureKind;
@@ -1234,11 +1236,61 @@ impl MatchClient {
                     d.set("stops_shots", stops_shots);
                 }
                 FixtureKind::Tunnel { .. } => d.set("kind", "tunnel"),
+                FixtureKind::Anchor => d.set("kind", "anchor"),
+                FixtureKind::Hold => d.set("kind", "hold"),
+                FixtureKind::Tide { out, turned, .. } => {
+                    d.set("kind", "tide");
+                    d.set("out", out);
+                    d.set("slack", r.slack);
+                    d.set("turned", turned.0 != 0);
+                }
                 FixtureKind::Mirror { reach, .. } => {
                     d.set("kind", "mirror");
                     d.set("reach", reach);
                 }
             }
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
+    /// Threads between people (`mftr_sim::world::tie`): `[{ id, owner, champion, action, ours, on_us,
+    /// kind: "thread"|"friend"|"knot"|"spoke", a, b (unit ids, 0 none), at (the spot at its other
+    /// end, if it has one), len, knot, until_up, left, haul_in (seconds, -1: no haul) }]`. How one
+    /// ended comes as the notice "untied".
+    #[func]
+    fn ties(&self) -> VarArray {
+        use mftr_sim::world::{TieEnd, TieKind};
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for r in self.session.ties_render(self.now()) {
+            let t = r.tie;
+            let mut d = VarDictionary::new();
+            d.set("id", t.id as i64);
+            d.set("owner", t.owner.0 as i64);
+            d.set("champion", self.whose(&champions, t.owner, t.slot));
+            d.set("action", variant::action(t.slot, 0));
+            d.set("ours", r.ours);
+            d.set("on_us", r.on_us);
+            d.set(
+                "kind",
+                match t.kind {
+                    TieKind::Thread => "thread",
+                    TieKind::Friend => "friend",
+                    TieKind::Knot => "knot",
+                    TieKind::Spoke => "spoke",
+                },
+            );
+            d.set("a", t.a.unit().map_or(0, |u| u.0) as i64);
+            d.set("b", t.b.unit().map_or(0, |u| u.0) as i64);
+            if let TieEnd::At(p) = t.b {
+                d.set("at", Vector2::new(p.x, p.y));
+            }
+            d.set("len", t.len);
+            d.set("knot", t.knot as i64);
+            d.set("until_up", r.until_up);
+            d.set("left", r.left);
+            d.set("haul_in", r.haul_in.unwrap_or(-1.0));
             out.push(&d.to_variant());
         }
         out
@@ -1304,6 +1356,8 @@ impl MatchClient {
             d.set("slot", slot);
             // A champion's own passive spent on a blow (25: From the Dark, Resonance).
             d.set("passive", c.origin == mftr_sim::world::DamageOrigin::Passive);
+            // It came along a thread, from whoever is at the other end.
+            d.set("tied", c.origin == mftr_sim::world::DamageOrigin::Tie);
             d.set("absorbed", c.absorbed);
             d.set("heal", c.heal);
             d.set("crit", c.crit);
@@ -1341,6 +1395,17 @@ impl MatchClient {
                 Notice::Blocked { unit } => {
                     d.set("kind", "blocked");
                     d.set("unit", unit.0 as i64);
+                }
+                Notice::Held { unit, by, own } => {
+                    d.set("kind", "held");
+                    d.set("unit", unit.0 as i64);
+                    d.set("by", by.0 as i64);
+                    d.set("own", own);
+                }
+                Notice::Untied { id, snapped } => {
+                    d.set("kind", "untied");
+                    d.set("tie", id as i64);
+                    d.set("snapped", snapped);
                 }
                 Notice::Slammed { unit, by, pos } => {
                     d.set("kind", "slammed");
@@ -1571,6 +1636,7 @@ impl MatchClient {
                 ability_power: stats.ability_power,
                 haste,
                 camps: st.progress.camps,
+                planted: matches!(champ.def().passive, mftr_sim::items::Passive::DeadWeight { .. }),
             },
         );
         let one_lane = self.session.map().layout.lanes.len() == 1 && !self.session.rules().horde;
@@ -1617,6 +1683,7 @@ impl MatchClient {
                 ability_power: def.stats.ability_power,
                 haste: 0.0,
                 camps: 0,
+                planted: matches!(def.passive, mftr_sim::items::Passive::DeadWeight { .. }),
             };
             list.push(&abilityinfo::info(a, &caster).to_variant());
         }
@@ -1688,7 +1755,7 @@ impl MatchClient {
     /// The action (`q`…`f`) a champion's dash or lunge sits on, or "" (A4b: dash VFX).
     /// The action (`w`, `r2`) by which `champion` makes `what`: one of a kit's own units
     /// (`effigy`, `puppet`, `soul`, `risen`), or a cast of a kind (`guard`, `trade`, `ride`, `release`,
-    /// `call`, `throw`); "" if it doesn't. A creator's champion has them on any slot.
+    /// `call`, `throw`, `moor`); "" if it doesn't. A creator's champion has them on any slot.
     #[func]
     fn action_of(&self, champion: GString, what: GString) -> GString {
         use mftr_sim::ability::{Effect, Rider};
@@ -1701,6 +1768,7 @@ impl MatchClient {
             "release" => matches!(e, Effect::Release) && matches!(a.effect, Effect::Ride(_)),
             "call" => matches!(e, Effect::Call(_)),
             "throw" => matches!(e, Effect::Throw(_)),
+            "moor" => matches!(e, Effect::Moor(_)),
             "puppet" => *e == a.effect && a.has(|r| matches!(r, Rider::Wake { .. })),
             "soul" => *e == a.effect && a.has(|r| matches!(r, Rider::Soul { .. })),
             "risen" => *e == a.effect && a.has(|r| matches!(r, Rider::Doom { .. })),
@@ -1718,7 +1786,7 @@ impl MatchClient {
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,
-        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
+        // `dash`, `haul`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
         // and `reach` in meters from the kit; `pierce`, `split`: a line's own ways.
         use mftr_sim::ability::Effect;
         let mut d = VarDictionary::new();
@@ -1739,6 +1807,10 @@ impl MatchClient {
                 Some(Effect::Raise(r)) => ("wall", r.radius, if r.along { r.length } else { r.range }),
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
+                Some(Effect::Moor(m)) => ("area", m.radius, m.range),
+                Some(Effect::HaulIn(_)) => ("haul", 0.0, 0.0),
+                Some(Effect::Hold(h)) => ("nova", h.radius, 0.0),
+                Some(Effect::Tide(t)) => ("nova", t.radius, 0.0),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
                 Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
@@ -2028,6 +2100,7 @@ impl MatchClient {
             let dash = self.session.own_dash();
             d.set("own_dash", dash.is_some());
             d.set("dash_ends", dash.map_or(0, |t| t.0 as i64));
+            d.set("hauling", self.session.hauling());
             // A2 (10 §3–4): facing (radians), attack animation variant, follow-through, buffer.
             d.set("facing", s.facing.y.atan2(s.facing.x));
             d.set("attack_variant", (s.attacks & 3) as i64);
@@ -2186,6 +2259,7 @@ impl MatchClient {
             d.set("dashing", u.dashing);
             d.set("own_dash", u.own_dash.is_some());
             d.set("dash_ends", u.own_dash.map_or(0, |t| t.0 as i64));
+            d.set("hauling", u.hauling);
             d.set("slowed", u.slowed);
             d.set("stunned", u.stunned);
             d.set("encased", u.encased);
@@ -2447,6 +2521,7 @@ impl MatchClient {
                         (augments::augment(id).map_or("Augment".to_string(), |a| a.name.to_string()), "")
                     }
                     DamageOrigin::Fountain => ("Fountain".to_string(), ""),
+                    DamageOrigin::Tie => ("Shared along a thread".to_string(), ""),
                 };
                 x.set("what", what.as_str());
                 x.set("key", key);
@@ -2860,7 +2935,7 @@ impl MatchClient {
         d.set("heat", if k.heat_until > t { k.heat as i64 } else { 0 });
         d.set("heat_max", max as i64);
         d.set("heat_left", left(k.heat_until));
-        d.set("hot", k.white_hot(passive, t));
+        d.set("hot", k.empowers(passive, t));
         for (name, until) in [
             ("stealth", k.stealth_until),
             ("dark", k.dark_until),
@@ -2926,6 +3001,7 @@ pub(crate) fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Call(_) => "call",
         Effect::Throw(_) => "throw",
         Effect::Steal(_) => "steal",
+        Effect::Haul(_) => "haul",
         Effect::Release => "nova",
         Effect::Strike(_) => "strike",
         Effect::Raise(_) => "wall",
@@ -2933,6 +3009,10 @@ pub(crate) fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Mirror(_) => "mirror",
         Effect::Mist(_) => "mist",
         Effect::Brace(_) => "guard",
+        Effect::Moor(_) => "moor",
+        Effect::HaulIn(_) => "haul_in",
+        Effect::Hold(_) => "hold",
+        Effect::Tide(_) | Effect::Turn(_) => "tide",
     }
 }
 
@@ -2948,6 +3028,12 @@ fn strike_shape(d: &mut VarDictionary, s: mftr_sim::strike::Shape) {
         }
         Shape::Cone { radius, angle } => {
             d.set("shape", "cone");
+            d.set("radius", radius);
+            d.set("angle", angle.to_radians());
+        }
+        Shape::Arc { from, radius, angle } => {
+            d.set("shape", "arc");
+            d.set("from", from);
             d.set("radius", radius);
             d.set("angle", angle.to_radians());
         }

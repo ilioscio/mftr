@@ -10,7 +10,10 @@ const MADE_OF := {"Bastion": "stone", "Cairn": "stone", "Rook": "plate", "Marrow
 ## Long sounds of things that can end early, and the event that ends them: a boulder's roll stops
 ## when it bursts. `<champion>/<event>` -> the event it breaks off.
 const ENDS := {"Cairn/q.detonate": "Cairn/q.release", "Rook/w.detonate": "Rook/w.fire",
-		"Lumen/r2.detonate": "Lumen/r2.start"}
+		"Lumen/r2.detonate": "Lumen/r2.start",
+		"Kedge/w.expire": "Kedge/w4.start", "Kedge/r.slack": "Kedge/r.rise"}
+## Where these stand matters even off screen: an anchor that has landed.
+const CARRIES := {"Kedge/w.rise": 1.35}
 const BEAM_ECHO := 0.8             # seconds of a beam's sound that may outlast it
 const U := 0.01                   # metres a unit
 const SPARE := 90.0               # units past an ability's edge that still count as aimed at us
@@ -34,6 +37,7 @@ var always := ""                  # the weather heard whatever the settings say 
 var _own_at := Vector3.INF        # where we stand, while we do
 var _remotes := {}
 var unit_pos: Callable            # id -> world position or null
+var ties                          # scripts/tie_sounds.gd, in a match
 
 var _t := 0.0
 var _phase := ""
@@ -106,10 +110,12 @@ func place(key: String, ours: bool, champion := "", pos := Vector3.INF) -> Dicti
 		how.rank = Sfx.ULTIMATE
 		how.reach = 1.35
 		how.gain = 0.0 if ours else 1.5
-	elif key == "cc.hard":
-		# On us it's a warning; one that lands elsewhere is news.
+	elif key == "cc.hard" or key.ends_with(".held"):
+		# On us it's a warning; one that lands elsewhere is news. (Held: a dash or a push that held
+		# ground refused, which must never feel like a button that didn't work.)
 		var on_us := _own_at != Vector3.INF and Vector2(pos.x - _own_at.x, pos.z - _own_at.z).length() < ON_US
 		how = {"bus": "Warning" if on_us else "Own", "rank": Sfx.VITAL}
+	how.merge({"reach": CARRIES[champion + "/" + key]} if CARRIES.has(champion + "/" + key) else {}, true)
 	if ours:
 		how.rank += 1
 	elif how.bus == "Abilities" and client != null and _own_at != Vector3.INF and _at_us(champion, key, pos, coming):
@@ -446,6 +452,13 @@ func combat(c: Dictionary, me: int) -> void:
 	if _hits.size() > 400:
 		_hits.clear()
 	_hits[tag] = _t
+	if c.get("tied", false):
+		# It came along a thread: nothing struck here, but both ends sound of it.
+		if ties != null:
+			ties.passed(c, unit_pos)
+		if c.target == me:
+			_hurts(total / most, pos)
+		return
 	var from: Dictionary = {"kind": "champion"} if c.source == me else _units.get(int(c.source), {})
 	match from.get("kind", ""):
 		"minion":

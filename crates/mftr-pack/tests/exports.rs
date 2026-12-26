@@ -52,6 +52,7 @@ fn committed_exports_are_clean() {
     let mut files: Vec<String> = [
         "rigs/export/biped_v1.glb",
         "library/biped/export/biped_library.glb",
+        "library/docker/export/docker.glb",
         "champions/old/vesper/export/vesper.glb",
         "champions/old/rook/export/rook.glb",
         "champions/old/ember/export/ember.glb",
@@ -393,7 +394,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
         assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
     }
     // Not `fire`: an animation passes that marker as something else already sounds.
-    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+    // Nor for `settle`: most blows end in silence.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| !["fire", "settle"].contains(p)) {
         assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
     }
     for ping in mftr_pack::sfx::PING_EVENTS {
@@ -417,6 +419,59 @@ fn committed_sounds_decode_and_cover_the_kit() {
     ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
+    // Troth's threads. Each of her moves brings only what is bound to its own slot, so an event of
+    // every slot's (`*.snap`) would never reach the champion forged from them.
+    let troth = events("champions/old/troth/export/troth.glb");
+    assert!(!troth.iter().any(|e| e.starts_with("*.")), "{troth:?}");
+    for slot in ["q", "w", "r"] {
+        for phase in ["tie", "taut", "strain", "pull", "snap"] {
+            let event = format!("{slot}.{phase}");
+            assert!(troth.contains(&event), "troth lacks {event}");
+        }
+    }
+    for event in ["q.nail", "r.nail", "e.haul", "e.release", "e.impact"] {
+        assert!(troth.iter().any(|e| e == event), "troth lacks {event}");
+    }
+}
+
+/// Kedge's sounds are there before her model: what the client tells of her anchor, ground and tide
+/// (`kedge_fx.gd`), each on its own slot, for her moves will bring no other.
+#[test]
+fn kedges_sounds_are_ready_for_her_model() {
+    let (sounds, problems) = mftr_pack::sounds_ahead(&art("champions/old/kedge/export/kedge.glb"));
+    assert!(problems.is_empty(), "{problems:?}");
+    let events: Vec<_> = sounds.iter().flat_map(|s| &s.spec.events).collect();
+    assert!(!events.iter().any(|e| e.starts_with("*.")), "{events:?}");
+    for event in [
+        "q.cast",
+        "w.cast",
+        "w.detonate",
+        "q.start",
+        "q4.start",
+        "q.impact",
+        "q4.impact",
+        "w.start",
+        "w.rise",
+        "w.impact",
+        "w4.start",
+        "w.expire",
+        "e.start",
+        "e.rise",
+        "e.held",
+        "e.expire",
+        "r.start",
+        "r.rise",
+        "r.slack",
+        "r.turn",
+        "r.expire",
+        "attack.cast",
+        "attack.fire",
+        "attack.settle",
+        "attack4.cast",
+        "attack4.fire",
+    ] {
+        assert!(events.iter().any(|e| *e == event), "kedge lacks {event}");
+    }
 }
 
 #[test]
@@ -435,6 +490,8 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/cairn/sounds.ron", "champions/old/cairn/export/cairn.sfx.ron"),
         ("champions/old/marrow/sounds.ron", "champions/old/marrow/export/marrow.sfx.ron"),
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
+        ("champions/old/kedge/sounds.ron", "champions/old/kedge/export/kedge.sfx.ron"),
+        ("champions/old/troth/sounds.ron", "champions/old/troth/export/troth.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
         let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();

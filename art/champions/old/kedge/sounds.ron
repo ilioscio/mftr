@@ -1,0 +1,197 @@
+// Kedge's sounds (docs/design/new-champion-kedge.md, 26 §5): old iron with a wooden crossbeam, wet
+// hawser, harbor mud, and water that runs. Register: low, wet and heavy. Motif: the anchor biting, one dull
+// clang in mud with the rope slapping down after it; it rings once and far off only where it's planted, so its
+// place is heard. Bastion's iron is a dry chain on frosted stone, Cairn is dry stone: neither is ever wet.
+// The field is rope pulled tight, then nothing; the tide is water, rising while it runs in, falling as it runs out.
+// Her steps and voice are still borrowed.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
+(
+    pack: "kedge",
+    sounds: [
+        // ==== Attacks: the whole anchor as a club, and then it has to come back up ==============
+        // Oilskin pulls tight over the shoulder, and a ton of iron starts to move through the air.
+        (name: "swings_up", events: ["attack.cast"], level: -31, pitch: 0.05, takes: 2, layers: [
+            (gain: 0, eq: [(1900, 8, 0.7)], scrape: (of: "leather", size: 1.7, rate: [(0, 95), (0.18, 36)], over: 0.2, rough: 0.9, grit: 0.4)),
+            (at: 0.04, gain: -12, strike: (of: "iron", size: 2.4, hard: 0.35, ring: 0.16)),
+            (at: 0.12, gain: -4, whoosh: (of: "heavy", over: 0.44, peak: 0.85, speed: 0.8, size: 1.5)),
+            (at: 0.1, gain: -2, swell: [(0, -14), (0.38, 0), (0.46, -8)], env: (0.2, 0.2, 0.08), noise: (band: [(0, 500), (0.4, 1500)], q: 0.8, color: "pink", gust: (0.4, 16))),
+        ]),
+        // One sound for four blows, so the anchor's own: dead iron with oak across it, the weight behind it
+        // going into whoever it is, and the shackle knocking a moment late.
+        (name: "anchor_hits", events: ["attack.fire", "attack.impact"], level: -21, pitch: 0.05, takes: 3, glue: 0.85, warm: 6, room: (of: "field", wet: -17), layers: [
+            (strike: (of: "iron", size: 3.6, hard: 0.5, ring: 0.2, rough: 0.5)),
+            (gain: -1, strike: (of: "wood", size: 2.8, hard: 0.6, ring: 0.35)),
+            (gain: 1, thump: (from: 140, to: 44, fall: 0.035, t60: 0.26)),
+            (gain: -3, env: (0.0008, 0.006, 0.07), noise: (band: [(0, 2900), (0.05, 800)], q: 0.5)),
+            (at: 0.055, gain: -9, strike: (of: "iron", size: 1.3, hard: 0.6, ring: 0.2)),
+        ]),
+        // And back up: wet rope through her hands, the fluke dragging, a breath held and let go, and its weight
+        // on her shoulders again at 1.13 s, where the clips have it (frame 50, the hit at 16).
+        (name: "hauled_back", events: ["attack.settle"], level: -34, pitch: 0.02, takes: 2, layers: [
+            (at: 0.26, gain: 1, swell: [(0, -8), (0.2, 0), (0.55, -8)], eq: [(1700, 9, 0.7)], scrape: (of: "leather", size: 1.8, rate: [(0, 50), (0.3, 120), (0.6, 60)], over: 0.6, rough: 0.9, grit: 0.4)),
+            (at: 0.24, gain: -2, swell: [(0, -10), (0.16, 0), (0.3, -9), (0.42, -1), (0.6, -14)], env: (0.05, 0.5, 0.1), noise: (band: [(0, 900), (0.2, 1700), (0.3, 1000), (0.5, 1800)], q: 0.8, color: "pink", gust: (0.7, 34))),
+            (at: 0.34, gain: -4, swell: [(0, -8), (0.25, 0), (0.45, -10)], low: [(0, 2600)], eq: [(1400, 6, 0.7)], scrape: (of: "iron", size: 3.0, rate: [(0, 26), (0.4, 60)], over: 0.45, rough: 1.0, grit: 0.8, hard: 0.35)),
+            (at: 0.42, gain: -6, env: (0.12, 0.12, 0.16), throat: (pitch: [(0, 150), (0.3, 132)], mouth: [(0, "mm"), (0.25, "uh")], size: 1.15, breath: 0.85, rough: 0.6)),
+            (at: 1.12, gain: -4, strike: (of: "leather", size: 1.8, hard: 0.6, rough: 0.8)),
+            (at: 1.12, gain: -7, env: (0.001, 0.008, 0.09), noise: (band: [(0, 1900), (0.08, 700)], q: 0.6)),
+            (at: 1.13, gain: -8, strike: (of: "iron", size: 2.4, hard: 0.4, ring: 0.2)),
+            (at: 1.13, gain: -10, thump: (from: 105, to: 48, fall: 0.03, t60: 0.16)),
+        ]),
+        // Bare hands: a wet sleeve, and a forearm that hauls rope for a living. No iron in it, so it's heard
+        // that the anchor is elsewhere.
+        (name: "sleeve", events: ["attack4.cast"], level: -36, pitch: 0.07, takes: 2, layers: [
+            (gain: 0, eq: [(2100, 8, 0.7)], scrape: (of: "leather", size: 1.1, rate: [(0, 110), (0.12, 50)], over: 0.14, rough: 0.9, grit: 0.4)),
+            (gain: -5, env: (0.01, 0.05, 0.08), noise: (band: [(0, 1300), (0.12, 2100)], q: 0.8, color: "pink", gust: (0.6, 40))),
+            (at: 0.1, gain: -1, whoosh: (of: "cloth", over: 0.22, peak: 0.8, speed: 1.2)),
+        ]),
+        (name: "forearm", events: ["attack4.fire", "attack4.impact"], level: -24, pitch: 0.06, takes: 3, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "flesh", size: 1.6, hard: 0.65)),
+            (gain: -1, strike: (of: "leather", size: 1.5, hard: 0.8, rough: 0.7)),
+            (gain: 0, thump: (from: 170, to: 62, fall: 0.022, t60: 0.13)),
+            (gain: -3, env: (0.0008, 0.004, 0.05), noise: (band: [(0, 2600), (0.04, 900)], q: 0.6)),
+        ]),
+
+        // ==== Q, Slew: a ton of iron turned at arm's length, and the same round its own fluke ===
+        // She takes its weight: boots in the mud, wet oilskin, iron shifting on her shoulder.
+        (name: "takes_weight", events: ["q.cast", "w.cast"], level: -29, pitch: 0.05, layers: [
+            (strike: (of: "earth", size: 2.0, hard: 0.45, rough: 0.9)),
+            (gain: 1, eq: [(1900, 8, 0.7)], scrape: (of: "leather", size: 1.6, rate: [(0, 90), (0.16, 38)], over: 0.17, rough: 0.9, grit: 0.4)),
+            (at: 0.05, gain: -4, strike: (of: "iron", size: 2.4, hard: 0.3, ring: 0.18)),
+        ]),
+        (name: "swings_iron", events: ["q.start"], level: -25, pitch: 0.04, layers: [
+            (whoosh: (of: "heavy", over: 0.46, peak: 0.8, speed: 0.8, size: 1.4)),
+            (gain: 0, eq: [(2200, 9, 0.7)], scrape: (of: "leather", size: 1.6, rate: [(0, 40), (0.3, 110)], over: 0.32, rough: 0.8, grit: 0.4)),
+            (gain: 0, swell: [(0, -12), (0.38, 0), (0.46, -6)], env: (0.2, 0.2, 0.08), noise: (band: [(0, 420), (0.4, 1300)], q: 0.8, color: "pink", gust: (0.4, 16))),
+            (gain: -7, strike: (of: "iron", size: 3.0, hard: 0.25, ring: 0.2)),
+        ]),
+        (name: "slews_round", events: ["q4.start"], level: -23, pitch: 0.04, layers: [
+            (swell: [(0, -8), (0.4, 0)], low: [(0, 2600)], eq: [(1500, 7, 0.7)], scrape: (of: "iron", size: 3.0, rate: [(0, 24), (0.42, 90)], over: 0.44, rough: 1.0, grit: 0.8, hard: 0.4)),
+            (gain: 0, scrape: (of: "earth", size: 2.6, rate: [(0, 30), (0.42, 120)], over: 0.44, rough: 1.0, grit: 0.9)),
+            (gain: 0, whoosh: (of: "heavy", over: 0.46, peak: 0.85, speed: 1.2, size: 1.1)),
+            (gain: -2, swell: [(0, -12), (0.4, 0)], env: (0.2, 0.2, 0.08), noise: (band: [(0, 380), (0.4, 1200)], q: 0.8, color: "pink", gust: (0.5, 22))),
+        ]),
+        (name: "fluke_hits", events: ["q.impact", "q4.impact"], level: -19, pitch: 0.05, takes: 2, glue: 0.85, warm: 8, layers: [
+            (strike: (of: "iron", size: 3.0, hard: 0.55, ring: 0.22, rough: 0.5)),
+            (gain: 1, strike: (of: "flesh", size: 2.2, hard: 0.6)),
+            (gain: 0, thump: (from: 150, to: 48, fall: 0.03, t60: 0.22)),
+            (gain: -3, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3200), (0.05, 1000)], q: 0.5)),
+            (at: 0.015, gain: -6, strike: (of: "wood", size: 2.4, hard: 0.6, ring: 0.4)),
+        ]),
+
+        // ==== W, Let Go: heaved off the shoulder, the hawser running out after it; it bites =====
+        (name: "let_go", events: ["w.start"], level: -21, room: (of: "field", wet: -16), layers: [
+            (strike: (of: "leather", size: 2.4, hard: 0.6, rough: 0.7)),
+            (gain: -3, strike: (of: "iron", size: 2.6, hard: 0.3, ring: 0.25)),
+            (at: 0.02, gain: 1, whoosh: (of: "heavy", over: 0.5, peak: 0.25, speed: 1.3, size: 1.1)),
+            (gain: -3, env: (0.0008, 0.008, 0.08), noise: (band: [(0, 2400), (0.07, 700)], q: 0.5)),
+            // Coils going over the side, quicker and quicker.
+            (at: 0.05, gain: 2, swell: [(0, -3), (0.35, 0), (0.6, -8)], eq: [(2000, 10, 0.7)], scrape: (of: "leather", size: 1.3, rate: [(0, 60), (0.55, 210)], over: 0.6, rough: 0.9, grit: 0.7)),
+        ]),
+        // It comes down in two sounds at once. The blow to whoever is under it: ground and mud thrown up.
+        (name: "mud_flies", events: ["w.detonate"], level: -20, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "earth", size: 3.2, hard: 0.6, rough: 1.0)),
+            (gain: 2, thump: (from: 120, to: 38, fall: 0.05, t60: 0.36)),
+            (gain: 0, env: (0.001, 0.012, 0.16), noise: (band: [(0, 2300), (0.14, 420)], q: 0.6, gust: (0.6, 30))),
+            (at: 0.1, gain: -5, grains: (of: "earth", count: 16, size: (0.2, 0.7), over: 0.25, bounce: 0.2)),
+        ]),
+        // And the anchor biting, which carries off screen: a dull clang, the rope slapping down after it,
+        // and its one long note, for as long as it takes to look where it stands.
+        (name: "bites", events: ["w.rise"], level: -19, glue: 0.85, warm: 5, room: (of: "canyon", wet: -13), layers: [
+            (strike: (of: "iron", size: 4.6, hard: 0.6, ring: 0.45, rough: 0.5)),
+            (gain: -2, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3000), (0.05, 1000)], q: 0.5)),
+            (gain: 0, thump: (from: 130, to: 50, fall: 0.03, t60: 0.2)),
+            (at: 0.09, gain: -2, strike: (of: "leather", size: 2.2, hard: 0.6, rough: 0.8)),
+            (at: 0.17, gain: -5, strike: (of: "leather", size: 1.8, hard: 0.5, rough: 0.8)),
+            (at: 0.02, gain: -6, low: [(0, 900)], strike: (of: "bell", size: 5.0, hard: 0.2, ring: 0.5)),
+        ]),
+        (name: "under_it", events: ["w.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.85, warm: 8, layers: [
+            (strike: (of: "flesh", size: 2.4, hard: 0.55)),
+            (gain: -1, strike: (of: "iron", size: 2.8, hard: 0.5, ring: 0.2)),
+            (gain: 0, thump: (from: 140, to: 46, fall: 0.03, t60: 0.2)),
+            (gain: -3, env: (0.0008, 0.006, 0.07), noise: (band: [(0, 2800), (0.05, 700)], q: 0.5)),
+        ]),
+        // Hand over hand: three pulls on wet rope, water off it, and she hums over them, a low D that
+        // drops as she leans in.
+        (name: "hand_over_hand", events: ["w4.start"], level: -21, glue: 0.6, warm: 3, layers: [
+            (gain: 1, eq: [(1800, 8, 0.7)], swell: [(0, -2), (0.16, -7), (0.24, 0), (0.42, -7), (0.5, 0), (0.75, -9)], scrape: (of: "leather", size: 1.8, rate: [(0, 70), (0.2, 130), (0.24, 80), (0.45, 150), (0.5, 100), (0.75, 190)], over: 0.78, rough: 0.9, grit: 0.3)),
+            (gain: 1, swell: [(0, 0), (0.17, -14), (0.24, 0), (0.42, -14), (0.49, 0), (0.75, -16)], env: (0.01, 0.5, 0.2), noise: (band: [(0, 900), (0.2, 1500), (0.24, 900), (0.45, 1600), (0.49, 1000), (0.75, 1900)], q: 0.8, color: "pink", gust: (0.7, 36))),
+            (gain: -3, strike: (of: "leather", size: 1.7, hard: 0.6, rough: 0.7)),
+            (at: 0.24, gain: -3, strike: (of: "leather", size: 1.6, hard: 0.6, rough: 0.7)),
+            (at: 0.49, gain: -3, strike: (of: "leather", size: 1.5, hard: 0.7, rough: 0.7)),
+            (at: 0.04, gain: -4, env: (0.08, 0.4, 0.22), low: [(0, 900)], throat: (pitch: [(0, 146.8), (0.34, 146.8), (0.44, 130.8), (0.7, 128)], mouth: [(0, "mm")], breath: 0.25, rough: 0.15)),
+            (gain: -5, grains: (of: "water", count: 16, size: (0.3, 0.8), over: 0.7, wide: 0.0)),
+        ]),
+        // Up out of the mud: it sucks, lets go, and the shank knocks home against her shoulder.
+        (name: "taken_up", events: ["w.expire"], level: -22, glue: 0.7, warm: 4, room: (of: "field", wet: -17), layers: [
+            (env: (0.06, 0.02, 0.05), noise: (band: [(0, 240), (0.09, 900)], q: 2.2, color: "pink", gust: (0.7, 38))),
+            (gain: -2, scrape: (of: "earth", size: 2.2, rate: [(0, 120), (0.1, 50)], over: 0.11, rough: 1.0, grit: 1.0)),
+            (at: 0.13, gain: 1, strike: (of: "iron", size: 3.2, hard: 0.4, ring: 0.3)),
+            (at: 0.13, gain: 1, strike: (of: "wood", size: 2.8, hard: 0.5, ring: 0.4)),
+            (at: 0.135, gain: 0, thump: (from: 130, to: 52, fall: 0.03, t60: 0.18)),
+            (at: 0.16, gain: -6, grains: (of: "water", count: 12, size: (0.3, 0.8), over: 0.3)),
+        ]),
+
+        // ==== E, Holding Ground: a hawser laid round, hauled taut, and then nothing gives =======
+        (name: "laid_round", events: ["e.start"], level: -23, cut: 0.42, layers: [
+            (gain: 2, swell: [(0, -7), (0.4, 0)], eq: [(2200, 11, 0.7)], scrape: (of: "leather", size: 1.7, rate: [(0, 34), (0.4, 170)], over: 0.41, rough: 0.9, grit: 0.4)),
+            (gain: 0, swell: [(0, -8), (0.4, 0)], eq: [(1300, 6, 0.7)], scrape: (of: "wood", size: 2.6, rate: [(0, 20), (0.4, 95)], over: 0.41, rough: 0.7)),
+            // Its fibres over the ground, quicker and quicker.
+            (gain: 1, swell: [(0, -9), (0.4, 0)], env: (0.08, 0.3, 0.03), noise: (band: [(0, 650), (0.4, 1700)], q: 0.8, color: "pink", gust: (0.8, 34))),
+            (gain: -3, strike: (of: "leather", size: 2.2, hard: 0.4, rough: 0.8)),
+        ]),
+        // It holds: the pegs are driven at once and the rope comes up taut. Then nothing, until it lets go.
+        (name: "holds", events: ["e.rise"], level: -18, stereo: true, glue: 0.85, warm: 7, room: (of: "tight", wet: -13), layers: [
+            (strike: (of: "wood", size: 3.0, hard: 0.8, ring: 0.3, rough: 0.3)),
+            (gain: 1, thump: (from: 170, to: 50, fall: 0.03, t60: 0.2)),
+            (at: 0.012, gain: -1, strike: (of: "leather", size: 2.8, hard: 0.8, ring: 0.4)),
+            (gain: -3, env: (0.0008, 0.006, 0.05), noise: (band: [(0, 3000), (0.04, 900)], q: 0.5)),
+            (at: 0.06, gain: -9, swell: [(0, 0), (0.4, -10)], scrape: (of: "wood", size: 1.8, rate: [(0, 42), (0.4, 18)], over: 0.42, rough: 0.8)),
+        ]),
+        // Refused. Over everything for whom it happens to: the rope snaps tight round them, a hard stop
+        // with a clank on it and nothing after. No voice, no note: a door that doesn't open.
+        (name: "held_fast", events: ["e.held"], level: -15, pitch: 0.03, glue: 0.9, warm: 8, layers: [
+            (strike: (of: "leather", size: 2.2, hard: 0.95, ring: 0.4)),
+            (gain: 0, strike: (of: "iron", size: 2.0, hard: 0.7, ring: 0.16, rough: 0.4)),
+            (gain: 1, thump: (from: 210, to: 70, fall: 0.018, t60: 0.14)),
+            (gain: -1, env: (0.0006, 0.01, 0.06), noise: (band: [(0, 2900), (0.05, 900)], q: 0.5)),
+            // It strains against them once more.
+            (at: 0.07, gain: -1, strike: (of: "leather", size: 2.6, hard: 0.7, rough: 0.7)),
+            (at: 0.07, gain: -2, thump: (from: 130, to: 62, fall: 0.03, t60: 0.16)),
+            (at: 0.08, gain: 1, eq: [(1900, 9, 0.7)], scrape: (of: "leather", size: 1.6, rate: [(0, 170), (0.17, 60)], over: 0.18, rough: 0.8, grit: 0.3)),
+        ]),
+        (name: "slackens", events: ["e.expire"], level: -27, layers: [
+            (gain: 3, swell: [(0, 0), (0.35, -12)], eq: [(1700, 10, 0.7)], scrape: (of: "leather", size: 1.7, rate: [(0, 120), (0.35, 28)], over: 0.36, rough: 0.8)),
+            (gain: 0, env: (0.01, 0.06, 0.28), noise: (band: [(0, 1500), (0.3, 500)], q: 0.8, color: "pink", gust: (0.8, 30))),
+            (at: 0.2, gain: 0, strike: (of: "leather", size: 2.0, hard: 0.5, rough: 0.8)),
+            (at: 0.02, gain: -3, thump: (from: 80, to: 48, fall: 0.06, t60: 0.2)),
+        ]),
+
+        // ==== R, Tide Race: water, whose way can be heard: up and nearer, a hush, down and away =
+        (name: "water_draws", events: ["r.start"], level: -21, stereo: true, cut: 0.44, layers: [
+            (reverse: true, env: (0.002, 0.05, 0.36), noise: (band: [(0, 1500), (0.4, 300)], q: 0.8, color: "pink", gust: (0.5, 14), wide: true)),
+            (gain: -2, strike: (of: "iron", size: 4.0, hard: 0.4, ring: 0.3)),
+            (gain: -2, thump: (from: 90, to: 42, fall: 0.06, t60: 0.3)),
+        ]),
+        (name: "runs_in", events: ["r.rise"], level: -17, stereo: true, cut: 1.15, glue: 0.7, warm: 3, room: (of: "field", wet: -13), layers: [
+            (swell: [(0, -8), (0.7, 0), (1.1, -7)], env: (0.3, 0.5, 0.45), noise: (band: [(0, 210), (0.9, 900), (1.6, 620)], q: 0.7, color: "pink", gust: (0.55, 11), wide: true)),
+            (gain: 0, env: (0.22, 0.42, 0.5), noise: (band: [(0, 75), (0.9, 150), (1.6, 110)], q: 0.8, color: "brown", gust: (0.6, 7), wide: true)),
+            (at: 0.1, gain: -5, grains: (of: "water", count: 45, size: (0.3, 1.3), over: 0.9, shape: "swell", wide: 1.0)),
+        ]),
+        // Slack: it all goes out of it, and for a moment only the drops are left. The warning.
+        (name: "slack", events: ["r.slack"], level: -23, stereo: true, cut: 0.5, layers: [
+            (env: (0.01, 0.04, 0.3), noise: (band: [(0, 700), (0.3, 170)], q: 0.9, color: "pink", gust: (0.6, 13), wide: true)),
+            (at: 0.1, gain: -2, grains: (of: "water", count: 14, size: (0.5, 1.4), over: 0.32, wide: 0.9)),
+            (at: 0.02, gain: -1, strike: (of: "iron", size: 4.4, hard: 0.25, ring: 0.3)),
+        ]),
+        (name: "turns", events: ["r.turn"], level: -17, stereo: true, glue: 0.8, warm: 4, room: (of: "field", wet: -13), layers: [
+            (gain: 1, env: (0.004, 0.12, 0.8), noise: (band: [(0, 1700), (0.35, 620), (1.2, 150)], q: 0.65, color: "pink", gust: (0.55, 12), wide: true)),
+            (gain: 1, thump: (from: 110, to: 36, fall: 0.07, t60: 0.45)),
+            (gain: -2, strike: (of: "iron", size: 5.0, hard: 0.4, ring: 0.3)),
+            (at: 0.05, gain: -5, grains: (of: "water", count: 50, size: (0.3, 1.4), over: 0.9, wide: 1.0)),
+        ]),
+        (name: "ebbs", events: ["r.expire"], level: -29, cut: 0.75, layers: [
+            (env: (0.08, 0.2, 0.6), noise: (band: [(0, 480), (0.8, 160)], q: 0.8, color: "pink", gust: (0.6, 8), wide: true)),
+            (at: 0.15, gain: -5, grains: (of: "water", count: 16, size: (0.3, 1.0), over: 0.6, wide: 0.9)),
+        ]),
+    ],
+)

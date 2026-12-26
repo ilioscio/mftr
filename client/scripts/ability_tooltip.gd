@@ -178,7 +178,7 @@ func _build(info: Dictionary, key: String, level_key: String, full: bool) -> voi
 		facts.append("Range %d" % roundi(info.range))
 	if info.kind == "strike" and info.get("cone", false):
 		pass  # a fan: its indicator shows how wide
-	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy", "strings", "throw"]:
+	elif info.has("radius") and info.kind in ["area", "nova", "brace", "guard", "tunnel", "mirror", "mist", "effigy", "strings", "throw", "moor", "hold", "tide"]:
 		facts.append("Radius %d" % roundi(info.radius))
 	elif info.has("radius") and info.kind != "wall":
 		facts.append("Width %d" % roundi(info.radius * 2.0))
@@ -243,13 +243,15 @@ func _brief(info: Dictionary, now: int, level_key: String) -> void:
 		_describe(info, now)
 		t.append_text("\n")
 	_numbers(info, now, "")
+	if info.kind == "haul":
+		_row("Control", "[color=#%s]stunned[/color] for [color=#%s]%s s[/color] if they meet" % [C_CC, C_NUM, _num(info.stun, 2)])
 	var steps: Array = info.get("steps", [])
 	var again := 0
 	var said := {}
 	for s in steps:
 		# (The same blow again needs no line of its own.)
-		if s.get("damage", {}) != info.get("damage", {}) or s.get("cc", {}) != info.get("cc", {}):
-			var k := str([s.get("damage", {}), s.get("cc", {})])
+		if ["damage", "cc", "shield"].any(func(what): return s.get(what, {}) != info.get(what, {})):
+			var k := str([s.get("damage", {}), s.get("cc", {}), s.get("shield", {})])
 			if not said.has(k):
 				_numbers(s, now, "Again" if again == 0 else "Then")
 			said[k] = true
@@ -257,7 +259,7 @@ func _brief(info: Dictionary, now: int, level_key: String) -> void:
 	if info.has("recast") and info.recast.has("beat_amp"):
 		_row("On the beat", "[color=#%s]%d%%[/color] damage" % [C_NUM, roundi(info.recast.beat_amp * 100.0)])
 	if info.has("hot"):
-		_numbers(info.hot, now, "White-hot")
+		_numbers(info.hot, now, info.hot_name)
 	for r in info.get("riders", []):
 		_rider_row(r, now)
 	var cds: PackedFloat32Array = info.cooldowns
@@ -306,7 +308,7 @@ func _numbers(info: Dictionary, now: int, when: String) -> void:
 	if info.has("pulses"):
 		lead.call("Burns on")
 		t.append_text("[color=#%s]%s s[/color], %d%% every %s s" % [C_NUM, _num(info.pulses.every * info.pulses.count, 1), roundi(info.pulses.share * 100.0), _num(info.pulses.every, 2)])
-	if info.kind in ["effigy", "wall", "tunnel", "mirror", "mist", "guard", "brace", "ride", "steal", "form"] and info.has("duration"):
+	if info.kind in ["effigy", "wall", "tunnel", "mirror", "mist", "guard", "brace", "ride", "steal", "form", "hold", "tide"] and info.has("duration"):
 		lead.call("Lasts")
 		t.append_text("[color=#%s]%s s[/color]" % [C_NUM, _num(info.duration, 1)])
 
@@ -341,6 +343,12 @@ func _rider_row(r: Dictionary, now: int) -> void:
 			_row("Marked", "[color=#%s]%s s[/color], risen for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1)])
 		"soul":
 			_row("Soul", "[color=#%s]%s s[/color], its owner takes [color=#%s]%d%%[/color] of its damage" % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct])
+		"thread":
+			_row("Thread", "[color=#%s]%s s[/color], snaps at [color=#%s]%d[/color]; [color=#%s]%d%%[/color] shared; nailed for [color=#%s]%s s[/color]" % [C_NUM, _num(r.seconds, 1), C_NUM, r.reach, C_NUM, r.share_pct, C_NUM, _num(r.nail, 1)] + _feed_row(r))
+		"bind":
+			_row("Bound", "[color=#%s]%s s[/color], up to [color=#%s]%d[/color] apart; [color=#%s]%d%%[/color] kept off either" % [C_NUM, _num(r.seconds, 1), C_NUM, r.reach, C_NUM, r.share_pct])
+		"knot":
+			_row("Knot", "after [color=#%s]%s s[/color], within [color=#%s]%d[/color], for [color=#%s]%s s[/color]; [color=#%s]%d%%[/color] shared" % [C_NUM, _num(r.delay, 1), C_NUM, r.reach, C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct] + _feed_row(r))
 		"mend":
 			_row("Heals allies", "[color=#%s]%s[/color] [color=#%s](+%d%% AP)[/color] [color=#%s](%s now)[/color]" % [C_HEAL, _num(r.base[now], 0), C_AP, roundi(r.ap * 100.0), C_DIM, _num(r.total, 0)])
 
@@ -365,7 +373,7 @@ func _describe(info: Dictionary, now: int) -> void:
 	match info.kind:
 		"line":
 			var f: Dictionary = info.get("flight", {})
-			t.append_text("Fires a missile that goes through every enemy it hits" if f.get("pierce", false) else "Fires a missile that stops at the first enemy it hits")
+			t.append_text("Fires a missile that goes through every enemy it hits" if f.get("pierce", false) else "Fires a missile that stops at the first enemy %sit hits" % ("champion " if info.get("riders", []).any(func(r): return r.kind in ["thread", "knot"]) else ""))
 			if info.has("damage"):
 				t.append_text(", dealing ")
 				_damage(info.damage, now)
@@ -445,6 +453,27 @@ func _describe(info: Dictionary, now: int) -> void:
 			_damage(info.damage, now)
 			_cc(info, "them", true)
 			t.append_text(".")
+		"moor":
+			t.append_text("Throws the anchor to the point, over anything. It lands after [color=#%s]%s s[/color] and deals " % [C_NUM, _num(info.delay, 2)])
+			_damage(info.damage, now)
+			_cc(info, "everyone under it", true)
+			t.append_text(". It stays there until you walk up to it: meanwhile you're quick and easier to hurt, and your abilities come from where it stands. The cooldown starts when you have it back.")
+		"haul_in":
+			t.append_text("You haul yourself in to the anchor, over walls too, from up to [color=#%s]%d[/color] away. A stun or a root stops you. You have it in hand when you arrive." % [C_NUM, roundi(info.range)])
+		"hold":
+			t.append_text("After [color=#%s]%s s[/color], for [color=#%s]%s s[/color], nobody within [color=#%s]%d[/color] can dash, blink, be pushed or be pulled: friend, foe or you. Walking is free, and a dash refused isn't spent." % [C_NUM, _num(info.delay, 1), C_NUM, _num(info.duration, 1), C_NUM, roundi(info.radius)])
+		"tide":
+			t.append_text("After [color=#%s]%s s[/color] water runs to the middle for [color=#%s]%s s[/color]. Your side walks in [color=#%s]%d%%[/color] faster, enemies walk out [color=#%s]%d%%[/color] slower." % [C_NUM, _num(info.delay, 1), C_NUM, _num(info.duration, 1), C_NUM, info.with_pct, C_SLOW, info.against_pct])
+		"turn":
+			t.append_text("The tide turns, after [color=#%s]%s s[/color]: your side walks out faster, enemies walk in slower." % [C_NUM, _num(info.delay, 1)])
+		"haul":
+			t.append_text("Needs a thread. After [color=#%s]%s s[/color] all of yours pull tight: tied enemies are dragged up to [color=#%s]%d[/color] together, dealing " % [C_NUM, _num(info.delay, 1), C_NUM, roundi(info.distance)])
+			_damage(info.damage, now)
+			t.append_text(", and stunned for [color=#%s]%s s[/color] if they meet." % [C_CC, _num(info.stun, 2)])
+			if info.friend > 0.0:
+				t.append_text(" A tied ally is drawn [color=#%s]%d[/color] to the other end." % [C_NUM, roundi(info.friend)])
+			t.append_text(" Enemies a thread is pulled across are hurt as well.")
+			t.append_text(" A thread in the ground with nobody on it flies back to you and strikes everyone on its way.")
 		"steal":
 			t.append_text("Copies the ultimate of the enemy champion nearest the cursor. You keep it for [color=#%s]%s s[/color] and can cast it once, at your own rank; what it did with attack damage it does with ability power. The same champion can't be robbed again for [color=#%s]%s s[/color]." % [C_NUM, _num(info.duration, 0), C_NUM, _num(info.again, 0)])
 		"strike":
@@ -588,10 +617,12 @@ func _stages(info: Dictionary, now: int) -> void:
 		var r: Dictionary = info.recast
 		var same := true
 		for s in steps:
-			same = same and s.kind == info.kind and s.get("damage", {}) == info.get("damage", {})
+			same = same and s.kind == info.kind and s.get("damage", {}) == info.get("damage", {}) and s.get("shield", {}) == info.get("shield", {})
 		t.append_text("\n\n[color=#%s]Press again[/color] [color=#%s](within %s s)[/color] " % [C_UP, C_DIM, _num(r.window, 1)])
 		if steps[0].kind == "release":
 			t.append_text("to let it go early.")
+		elif same and info.get("riders", []).any(func(x): return x.kind == "thread"):
+			t.append_text("to throw it a second time, just as hard.")
 		elif same:
 			t.append_text("for the same again, up to [color=#%s]%d[/color] more %s." % [C_NUM, steps.size(), "time" if steps.size() == 1 else "times"])
 		else:
@@ -601,8 +632,15 @@ func _stages(info: Dictionary, now: int) -> void:
 		if r.has("beat_amp"):
 			t.append_text(" Pressed on the beat, [color=#%s]%s[/color] to [color=#%s]%s s[/color] after the last, it deals [color=#%s]%d%%[/color] damage." % [C_NUM, _num(r.beat_from, 2), C_NUM, _num(r.beat_to, 2), C_NUM, roundi(r.beat_amp * 100.0)])
 	if info.has("hot"):
-		t.append_text("\n\n[color=#%s]Empowered:[/color] " % C_CC)
-		_describe(info.hot, now)
+		t.append_text("\n\n[color=#%s]%s:[/color] " % [C_CC, "Planted" if info.hot_name == "Planted" else "Empowered"])
+		if info.hot_name == "Planted" and info.hot.kind in ["hold", "tide"]:
+			t.append_text("The same, around the anchor.")
+		elif info.hot_name == "Planted" and info.hot.kind == "strike":
+			t.append_text("The anchor swings round once where it stands, dealing ")
+			_damage(info.hot.damage, now)
+			t.append_text(" to everyone round it.")
+		else:
+			_describe(info.hot, now)
 
 
 ## What comes along with a cast; `last`: what the press that ends it does.
@@ -627,6 +665,12 @@ func _riders(info: Dictionary, last: bool) -> void:
 				t.append_text("It marks champions for [color=#%s]%s s[/color]. One who dies marked rises on your side for [color=#%s]%s s[/color] with [color=#%s]%d%%[/color] of their health." % [C_NUM, _num(r.seconds, 1), C_NUM, _num(r.rise, 1), C_NUM, r.share_pct])
 			"soul":
 				t.append_text("A champion's soul is set down beside you for [color=#%s]%s s[/color]. Its owner takes [color=#%s]%d%%[/color] of the damage it takes. Once they're [color=#%s]%d[/color] away from it, it tears loose and slows them by [color=#%s]%d%%[/color] for %s s." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.tear, C_SLOW, r.slow_pct, _num(r.slow, 1)])
+			"thread":
+				t.append_text("Its thread stays for [color=#%s]%s s[/color] in the first enemy champion it meets, or in the ground where it ends; it flies past everyone else. Cast it again to tie whoever that one hits to it. Two tied enemies each take [color=#%s]%d%%[/color] of what champions do to the other, as magic damage. One tied to a wall or to the ground can't get farther from it for [color=#%s]%s s[/color]. A dash, a blink or [color=#%s]%d[/color] between them snaps it." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, _num(r.nail, 1), C_NUM, r.reach] + _feed(r))
+			"bind":
+				t.append_text("You're tied for [color=#%s]%s s[/color], and shielded too. Of what either of you suffers, [color=#%s]%d%%[/color] is kept off, and the other takes half of that; it never kills. The thread holds up to [color=#%s]%d[/color]. Cast again to give your end to another ally." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.reach])
+			"knot":
+				t.append_text("It flies past everyone but champions and leaves a knot. After [color=#%s]%s s[/color] it ties every enemy champion within [color=#%s]%d[/color] for [color=#%s]%s s[/color]: they each take [color=#%s]%d%%[/color] of what the others suffer, and can't walk out of the ring." % [C_NUM, _num(r.delay, 1), C_NUM, r.reach, C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct] + _feed(r))
 			"mend":
 				t.append_text("Allied champions it passes are healed for ")
 				t.add_image(icon("heal"), 17, 17)
@@ -637,6 +681,17 @@ func _riders(info: Dictionary, last: bool) -> void:
 				_form(r, "Afterwards, for")
 			"refund":
 				t.append_text("Hitting a champion brings %s back [color=#%s]%s s[/color] sooner." % ["QWER"[clampi(int(r.slot), 0, 3)], C_NUM, _num(r.seconds, 1)])
+
+
+## What a thread gives back to whoever strikes somebody on it, in a row and in the text.
+func _feed_row(r: Dictionary) -> String:
+	return "; who strikes it is healed [color=#%s]%d%%[/color]" % [C_HEAL, r.feed_pct] if r.get("feed_pct", 0) > 0 else ""
+
+
+func _feed(r: Dictionary) -> String:
+	if r.get("feed_pct", 0) <= 0:
+		return ""
+	return " Your side's champions are healed for [color=#%s]%d%%[/color] of what they deal to a champion who hangs on it." % [C_HEAL, r.feed_pct]
 
 
 ## "For 8 s: +25% attack damage, +15% speed, -33% armor and magic resist."

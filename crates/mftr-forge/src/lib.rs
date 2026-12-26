@@ -169,6 +169,10 @@ impl Catalog {
                 packs.push((c, path));
             }
         }
+        let stances: Vec<_> = (moves::STANCES.iter())
+            .map(|s| (s, art.join(format!("library/{0}/export/{0}.glb", s.id))))
+            .filter(|(_, path)| path.exists())
+            .collect();
         // Each file with what it lost to mistakes in it: only a champion's pack may lose something.
         type Read = Result<(Loaded, Vec<String>), String>;
         let whole = bases.len() + 1;
@@ -177,6 +181,7 @@ impl Catalog {
             .map(|b| b.1.clone())
             .chain([art.join("library/biped/export/biped_library.glb")])
             .chain(packs.iter().map(|p| p.1.clone()))
+            .chain(stances.iter().map(|s| s.1.clone()))
             .enumerate()
             .map(|(i, p)| (p, i < whole, Err(STOPPED.to_string())))
             .collect();
@@ -213,11 +218,21 @@ impl Catalog {
             }
         }
         let packs = loaded;
+        let mut own = Vec::new();
+        for (s, _) in stances {
+            match next() {
+                Ok((pack, lost)) => {
+                    own.push((s.id, pack));
+                    problems.extend(lost.into_iter().map(|e| (s.like, e)));
+                }
+                Err(e) => problems.push((s.like, e)),
+            }
+        }
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");
         let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
-        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), problems, welds })
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds, own), problems, welds })
     }
 
     /// The champion packs that loaded only in part or not at all, each with its file and why.
@@ -229,8 +244,7 @@ impl Catalog {
     pub fn lacks_something(&self, looks: &Looks) -> bool {
         let Some(m) = &looks.moves else { return false };
         m.ids.iter().any(|id| {
-            let id = libmoves::get(id).map_or(id.as_str(), |l| l.sounds_like.as_str());
-            moves::parse(id).is_some_and(|(c, _)| self.problems.iter().any(|(p, _)| *p == c))
+            moves::parse(&moves::official(id)).is_some_and(|(c, _)| self.problems.iter().any(|(p, _)| *p == c))
         })
     }
 
@@ -393,7 +407,19 @@ impl Catalog {
                 Some(c) => grip::Kind::Pose { looping: c.looping },
                 None => grip::Kind::Pose { looping: false },
             };
-            grip::apply(&mut model, &held, &worn, &kind, stop);
+            let stance = looks.moves.as_ref().and_then(|m| self.packs.stance(m.get("attack")));
+            match stance {
+                Some(pack) => grip::apply_carried(&mut model, &held, &worn, &kind, stop, &|clip| {
+                    if moves::bare(clip) {
+                        grip::Carried::Nothing
+                    } else if pack.library.clip(clip).is_some() {
+                        grip::Carried::AsLaid
+                    } else {
+                        grip::Carried::Alongside
+                    }
+                }),
+                None => grip::apply(&mut model, &held, &worn, &kind, stop),
+            }
             going(stop)?;
         }
         if only.is_none_or(|slot| slot == "attack") {
@@ -645,12 +671,16 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
                 let wraps = boots || (a.slot == "legs" && b.slot == "back" && !swings(&a.id));
                 let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
                 let robe = rank(a) == rank(b);
-                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe));
+                // A cape goes with the shoulders, a sleeve under it with the arm: as the arm goes up
+                // the one came through the other.
+                let cape = b.slot == "shoulders" && !b.rigid && a.slot == "torso";
+                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe, cape));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks, apart, wraps, lifts, robe) in pairs {
+    let all = vec![true; joints.len()];
+    for (inner, outer, tucks, apart, wraps, lifts, robe, cape) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
@@ -664,7 +694,7 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
             if robe {
                 wardrobe::hide_within(model, inner, outer);
             }
-            wardrobe::follow(model, &[inner], &[outer], &swings, wraps);
+            wardrobe::follow(model, &[inner], &[outer], if cape { &all } else { &swings }, wraps);
         }
     }
     let tris = model.triangles();
@@ -1353,7 +1383,10 @@ mod tests {
             // The brutes on the heavy build (CR8), the rest on the slim one.
             let heavy = matches!(
                 champ,
-                mftr_sim::ChampionId::Rook | mftr_sim::ChampionId::Bastion | mftr_sim::ChampionId::Cairn
+                mftr_sim::ChampionId::Rook
+                    | mftr_sim::ChampionId::Bastion
+                    | mftr_sim::ChampionId::Cairn
+                    | mftr_sim::ChampionId::Kedge
             );
             assert_eq!(r.looks.build, if heavy { "humanoid_heavy" } else { "humanoid_slim" }, "{id}");
             let f = c.forge(&r.name, &r.looks).unwrap();
@@ -2234,7 +2267,8 @@ mod tests {
                 continue;
             }
             assert!(!own.exists(), "{id}: a pack in its folder would hide the redesign");
-            assert!(art.join(format!("champions/old/{id}/export/{id}.glb")).exists(), "{id}: the original is kept");
+            let original = art.join(format!("champions/old/{id}/export/{id}.glb")).exists();
+            assert_eq!(original, moves::has_own(champ), "{id}: the original is kept, if there was one");
             assert!(!art.join(format!("champions/neo/{id}-neo.champion.ron")).exists(), "{id}: neo is retired");
             c.forge(name, &r.looks).unwrap();
         }

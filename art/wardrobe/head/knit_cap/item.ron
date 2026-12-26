@@ -1,0 +1,16 @@
+// A wardrobe item (22 §4): a knitted cap (Kedge's), modelled by build.py: navy wool pulled down to
+// the brow and over the tops of the ears, a thick ribbed fold, slouching a little behind. Worn on the head
+// bone, rigid, scaled to each base's head (`grip_scale`: the heavy feminine head bone it was fitted on).
+(
+    id: "head.knit_cap",
+    slot: "head",
+    name: "Knitted cap",
+    layer: "over",
+    accent: false,
+    rigid: true,
+    grip: "head",
+    grip_at: 0.0,
+    grip_up: (0.0, 1.0, 0.0),
+    grip_back: (0.0, 0.0, -1.0),
+    grip_scale: 0.265,
+)

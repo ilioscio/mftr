@@ -836,7 +836,7 @@ fn stoke(a: &mut Arena, me: UnitId) {
     }
     let u = a.w.unit(me).unwrap();
     assert_eq!(u.state.kit.heat, 3);
-    assert!(u.state.kit.white_hot(ChampionId::Ember.def().passive, a.now()), "three stokes");
+    assert!(u.state.kit.empowers(ChampionId::Ember.def().passive, a.now()), "three stokes");
 }
 
 #[test]
@@ -1031,6 +1031,18 @@ fn he_can_use_all_nine() {
                 a.cast(3, a.pos(foe));
                 a.wait(1.2);
                 assert!(!a.damage_to(foe).is_empty(), "{name}: and lands on them");
+            }
+            C::Kedge => {
+                a.wait(0.6);
+                let tide = a.w.fixtures().iter().any(|f| {
+                    f.owner == me && matches!(f.kind, mftr_sim::terrain::FixtureKind::Tide { out: false, .. })
+                });
+                assert!(tide, "{name}: water runs to where he stands");
+            }
+            C::Troth => {
+                a.wait(1.8);
+                assert!(!a.damage_to(foe).is_empty(), "{name}");
+                assert!(a.w.ties().iter().any(|t| t.owner == me && t.has(foe)), "{name}: the threads are his");
             }
             C::Ember => unreachable!(),
             _ => panic!("{name}'s ultimate hasn't been tried in Ember's hands"),

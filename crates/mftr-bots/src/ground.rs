@@ -50,7 +50,7 @@ pub fn reflex(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let now = c.now;
     let max = me.stats.max_health.max(1.0);
     for slot in 0..4u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let (Some(base), Some(ab)) = (me.ability(slot), me.ability_now(slot, now)) else { continue };
@@ -142,7 +142,7 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         to.length() > 80.0 && to.dot(t.state.pos - from) > 0.0
     };
     for slot in 0..4u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
@@ -244,7 +244,7 @@ pub fn escape(c: &Ctx, safe: Vec2, chaser: &Unit) -> Option<CommandKind> {
     }
     let gap = chaser.state.pos.distance(from);
     for slot in 0..4u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         match me.ability_now(slot, now).map(|a| a.effect) {

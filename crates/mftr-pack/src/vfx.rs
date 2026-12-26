@@ -56,7 +56,7 @@ pub const PROJECTILE_KITS: &[&str] =
 /// champion's colors; its outline keeps the team's color.
 pub const TELEGRAPH_KITS: &[&str] =
     &["plain", "cracks", "rocks", "frost", "flames", "bones", "stars", "arrows", "sigil", "shadow"];
-pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive", "*"];
+pub const ACTIONS: &[&str] = &["attack", "attack4", "q", "w", "e", "r", "d", "f", "passive", "*"];
 /// `travel` streams a particle kit off a dashing champion every step until it lands.
 pub const PHASES: &[&str] = &[
     "release",

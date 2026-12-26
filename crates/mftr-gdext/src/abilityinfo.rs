@@ -16,6 +16,8 @@ pub struct Caster {
     pub ability_power: f32,
     pub haste: f32,
     pub camps: u8,
+    /// Its empowered abilities come from a planted anchor (Dead Weight), not from heat.
+    pub planted: bool,
 }
 
 fn secs(t: mftr_sim::SimDuration) -> f32 {
@@ -58,6 +60,7 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         let mut m = VarDictionary::new();
         effect(&mut m, a, e, who);
         d.set("hot", &m);
+        d.set("hot_name", if who.planted { "Planted" } else { "White-hot" });
     }
     let mut riders = VarArray::new();
     for r in a.riders {
@@ -97,6 +100,28 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("tear", tear as i64);
                 m.set("slow_pct", slow_pct as i64);
                 m.set("slow", secs(slow));
+            }
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
+                m.set("kind", "thread");
+                m.set("seconds", secs(duration));
+                m.set("nail", secs(nail));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Bind { duration, reach, share_pct } => {
+                m.set("kind", "bind");
+                m.set("seconds", secs(duration));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
+                m.set("kind", "knot");
+                m.set("delay", secs(delay));
+                m.set("seconds", secs(duration));
+                m.set("reach", radius as i64);
+                m.set("share_pct", share_pct as i64);
             }
             Rider::Mend { heal, heal_ap } => {
                 m.set("kind", "mend");
@@ -332,6 +357,38 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("amp", x.amp);
             d.set("uses", x.uses as i64);
         }
+        Effect::Moor(m) => {
+            d.set("kind", "moor");
+            d.set("range", m.range);
+            d.set("radius", m.radius);
+            d.set("windup", secs(m.windup));
+            d.set("delay", secs(m.delay));
+            d.set("damage", &damage(m.damage));
+            set_cc(d, m.cc);
+        }
+        Effect::HaulIn(h) => {
+            d.set("kind", "haul_in");
+            d.set("range", h.range);
+            d.set("speed", h.speed);
+        }
+        Effect::Hold(h) => {
+            d.set("kind", "hold");
+            d.set("radius", h.radius);
+            d.set("delay", secs(h.delay));
+            d.set("duration", secs(h.duration));
+        }
+        Effect::Tide(t) => {
+            d.set("kind", "tide");
+            d.set("radius", t.radius);
+            d.set("delay", secs(t.delay));
+            d.set("duration", secs(t.duration));
+            d.set("with_pct", t.with_pct as i64);
+            d.set("against_pct", t.against_pct as i64);
+        }
+        Effect::Turn(t) => {
+            d.set("kind", "turn");
+            d.set("delay", secs(t.delay));
+        }
         Effect::Mist(m) => {
             d.set("kind", "mist");
             d.set("range", m.range);
@@ -446,6 +503,14 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("radius", t.radius);
             d.set("damage", &damage(t.damage));
             set_cc(d, t.cc);
+        }
+        Effect::Haul(h) => {
+            d.set("kind", "haul");
+            d.set("delay", secs(h.windup));
+            d.set("distance", h.distance);
+            d.set("friend", h.friend);
+            d.set("damage", &damage(h.damage));
+            d.set("stun", secs(h.stun));
         }
         Effect::Steal(s) => {
             d.set("kind", "steal");

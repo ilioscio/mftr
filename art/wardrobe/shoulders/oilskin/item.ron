@@ -1,0 +1,10 @@
+// A wardrobe item (22 §4): a short oilskin cape (Kedge's), plates (build.py): weathered ochre to the
+// elbows, a standing collar lined in navy, a darker hem, two wooden toggles on rope loops.
+(
+    id: "shoulders.oilskin",
+    slot: "shoulders",
+    name: "Oilskin cape",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+)

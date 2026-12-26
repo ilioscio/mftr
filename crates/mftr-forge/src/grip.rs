@@ -59,7 +59,27 @@ pub struct Grasp {
     /// straight; the arm is the clip's.
     #[nserde(default)]
     pub strap: bool,
+    /// Not worn but hung on the prop bone by the client (a stance's: Kedge's anchor), its length
+    /// along that bone's Y and its breadth along its X; `Carried` says how a clip laid it.
+    #[nserde(skip)]
+    pub hung: Option<Carried>,
 }
+
+/// How a clip has the thing its stance carries.
+#[derive(Clone, Copy, PartialEq, Debug, nanoserde::DeRon)]
+pub enum Carried {
+    /// Empty hands: it stands in the ground somewhere.
+    Nothing,
+    /// The stance's own clip: the prop bone lies exactly as the thing should, its roll too.
+    AsLaid,
+    /// Somebody else's: where the weapon they had lay, along the hand.
+    Alongside,
+}
+
+/// What a stance carries where the right fist closes on it: an anchor's shank, too thick to close
+/// round, held between the crossbeam and the crown.
+const SHANK: f32 = 0.072;
+const SHANK_SPAN: (f32, f32) = (-0.08, 1.15);
 
 /// A clip's layer, as the pass needs it.
 #[derive(Clone, Copy, PartialEq)]
@@ -626,6 +646,7 @@ const NEAR: f32 = 0.075;
 /// A hand the clip closes into a fist round a haft (`clips.grip` curls it) is meant to be on it:
 /// the base's own limbs may have carried it this much further off (m).
 const MEANT: f32 = 0.28;
+const ALWAYS: f32 = 1.5;
 /// How far round the shoulder-to-wrist line the elbow may swing (rad), and what that costs.
 const SWIVELS: [f32; 7] = [0.0, -0.3, 0.3, -0.6, 0.6, -0.95, 0.95];
 const SWIVEL_COST: f32 = 0.4;
@@ -633,6 +654,10 @@ const SWIVEL_COST: f32 = 0.4;
 const CONTACT: f32 = 0.012;
 const DEEP: f32 = 900.0;
 const FAR: f32 = 0.15;
+
+/// The prop bone in an item's frame, for what hangs on it (`Grasp::hung`): its Y up the item (+Z),
+/// its X the item's own.
+const HUNG: Q = [std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2];
 
 /// The item's frame in the hand for a tilt: (rotation, the fist's middle is the point `at` up it).
 fn item_in_hand(h: &Hand, fist: &Fist, tilt: f32) -> Q {
@@ -1234,6 +1259,51 @@ pub fn apply(
     model.animations = animations;
 }
 
+/// `apply` for a stance that carries something no item is (`Stance`): `how` says how each clip has it.
+pub fn apply_carried(
+    model: &mut Model,
+    held: &[&Grasp],
+    worn: &[usize],
+    kind: &(dyn Fn(&str) -> Kind + Sync),
+    stop: &std::sync::atomic::AtomicBool,
+    how: &dyn Fn(&str) -> Carried,
+) {
+    let Some(h) = Hand::read(model, "r") else { return };
+    let (_, hand) = rest_world(model, h.hand);
+    let (_, prop) = rest_world(model, h.prop);
+    let on_hand = |v: V| rotate(qmul(qinv(hand), prop), v);
+    let t = |v: V| (v[0], v[1], v[2]);
+    let grasp = |hung: Carried| Grasp {
+        hand: "r".into(),
+        radius: SHANK,
+        at: 0.0,
+        up: if hung == Carried::AsLaid { t(on_hand([0.0, 1.0, 0.0])) } else { (0.0, 1.0, 0.0) },
+        back: if hung == Carried::AsLaid { t(on_hand([0.0, 0.0, -1.0])) } else { (0.0, 0.0, 1.0) },
+        span: SHANK_SPAN,
+        edge: false,
+        on_hand: false,
+        upright: false,
+        strap: false,
+        hung: Some(hung),
+    };
+    let mut done: Vec<(usize, Animation)> = Vec::new();
+    let mut clips: Vec<Option<Animation>> = std::mem::take(&mut model.animations).into_iter().map(Some).collect();
+    for hung in [Carried::Nothing, Carried::AsLaid, Carried::Alongside] {
+        let mine: Vec<usize> =
+            (0..clips.len()).filter(|&i| clips[i].as_ref().is_some_and(|c| how(&c.name) == hung)).collect();
+        let mut group: Vec<Animation> = mine.iter().filter_map(|&i| clips[i].take()).collect();
+        let own = grasp(hung);
+        let mut all = held.to_vec();
+        if hung != Carried::Nothing {
+            all.insert(0, &own);
+        }
+        apply_to(model, &mut group, &all, worn, kind, stop);
+        done.extend(mine.into_iter().zip(group));
+    }
+    done.sort_by_key(|d| d.0);
+    model.animations = done.into_iter().map(|d| d.1).collect();
+}
+
 /// Each clip by itself, so several go at once.
 fn apply_to(
     model: &Model,
@@ -1342,9 +1412,14 @@ fn apply_to(
             // The prop bone carries the item as the hand holds it.
             let mut rots = Vec::with_capacity(ts.len());
             let mut poss = Vec::with_capacity(ts.len());
-            for s in &solved {
+            for (s, &t) in solved.iter().zip(&ts) {
                 let in_hand = item_in_hand(h, &item.fist, s.tilt);
-                let prop = qmul(in_hand, qinv(item.on_prop));
+                let prop = match item.grasp.hung {
+                    // As it was laid, whatever the hand has to do to hold it there.
+                    Some(Carried::AsLaid) => qmul(qinv(s.hand), tracks.world(model, h.prop, t).1),
+                    Some(_) => qmul(in_hand, HUNG),
+                    None => qmul(in_hand, qinv(item.on_prop)),
+                };
                 // The fist's middle is the prop bone's own place on the item (its head).
                 rots.push(prop.to_vec());
                 poss.push(item.fist.centre.to_vec());
@@ -1372,7 +1447,9 @@ fn apply_to(
                 let on = add(p, mul(along, s));
                 let was = tracks.local(model, h.fingers[0], t).1;
                 let curl = 2.0 * qmul(qinv(model.nodes[h.fingers[0]].rotation), was)[3].abs().min(1.0).acos();
-                let meant = MEANT * smooth((curl - MITTEN_EASE) / (MITTEN_FIST - MITTEN_EASE));
+                // Her anchor is a load for two hands from first to last: a fist is always for it.
+                let far = if item.grasp.hung == Some(Carried::AsLaid) { ALWAYS } else { MEANT };
+                let meant = far * smooth((curl - MITTEN_EASE) / (MITTEN_FIST - MITTEN_EASE));
                 let g = smooth((FAR + meant - len(sub(palm, on))) / (FAR - NEAR));
                 let (_, hand) = tracks.world(model, h.hand, t);
                 ups += g * dot(rotate(hand, mul(h.fx, h.thumb_side)), along);
@@ -1611,6 +1688,50 @@ mod tests {
                 assert!(hi < 2.2, "{who} {clip}: the wrist turns {hi} rad");
             }
         }
+    }
+
+    /// Kedge's anchor hangs on the prop bone: it lies as her clips laid it, its flukes' turn too,
+    /// and both fists are on its shank; with empty hands there is none.
+    #[test]
+    fn an_anchor_lies_as_its_clip_laid_it_with_both_fists_on_it() {
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let text = std::fs::read_to_string(art.join("champions/kedge/kedge.champion.ron")).unwrap();
+        let r = crate::recipe::Recipe::from_text(&text).unwrap();
+        let cat = crate::Catalog::load(&art).unwrap();
+        let m = cat.forge(&r.name, &r.looks).unwrap().model;
+        let laid = &cat.packs.stance("lib.docker").unwrap().model;
+        let prop = |m: &Model| m.node_by_name("prop_r").unwrap();
+        for clip in ["idle", "idle_ready", "walk", "run", "run_fast", "attack_1", "attack_2", "attack_3", "attack_4"] {
+            let find = |m: &Model| m.animations.iter().find(|a| a.name == clip).unwrap().clone();
+            let (a, b) = (find(&m), find(laid));
+            let (ta, tb) = (Tracks::new(&m, &a), Tracks::new(laid, &b));
+            let end = b.channels.iter().filter_map(|c| c.times.last()).fold(0.0f32, |x, t| x.max(*t));
+            let (mut turned, mut off) = (0.0f32, [0.0f32; 2]);
+            for f in 0..=(end * 30.0) as usize {
+                let t = f as f32 / 30.0;
+                let (p, q) = ta.world(&m, prop(&m), t);
+                let was = tb.world(laid, prop(laid), t).1;
+                turned = turned.max(2.0 * qmul(qinv(was), q)[3].abs().min(1.0).acos());
+                let along = rotate(q, [0.0, 1.0, 0.0]);
+                for (k, s) in ["r", "l"].into_iter().enumerate() {
+                    let h = Hand::read(&m, s).unwrap();
+                    let fist = Fist::new(&m, &h, SHANK);
+                    let (w, hq) = ta.world(&m, h.hand, t);
+                    let palm = add(w, rotate(hq, fist.centre));
+                    off[k] = off[k].max(len(perp(sub(palm, p), along)));
+                }
+            }
+            println!("{clip}: turned {:.1} deg, fists off the shank {:.3} {:.3}", turned.to_degrees(), off[0], off[1]);
+            assert!(turned < 0.12, "{clip}: the anchor turns {turned} rad from where it was laid");
+            // The left one can't keep up for a few frames of a lift overhead.
+            assert!(off[0] < 0.03 && off[1] < 0.22, "{clip}: the fists are {off:?} m off the shank");
+        }
+        for clip in ["idle_bare", "run_bare", "attack_1_bare", "attack_4_bare"] {
+            assert!(m.animations.iter().any(|a| a.name == clip), "{clip} is lost");
+        }
+        // None of Rook's stance is left under it, and what she hasn't of her own is his.
+        assert!(m.animations.iter().any(|a| a.name == "death"));
+        assert!(!m.animations.iter().any(|a| a.name == "idle_fidget_2"));
     }
 
     #[test]

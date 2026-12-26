@@ -54,14 +54,17 @@ pub const PACK: Caps = Caps {
 /// The game's own banks (26 §5): long loops, many events.
 pub const BANK: Caps = Caps { binding: 64 * 1024, sounds: 400, file: 640 * 1024, total: 4_000_000, seconds: 40.0 };
 
-pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive", "*"];
+pub const ACTIONS: &[&str] = &["attack", "attack4", "q", "w", "e", "r", "d", "f", "passive", "*"];
 /// What can happen in an ability (26 §6). The first seven every shape has; the rest belong to the
 /// mechanics of the redesigned kits (25 §4).
 pub const PHASES: &[&str] = &[
-    "cast", "release", "impact", "detonate", "start", "land", "fire", // every ability
+    "cast", "release", "impact", "detonate", "start", "land", "fire",   // every ability
+    "settle", // the second half of a basic attack, once it has hit: only for those who have one
     "ready", "recast", "empower", "expire", "beat", // charges, recasts, empowered states
     "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
     "swap", "hatch", // doubles and puppets
+    "held", "slack", "turn", // held ground refuses somebody; a tide goes slack and turns
+    "tie", "nail", "taut", "strain", "haul", "pull", "snap", // threads between people
 ];
 pub const UNIT_EVENTS: &[&str] = &["foot", "death", "respawn", "recall", "emote"];
 pub const MATCH_EVENTS: &[&str] = &["victory", "defeat"];

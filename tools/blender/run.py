@@ -6,7 +6,7 @@
 Commands:
     new-rig     --out FILE.blend                Generate the biped v1 rig + template mesh
     new-library --out FILE.blend                Same, plus the shared library block-out clips
-    export      --id ID --kind champion|library|rig [--out DIR]
+    export      --id ID --kind champion|library|stance|rig [--out DIR]
                                                 Export the open file (default DIR: ./export
                                                 next to the .blend)
     review      [--out DIR] [--clips a,b]       Review renders (default DIR: ./review next to

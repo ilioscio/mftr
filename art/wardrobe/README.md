@@ -9,7 +9,7 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
 
 | File | What |
 |---|---|
-| `item.ron` | `id` (`<slot>.<name>`), `slot`, `name`, `layer` (`under`, `over`, `armor`, `accessory`), `accent` (it shows the team color), `rigid` (a plate: little of the body's growth); `sleeves` (a torso item with sleeves, fitted to the arms too); `on_cloth` (belts, buttons and buckles that lie on the garment: they are put back on it after the fit and take its weights and shapes, so the cloth never comes through them); `hides` (body bones whose skin the item replaces outright: a great helm's `head`, a stone fist's `hand_l hand_r`, a mask's nose and lips); `hold` (a bone: what stands off the body, like a quiver's arrows, rides it whole rather than following the arm under it); for a hanging item, its spring-bone chains (below); for a **held** item (a weapon), `grip` and its frame (below) |
+| `item.ron` | `id` (`<slot>.<name>`), `slot`, `name`, `layer` (`under`, `over`, `armor`, `accessory`), `accent` (it shows the team color), `rigid` (a plate: little of the body's growth); `sleeves` (a torso item with sleeves, fitted to the arms too); `on_cloth` (belts, buttons and buckles that lie on the garment: they are put back on it after the fit and take its weights and shapes, so the cloth never comes through them); `binds` (what lay on the bare skin, like rope round a forearm, is laid on it again after the fit, not held off it as armor is); `hides` (body bones whose skin the item replaces outright: a great helm's `head`, a stone fist's `hand_l hand_r`, a mask's nose and lips); `hold` (a bone: what stands off the body, like a quiver's arrows, rides it whole rather than following the arm under it); for a hanging item, its spring-bone chains (below); for a **held** item (a weapon), `grip` and its frame (below) |
 | `item.blend` | One mesh object, `item`, authored around the **reference body**: `body_male` in `art/creator/bodies/body_source.blend`, standing as it is there. Faces use materials named for the material slots (`cloth`, `metal`, `accent`…); the color attribute `Col` holds its paint regions (linear colors: 0.26 shows as a pale 0.55), its alpha the occlusion. Vary a surface with grain in the alpha (`plates.grain`), not with more colors: each distinct color is a region the creator repaints. |
 | `build.py` | Optional: what makes `item.blend`. A sewn garment's pattern (`mftr_blender.sewing`). |
 
@@ -73,7 +73,7 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
 
 Then rebuild the bases (`art/creator/humanoid_*/build.py --export`), or only what you changed
 (`-- --export --only torso.robe,feet.boots`: seconds instead of minutes; the other parts stay as
-they are, and a part's own chains come with it). `mftr_blender.wardrobe`
+they are, a new part joins them, and a part's own chains come with it). `mftr_blender.wardrobe`
 fits every item to every base:
 
 1. carried onto the female body (same topology as the male) for the feminine bases;
@@ -149,6 +149,11 @@ first.
 | `feet.shadow_boots` | feet, over | plates: soft black leather, two wraps across the foot, shafts wound in wraps to the middle of the calf (Shade's) | 836 |
 | `weapon.shadow_blade` | weapon, held | modelled: a long curved blade held forward past the knuckles over a dark steel guard, its outer edge burning violet, a wrapped grip and a violet stone (Shade's right hand) | 154 |
 | `offhand.shadow_blade` | offhand, held | the shadow blade mirrored, for the left hand (Shade's) | 154 |
+| `offhand.distaff` | offhand, held | modelled: a forked walnut staff as tall as she is, a fat bundle of jet thread with chalk turns between its tines, a bone foot; carried upright (Troth's) | 888 |
+| `weapon.spindle` | weapon, held | modelled: a walnut shaft, an iron point, a bone whorl, jet thread and a loop of cord (Troth's) | 652 |
+| `head.braid_crown` | head | modelled: a thick braid pinned up round the head, two bone pins; worn over short hair (Troth's) | 1452 |
+| `shoulders.cord_coil` | shoulders, armor | coils of jet and chalk cord over the right shoulder and across the chest, one knotted end (Troth's) | 1296 |
+| `waist.pleated_apron` | waist, armor | undyed linen in knife pleats to the ankles, bound in jet and chalk, a team-colored band under cords; swings on 4 chains (Troth's) | 2352 |
 | `head.cairn_antlers` | head, accessory | modelled (the armory's bending tubes) on the heavy masculine head: great branching antlers of weathered bone from the brow, three tines on each beam, emerald beads set in a burr at each root; worn on the head bone, scaled to each base's (Cairn's) | 640 |
 | `shoulders.stone_mantle` | shoulders, armor | plates: granite slabs over the chest and the back up to the neck, a granite pauldron over each shoulder above a slab, moss over whatever looks up; rigid (Cairn's) | 840 |
 | `torso.bark_cuirass` | torso, over | plates: strips of bark close round the chest and the belly on a leather band, open under the arms top to bottom (the arms pass there), lower at the back (under a cloak's top), an emerald in a granite boss at the breastbone; rigid (Cairn's) | 936 |
@@ -181,6 +186,12 @@ first.
 | `torso.wren_tunic` | torso, over | sewn: the ranger's tunic's pattern in russet, trimmed in lime; four chains round the hips (Wren's) | 1,570 |
 | `waist.feather_belt` | waist, armor | plates: leather on a team-colored band, an iron buckle, a fan of russet and tan tail feathers tipped in lime at the back, a quiver of bolts with glowing lime fletching at the right hip (Wren's) | 780 |
 | `weapon.hand_crossbow` | weapon, held | modelled: a wooden stock along the hand forward from the fist, an iron prod swept back with lime tips, the string, a crank, a bolt with glowing lime fletching (Wren's right hand) | 222 |
+| `head.knit_cap` | head, over | modelled (rings of rays) round the heavy feminine head: navy wool to the brow, a thick ribbed fold (Kedge's) | 432 |
+| `shoulders.oilskin` | shoulders, armor | plates, the grave shawl's build: a short ochre cape to above the elbows, a standing collar lined in navy, two wooden toggles (Kedge's) | 1,116 |
+| `torso.dock_jersey` | torso, under | sewn: the shadow jerkin's pattern in thick navy wool, high at the neck, sleeves to the elbows, ribbed edges (Kedge's) | 1,242 |
+| `arms.docker_wraps` | arms, armor | plates: sleeves rolled up over the elbows, the forearms bare, rope wound above each wrist (Kedge's) | 832 |
+| `waist.rope_belt` | waist, armor | plates: two turns of rope over a band of the team's color, a leather apron, a coil and a wooden fid at the hips (Kedge's) | 1,361 |
+| `feet.sea_boots` | feet, over | plates: the veteran's boots' build in tarred leather, tops folded down in a broad pale cuff (Kedge's) | 1,444 |
 
 ## Held items (22 §4.7, BW7)
 
@@ -245,6 +256,7 @@ fits every head.
 | `hair.topknot` | drawn to a tie on the crown, a coiled knot |
 | `hair.mohawk` | a standing crest, the sides shaved |
 | `hair.braids` | drawn to two ties behind the ears, plaited tails |
+| `hair.plait` | drawn to one tie at the nape, a thick plait down the back (Kedge's) |
 | `hair.locs` | round, even locks to the shoulders |
 | `hair.coils` | a deep cap with knots of coils |
 

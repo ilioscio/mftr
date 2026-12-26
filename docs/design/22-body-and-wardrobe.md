@@ -1979,3 +1979,4 @@ through any item, on all four bodies.
 12 cm straight outside it, so a standing collar hid the whole neck, and from the camera, which looks down into the collar, one saw
 through the champion to the grass. Skin of the neck now goes only where there is cloth over it as well.
 Every champion with a standing collar had the fault; test `a_neck_inside_an_open_collar_stays`.
+Found with Kedge's oilskin cape, whose seven parts are in `art/wardrobe/README.md`.

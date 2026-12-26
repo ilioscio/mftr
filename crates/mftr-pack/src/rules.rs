@@ -129,8 +129,9 @@ fn is_extra_bone(name: &str) -> bool {
 /// skirt and hair together).
 pub const EXTRA_BONES_MAX: usize = 32;
 /// A creator base carries every catalog part's spring-bone chains (22 §4.5, BW6); the forge keeps
-/// the worn parts' only, within `EXTRA_BONES_MAX`. They don't count toward `BONES_MAX` there.
-pub const BASE_EXTRA_BONES_MAX: usize = 160;
+/// the worn parts' only, within `EXTRA_BONES_MAX`. They don't count toward `BONES_MAX` there. It
+/// grows with the catalog and costs a match nothing.
+pub const BASE_EXTRA_BONES_MAX: usize = 192;
 
 /// 10 §5: every champion ships these; abilities add `kit_clips`.
 pub const REQUIRED_CHAMPION: &[&str] = &[
@@ -173,6 +174,8 @@ pub const SHARED_LIBRARY: &[&str] = &[
     "cc_sleep",
     "cc_forced_move",
 ];
+/// 24 §3: a stance of its own in the shared library, with what it adds for empty hands (`_bare`).
+pub const REQUIRED_STANCE: &[&str] = &["idle", "idle_ready", "walk", "run", "run_fast", "attack_1", "attack_2"];
 /// A5: every lane minion pack (`art/minions/<kind>`) ships these.
 pub const REQUIRED_MINION: &[&str] = &["idle", "run", "attack_1", "death", "flinch"];
 pub const MINION_IDS: &[&str] = &["melee", "caster", "siege", "super"];

@@ -81,8 +81,10 @@ var hints := preload("res://scripts/hints.gd").new()  # what a first match has t
 var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var aim_preview                           # what a held ability would do (aim_preview.gd)
+var tie_fx                                # threads between people (tie_fx.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
+var settling := preload("res://scripts/settling.gd").new()   # the quiet second half of a blow
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
 var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
@@ -173,6 +175,8 @@ func _ready() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -322,6 +326,14 @@ func _ready() -> void:
 		elif args[i] == "--kit-lab" and i + 1 < args.size():
 			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
 			_start_kit_lab.call_deferred()
+			i += 1
+		elif args[i] == "--kedge-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # a champion still to be made, over a fight (kedge_lab.gd)
+			_start_kit_lab.call_deferred("kedge_lab")
+			i += 1
+		elif args[i] == "--tie-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # threads drawn over a fight (tie_lab.gd)
+			_start_kit_lab.call_deferred("tie_lab")
 			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
@@ -620,6 +632,10 @@ func _start_lineup() -> void:
 	var center := Vector3(20.0, 0.0, 20.0)
 	var entries := _lineup.split(",")
 	for e in entries:
+		var who: String = names.get(e.strip_edges().get_slice("@", 0).get_slice(":", 0).to_lower(), "")
+		while who != "" and not _model_ready(who):
+			await get_tree().process_frame
+	for e in entries:
 		var spec := e.strip_edges()
 		if spec == "none":
 			continue
@@ -905,6 +921,7 @@ func _minion_model(kind: String) -> MftrModel:
 
 
 const Pace := preload("res://scripts/pace.gd")
+const KedgeSounds := preload("res://scripts/kedge_sounds.gd")
 const DashTold := preload("res://scripts/dash_told.gd")
 const Lifeline := preload("res://scripts/lifeline.gd")
 const ForgeScreen := preload("res://scripts/forge_screen.gd")
@@ -1036,8 +1053,8 @@ var _shot_season := ""                    # `--shot-season NAME`: switch to it 1
 var shopkeepers: Node3D                   # the shops beside the fountains (shopkeepers.gd)
 
 
-func _start_kit_lab() -> void:
-	var lab := preload("res://scripts/kit_lab.gd").new()
+func _start_kit_lab(which := "kit_lab") -> void:
+	var lab: Node = load("res://scripts/%s.gd" % which).new()
 	lab.setup(self, _kit_lab, _shot_path)
 	add_child(lab)
 
@@ -1342,6 +1359,9 @@ func _build_effects() -> void:
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
+	tie_fx = preload("res://scripts/tie_fx.gd").new()
+	tie_fx.main = self
+	add_child(tie_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -1515,6 +1535,8 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
@@ -2009,6 +2031,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	if carried:
 		info["dashing"] = false
 	info["unseen"] = not _in_view(p)
+	info["bare"] = terrain_fx.kedge.bare(body)
 	KitFire.borrow(body, info)
 	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var act := KitFire.event(body, info, played)
@@ -2017,14 +2040,17 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
-			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw, "beat")
 		elif e.begins_with("fire:"):
 			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
-			_fire_effects(champ, e.substr(5), p, rig.yaw)
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw)
+			settling.struck(body, champ, e.substr(5))
 			vfx.side.a = 0.0
 		else:
 			body.set_meta("wound_" + e, MatchClock.ms())
+			settling.stop(body)
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
+	settling.tick(body, rig.animator.acting())
 	info["dashing"] = dashing
 	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
 	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
@@ -2076,7 +2102,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 		return
 	var key := champion + "/" + action
 	if not _action_info.has(key):
-		_action_info[key] = client.action_info(champion, action)
+		_action_info[key] = client.action_info(champion, "attack" if action == "attack4" else action)
 	var info: Dictionary = _action_info[key]
 	var ground := Vector3(at.x, 0.0, at.z)
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
@@ -2114,6 +2140,8 @@ func _action_keys(action: String, phase: String) -> Array:
 	var keys := [action + "." + phase]
 	if action.length() == 2 and action[1] in "234":
 		keys.append(action[0] + "." + phase)
+	elif action == "attack4":        # a blow with empty hands: without its own, the armed one's
+		keys.append("attack." + phase)
 	keys.append("*." + phase)
 	return keys
 
@@ -2180,6 +2208,7 @@ func _sfx_table(champion: String) -> Dictionary:
 					if not table.has(event):
 						table[event] = []
 					table[event].append(s)
+			KedgeSounds.lay_over(table, client, champion, _art_root())
 		_sfx_tables[champion] = table
 	return _sfx_tables[champion]
 
@@ -2658,6 +2687,7 @@ func _process_world(delta: float) -> void:
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
+	tie_fx.tick(delta)
 	kit_light.tick(delta)
 	kit_fire.tick(delta)
 	_update_life()
@@ -4548,7 +4578,7 @@ func _update_combat_text(delta: float) -> void:
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6) * (1.0 if aside == 0.0 else 0.3), "aside": aside, "life": 1.0 })
 	for n in client.take_notices():
 		sounds.notice(n, me)
-		if kit_fx.notice(n) or terrain_fx.notice(n):
+		if kit_fx.notice(n) or terrain_fx.notice(n) or tie_fx.notice(n):
 			continue
 		var text := ""
 		if n.kind == "died":
@@ -4691,6 +4721,8 @@ func _draw_overlay() -> void:
 		var bold := _bold_font()
 		overlay.draw_string_outline(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, maxi(4, fs / 5), Color(0, 0, 0, 0.85 * c.a))
 		overlay.draw_string(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, c)
+	terrain_fx.kedge.marks(overlay, k)       # over the damage numbers: nothing hides an anchor
+	bar_rects.clear()
 	if demo_of != null:
 		return
 	_draw_pings(font)
@@ -4747,6 +4779,9 @@ func _draw_augment_pips(font: Font, world: Vector3, held: Array) -> void:
 		overlay.draw_string(font, c + Vector2(-6, 4), initial, HORIZONTAL_ALIGNMENT_CENTER, 12, 10, Color.WHITE)
 
 
+var bar_rects: Array[Rect2] = []         # where this frame's champions' bars are (kedge_fx.gd's marks go above them)
+
+
 ## A health bar over a unit: a dark frame, health with a lighter top, shield in white, recent
 ## damage as a draining pale chip, ticks every 100 health for champions, and a level box.
 func _draw_bar(world: Vector3, size: Vector2, hp: float, max_hp: float, shield: float, color: Color, id = null, level := 0, tick := 0.0) -> void:
@@ -4757,6 +4792,8 @@ func _draw_bar(world: Vector3, size: Vector2, hp: float, max_hp: float, shield: 
 	size *= k
 	var origin: Vector2 = s - Vector2(size.x / 2.0, size.y)
 	var chip := _chip_of(id, hp, max_hp) if id != null else hp
+	if tick > 0.0:
+		bar_rects.append(Rect2(origin - Vector2(size.y + 9.0 * k, 0), size + Vector2(size.y + 9.0 * k, 0)))   # with its level
 	Hud.bar(overlay, Rect2(origin, size), hp, max_hp, color, shield, Color(0.95, 0.95, 0.95), tick, chip)
 	if level > 0:
 		var lb := Rect2(origin - Vector2(size.y + 9.0 * k, 3.0 * k), Vector2(size.y + 7.0 * k, size.y + 6.0 * k))
@@ -8408,7 +8445,7 @@ func _update_minimap(delta: float, playing: bool) -> void:
 				"color": CHAMPION_COLORS.get(own_champion, Color.GRAY), "face": portraits.portrait(own_champion, "small")})
 		# Champions above everything else.
 		icons.sort_custom(func(a, b): return a.kind != "champion" and b.kind == "champion")
-		minimap.icons = icons
+		minimap.icons = icons + terrain_fx.kedge.far_marks(overlay.size)
 		var corners := []
 		var r := get_viewport().get_visible_rect().size
 		for c in [Vector2(0, 0), Vector2(r.x, 0), Vector2(r.x, r.y), Vector2(0, r.y)]:

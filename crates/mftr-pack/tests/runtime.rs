@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, Drive, Phase};
+use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, BARE_BLOW, Drive, Phase};
 use mftr_pack::glb::quat_angle_deg;
 use mftr_pack::pose::{Library, Pose, add};
 
@@ -557,4 +557,73 @@ fn a_pulse_during_a_follow_through_plays_out_and_fires_nothing_twice() {
         fired.extend(anim.events.iter().copied().filter(|e| matches!(e, AnimEvent::Fire(_))));
     }
     assert_eq!(fired, vec![AnimEvent::Fire(cast)]);
+}
+
+fn docker() -> Library {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art/library/docker/export/docker.glb");
+    mftr_pack::load_file(&path).expect("the docker's pack loads").library
+}
+
+#[test]
+fn empty_hands_have_a_stance_of_their_own_and_no_snap_into_it() {
+    let lib = docker();
+    for speed in [0.0, 330.0] {
+        let mut anim = Animator::new(&lib);
+        let own = |bare: bool| if bare { ["idle_bare", "run_bare"] } else { ["idle", "run"] };
+        let mut was: Option<Pose> = None;
+        for i in 0..180 {
+            let bare = (60..120).contains(&i);
+            let pose = anim.update(&lib, &Drive { dt: 1.0 / 60.0, speed, bare, ..Default::default() });
+            if let Some(w) = &was {
+                let most = (0..pose.len()).map(|b| rot_diff(w, &pose, b)).fold(0.0f32, f32::max);
+                assert!(most < 40.0, "{speed} u/s, frame {i}: a bone jumps {most} degrees");
+            }
+            was = Some(pose);
+        }
+        for bare in [false, true] {
+            for name in own(bare) {
+                assert!(lib.clip(name).is_some(), "{name}");
+            }
+        }
+    }
+    // Standing at length with them empty, she doesn't toss an anchor she hasn't got.
+    let mut anim = Animator::new(&lib);
+    for _ in 0..600 {
+        anim.update(&lib, &Drive { dt: 0.02, bare: true, ..Default::default() });
+        assert!(anim.flourish_clip().is_none());
+    }
+    // A pack without such clips is never the wiser.
+    let lib = vesper();
+    let (mut a, mut b) = (Animator::new(&lib), Animator::new(&lib));
+    for _ in 0..40 {
+        let held = a.update(&lib, &Drive { dt: 0.016, ..Default::default() });
+        assert!(same(&held, &b.update(&lib, &Drive { dt: 0.016, bare: true, ..Default::default() })));
+    }
+}
+
+#[test]
+fn a_blow_ends_with_the_hands_it_began_with() {
+    let lib = docker();
+    let name = |variant| lib.clips[Animator::action_clip(&lib, ActionKind::Attack { variant }).unwrap()].name.as_str();
+    assert_eq!([1, 2, 3, 4].map(name), ["attack_1", "attack_2", "attack_3", "attack_4"]);
+    assert_eq!(
+        [1, 2, 3, 4].map(|v| name(v | BARE_BLOW)),
+        ["attack_1_bare", "attack_2_bare", "attack_3_bare", "attack_4_bare"]
+    );
+    // The anchor leaves her hands in the middle of a blow: she finishes it, with one start and one hit.
+    let mut anim = Animator::new(&lib);
+    let mut told = Vec::new();
+    for i in 0..60 {
+        let bare = i >= 20;
+        let variant = 1 | if bare { BARE_BLOW } else { 0 };
+        let (phase, p) =
+            if i < 32 { (Phase::Windup, i as f32 / 32.0) } else { (Phase::FollowThrough, (i - 32) as f32 / 76.0) };
+        let action = Some(Action { kind: ActionKind::Attack { variant }, phase, progress: Some(p) });
+        anim.update(&lib, &Drive { dt: 1.0 / 60.0, bare, action, ..Default::default() });
+        told.extend(anim.events.iter().copied());
+        assert_eq!(lib.clips[anim.action_time().unwrap().0].name, "attack_1", "frame {i}");
+    }
+    let armed = ActionKind::Attack { variant: 1 };
+    assert_eq!(told.iter().filter(|e| **e == AnimEvent::Start(armed)).count(), 1, "{told:?}");
+    assert_eq!(told.iter().filter(|e| **e == AnimEvent::Fire(armed)).count(), 1, "{told:?}");
 }

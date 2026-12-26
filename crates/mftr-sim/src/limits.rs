@@ -167,6 +167,11 @@ fn shape(c: &mut Check, s: Shape) {
             c.range("shape.radius", radius, 80.0, 700.0);
             c.range("shape.angle", angle, 10.0, 180.0);
         }
+        Shape::Arc { from, radius, angle } => {
+            c.range("shape.from", from, 40.0, radius - 20.0);
+            c.range("shape.radius", radius, 80.0, 700.0);
+            c.range("shape.angle", angle, 10.0, 180.0);
+        }
         Shape::Circle { ahead, radius } => {
             c.range("shape.ahead", ahead, 0.0, 600.0);
             c.range("shape.radius", radius, 40.0, 400.0);
@@ -232,6 +237,45 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
                     c.fail("riders: Mend needs a line that passes through");
                 }
             }
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                c.range("thread.feed %", feed_pct as f32, 0.0, 40.0);
+                c.time("thread", duration, 1500.0, 6000.0);
+                c.time("thread.nail", nail, 500.0, 3000.0);
+                c.range("thread.reach", reach as f32, 300.0, 1500.0);
+                c.range("thread %", share_pct as f32, 0.0, 40.0);
+                let plain = |e: Effect| matches!(e, Effect::Line(l) if threads(&l));
+                if !plain(a.effect) || a.recast.count() != 1 || !a.recast.steps[0].is_some_and(plain) {
+                    c.fail("riders: Thread needs a line and one recast line, that end at the first hit and at walls");
+                }
+                if a.transforms.0 != 0 {
+                    c.fail("riders: one thread at a time (no transforms)");
+                }
+            }
+            Rider::Bind { duration, reach, share_pct } => {
+                c.time("bind", duration, 1000.0, 6000.0);
+                c.range("bind.reach", reach as f32, 300.0, 1500.0);
+                c.range("bind %", share_pct as f32, 10.0, 50.0);
+                let ally = |e: Effect| matches!(e, Effect::Support(s) if s.range > 0.0);
+                if !a.effects().all(|(_, e)| ally(e)) || a.recast.count() > 1 {
+                    c.fail("riders: Bind needs a support that reaches an ally, and at most one more");
+                }
+            }
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                c.range("knot.feed %", feed_pct as f32, 0.0, 30.0);
+                c.time("knot.delay", delay, 300.0, 1500.0);
+                c.time("knot", duration, 1000.0, 5000.0);
+                c.range("knot.radius", radius as f32, 250.0, 700.0);
+                c.range("knot %", share_pct as f32, 0.0, 30.0);
+                if slot != 3 {
+                    c.fail("riders: only an ultimate can drop a knot");
+                }
+                if !matches!(a.effect, Effect::Line(l) if !l.flight.pierce) || a.recast.count() > 0 {
+                    c.fail("riders: Knot needs one line that ends at its hit");
+                }
+                if a.transforms.0 != 0 {
+                    c.fail("riders: one knot at a time (no transforms)");
+                }
+            }
             Rider::Mirror { share_pct } => c.range("mirror %", share_pct as f32, 10.0, 100.0),
             Rider::Refund { slot, duration } => {
                 c.range("refund slot", slot as f32, 0.0, 2.0);
@@ -260,6 +304,12 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
     for (_, effect) in a.effects() {
         self::effect(c, a, effect, slot);
     }
+}
+
+/// Whether a line can carry a thread: it ends at its first hit, and at walls.
+fn threads(l: &crate::ability::LineSkillshot) -> bool {
+    let f = l.flight;
+    f.walls == WallRule::Stop && crate::flight::Flight { walls: WallRule::Ignore, ..f }.is_none()
 }
 
 /// One effect of an ability: the base, a recast stage or the empowered one.
@@ -475,6 +525,58 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
             c.cc(e.cc);
         }
         Effect::Trade(t) => c.range("range", t.range, 200.0, 1500.0),
+        Effect::Moor(m) => {
+            c.time("windup", m.windup, 0.0, 1500.0);
+            c.range("range", m.range, 200.0, 1200.0);
+            c.range("radius", m.radius, 60.0, 300.0);
+            c.time("delay", m.delay, 250.0, 2000.0);
+            c.damage(&m.damage);
+            c.cc(m.cc);
+            if slot > 2 || !matches!(a.empowered, Some(Effect::HaulIn(_))) {
+                c.fail("Moor: a Q, W or E whose planted self (`empowered`) hauls to the anchor");
+            }
+        }
+        Effect::HaulIn(h) => {
+            c.range("range", h.range, 300.0, 1500.0);
+            c.range("speed", h.speed, 400.0, 2000.0);
+            if !matches!(a.effect, Effect::Moor(_)) {
+                c.fail("HaulIn: only to an anchor the same ability threw");
+            }
+        }
+        Effect::Hold(h) => {
+            c.range("radius", h.radius, 150.0, 500.0);
+            c.time("delay", h.delay, 250.0, 1500.0);
+            c.time("duration", h.duration, 500.0, 4000.0);
+        }
+        Effect::Tide(t) => {
+            c.range("radius", t.radius, 300.0, 1000.0);
+            c.time("delay", t.delay, 250.0, 1500.0);
+            c.time("duration", t.duration, 2000.0, 10_000.0);
+            c.range("with %", t.with_pct as f32, 0.0, 50.0);
+            c.range("against %", t.against_pct as f32, 0.0, 50.0);
+            if slot != 3 {
+                c.fail("a tide is an ultimate's");
+            }
+        }
+        Effect::Turn(t) => {
+            c.time("delay", t.delay, 250.0, 1500.0);
+            if !matches!(a.effect, Effect::Tide(_)) {
+                c.fail("Turn: only a tide turns");
+            }
+        }
+        Effect::Haul(h) => {
+            // Everyone on a thread sees it coming this long, and any dash is a way out (D36).
+            c.time("windup", h.windup, 400.0, 1500.0);
+            c.range("distance", h.distance, 50.0, 400.0);
+            c.range("friend", h.friend, 0.0, 600.0);
+            c.damage(&h.damage);
+            c.time("stun", h.stun, 0.0, 1500.0);
+            c.range("speed", h.speed, 400.0, 3000.0);
+            c.range("radius", h.radius, 20.0, 150.0);
+            if a.recast.count() > 0 {
+                c.fail("Haul: spends its threads, so there's nothing to recast");
+            }
+        }
         Effect::Release => {}
         Effect::Claim(_) => c.fail("Claim is a utility spell, not a champion ability"),
     }
@@ -494,6 +596,7 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
         // Marked on the ground while they're in the air.
         Effect::Strings(s) => (s.cc, true),
         Effect::Throw(t) => (t.cc, true),
+        Effect::Moor(m) => (m.cc, true),
         Effect::Blink(b) => (b.left.cc, b.left.delay.0 > 0),
         _ => (Cc::None, false),
     };
@@ -523,6 +626,7 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
             Effect::Strike(s) => (s.reaction_time() + 0.35, s.reaction_needed()),
             Effect::Raise(r) => (secs(r.windup) + secs(r.delay), crate::ability::reaction_needed(r.radius)),
             Effect::Strings(s) => (secs(s.delay), crate::ability::reaction_needed(s.radius)),
+            Effect::Moor(m) => (secs(m.windup) + secs(m.delay), crate::ability::reaction_needed(m.radius)),
             _ if several => return,
             _ => {
                 c.fail("reaction: only skillshots and areas are dodge-intended");
@@ -544,6 +648,16 @@ pub fn problems(def: &ChampionDef) -> Vec<String> {
     for (i, a) in def.abilities.iter().enumerate() {
         let slot = ["Q", "W", "E", "R"][i];
         ability(&mut Check { out: &mut out, at: format!("{slot} {}: ", a.name) }, a, i);
+    }
+    let ties = |r: &Rider| matches!(r, Rider::Thread { .. } | Rider::Bind { .. } | Rider::Knot { .. });
+    for a in &def.abilities {
+        if a.riders.iter().filter(|r| ties(r)).count() > 1 {
+            out.push(format!("{}: an ability throws one kind of thread", a.name));
+        }
+    }
+    let hauls = def.abilities.iter().any(|a| a.effects().any(|(_, e)| matches!(e, Effect::Haul(_))));
+    if hauls && !def.abilities.iter().any(|a| a.has(ties)) {
+        out.push("Haul: no ability throws a thread to pull on".into());
     }
     passive(&mut Check { out: &mut out, at: "passive: ".into() }, &def.passive);
     resource(&mut Check { out: &mut out, at: "resource: ".into() }, &def.resource);
@@ -671,6 +785,15 @@ fn passive(c: &mut Check, p: &crate::items::Passive) {
             c.range("heal", heal, 0.0, 80.0);
             c.range("ability_power", ability_power, 0.0, 3.0);
             c.range("most", most as f32, 0.0, 100.0);
+        }
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, shield_ms, every_ms } => {
+            c.range("max_hp", max_hp, 0.0, 0.05);
+            c.range("attack_speed", attack_speed, 0.0, 1.0);
+            c.range("speed", speed, 0.0, 60.0);
+            c.range("frail", frail, 0.0, 0.5);
+            c.range("shield", shield, 0.0, 0.15);
+            c.range("shield_ms", ms(shield_ms), 500.0, 5000.0);
+            c.range("every_ms", ms(every_ms), 4000.0, 60_000.0);
         }
         Passive::Furnace { stacks, ms: d } => {
             c.range("stacks", stacks as f32, 2.0, 5.0);

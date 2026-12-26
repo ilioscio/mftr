@@ -11,6 +11,7 @@ signal look(point: Vector2, held: bool)   # game units; held = the button is sti
 signal move_to(point: Vector2)
 signal ping(point: Vector2)                 # Alt + click: a ping there (17 §8)
 
+const KedgeFx := preload("res://scripts/kedge_fx.gd")
 const BASE_WIDTH := 380.0                # px at 100% for a 2:1 map (a square one gets 250)
 const MARGIN := 14.0
 
@@ -156,6 +157,12 @@ func _draw_icons() -> void:
 				_layer.draw_circle(p, s * 0.62, team_color)
 			"relic":
 				_layer.draw_circle(p, maxf(2.5, 3.5 * k), Color(0.3, 0.95, 0.45))
+			"anchor":
+				# Planted out of view (kedge_fx.gd): its mark in small, over whoever stands on it.
+				var r := maxf(6.5, 7.5 * k)
+				_layer.draw_circle(p, r + 1.0, Color(0.03, 0.05, 0.08))
+				_layer.draw_circle(p, r, team_color)
+				KedgeFx._glyph(_layer, p, r * 0.7, Color.WHITE, 1.1)
 			"champion":
 				var r := maxf(6.0, (11.0 if i.team == "own" else 9.5) * k)
 				_layer.draw_circle(p, r + 2.0, team_color)
