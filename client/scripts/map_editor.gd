@@ -68,6 +68,7 @@ var play_button: Button
 var undo_button: Button
 var next_label: Label
 var _start: Control                      # the question a new map begins with
+var _start_back: Callable                # …and its last button's: away from it
 var _picked := false                    # something's held, but not moved yet
 var tool := "select"
 var widths := {}
@@ -75,6 +76,9 @@ var camp_kind := "warden"
 var drawing := PackedVector2Array()
 var file_path := ""
 var dirty := false
+var future: Array = []                  # what was undone, for redo
+var saved_text := ""                    # the map as it's saved (or as it was opened)
+var redo_button: Button
 var history: Array = []
 var selected := {}
 var dragging := false
@@ -201,6 +205,7 @@ func _build_ui() -> void:
 	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_edit.text_changed.connect(func(t: String):
 		spec["name"] = t
+		future.clear()
 		_changed(false))
 	grid.add_child(name_edit)
 	var kl := Label.new()
@@ -270,6 +275,9 @@ func _build_ui() -> void:
 	width_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	width_slider.step = 10.0
 	width_slider.value_changed.connect(_width_changed)
+	width_slider.drag_started.connect(func():     # one step to undo
+		if (selected.get("what", "") == "line" and tool == "select") or selected.get("what", "") in ["clearing", "rock"]:
+			_snapshot())
 	width_row.add_child(width_slider)
 	lv.add_child(width_row)
 	help_label = Label.new()
@@ -376,7 +384,11 @@ func _build_ui() -> void:
 	save.text = "Save"
 	save.tooltip_text = "Ctrl+S"
 	save.pressed.connect(_save)
-	for b in [undo_button, save]:
+	redo_button = Button.new()
+	redo_button.text = "Redo"
+	redo_button.tooltip_text = "Put back what was undone (Ctrl+Y)"
+	redo_button.pressed.connect(_redo)
+	for b in [undo_button, redo_button, save]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.focus_mode = Control.FOCUS_NONE
 		pair.add_child(b)
@@ -542,6 +554,7 @@ func _open_text(text: String, path: String) -> void:
 	file_path = path
 	dirty = false
 	history.clear()
+	future.clear()
 	selected = {}
 	drawing = PackedVector2Array()
 	name_edit.text = spec.name
@@ -582,6 +595,7 @@ func to_text() -> String:
 
 ## Remember the spec before an edit (Ctrl+Z goes back to it).
 func _snapshot() -> void:
+	future.clear()
 	history.append(spec.duplicate(true))
 	if history.size() > 80:
 		history.pop_front()
@@ -595,11 +609,24 @@ func _undo() -> void:
 		return
 	if history.is_empty():
 		return
-	spec = history.pop_back()
+	future.append(spec.duplicate(true))
+	_back_to(history.pop_back())
+
+
+func _redo() -> void:
+	if not drawing.is_empty() or future.is_empty():
+		return
+	history.append(spec.duplicate(true))
+	_back_to(future.pop_back())
+
+
+func _back_to(was: Dictionary) -> void:
+	spec = was
 	selected = {}
 	name_edit.text = spec.name
 	_sync_kind_ui()
 	_changed(false)
+	dirty = to_text() != saved_text
 
 
 func _changed(snapshot := true) -> void:
@@ -624,12 +651,13 @@ func _rebuild_now() -> void:
 	next_label.text = _next_step()
 	play_button.disabled = not problems.is_empty()
 	play_button.tooltip_text = "Save, then play it against bots (leave the match to come back here)." if problems.is_empty() else "Once the problems on the right are solved."
-	undo_button.disabled = history.is_empty() and drawing.is_empty()
+	_say_undo()
 	title_label.text = "Map editor%s" % ("  •" if dirty else "")
 	if dirty:
 		_kept.soon()
 	else:
 		_kept.drop()
+		saved_text = to_text()
 	view_stale = true
 	if view_box != null and view_box.visible:
 		view_rebuild_in = 0.4
@@ -652,6 +680,7 @@ func take(it: Dictionary) -> void:
 	status_label.text = "Not saved yet: Save keeps it."
 	_kept.path = it.path
 	dirty = true
+	saved_text = ""                       # it isn't what's in the file
 	_rebuild_now()
 
 
@@ -956,27 +985,41 @@ func _canvas_input(event: InputEvent) -> void:
 		match ke.keycode:
 			KEY_ENTER, KEY_KP_ENTER:
 				_finish_line()
-			KEY_ESCAPE:
-				drawing = PackedVector2Array()
-				_say_next()
-				selected = {}
-				canvas.queue_redraw()
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected(ke.shift_pressed)
 			_:
-				return                       # (Ctrl+S and Ctrl+Z work wherever the focus is)
+				return                       # (Esc, Ctrl+S, Ctrl+Z and Ctrl+Y work wherever the focus is)
 		canvas.accept_event()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.ctrl_pressed and _start == null:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()   # (or the menu we close to takes it too)
+		if not event.echo:
+			_escape()
+	elif event is InputEventKey and event.pressed and event.ctrl_pressed and _start == null:
 		if event.keycode == KEY_S:
 			_save()
+		elif event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed):
+			_redo()
 		elif event.keycode == KEY_Z:
 			_undo()
 		else:
 			return
 		get_viewport().set_input_as_handled()
+
+
+## Out of the innermost thing: the question, the line under way, what's picked; then the editor.
+func _escape() -> void:
+	if _start != null:
+		_start_back.call()
+	elif not drawing.is_empty() or not selected.is_empty():
+		drawing = PackedVector2Array()
+		selected = {}
+		_say_next()
+		canvas.queue_redraw()
+	else:
+		_leaving_it(_close)
 
 
 func _press(p: Vector2, double: bool, shift: bool) -> void:
@@ -1312,13 +1355,19 @@ func ask_start(cancel: bool) -> void:
 		v.add_child(about)
 	var back := Button.new()
 	back.text = "Cancel" if cancel else "Back to the Workshop"
-	back.pressed.connect(func(): go.call(_close if not cancel else func(): pass))
+	_start_back = func(): go.call(_close if not cancel else func(): pass)
+	back.pressed.connect(_start_back)
 	v.add_child(back)
 
 
 func _say_next() -> void:
 	next_label.text = _next_step()
+	_say_undo()
+
+
+func _say_undo() -> void:
 	undo_button.disabled = history.is_empty() and drawing.is_empty()
+	redo_button.disabled = future.is_empty() or not drawing.is_empty()
 
 
 ## The one thing to do now, for somebody who's never made a map.
@@ -1370,6 +1419,7 @@ func _new_map(of := "") -> void:
 	_sync_kind_ui()
 	file_path = ""
 	history.clear()
+	future.clear()
 	selected = {}
 	drawing = PackedVector2Array()
 	name_edit.text = spec.name

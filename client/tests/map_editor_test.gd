@@ -106,11 +106,40 @@ func _init() -> void:
 	ed.dirty = false
 	ed._set_tool("select")
 	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	var still: String = ed.to_text()
 	check(not ed.dirty, "picking something up changes nothing")
 	ed._drag_to(Vector2(0.3, 0.68) * A)
-	check(ed.dirty, "moving it does")
+	var moved: String = ed.to_text()
+	check(ed.dirty and moved != still, "moving it does")
 	ed._undo()
-	check(ed.spec.lane[0].points[1].is_equal_approx(Vector2(0.3, 0.7) * A), "and is undone")
+	check(ed.to_text() == still, "and is undone")
+	ed._redo()
+	check(ed.to_text() == moved and ed.future.is_empty(), "and redone")
+	ed._undo()
+	ed._set_tool("rock")
+	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	ed._redo()
+	check(ed.spec.rocks.size() == 1 and ed.spec.structures.is_empty(), "something new: there's nothing to redo any more")
+	while not ed.history.is_empty():
+		ed._undo()
+	check(ed.spec.lane.is_empty() and not ed.dirty, "all of it undone: nothing's unsaved")
+	while not ed.future.is_empty():
+		ed._redo()
+	check(ed.spec.lane.size() == 1 and ed.spec.rocks.size() == 1 and ed.dirty, "and all of it back")
+	ed._undo()
+	# Esc: the line under way first, then what's picked, then out, which asks.
+	ed._set_tool("jungle")
+	ed._press(Vector2(0.2, 0.6) * A, false, false)
+	ed._escape()
+	check(ed.drawing.is_empty() and ed.find_children("*", "ConfirmationDialog", true, false).is_empty(), "Esc drops the line under way")
+	ed._escape()
+	var leaving: Array = ed.find_children("*", "ConfirmationDialog", true, false)
+	check(leaving.size() == 1, "Esc again asks as Close does")
+	leaving[0].canceled.emit()
+	await process_frame
+	ed.ask_start(true)
+	ed._escape()
+	check(ed._start == null and not ed.is_queued_for_deletion(), "Esc closes the new map's question")
 	# Ground on its own is shown, until it's joined.
 	ed._set_tool("clearing")
 	var alone := Vector2(0.15, 0.4) * A

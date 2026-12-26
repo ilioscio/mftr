@@ -84,6 +84,9 @@ func _duel(c: Control) -> Control:
 	check(d.creator.draft() == was and d.step == "body" and d.file_path == file and d.dirty, "back from it: the same champion, step and file, and still unsaved")
 	d._undo()
 	check(d.creator.name() == "Duel Test" and d.dirty, "undo goes on from before the duel")
+	d._redo()
+	check(d.creator.name() == "Duel Test Two", "and so does redo")
+	d._undo()
 	d._undo()
 	check(not d.dirty and d.creator.text() == on_disk, "back to what's saved")
 	# New ones have names of their own, and a renamed one is listed by its name.
@@ -116,12 +119,25 @@ func _undo(c: Control) -> void:
 		if c.creator.draft() != texts[-1]:
 			texts.append(c.creator.draft())
 	check(texts.size() >= 5, "%d changes were made" % (texts.size() - 1))
+	var all := texts.duplicate()
 	texts.pop_back()
 	var right := true
 	while not texts.is_empty():
 		c._undo()
 		right = c.creator.draft() == texts.pop_back() and right
 	check(right, "each is taken back whole")
+	check(not c.dirty and c._undo_button.disabled, "nothing's unsaved then, and there's nothing to undo")
+	for i in range(1, all.size()):
+		c._redo()
+		right = c.creator.draft() == all[i] and right
+	check(right and c.dirty and c._redo_button.disabled, "each is put back whole")
+	c._undo()
+	c.creator.set_name("Other")
+	c._changed(false)
+	c._redo()
+	check(c.creator.name() == "Other" and c._next.is_empty(), "after something new there's nothing to redo")
+	while not c._past.is_empty():
+		c._undo()
 	var same := 0
 	for i in 60:
 		c.creator.randomize(i)
