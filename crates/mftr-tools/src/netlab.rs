@@ -1644,7 +1644,7 @@ mod tests {
                 }
             }
             hauled += session.hauling() as u32;
-            dashed += session.own_dash() as u32;
+            dashed += session.own_dash().is_some() as u32;
             let planted = session.own_state_now().is_some_and(|s| s.kit.planted().is_some());
             let drawn = session.fixtures_render(t).iter().any(|f| f.own && f.fixture.kind == FixtureKind::Anchor);
             lost += (planted && !drawn) as u32;
@@ -1741,7 +1741,9 @@ mod tests {
         // Shade's movements as each of them saw it: (began in the hook's half, frames, own frames).
         let mut seen: [Vec<(bool, u32, u32)>; 2] = Default::default();
         let mut was = [false; 2];
-        while t < 90.0 {
+        // The casts of it, and those told as a dash: every other one is too short for any snapshot.
+        let mut casts = [(0, 0); 2];
+        while t < 170.0 {
             for (i, up) in up.iter_mut().enumerate() {
                 while let Some(p) = up.recv(t) {
                     for (to, bytes) in server.handle_packet(i as u64 + 1, &p, t) {
@@ -1786,14 +1788,25 @@ mod tests {
                     }
                 }
                 if once(2, 1.0) {
-                    sessions[1].cast(2, spots[1] + Vec2::new(0.0, 300.0), t);
+                    let far = if (cycle as u32).is_multiple_of(2) { 300.0 } else { 8.0 };
+                    sessions[1].cast(2, spots[1] + Vec2::new(0.0, far), t);
                 }
                 if once(3, 8.0) {
                     sessions[0].cast(0, spots[1], t);
                 }
+                for (casts, session) in casts.iter_mut().zip(&mut sessions) {
+                    for (_, _, _, dash) in session.take_instant_casts().iter().filter(|c| c.0 == ids[1] && c.1 == 2) {
+                        casts.0 += 1;
+                        casts.1 += dash.is_some() as u32;
+                    }
+                }
                 let views = [
-                    sessions[0].remote_render_units(t).iter().find(|u| u.id == ids[1]).map(|u| (u.dashing, u.own_dash)),
-                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash())),
+                    sessions[0]
+                        .remote_render_units(t)
+                        .iter()
+                        .find(|u| u.id == ids[1])
+                        .map(|u| (u.dashing, u.own_dash.is_some())),
+                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash().is_some())),
                 ];
                 for (i, view) in views.into_iter().enumerate() {
                     let (dashing, own) = view.unwrap_or_default();
@@ -1815,6 +1828,9 @@ mod tests {
             }
             t += 0.002;
         }
+        assert!(casts.iter().all(|c| c.1 == c.0), "casts told as dashes: {casts:?}");
+        // (A short one ends in the cloud it makes, where Bastion can't see her.)
+        assert!(casts[0].0 >= 6 && casts[1].0 >= 10, "casts: {casts:?}");
         for (who, seen) in ["Bastion", "Shade"].iter().zip(&seen) {
             type Seen<'a> = Vec<&'a (bool, u32, u32)>;
             let (hooks, dashes): (Seen, Seen) = seen.iter().partition(|m| m.0);
