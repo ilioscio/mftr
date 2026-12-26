@@ -4,6 +4,8 @@ extends Node
 ## The two files are a rough blockout of her, carrying and bare-handed; the anchor is built here.
 ##   fight    from FROM seconds on, puts her in the thick of a real fight, her anchor planted beside
 ##            her or in her hands, the tide round it running in, then out, for either side in turn
+##   lone     the same with nothing but the planted anchor, somewhere on the screen, not in its middle:
+##            does a stranger find it?
 ##   river    the same at rest in the river, with Bastion and Quill beside her
 ##   hidden   the anchor behind three to five big bodies, drawn through them and not
 ##   cost     what each piece costs the graphics card (ms), switched on and off in turn for SHOTS
@@ -59,7 +61,7 @@ func _process(delta: float) -> void:
 			_asked = true
 			_models()
 		return
-	if mode == "fight":
+	if mode in ["fight", "lone"]:
 		_fight(delta)
 	elif _age < 0.0:
 		_age = 0.0
@@ -141,6 +143,7 @@ func _pose(delta: float) -> void:
 
 
 func _clear() -> void:
+	main.terrain_fx.kedge._anchors.erase(-1)
 	if _set != null:
 		_set.queue_free()
 	_bodies.clear()
@@ -180,15 +183,20 @@ func _fight(delta: float) -> void:
 		_clear()
 		_run = 1.0
 		var side: Color = main.ENEMY_COLOR if _n % 2 == 0 else main.ALLY_COLOR
-		var armed := _n % 3 == 2
-		_set.add_child(tide(mid, side, hue))
-		if armed:
+		var armed := false
+		if mode == "fight":
+			_set.add_child(tide(mid, side, hue))
+		if mode == "lone":
+			_set.add_child(planted(mid, "bitten", 0.0, side))
+		elif armed:
 			kedge(mid, true, side, "yoke")
 		else:
 			_set.add_child(planted(mid, "bitten", 0.0, side))
 			_set.add_child(holding(mid, side))
 			kedge(mid + Vector3(1.9, 0, 1.2), false, side)
-		main._shot_look = Vector2(mid.x, mid.z) * 100.0
+		var off := Vector2.ZERO if mode == "fight" else Vector2([420, -520, 150, -330, 560, -60][_n % 6], [140, -90, -260, 230, -160, 60][_n % 6])
+		main._shot_look = Vector2(mid.x, mid.z) * 100.0 + off
+		main.terrain_fx.kedge._anchors[-1] = {"stands": true, "spot": Vector3(mid.x, 0, mid.z), "side": side, "y": 0.0, "hauled": false}
 		print("MFTR kedge lab %d: %s, %s, with %s" % [_n, "armed" if armed else "planted", "enemy" if _n % 2 == 0 else "ally", ", ".join(best.map(func(b): return b[2]))])
 		_age = 0.0
 		_shot = 0

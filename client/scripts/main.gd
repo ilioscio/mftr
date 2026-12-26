@@ -4601,8 +4601,6 @@ func _draw_overlay() -> void:
 		elif u.get("boss", false):
 			_draw_unit_label(font, remote_bodies[id].position + Vector3(0, lift, 0), size, u.get("monster_name", "Boss"), false, u)
 	var k := _hud_k()
-	terrain_fx.kedge.marks(overlay, k)
-	bar_rects.clear()
 	for f in floaters:
 		# Pops in large, settles, rises along a slight arc to one side, fades.
 		var life: float = f.get("life", 0.9)
@@ -4618,6 +4616,8 @@ func _draw_overlay() -> void:
 		var bold := _bold_font()
 		overlay.draw_string_outline(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, maxi(4, fs / 5), Color(0, 0, 0, 0.85 * c.a))
 		overlay.draw_string(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, c)
+	terrain_fx.kedge.marks(overlay, k)       # over the damage numbers: nothing hides an anchor
+	bar_rects.clear()
 	if demo_of != null:
 		return
 	_draw_pings(font)
@@ -4688,7 +4688,7 @@ func _draw_bar(world: Vector3, size: Vector2, hp: float, max_hp: float, shield: 
 	var origin: Vector2 = s - Vector2(size.x / 2.0, size.y)
 	var chip := _chip_of(id, hp, max_hp) if id != null else hp
 	if tick > 0.0:
-		bar_rects.append(Rect2(origin, size))
+		bar_rects.append(Rect2(origin - Vector2(size.y + 9.0 * k, 0), size + Vector2(size.y + 9.0 * k, 0)))   # with its level
 	Hud.bar(overlay, Rect2(origin, size), hp, max_hp, color, shield, Color(0.95, 0.95, 0.95), tick, chip)
 	if level > 0:
 		var lb := Rect2(origin - Vector2(size.y + 9.0 * k, 3.0 * k), Vector2(size.y + 7.0 * k, size.y + 6.0 * k))

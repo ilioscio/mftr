@@ -273,6 +273,13 @@ func move(node: Node3D, f: Dictionary, delta: float) -> void:
 		"anchor":
 			var stands: Node3D = node.get_node("Stands")
 			stands.visible = f.until_up <= 0.0
+			# Swung round where it stands: late and fast, as the strike lands (its ring fills until then).
+			var swing := 0.0
+			for s in main.client.strikes():
+				if s.unit == f.owner and String(s.action).ends_with("4"):
+					swing = pow(s.progress, 3.0)
+			stands.rotation.y = TAU * swing
+			stands.position.y = 0.55 * sin(PI * swing)
 			var at := stands.position
 			var flies = node.get_node_or_null("Flies")
 			if flies != null:
@@ -285,7 +292,7 @@ func move(node: Node3D, f: Dictionary, delta: float) -> void:
 					flies.queue_free()
 					flies.name = "Gone"
 			var was: Dictionary = _anchors.get(f.owner, {})
-			_anchors[f.owner] = {"action": f.action, "hauled": was.get("hauled", false), "at": at, "stands": f.until_up <= 0.0, "spot": stands.position, "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": was.get("y", 0.0)}
+			_anchors[f.owner] = {"action": f.action, "hauled": was.get("hauled", false), "age": was.get("age", 0.0), "at": at, "stands": f.until_up <= 0.0, "spot": Vector3(f.a.x * U, 0, f.a.y * U), "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": was.get("y", 0.0)}
 		"hold":
 			# The rope is laid round, holds, and runs back when it lets go.
 			_tell(node.get_node("Ground"), "shown", minf(up, clampf(f.left / 0.2, 0.0, 1.0)))
@@ -337,7 +344,7 @@ func tick(delta: float, fixtures: Array) -> void:
 		if f.kind == "anchor":
 			out[f.owner] = true
 	for id in _anchors.keys():
-		if not out.has(id):
+		if not out.has(id) and id >= 0:      # (under 0: the lab's)
 			_anchors.erase(id)
 	if main.own_body != null:
 		_carry(main.client.own_unit_id(), main.own_body, main.own_status.get("champion", ""))
@@ -494,7 +501,9 @@ func draw_mark(ci: CanvasItem, a: Dictionary, k: float) -> void:
 	var foot = main._screen(a.spot)
 	if foot == null:
 		return
-	var r := 17.0 * k
+	# It pops up large as it lands, so the eye that wasn't there comes along.
+	a.age = float(a.get("age", 0.0)) + ci.get_process_delta_time()
+	var r := (21.0 + 16.0 * pow(clampf(1.0 - a.age / 0.35, 0.0, 1.0), 2.0)) * k
 	# Above the bars of whoever stands round it, but no higher than it must be.
 	var y: float = main._screen(a.spot + Vector3(0, 2.6, 0)).y
 	for step in 6:
@@ -515,10 +524,10 @@ func draw_mark(ci: CanvasItem, a: Dictionary, k: float) -> void:
 	if foot.y > from.y:
 		ci.draw_line(from, foot, Color(dark, 0.8), 5.0 * k)
 		ci.draw_line(from, foot, side, 2.5 * k)
-	ci.draw_circle(c, r + 2.0 * k, dark)
+	ci.draw_circle(c, r + 2.5 * k, dark)
 	ci.draw_circle(c, r, side)
-	ci.draw_circle(c, r - 3.5 * k, dark)
-	_glyph(ci, c, r * 0.62, Color(1.0, 0.98, 0.92), 2.8 * k)
+	_glyph(ci, c, r * 0.66, dark, 7.0 * k)
+	_glyph(ci, c, r * 0.66, Color.WHITE, 3.4 * k)
 
 
 func _glyph(ci: CanvasItem, c: Vector2, r: float, color: Color, w: float) -> void:

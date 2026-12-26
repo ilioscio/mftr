@@ -73,7 +73,8 @@ func _one(id: int, body, info: Dictionary, ally: bool, seen: Dictionary) -> void
 	if body == null or info.get("champion", "") == "" or not body.visible or info.get("dead", false):
 		return
 	seen[id] = true
-	var hot: bool = info.get("hot", false)
+	# (Kedge's next cast is another one too, but from her anchor: her hands are empty, not burning.)
+	var hot: bool = info.get("hot", false) and main.client.action_of(whose(info), "moor") == ""
 	if hot and not _hot.has(id):
 		_kindle(id, body, info.champion)
 	elif not hot and _hot.has(id):

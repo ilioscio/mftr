@@ -47,8 +47,10 @@ func box(ci: CanvasItem, status: Dictionary, slot: int, rect: Rect2, k: float) -
 	if stage(status, slot) == 0:
 		_windows[slot] = 0.0
 		if slot < 3 and status.get("hot", false):
-			var glow := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0)
-			ci.draw_rect(rect.grow(2.0 * k), Color(1.0, 0.75, 0.35, glow), false, 3.0 * k)
+			# White-hot is the next cast only; an anchor may lie out there for a minute.
+			var brief := int(status.get("heat_max", 0)) > 0
+			var glow := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0) if brief else 0.75
+			ci.draw_rect(rect.grow(2.0 * k), Color(1.0, 0.75, 0.35, glow), false, (3.0 if brief else 2.0) * k)
 		return
 	var left := float(status.stage_left[slot])
 	_windows[slot] = maxf(_windows[slot], left)
