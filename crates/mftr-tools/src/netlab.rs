@@ -1618,6 +1618,7 @@ mod tests {
         let mut home = mftr_sim::Vec2::ZERO;
         let (mut done, mut told, mut seen) = (0, Vec::new(), std::collections::BTreeSet::new());
         let mut drawn_in_hand = None;
+        let (mut hauled, mut dashed) = (0, 0);
         while t < 40.0 {
             while let Some(p) = up.recv(t) {
                 for (_, bytes) in server.handle_packet(1, &p, t) {
@@ -1638,6 +1639,8 @@ mod tests {
                     told.push((t, unit == session.unit() && own));
                 }
             }
+            hauled += session.hauling() as u32;
+            dashed += session.own_dash() as u32;
             for f in session.fixtures_render(t) {
                 seen.insert(match f.fixture.kind {
                     FixtureKind::Anchor => "anchor",
@@ -1705,9 +1708,112 @@ mod tests {
         assert!(me.state.cooldowns[4].0 > 0, "the blink was still there");
         assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["anchor", "hold", "in", "out", "slack"]);
         assert_eq!(drawn_in_hand, Some(true));
+        assert!(hauled > 100 && dashed == 0, "hauled {hauled} frames, told as a dash for {dashed}");
         assert!(me.state.kit.planted().is_none());
         assert_eq!(session.stats.hard_resets, 0);
         assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
+    }
+
+    /// A dash is told as the dasher's own, being hooked isn't, though both move them the same way:
+    /// to the one it happens to (who foresees the dash) and to the one watching, over a jittery
+    /// link. Shade dashes and is dragged in by Bastion in turn.
+    #[test]
+    fn a_dash_of_ones_own_is_told_from_being_dragged() {
+        use mftr_sim::{ChampionId, Vec2};
+        let cfg = ServerConfig { seed: 5, scenario: Scenario::Duel, ..Default::default() };
+        let mut server = ServerCore::new(cfg, 0.0);
+        // [Bastion, Shade]
+        let mut sessions = [ClientSession::new(), ClientSession::new()];
+        sessions[0].set_champion_request(Some(ChampionId::Bastion));
+        sessions[1].set_champion_request(Some(ChampionId::Shade));
+        let mut up = [41, 42].map(|s| SimLink::new(LinkProfile::MID, s));
+        let mut down = [43, 44].map(|s| SimLink::new(LinkProfile::MID, s));
+        let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
+        let mut done: std::collections::BTreeSet<u32> = Default::default();
+        // Shade's movements as each of them saw it: (began in the hook's half, frames, own frames).
+        let mut seen: [Vec<(bool, u32, u32)>; 2] = Default::default();
+        let mut was = [false; 2];
+        while t < 90.0 {
+            for (i, up) in up.iter_mut().enumerate() {
+                while let Some(p) = up.recv(t) {
+                    for (to, bytes) in server.handle_packet(i as u64 + 1, &p, t) {
+                        down[to as usize - 1].send(bytes, t);
+                    }
+                }
+            }
+            if t >= server.next_tick_due() {
+                for (to, bytes) in server.step(t) {
+                    down[to as usize - 1].send(bytes, t);
+                }
+            }
+            for i in 0..2 {
+                while let Some(p) = down[i].recv(t) {
+                    sessions[i].handle_packet(&p, t);
+                }
+                sessions[i].update(t);
+            }
+            if sessions.iter().any(|s| s.phase() == Phase::Connecting) && t >= next_hello {
+                for i in 0..2 {
+                    if sessions[i].phase() == Phase::Connecting {
+                        up[i].send(sessions[i].hello_packet(t), t);
+                    }
+                }
+                next_hello = t + 0.25;
+            }
+            if sessions.iter().all(|s| s.phase() == Phase::Playing) {
+                let t0 = *start.get_or_insert(t + 1.0);
+                let cycle = ((t - t0) / 16.0).floor();
+                let at = t - t0 - cycle * 16.0;
+                let id = |step: u32| cycle.max(0.0) as u32 * 16 + step;
+                let mut once = |step: u32, when: f64| t >= t0 && at >= when && done.insert(id(step));
+                let ids = [sessions[0].unit(), sessions[1].unit()];
+                let mid = Vec2::new(500.0, 2000.0);
+                let spots = [mid, mid + Vec2::new(600.0, 0.0)];
+                if once(0, 0.0) || once(1, 7.0) {
+                    for (unit, spot) in ids.iter().zip(spots) {
+                        let st = &mut server.world_mut().unit_mut(*unit).unwrap().state;
+                        st.pos = spot;
+                        st.health = 5000.0;
+                        st.order = mftr_sim::Order::Idle;
+                    }
+                }
+                if once(2, 1.0) {
+                    sessions[1].cast(2, spots[1] + Vec2::new(0.0, 300.0), t);
+                }
+                if once(3, 8.0) {
+                    sessions[0].cast(0, spots[1], t);
+                }
+                let views = [
+                    sessions[0].remote_render_units(t).iter().find(|u| u.id == ids[1]).map(|u| (u.dashing, u.own_dash)),
+                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash())),
+                ];
+                for (i, view) in views.into_iter().enumerate() {
+                    let (dashing, own) = view.unwrap_or_default();
+                    if dashing && !was[i] {
+                        seen[i].push((at > 7.5, 0, 0));
+                    }
+                    if dashing {
+                        let last = seen[i].last_mut().unwrap();
+                        last.1 += 1;
+                        last.2 += own as u32;
+                    }
+                    was[i] = dashing;
+                }
+                for i in 0..2 {
+                    if sessions[i].should_send(t) {
+                        up[i].send(sessions[i].input_packet(t), t);
+                    }
+                }
+            }
+            t += 0.002;
+        }
+        for (who, seen) in ["Bastion", "Shade"].iter().zip(&seen) {
+            type Seen<'a> = Vec<&'a (bool, u32, u32)>;
+            let (hooks, dashes): (Seen, Seen) = seen.iter().partition(|m| m.0);
+            assert!(hooks.len() >= 4 && dashes.len() >= 4, "{who} saw {seen:?}");
+            assert!(hooks.iter().all(|m| m.2 == 0), "{who} took a hook for a dash: {seen:?}");
+            assert!(dashes.iter().all(|m| m.2 == m.1), "{who} took a dash for a hook: {seen:?}");
+        }
     }
 
     /// Asking for a champion the server doesn't offer (`--champion` with a file only the client

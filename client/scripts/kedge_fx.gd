@@ -13,7 +13,7 @@ const TURNS := 0.35                     # seconds the water takes to come round
 const HELD := 0.6                       # how long a refusal is shown (s)
 
 var main                                # main.gd
-var _anchors := {}                      # owner -> {"f": the fixture, "at": where it's drawn, "side", "y": the mark's height}
+var _anchors := {}                      # owner -> where its anchor is, whose, and how high its mark hangs (`move`)
 var _waters := {}                       # owner -> how far its tide has run, for the one that turns it
 var _refused := []                      # [ring, age, body]
 var _said := {}                         # unit -> when it was last refused
@@ -284,7 +284,8 @@ func move(node: Node3D, f: Dictionary, delta: float) -> void:
 				if f.until_up <= 0.0:
 					flies.queue_free()
 					flies.name = "Gone"
-			_anchors[f.owner] = {"key": f.key, "at": at, "stands": f.until_up <= 0.0, "spot": stands.position, "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": _anchors.get(f.owner, {}).get("y", 0.0)}
+			var was: Dictionary = _anchors.get(f.owner, {})
+			_anchors[f.owner] = {"action": f.action, "hauled": was.get("hauled", false), "at": at, "stands": f.until_up <= 0.0, "spot": stands.position, "side": main._side_color("own" if f.own else ("ally" if f.ours else "enemy")), "y": was.get("y", 0.0)}
 		"hold":
 			# The rope is laid round, holds, and runs back when it lets go.
 			_tell(node.get_node("Ground"), "shown", minf(up, clampf(f.left / 0.2, 0.0, 1.0)))
@@ -378,14 +379,19 @@ func _carry(id: int, body: Node3D, champion: String) -> void:
 	body.set_meta("anchor", held)
 
 
-## The hawser, only while she hauls herself in along it.
+## The hawser, only while she hauls herself in along it. That's no dash (`own_dash`): it says so itself.
 func _haul() -> void:
 	var hauling := false
 	for id in _anchors:
 		var a: Dictionary = _anchors[id]
 		var body = main._body_of(id)
-		if body == null or not a.stands or not body.get_meta("was_dashing", false) or String(body.get_meta("dash_says", "")).is_empty():
+		var info: Dictionary = main.own_status if id == main.client.own_unit_id() else main.remote_info.get(id, {})
+		if body == null or not a.stands or not info.get("hauling", false):
+			a.hauled = false
 			continue
+		if not a.hauled:
+			a.hauled = true
+			main._vfx_play(info.champion, String(a.action) + "4", "start", body.global_position)
 		if _hauls == null:
 			_hauls = MeshInstance3D.new()
 			var c := CylinderMesh.new()

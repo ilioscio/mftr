@@ -1687,7 +1687,7 @@ impl MatchClient {
     #[func]
     fn action_info(&self, champion: GString, action: GString) -> VarDictionary {
         // A6: where `<action>.fire` effects play: `shape` (`nova`, `line`, `beam`, `area`,
-        // `dash`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
+        // `dash`, `haul`, `strike`, `wall`, `tunnel`, `mirror`, `support`, `melee`, `ranged`), `radius`
         // and `reach` in meters from the kit; `pierce`, `split`: a line's own ways.
         use mftr_sim::ability::Effect;
         let mut d = VarDictionary::new();
@@ -1709,7 +1709,7 @@ impl MatchClient {
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
                 Some(Effect::Moor(m)) => ("area", m.radius, m.range),
-                Some(Effect::HaulIn(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::HaulIn(_)) => ("haul", 0.0, 0.0),
                 Some(Effect::Hold(h)) => ("nova", h.radius, 0.0),
                 Some(Effect::Tide(t)) => ("nova", t.radius, 0.0),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
@@ -1997,6 +1997,8 @@ impl MatchClient {
             d.set("casting", s.cast.is_some());
             d.set("attacking", s.attack.is_some());
             d.set("dashing", s.dash.is_some());
+            d.set("own_dash", self.session.own_dash());
+            d.set("hauling", self.session.hauling());
             // A2 (10 §3–4): facing (radians), attack animation variant, follow-through, buffer.
             d.set("facing", s.facing.y.atan2(s.facing.x));
             d.set("attack_variant", (s.attacks & 3) as i64);
@@ -2153,6 +2155,8 @@ impl MatchClient {
             d.set("facing", u.facing);
             d.set("rooted", u.rooted);
             d.set("dashing", u.dashing);
+            d.set("own_dash", u.own_dash);
+            d.set("hauling", u.hauling);
             d.set("slowed", u.slowed);
             d.set("stunned", u.stunned);
             d.set("encased", u.encased);
