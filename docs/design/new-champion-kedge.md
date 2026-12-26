@@ -61,6 +61,17 @@ and not under theirs. Slew from wherever the anchor has more champions in reach.
 beside it has a dash ready, never just before her own haul. Tide in at two or more who are leaving, out when she's
 outnumbered. **Against her**, bots need two habits: go for her while she's bare-handed, and cross a current sideways.
 
+**Built** (`mftr-bots`' `mooring.rs`), much as above. What building it settled:
+
+- With somebody already in her face she keeps the anchor, for it's her best blow, unless it would land at her own feet
+  and be back in her hands at once, with its shield.
+- She hauls to it only when it stands by whoever she's after, the odds there aren't against her, and it isn't under their
+  turret. A few steps off, she walks. With nobody about, she fetches it.
+- She holds the ground on somebody whose kit has a dash that may be ready, never on people who only walk.
+- Nobody's bots press a dash, an item's dash or a call that the ground would refuse.
+- A tide is left sideways only with somebody close behind. Otherwise straight out is sooner over: 0.65 of the pace
+  against 0.42 made good at 65 degrees.
+
 ## Look
 
 **Silhouette.** Heavy build, a woman: the ten have three heavy men and no heavy woman. Wide hips and shoulders under
@@ -178,7 +189,7 @@ only once somebody on our team has seen it.
 
 The mark costs +0.02 ms at Low on integrated graphics, which is within the noise.
 
-**Not there yet.** Bots play her but only throw and strike: no haul, held ground or tide. Bare hands and anchor in hand use the same idle, run and attack.
+**Not there yet.** Bare hands and anchor in hand use the same idle, run and attack.
 
 ## Built: the engine's half
 

@@ -158,14 +158,17 @@ fn she_brings_the_tide_in_and_turns_it() {
                 (Team::Red, ChampionId::Quill, Vec2::new(300.0, -100.0), false),
             ],
         );
-        (s.health(1, 0.4), s.health(3, 0.4));
+        s.health(1, 0.4);
+        s.health(3, 0.4);
         let casts = s.play(2);
         if !casts.iter().any(|c| matches!(c.3, Effect::Tide(_))) {
             continue;
         }
         inward += 1;
         // Now she's nearly done and they're whole.
-        (s.health(0, 0.12), s.health(2, 0.12), s.health(1, 1.0), s.health(3, 1.0));
+        for (i, share) in [(0, 0.12), (2, 0.12), (1, 1.0), (3, 1.0)] {
+            s.health(i, share);
+        }
         turned += s.play(3).iter().any(|c| matches!(c.3, Effect::Turn(_))) as u32;
     }
     assert!(inward >= 5 && turned >= inward - 1, "{inward} in, {turned} turned, of 6");
