@@ -509,9 +509,10 @@ difference over 360 pairs of games.
 
 ### 7.3 Marrow's Raise (2026-12-26)
 
-Marrow went on winning too much in Classic: 63% of 360 Veteran games, the most of the ten. By the owner's decision
+Marrow went on winning too much in Classic: 61% of 360 Veteran games (noise 2.6 points), the most of the ten. By the owner's decision
 Raise deals **30% less**: 34 (+17 a rank, +28% ability power), from 48 (+25, +40%). Its cooldown, its
-size and the puppets it raises are as they were.
+size and the puppets it raises are as they were. Not measured since. In ARAM she won 55% before, so she may
+need a one-lane factor.
 
 ## 8. Aim previews
 
