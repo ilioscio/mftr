@@ -145,7 +145,7 @@ error in brackets. Lumen in that seat wins 46–48% (4.6).
   in a tie, to a person or a wall. (An older note here said four in ten were followed; that was before the last
   two changes.) A second throw at a person finds one 59% of the time.
 - **Waiting for a better moment loses.** Bots that held the second throw until the target was rooted by a swing
-  or a cast hit more (67–71%) and tied a third fewer people, 13–15 pairs a match for 20: they walk out of reach first.
+  or a cast hit more (67–71%) and tied a quarter to a third fewer people, 13–15 pairs a match for 20: they walk out of reach first.
   Preferring a wall to a poor chance only swaps pairs for nails.
 - **Choosing the surest target**, not the nearest to the first, is what Nightmares gain by: 51% to 55% of throws at a
   person hit, 14.8 to 17.1 pairs a match (40 matches). It changes nothing for Veterans, who aim too loosely for it to
