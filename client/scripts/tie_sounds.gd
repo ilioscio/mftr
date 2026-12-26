@@ -121,6 +121,8 @@ func passed(c: Dictionary, where: Callable) -> void:
 func place(phase: String, on_us: bool, ours: bool, mine: bool) -> Dictionary:
 	var how := {"bus": "Own" if on_us or mine else "Abilities", "rank": Sfx.VITAL if on_us or mine else Sfx.ABILITY, "gain": 0.0}
 	match phase:
+		"tie":
+			how.gain = 0.0 if on_us or mine else 2.5   # it has a whole fight to come through
 		"haul":
 			if on_us and not ours:
 				how.bus = "Warning"
