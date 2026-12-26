@@ -52,7 +52,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
 
 *Strong when he had time to choose the ground; weak in the open with everything on cooldown.*
 
-- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 12% less
+- **Bedrock** (passive). Within 300 u of any wall, his own stones included, he takes 16% less
   damage.
 - **Q Rolling Stone.** A boulder rolls out along the aim, slowly at first and gathering speed,
   until it hits an enemy or a wall and bursts: magic damage and a 40% slow to all around. Against
@@ -122,7 +122,8 @@ forward, not back; get in and make her use Recoil.
 - **E Skip.** A hop. If he lands beside **any** unit, friend, foe or minion, he can hop again;
   three hops at most.
 - **R Magpie's Due.** One big bolt that jumps from enemy to enemy up to six times, coming back to
-  the same ones if there's nobody else, a little weaker each time.
+  the same ones if there's nobody else, a little weaker each time. A jump takes at least 0.125 s,
+  however close they stand, so each can be seen (`flight::JUMP_SECONDS`).
 
 *Decision:* where to leave the trinket, which everyone can see. *Skill:* a banked shot into it.
 *Counterplay:* spread out; stand away from your minions; once the trinket is up, he wants to
@@ -217,7 +218,7 @@ your soul or run far: standing between is worst.
 *Strong beside somebody good; on her own she's a lantern.*
 
 - **Motes** (passive). Every 10 s a mote of light appears near her. An ally who takes it is healed
-  for 20 and hurries on; each gives her 1 ability power for good, 60 at most.
+  for 14 and hurries on; each gives her 1 ability power for good, 50 at most.
 - **Q Tide.** A slow wave of light that heals the allies it passes through and hurts and slows
   enemies.
 - **W Lanternheart.** She becomes light inside an ally for up to 4 s: nothing touches her, and the
@@ -355,14 +356,23 @@ An enemy's client must not be *able* to know which Shade is real, or a changed c
 ## 5. Generic abilities for the creator
 
 The parts above are library moves too ([20](20-champion-creator.md)), each with its own clip and
-effects and inside the same budget, for champions nobody has thought of yet. *(being built)*
+effects and inside the same budget, for champions nobody has thought of yet.
 
-- **From the ground and flight:** a boulder that gathers speed, a standing stone, a tunnel, a
-  throw that stuns against a wall, a crescent, a bank shot, a shot over walls, a hop off
-  anybody, mist along a wall, a brace.
-- **From casts, bodies and units:** a guard that slows, a line followed by a short dash,
-  three strikes with a beat, a decoy, a vanish, a war shape, a burst with a white-hot field, and
-  an effigy thrown ahead to trade places with.
+- **From the ground and flight** *(as built, 2026-12-24)*: thirteen moves, listed in
+  [20 §8.2](20-champion-creator.md#82-moves), with eight clips of their own (the rest play a
+  library clip that fits), their own effects and sounds. Each is plainer than the champion's
+  ability it's kin to: the hook stays the champion's.
+- **From casts, bodies and units** *(as built, 2026-12-24)*: eight moves: a guard that slows, a
+  line followed by a short dash, three strikes with a beat, a decoy, a vanish, a war shape, a
+  burst with a white-hot field, and an effigy thrown ahead to trade places with. The last needed
+  a new rule: an effigy with a range and no scatter stands still where it's aimed, under a name
+  of its own (everybody saw it thrown); only the trade mixes the names up.
+- **Retired classics:** four abilities the champions gave up for their hooks, kept for others: a
+  heal by missing health, a rooting net, a lunge ultimate and a rain that goes on falling. The
+  other retired ones are covered by moves the library has.
+
+A creator champion has these on any slot, so the client asks which action makes a kit's double,
+trade, ride, puppet or soul (`action_of`) and doesn't assume the official champion's key.
 
 ## 6. Bots
 
@@ -385,13 +395,15 @@ shot where it will be, not along a straight line, and step out of strikes while 
 `mftr-tools botmatch --seeds N` reports for every champion how often each ability is cast in a
 game, its recasts, and where the damage came from. That table is how a kit's numbers are set.
 
-## 7. Factors for one lane
+## 7. Balance and the factors for one lane
 
 A correction from outside the kit, for a champion the budget can't bring near the others in
 one-lane games. `champion::one_lane` holds factors on the
 damage champions' attacks and abilities deal, for the one who deals it and the one who takes it,
-in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). Item and passive damage keeps
-its numbers. Whoever inspects the champion reads the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
+in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). The damage dealt to minions is
+left alone: a champion who clears waves alone holds every push up (§7.2). Item and passive damage keeps
+its numbers. The champion's own ability tooltips (in those modes), its page in the
+catalog and whoever inspects it say the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
 Use it only after the kit's own numbers have been tried inside the budget.
 
 **Bastion deals 35% more and takes 28% less** *(start)*. As he was, he won 19% of 180 Veteran ARAM
@@ -418,7 +430,110 @@ about 6):
 
 So no single cause was found. The last row is in use.
 
+**The budget formula moved with him.** What it charges for a brace was lowered at the same time, on
+an estimate from bot games (`balance.rs`), and only that brings his new numbers under the cap of
+110. The factors above aren't priced at all.
+
+| Kit | Old formula | New formula |
+|---|---|---|
+| His old numbers | 109.1 | 103.7 |
+| His new numbers | **116.9** | 109.8 |
+
+**Accepted for a playtest only.** The factors are a crutch, not balance. If a player finds him
+strong, they go, and how the bots play him is what's wrong.
+
 **It isn't the bridge.** The obvious reason, too few walls in one lane, doesn't hold: in Classic,
 with walls everywhere and no factors, he won 25% of 60 games with his old numbers and 30% of 90
 with the new. He stays weak there, and that is open. All of this is bots playing bots: a player who
 finds the walls better than they do may find him too strong in one lane. Playtests decide.
+
+### 7.1 The round over all ten (2026-12-24)
+
+Passes of Veteran ARAM games with all ten in every game, each on fresh seeds. The table shows
+the last, with the fixes of §7.2 in. At 360 games the noise is about 5 points either way. Games that
+reach 40 minutes without a winner are left out (6 of the 360).
+
+| Champion | Before (180 games) | After (360 games) | What changed |
+|---|---|---|---|
+| Wren | 55% | 49% | up a hair: health, attack damage, Q |
+| Marrow | 60% | 49% | down: ability power, Q, health growth |
+| Cairn | 30% | 54% | up: health, attack damage, Q and R damage, shorter Q, W and E cooldowns, Bedrock 16% |
+| Lumen | 58% | 54% | down: health, ability power, shield, motes, longer cooldowns |
+| Rook | 33% | 49% | up: health, Q and E damage |
+| Quill | 64% | 47% | down: ability power, health, Q and W damage |
+| Ember | 66% | 58% | down: ability power, health, Q and W damage, his white-hot stun 0.9 s |
+| Shade | 33% | 46% | up: health, armor, Q, the double's burst, shorter W and E cooldowns |
+| Vesper | 53% | 47% | 15 more health |
+| Bastion | 47% | 46% | nothing: he waits for the owner's playtest |
+
+Only numbers changed, never what an ability does. **Three more champions have one-lane factors**
+*(start)*, for the same reason as Bastion:
+
+| Champion | Dealt | Taken | Why |
+|---|---|---|---|
+| Shade | +28% | −26% | 33% at the old numbers; with much higher ones 31% of 180 ARAM games but 58% of 60 Classic games, so more in the kit would break Classic |
+| Rook | +23% | −18% | 36% of 180 with his kit already over the cap of 110 |
+| Cairn | +12% | −8% | 41% of 240 with 106.6 points |
+
+Shade's and Rook's factors are large, and both reward skill the bots lack (the trade, the toll): a good
+player may find them too strong there. Playtests decide.
+
+Classic wasn't tuned. Over 90 games on the last numbers (noise about 10 points): Marrow 64%, Vesper
+54%, Ember and Shade 52%, Cairn 49%, Quill and Lumen 48%, Wren 47%, Bastion 46%, Rook 40%. Marrow won 71%
+of 90 the batch before, so she is too strong there ([§7.3](#73-marrows-raise-2026-12-26)).
+
+### 7.2 The games that never ended (2026-12-25)
+
+At the round's end 29 of 360 ARAM games reached 40 minutes, against 3 of 180 before. The same 240
+seeds, played by each build:
+
+| Build | Average | Unfinished |
+|---|---|---|
+| Numbers before the round | 23.8 min | 5 |
+| Numbers after it | 27.9 | 22 |
+| … and the bots' memory mended (doc 17 §18) | 26.2 | 16 |
+| … and without the three new factors | 24.3 | 4 |
+| … or with them, but not against minions | 25.3 | 4 |
+
+So there were two causes. **The factors:** Shade, Rook or Cairn alone cleared waves so fast that no push
+reached a structure. **The bots:** they lost their memory whenever Cairn's wall rose or fell, and
+with it who was dead and what the team was doing. After winning a fight they often didn't go on.
+
+Watching the longest games also showed that builds are finished by about 20:00 and gold then piles up
+unspent, so nothing breaks a stalemate. In one lane **the damage champions deal to structures now
+goes on growing** *(start)*: +25% at 20:00, as before, to +100% at 35:00. Classic keeps its curve.
+
+With all of it, 6 of 360 fresh games were unfinished (1.7%), and the average is 25.2 minutes.
+Tried and dropped: bots marching on a structure whenever most of the enemy team is dead. It made no
+difference over 360 pairs of games.
+
+### 7.3 Marrow's Raise (2026-12-26)
+
+Marrow went on winning too much in Classic: 61% of 360 Veteran games (noise 2.6 points), the most of the ten. By the owner's decision
+Raise deals **30% less**: 34 (+17 a rank, +28% ability power), from 48 (+25, +40%). Its cooldown, its
+size and the puppets it raises are as they were. Not measured since. In ARAM she won 55% before, so she may
+need a one-lane factor.
+
+## 8. Aim previews
+
+`World::aim` (`world/aim.rs`) says what casting a slot at a point would do. It runs the step's own
+code (`try_cast`, `fire_due`, the flight's banks, mirrors, splits and returns, the dash tick by
+tick) on a copy of the caster and turns what comes out into shapes, so it can't drift from the kits
+and a new ability has its preview by itself. `tests/aim.rs` holds it to what the cast then does:
+landings, the way of every shot, who is hit, where stone and tunnels stand.
+
+| Role | Means | Drawn |
+|---|---|---|
+| `hit` | It hits here | Blue, solid edge |
+| `then` | It may go on here: a split's halves, off a trinket | Blue, dashed edge |
+| `sweet` | Where a strike hits hardest | Gold |
+| `place` | Stone, a tunnel's mouths, a trinket, mist, doubles | Stone gray |
+| `way`, `land` | The caster's way and where it ends | Dashes, a small circle |
+| `target` | Who it would take | Gold ring |
+| `reach` | How far it can be put, or find somebody | Thin white ring |
+
+The blue is the same for every champion: only the caster sees it, and nothing in it fills or moves,
+so it can't be taken for a telegraph. People are left out of a shot's way (it's drawn at full
+length) except where a star would part on the first of them. Nothing is shown while the ability
+can't be cast; casting then does what a press would. What only the server knows, like who hides in
+brush, isn't in it.

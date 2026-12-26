@@ -1,0 +1,9 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "waist.skirt",
+    slot: "waist",
+    name: "Strip skirt",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+)

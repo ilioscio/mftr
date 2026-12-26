@@ -14,6 +14,7 @@
 ## gameplay data the caller passes in.
 extends Node3D
 
+const BellToll := preload("res://scripts/bell_toll.gd")
 const MAX_RIBBONS := 64
 
 # Particle shapes (vfx_particle.gdshader).
@@ -94,6 +95,11 @@ const KITS := {
 	# tenth of a second, `count` at a time), and `count` bolts of lightning striking it.
 	"fire": { "count": 7, "size": 0.55, "speed": 1.6, "lifetime": 1.0 },
 	"lightning": { "count": 1, "size": 1.0, "speed": 0.0, "lifetime": 0.35 },
+	# Solid things bursting out of the ground across the area (29 §4.12, erupt.gd): `size` is how
+	# tall they are (m), `lifetime` how long they stand.
+	"ice": { "count": 18, "size": 0.9, "speed": 0.0, "lifetime": 0.7 },
+	"fangs": { "count": 18, "size": 1.0, "speed": 0.0, "lifetime": 0.7 },
+	"slabs": { "count": 14, "size": 0.7, "speed": 0.0, "lifetime": 0.7 },
 }
 
 var sun: DirectionalLight3D              # lights smoke and debris; found on the parent if unset
@@ -104,6 +110,7 @@ var _mats: Array[ShaderMaterial] = []
 var _im: ImmediateMesh
 var _ribbon_mat: ShaderMaterial
 
+var _erupt := preload("res://scripts/erupt.gd").new()
 var _sim := MftrParticles.new()      # every live particle
 var _rng := RandomNumberGenerator.new()
 var _t := 0.0
@@ -115,13 +122,44 @@ var _trails := []
 var _lobs := []
 # Rains and fires still going: { kit, pos, radius, left, spec, owed }.
 var _spells := []
+var light := 1.0                      # how bright what glows is: less where the camera is close
 var snowy := false                    # the ground here is white (`main.gd` says)
 # Lightning still to strike: { at, pos, radius, spec }.
 var _strikes := []
 
 
+## Shaders a kit first needs in the middle of a fight, where compiling one would stall the frame.
+const WARM := ["mist", "guard", "strike", "hollow", "kit_ghost", "burst", "area", "missile"]
+
+
+## Draws a speck with each of them for a moment, while the match is still loading.
+func warm(pace = null) -> void:
+	var specks := Node3D.new()
+	specks.position.y = -50.0
+	var meshes: Array[Mesh] = BellToll.meshes()
+	for file in WARM:
+		if pace != null:
+			await pace.rest("effects' shaders")
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 0.01
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/%s.gdshader" % file)
+		quad.material = m
+		meshes.append(quad)
+	for mesh in meshes:
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		if mesh is ArrayMesh:
+			node.material_override = BellToll.material()
+		node.custom_aabb = AABB(Vector3(-1e4, -1e4, -1e4), Vector3(2e4, 2e4, 2e4))
+		specks.add_child(node)
+	add_child(specks)
+	get_tree().create_timer(1.0).timeout.connect(specks.queue_free)
+
+
 func _ready() -> void:
 	_rng.seed = 7
+	add_child(_erupt)
 	var shader: Shader = load("res://shaders/vfx_particle.gdshader")
 	_mm_cover = _layer(shader, 0)
 	_mm_glow = _layer(shader, 1)
@@ -175,11 +213,28 @@ func _emit(p: Vector3, v: Vector3, life: float, size: float, ramp: PackedColorAr
 		# Light added to snow is only white: on it a ring covers, in its ramp's own colors.
 		ramp = ramp.slice(1) if ramp.size() > 2 else ramp
 		o = o.merged({"add": 0.0, "heat": 0.85}, true)
+	var add: float = o.get("add", d.add)
+	var heat: float = o.get("heat", d.heat)
+	if add > 0.0:
+		heat *= light
 	# Flames stand upright; everything else lands at any turn.
 	var rot: float = o.get("rot", 0.0 if shape == FLAME else _rng.randf() * TAU)
 	_sim.emit(p, v, ramp, shape, PackedFloat32Array([life, size, o.get("grow", 0.0), o.get("grav", 0.0), o.get("drag", 0.9),
-		rot, o.get("spin", 0.0), o.get("flags", 0), o.get("add", d.add), o.get("heat", d.heat), o.get("soft", d.soft),
+		rot, o.get("spin", 0.0), o.get("flags", 0), add, heat, o.get("soft", d.soft),
 		o.get("stretch", d.stretch)]))
+
+
+## A ring that marks an area is a shape on the ground before it's an effect: it takes the color of
+## the side it belongs to, once the caller has said which (`side`; the glimmers off it stay the champion's).
+var side := Color(0, 0, 0, 0)
+
+func _edge(ramp: PackedColorArray) -> PackedColorArray:
+	return ramp if side.a == 0.0 else PackedColorArray([side.lightened(0.45), side, side.darkened(0.3)])
+
+
+## A flat ring in the air opening from `r0` to `r1` m across the middle in `life` s: a sound's wave.
+func ripple(at: Vector3, r0: float, r1: float, life: float, ramp: Array) -> void:
+	_emit(at, Vector3.ZERO, life, r0 * 2.0, PackedColorArray(ramp), RING, {"grow": r1 / r0 - 1.0, "rot": 0.0})
 
 
 func _rand_dir(up_bias := 0.0) -> Vector3:
@@ -230,7 +285,7 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			# A ring of light on the area's edge (its gameplay radius), drifting out a touch, and
 			# glimmers rising off it.
 			var r := maxf(radius, 0.2)
-			_emit(Vector3(pos.x, 0.06, pos.z), Vector3.ZERO, life * 1.3, r * 2.0, ramp, RING, {"grow": 0.06 * speed})
+			_emit(Vector3(pos.x, 0.06, pos.z), Vector3.ZERO, life * 1.3, r * 2.0, _edge(ramp), RING, {"grow": 0.06 * speed})
 			var count := n if n > 0 else clampi(int(r * 6.0), 8, 28)
 			for i in count:
 				var a := TAU * (float(i) + _rng.randf()) / float(count)
@@ -333,7 +388,7 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			# A shock front racing out from the center to `radius` (the gameplay radius) over its
 			# life, easing as it goes, a flash of light where it started.
 			var r := radius if radius > 0.0 else 1.2 * m
-			_emit(Vector3(pos.x, 0.07, pos.z), Vector3.ZERO, life, r * 0.3, ramp, RING, {"grow": 2.0 / 0.3 - 1.0, "rot": _rng.randf() * TAU})
+			_emit(Vector3(pos.x, 0.07, pos.z), Vector3.ZERO, life, r * 0.3, _edge(ramp) if radius > 0.0 else ramp, RING, {"grow": 2.0 / 0.3 - 1.0, "rot": _rng.randf() * TAU})
 			_emit(Vector3(pos.x, 0.05, pos.z), Vector3.ZERO, life * 0.8, r * 1.2, ramp, DISC, {"grow": 0.4, "heat": 1.2})
 		"fire":
 			# Burns across the area for `lifetime` seconds (`_spells`), starting with a roar.
@@ -347,6 +402,8 @@ func play(spec: Dictionary, pos: Vector3, dir := Vector3.ZERO, radius := 0.0) ->
 			for i in maxi(n, 1):
 				var at := _t + (0.0 if i == 0 else _rng.randf_range(0.05, 0.5) * life)
 				_strikes.append({"at": at, "pos": ground, "radius": r, "spec": spec, "m": m, "life": life})
+		"ice", "fangs", "slabs":
+			_erupt.burst(kit, ground, radius if radius > 0.0 else 0.9, n, size, life, ramp)
 		_:
 			# Projectile styles and trails emit along a moving node; see `decorate`.
 			pass
@@ -565,6 +622,7 @@ func _lump(parent: Node3D, size: Vector3, at: Vector3, rot: Vector3, mat: Materi
 ## ramp's middle color with chipped links of the hand's stone strung along it, every `GAP` m.
 ## Made once (`grab_arm`), restrung each frame (`string_arm`) between two world points.
 const ARM_GAP := 0.19
+const BONE := Color(0.80, 0.75, 0.62)
 
 func grab_arm(spec: Dictionary, s: float) -> Node3D:
 	var ramp: PackedColorArray = spec.ramp
@@ -586,8 +644,11 @@ func grab_arm(spec: Dictionary, s: float) -> Node3D:
 	core.material_override = core_mat
 	arm.add_child(core)
 	var stone := StandardMaterial3D.new()
-	stone.albedo_color = ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
+	# A colored one (Marrow's) is thread, not rock: bones are strung on it, and the thread shows.
+	var strung: bool = ramp.size() > 2 and ramp[2].s > 0.6
+	stone.albedo_color = BONE if strung else ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
 	stone.roughness = 0.95
+	arm.set_meta("thin", 0.6 if strung else 1.0)
 	arm.set_meta("stone", stone)
 	arm.set_meta("s", s)
 	return arm
@@ -620,7 +681,7 @@ func string_arm(arm: Node3D, a: Vector3, b: Vector3, t: float) -> void:
 		var base: Material = arm.get_meta("stone")
 		var mat: StandardMaterial3D = base.duplicate()
 		mat.albedo_color = base.albedo_color.darkened(0.25 * g) if k % 2 == 0 else base.albedo_color.lightened(0.12 * g)
-		var m := _lump(arm, Vector3(s * (0.36 + 0.18 * h), s * (0.30 + 0.14 * (1.0 - h)), s * (0.34 + 0.14 * g)),
+		var m := _lump(arm, Vector3(s * (0.36 + 0.18 * h), s * (0.30 + 0.14 * (1.0 - h)) * float(arm.get_meta("thin")), s * (0.34 + 0.14 * g)) * lerpf(1.0, float(arm.get_meta("thin")), 0.5),
 			Vector3.ZERO, Vector3.ZERO, mat)
 		var chip := _lump(m, Vector3(s * 0.22, s * 0.18, s * 0.20), Vector3(s * (0.16 - 0.3 * g), s * 0.10, s * (0.12 - 0.24 * h)),
 			Vector3(0.5 + h, 0.7 * g, 0.4), mat)
@@ -660,7 +721,7 @@ func decorate(node: Node3D, spec: Dictionary, radius: float, lift := 0.35) -> vo
 			hand.position = Vector3(0, lift, 0)
 			var s := grab_size(radius)
 			var stone := StandardMaterial3D.new()
-			stone.albedo_color = ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
+			stone.albedo_color = BONE if ramp.size() > 2 and ramp[2].s > 0.6 else ramp[ramp.size() - 1] if ramp.size() > 2 else ramp[0]
 			stone.roughness = 0.95
 			var core := StandardMaterial3D.new()
 			core.albedo_color = ramp[1] if ramp.size() > 1 else ramp[0]
@@ -792,8 +853,8 @@ func _process(delta: float) -> void:
 	_peak.ms = maxf(_peak.ms, float(Time.get_ticks_usec() - t0) / 1000.0)
 
 
-## A dash's `travel` effect: `spec` streams off `node` each frame while `node`'s `was_dashing`
-## meta stays set (the caller sets it while the unit dashes).
+## A dash's `travel` effect: `spec` streams off `node` each frame while `node`'s `dash_told`
+## meta names a dash (`dash_told.gd`).
 func follow(node: Node3D, spec: Dictionary, lift := 0.9) -> void:
 	_trails.append({"node": node, "spec": spec, "kit": spec.kit, "lift": lift, "dash": true, "radius": 0.5, "owed": 0.0})
 
@@ -827,7 +888,7 @@ func _step(dt: float) -> void:
 func _step_trails(dt: float) -> void:
 	for tr in _trails.duplicate():
 		var node = tr.node
-		if not is_instance_valid(node) or not node.is_inside_tree() or (tr.has("dash") and not node.get_meta("was_dashing", false)):
+		if not is_instance_valid(node) or not node.is_inside_tree() or (tr.has("dash") and node.get_meta("dash_told", "") == ""):
 			_trails.erase(tr)
 			continue
 		if not node.visible:
@@ -845,9 +906,10 @@ func _step_trails(dt: float) -> void:
 		var speed := _knob(spec, kit, "speed")
 		var life := _knob(spec, kit, "lifetime")
 		# A soft glow riding the head, never wider than the body: its short life smears it into
-		# a comet's tail behind.
+		# a comet's tail behind. One is made every frame, so each is as much dimmer as frames are
+		# shorter: at 240 of them a second they'd pile up to plain white.
 		if not tr.has("dash") and kit not in ["arrow", "grab", "lob", "boulder"]:
-			_emit(head, Vector3.ZERO, 0.08, minf(r * 1.5, 0.55), ramp, GLOW, {"heat": 1.5, "soft": 0.0})
+			_emit(head, Vector3.ZERO, 0.08, minf(r * 1.5, 0.55), ramp, GLOW, {"heat": 1.5 * minf(dt * 60.0, 1.0), "soft": 0.0})
 		tr.owed += _knob(spec, kit, "count") * 20.0 * dt
 		while tr.owed >= 1.0:
 			tr.owed -= 1.0
@@ -1033,7 +1095,7 @@ func _draw_ribbons(dt: float) -> void:
 		var ramp: PackedColorArray = rb.ramp
 		var c := (_ramp_at(ramp, f) if rb.style != LASER else (ramp[1] if ramp.size() > 1 else ramp[0])).srgb_to_linear()
 		c.a = clampf(life_a, 0.0, 1.0)
-		var glow: float = 1.0 + (float(rb.heat) - 1.0) * (1.0 - f)
+		var glow: float = (1.0 + (float(rb.heat) - 1.0) * (1.0 - f)) * light
 		draw.append([rb.style, lines, c, glow])
 	if draw.is_empty():
 		return

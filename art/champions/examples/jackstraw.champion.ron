@@ -1,0 +1,57 @@
+// Jackstraw: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A scarecrow's apprentice: throws a straw man in, and is the straw man.
+Champion(
+    format: 0,
+    looks: (
+        build: "humanoid_slim",
+        gender: Masculine,
+        skin: 2,
+        outfit: ["weapon.shadow_blade", "torso.wren_tunic", "legs.wool_trousers", "feet.wraps", "head.hood", "back.travel_cape"],
+        signature: 45,
+        moves: (attack: "shade.attack", q: "lib.shot_and_step", w: "lib.straw_man", e: "lib.out_of_sight", r: "lib.last_cut"),
+    ),
+    name: "Jackstraw",
+    class: Skirmisher,
+    stats: (max_health: 590, health_regen: 1.5, armor: 28, magic_resist: 32, attack_damage: 70, move_speed: 345),
+    growth: (max_health: 95, health_regen: 0.08, armor: 4.3, magic_resist: 1.5, attack_damage: 3.9),
+    attack: (range: 125, attack_speed: 0.72, windup_fraction: 0.25),
+    passive: FromTheDark(base: 25, bonus_ad: 0.4, ms: 2000),
+    about: (hook: "A scarecrow's apprentice: throws a straw man in, and is the straw man.", passive: "From the dark", passive_text: "For 2 s after you leave stealth or trade places, your first hit on a champion strikes harder."),
+    resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
+    abilities: [
+        (
+            name: "Shot and Step",
+            cooldown_ms: 10000,
+            effect: Line(windup_ms: 250, speed: 1550, radius: 45, range: 800, damage: (kind: Physical, base: 55, ad_ratio: 0.6)),
+            reaction: Poke,
+            per_rank: (damage: 25, cooldown_ms: 700),
+            recast: (window_ms: 3000, gap_ms: 250, steps: [Dash(range: 300, speed: 1200)]),
+            blurb: "A flat shot that stops at the first enemy it hits. Again within 3 s: a short dash toward the cursor.",
+        ),
+        (
+            name: "Straw Man",
+            cooldown_ms: 18000,
+            effect: Effigy(range: 600, count: 1, duration_ms: 4000, radius: 200, damage: (kind: Magic, base: 40, ap_ratio: 0.3), cc: Slow(pct: 30, ms: 1000)),
+            reaction: None,
+            per_rank: (damage: 20, cooldown_ms: 1500),
+            recast: (window_ms: 4000, gap_ms: 400, steps: [Trade(range: 900)]),
+            blurb: "Throws a double of you ahead. It stands there, and bursts when it falls. Again within 4 s: trade places with it.",
+        ),
+        (
+            name: "Out of Sight",
+            cooldown_ms: 18000,
+            effect: Support(shield: 40, duration_ms: 1500),
+            reaction: None,
+            per_rank: (damage: 15, cooldown_ms: 1500),
+            riders: [Stealth(duration_ms: 1750, haste_pct: 25)],
+            blurb: "A small shield, and you're out of sight for a moment, moving faster. Enemies only see you from close by, until you attack or cast.",
+        ),
+        (
+            name: "Last Cut",
+            cooldown_ms: 80000,
+            effect: Lunge(range: 500, speed: 2000, damage: (kind: Physical, base: 150, ad_ratio: 1.1)),
+            reaction: None,
+            per_rank: (damage: 90, cooldown_ms: 12000),
+        ),
+    ],
+)

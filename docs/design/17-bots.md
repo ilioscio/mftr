@@ -75,7 +75,7 @@ gold, experience and stats are everyone's.
 | Leads a moving target | no | half | mostly | fully |
 | Aim error (σ, across the shot) | 110 u | 70 u | 40 u | 25 u |
 | Tries to dodge what it sees (less mid-play and right after a dodge, §16) | 25% | 42% | 58% | 70% |
-| Last-hit timing error | ±250 ms | ±130 ms | ±60 ms | ±30 ms |
+| Last-hit timing error (judged once per minion, §19) | ±600 ms | ±130 ms | ±60 ms | ±30 ms |
 | Fight read (noise on §5) | ±30% | ±15% | ±7% | ±3% |
 | Tracks enemy cooldowns | – | ultimates | all | all + spells |
 | Ganks, rotations, objective trades | – | basic | full | full + counter-jungle |
@@ -789,3 +789,62 @@ Twenty games swing a lot: one Nightmare run read 18–2 and another 12–8, henc
   dodge rates: with both sides dodging 70%, an earlier build won 29–19.
 - **Still quiet:** kills before 10:00 stay at 2–3 a match between equal bots. Lowering the bars for
   all-ins, trades and ganks barely moved it. The likely reason is that both sides disengage well.
+
+## 18. A mind outlives a wall (2026-12-25)
+
+What bots know about the map is built once per map, and a new map wipes their minds. A wall an
+ability raises makes a new terrain, so every one of Cairn's walls wiped both teams' memories twice:
+who is dead and until when, the captain's orders, each bot's own intent. Bots now go by the map as it
+was loaded (`World::ground`), and walls raised in play are only obstacles. What it did for unfinished
+ARAM games: doc 25 §7.2.
+
+## 19. A swing is seen through (2026-12-26)
+
+Bots took about a third of the minions that died near them, whatever their tier, and melee
+champions less. Two faults, both in how a bot judges a hit:
+
+- **It walked off from its own swings.** Once an attack winds up, the attack timer already runs for
+  the next one. A bot that thought again halfway read that as when this hit would land, found it
+  too late and walked, which cancels the attack. The slower the wind-up, the likelier. Three in four
+  of the minions it seemed too late for were ones it had already gone for. Now a swing begun at a
+  minion is let go, and no bot walks out of a wind-up unless it's dodging, retreating or recalling.
+- **It misjudged anew at every thought,** so the errors cancelled out. With the first fault gone, a
+  Recruit farmed like a Veteran. The error is now rolled once per minion, and Recruit's is ±600 ms.
+
+Measured over matches cut at 10 minutes, in a lane:
+
+| Share of the minions dying nearby | Recruit | Veteran | Elite | Nightmare |
+|---|---|---|---|---|
+| Before | 35% | 36% | 37% | 36% |
+| After | 32% | 50% | 52% | 53% |
+
+Walking cancelled 10% of swings at champions before and 2% after. Over 240 Classic matches most
+champions' win rates stayed within two points, tanks' included: everyone farms more, so few gain on
+the others. Two moved: Vesper 53% to 42% and Wren 45% to 55%. ARAM leaned the same way in 120
+matches (47% to 44%, 44% to 53%), too few to be sure of there. Veterans beat Recruits in 30 matches
+of 30; Elites beat Veterans in 31 of 60, so those two tiers can't be told apart by results.
+
+**Spells wait too (2026-12-26).** A spell cast in the middle of a swing threw the hit away as well: 12% of
+swings at champions, 32% of Rook's, half of those his own follow-ups. Only one in ten of them had a reason.
+A spell that would break the swing off now waits for it to land (`micro::can_wait`), except:
+
+- to interrupt a cast, or to kill, when the swing won't;
+- when the target would be out of its reach by then, or is surer to be hit now (it's held, or rooted by its
+  own swing or cast);
+- when a follow-up's beat or window would be over;
+- a dodge, a shield, an escape, a retreat: they never wait. Neither does what doesn't break a swing off.
+
+ARAM, Veterans, 160 matches each way (`swings_and_casts` in `tests/diagnose.rs`;
+`MFTR_BOTS_OFF=swing_casts` is the way before):
+
+| | Before | After |
+|---|---|---|
+| Swings at champions a spell threw away | 12.3% | 3.9% |
+| Rook's | 31.6% | 10.5% |
+| Swings landed a minute near champions | 18.3 | 19.3 |
+| Damage a minute: attacks, spells | 997, 2021 | 1070, 1992 |
+| Spells that hit | 71.7% | 71.2% (± 0.2) |
+| Rook's follow-ups on the beat | 77% | 75% |
+
+The spells that waited hit as often as those cast beside a swing did before (77%); the half point is that
+fewer are cast there, and what still breaks a swing off is the hard throws. Rook gains most, 7% more damage.

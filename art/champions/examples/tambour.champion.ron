@@ -1,0 +1,54 @@
+// Tambour: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A war drummer: three blows to a beat, and a larger shape to strike them in.
+Champion(
+    format: 0,
+    looks: (
+        build: "humanoid_heavy",
+        gender: Masculine,
+        skin: 2,
+        outfit: ["weapon.maul", "torso.breastplate", "waist.tassets", "legs.wool_trousers", "feet.boots", "hair.buzz", "beard.full"],
+        signature: 350,
+        moves: (attack: "rook.attack", q: "lib.drumbeat", w: "lib.turn_aside", e: "lib.second_breath", r: "lib.war_shape"),
+    ),
+    name: "Tambour",
+    class: Bruiser,
+    stats: (max_health: 650, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
+    growth: (max_health: 102, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
+    attack: (range: 175, attack_speed: 0.7, windup_fraction: 0.28),
+    passive: Rally(shield: 120, bonus_hp: 0.08, threshold: 0.3, duration_ms: 3000, cooldown_ms: 60000),
+    about: (hook: "A war drummer: three blows to a beat, and a larger shape to strike them in.", passive: "Last stand", passive_text: "Dropping low on health grants a shield."),
+    resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
+    abilities: [
+        (
+            name: "Drumbeat",
+            cooldown_ms: 12000,
+            effect: Strike(windup_ms: 230, shape: Cone(radius: 260, angle: 140), damage: (kind: Physical, base: 25, ad_ratio: 0.35)),
+            reaction: None,
+            per_rank: (damage: 12, cooldown_ms: 800),
+            recast: (window_ms: 3500, gap_ms: 300, steps: [Strike(windup_ms: 230, shape: Rect(to: 360, half_width: 65), damage: (kind: Physical, base: 25, ad_ratio: 0.4), step: 70), Strike(windup_ms: 500, shape: Circle(radius: 260), damage: (kind: Physical, base: 40, ad_ratio: 0.5), cc: Slow(pct: 50, ms: 1250))], beat: (from_ms: 500, to_ms: 900, amp: 1.3)),
+            blurb: "Strike again twice. A blow on the beat lands harder; the last slows everyone around you.",
+        ),
+        (
+            name: "Turn Aside",
+            cooldown_ms: 17000,
+            effect: Guard(duration_ms: 1000, radius: 300, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Slow(pct: 50, ms: 1500)),
+            reaction: None,
+            per_rank: (damage: 20, cooldown_ms: 1250),
+            blurb: "Stops the next enemy ability that would hit you, and slows everyone close by.",
+        ),
+        (
+            name: "Second Breath",
+            cooldown_ms: 15000,
+            effect: Support(heal: 40, heal_missing: 0.12),
+            reaction: None,
+            per_rank: (damage: 25, cooldown_ms: 1000),
+        ),
+        (
+            name: "War Shape",
+            cooldown_ms: 90000,
+            effect: Form(duration_ms: 9000, reach: 50, attack_damage_pct: 20, resist_pct: 25, speed_pct: 10, wide_pct: 15),
+            reaction: None,
+            per_rank: (cooldown_ms: 12000),
+        ),
+    ],
+)

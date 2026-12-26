@@ -18,7 +18,9 @@ use mftr_sim::world::wall_turn;
 use mftr_sim::{Missile, SUBTICKS, SimTime, Tick, UnitId, UnitState, Vec2};
 use std::collections::BTreeMap;
 
-/// How far past the resolution an impact flash stays visible (seconds).
+/// How far past the resolution an impact flash stays visible (seconds): from when it's drawn to
+/// happen, or from when the server told us of it, if that's later. On `T_input` a hit is half a
+/// round trip and a tick old when we hear of it, which may be longer than the flash.
 const IMPACT_SECONDS: f64 = 0.15;
 /// Option B: own missiles stay on `T_input` for this distance, then blend toward `T_interp`.
 const OWN_BLEND_START: f32 = 300.0;
@@ -48,6 +50,10 @@ pub struct Tracked {
     pub end: Option<(SimTime, Option<UnitId>)>,
     /// Local clock time when we first learned of it.
     pub seen_local: f64,
+    /// And of its end.
+    pub end_local: f64,
+    /// What it is drawn as. Ours keeps the key we predicted it with, so it leaves the hand once.
+    key: u32,
     /// Enemy missiles only: what the client displayed, frozen at resolution.
     pub shown: Option<Outcome>,
     pub near_miss: bool,
@@ -66,7 +72,8 @@ pub type Turn = Option<(SimTime, Option<Missile>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MissileRender {
-    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own missile not yet confirmed.
+    /// Server id, or `u32::MAX - (cast_seq << 4 | shot)` for an own missile we predicted, which keeps
+    /// it once confirmed.
     pub key: u32,
     pub side: Side,
     pub pos: Vec2,
@@ -89,6 +96,8 @@ pub struct MissileRender {
     pub leg: u8,
     /// It broke on a wall (with `impact`).
     pub wall: bool,
+    /// Whether the server has told us of it (always, but for ours).
+    pub confirmed: bool,
 }
 
 /// An enemy missile as the player sees it, for scripted dodgers (dodge rig bot).
@@ -160,6 +169,11 @@ fn dir_at(m: &Missile, at_st: f64) -> Vec2 {
     flight::heading(m.dir, m.lean, m.bend, flown(m, at_st))
 }
 
+/// The key a predicted missile of ours is drawn with.
+fn predicted_key(seq: u32, shot: u8) -> u32 {
+    u32::MAX - (seq.wrapping_shl(4) | shot as u32)
+}
+
 impl MissileBook {
     pub fn predict_own(&mut self, m: Missile, map: &Map) {
         self.predicted_own.insert((m.cast_seq, m.shot), (m, wall_turn(&m, map)));
@@ -173,8 +187,11 @@ impl MissileBook {
     }
 
     pub fn on_spawn(&mut self, m: Missile, own_unit: UnitId, own_team: mftr_sim::Team, now: f64, map: &Map) {
+        let mut key = m.id;
         let side = if m.owner == own_unit {
-            self.predicted_own.remove(&(m.cast_seq, m.shot));
+            if self.predicted_own.remove(&(m.cast_seq, m.shot)).is_some() {
+                key = predicted_key(m.cast_seq, m.shot);
+            }
             Side::Own
         } else if m.team == own_team {
             Side::Ally
@@ -191,6 +208,8 @@ impl MissileBook {
                 side,
                 end: None,
                 seen_local: now,
+                end_local: f64::NEG_INFINITY,
+                key,
                 shown: None,
                 near_miss: false,
                 counted: false,
@@ -210,13 +229,18 @@ impl MissileBook {
             .tracked
             .values()
             .filter(|o| m.leg > 0 && same(o) && o.m.spawn_at <= m.spawn_at)
-            .map(|o| (o.m.position_at(m.spawn_at).distance(m.origin), o.volley))
+            .map(|o| {
+                // It may have waited there since the last one struck.
+                let at = o.end.map_or(m.spawn_at, |(e, _)| e.min(m.spawn_at));
+                (o.m.position_at(at).distance(m.origin), o.volley)
+            })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         from.filter(|(d, _)| *d < 200.0).map_or((m.owner, m.spawn_at, m.slot, m.item, echo), |(_, v)| v)
     }
 
-    pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>) {
+    pub fn on_end(&mut self, id: u32, at: SimTime, target: Option<UnitId>, now: f64) {
         if let Some(t) = self.tracked.get_mut(&id) {
+            t.end_local = now;
             t.end = Some((at, target));
         }
     }
@@ -361,6 +385,7 @@ impl MissileBook {
         &self,
         t_input: f64,
         t_interp: f64,
+        now: f64,
         own_radius: f32,
         history: &dyn Fn(Tick) -> Option<UnitState>,
         last: Tick,
@@ -374,6 +399,7 @@ impl MissileBook {
                         side: Side,
                         at: f64,
                         end: Option<(SimTime, bool)>,
+                        just_told: bool,
                         unconfirmed: bool| {
             // Past the wall it met: broken there, or on its next leg until the server's own
             // missile takes over.
@@ -394,7 +420,7 @@ impl MissileBook {
             }
             let (end_at, is_hit) = end.unwrap_or((m.end_at(), false));
             if at >= end_at.0 as f64 {
-                if is_hit && at < end_at.0 as f64 + impact_st {
+                if is_hit && (at < end_at.0 as f64 + impact_st || (just_told && !wall)) {
                     out.push(MissileRender {
                         key,
                         side,
@@ -410,6 +436,7 @@ impl MissileBook {
                         variant: m.variant,
                         leg: m.leg,
                         wall,
+                        confirmed: true,
                     });
                 }
                 return;
@@ -432,6 +459,7 @@ impl MissileBook {
                 variant,
                 leg: m.leg,
                 wall: false,
+                confirmed: true,
             });
         };
         let hits = self.self_hits(own_radius, history, last, interceptions);
@@ -445,29 +473,36 @@ impl MissileBook {
             st(t_input - w * (t_input - t_interp))
         };
         for (&(cast_seq, shot), (m, turn)) in &self.predicted_own {
-            push(u32::MAX - (cast_seq.wrapping_shl(4) | shot as u32), m, turn, Side::Own, own_display(m), None, false);
+            push(predicted_key(cast_seq, shot), m, turn, Side::Own, own_display(m), None, false, false);
         }
         for (id, t) in &self.tracked {
             let server_end = t.end.map(|(e, tg)| (e, tg.is_some()));
+            let told = now - t.end_local < IMPACT_SECONDS;
             match t.side {
-                Side::Own => push(*id, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, false),
-                Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, false),
+                Side::Own => push(t.key, &t.m, &t.turn, Side::Own, own_display(&t.m), server_end, told, false),
+                Side::Ally => push(*id, &t.m, &t.turn, Side::Ally, st(t_interp), server_end, told, false),
                 Side::Enemy => {
                     let at = st(t_input);
                     let predicted = hits.get(id).copied();
                     let icpt = interceptions.get(id).copied().filter(|i| predicted.is_none_or(|h| *i < h));
+                    // A hit on us that we foresaw has been shown.
+                    let told = told && predicted.is_none() && t.shown != Some(Outcome::Hit);
                     match icpt {
                         // Predicted to hit someone else first: never hide the threat on a guess.
                         // Keep it moving, dimmed, until the server says what happened.
-                        Some(i) => push(*id, &t.m, &t.turn, Side::Enemy, at, server_end, at >= i.0 as f64),
+                        Some(i) => push(*id, &t.m, &t.turn, Side::Enemy, at, server_end, told, at >= i.0 as f64),
                         // Predicted hit on us ends it on our timeline; otherwise the server's end.
                         None => {
                             let end = predicted.filter(|_| !t.m.spec.flight.pierce).map(|p| (p, true)).or(server_end);
-                            push(*id, &t.m, &t.turn, Side::Enemy, at, end, false)
+                            push(*id, &t.m, &t.turn, Side::Enemy, at, end, told, false)
                         }
                     }
                 }
             }
+        }
+        for &(seq, shot) in self.predicted_own.keys() {
+            let key = predicted_key(seq, shot);
+            out.iter_mut().filter(|r| r.side == Side::Own && r.key == key).for_each(|r| r.confirmed = false);
         }
         out
     }
@@ -571,5 +606,81 @@ mod tests {
         }
         let hits = book.self_hits(65.0, &history, Tick(60), &BTreeMap::new());
         assert_eq!(hits.keys().copied().collect::<Vec<_>>(), vec![20, 23]);
+    }
+
+    /// On a slow connection a hit is older than its flash when we hear of it, and it is still shown.
+    /// One on us that we foresaw was shown when it happened, and isn't again.
+    #[test]
+    fn a_hit_told_late_is_shown_once() {
+        let me = UnitId(1);
+        let spec = LineSkillshot {
+            windup: mftr_sim::SimDuration(0),
+            speed: 1500.0,
+            radius: 40.0,
+            range: 1500.0,
+            damage: Damage { kind: DamageKind::Magic, base: 50.0, ad_ratio: 0.0, ap_ratio: 0.0 },
+            cc: Cc::None,
+            flight: flight::Flight::NONE,
+        };
+        let m = Missile {
+            variant: 0,
+            id: 5,
+            owner: UnitId(9),
+            team: Team::Red,
+            origin: Vec2::new(0.0, 0.0),
+            dir: Vec2::new(1.0, 0.0),
+            spec,
+            spawn_at: SimTime(SUBTICKS as u64),
+            cast_seq: 0,
+            power: 50.0,
+            shot: 0,
+            slot: 0,
+            item: 0,
+            lean: 0.0,
+            bend: 0.0,
+            leg: 0,
+            pass: 0,
+        };
+        // It strikes at tick 4; we hear of it at tick 13 of our timeline, at local time 10.
+        let hit = SimTime(4 * SUBTICKS as u64);
+        let map = mftr_sim::map::MapId::Open.shared();
+        let impacts = |own_at: Vec2, target: UnitId, local: f64, t_input: f64| {
+            let mut book = MissileBook::default();
+            book.on_spawn(m, me, Team::Blue, 10.0, &map);
+            book.on_end(5, hit, Some(target), 10.0);
+            let history = move |_: Tick| Some(UnitState::new(own_at, 325.0));
+            book.render(t_input, t_input - 6.0, local, 65.0, &history, Tick(60), &BTreeMap::new())
+                .iter()
+                .filter(|r| r.impact)
+                .count()
+        };
+        let away = Vec2::new(0.0, 5000.0);
+        assert_eq!(impacts(away, UnitId(2), 10.0, 13.0), 1, "on a friend, just told");
+        assert_eq!(impacts(away, UnitId(2), 10.14, 17.0), 1);
+        assert_eq!(impacts(away, UnitId(2), 10.16, 18.0), 0, "for its moment");
+        assert_eq!(impacts(Vec2::new(150.0, 0.0), me, 10.0, 13.0), 0, "foreseen, and long shown");
+        // Foreseen on us and shown; then the server says it struck a friend, and by now we think so
+        // too. It has been seen to hit once, and that's enough.
+        let mut book = MissileBook::default();
+        book.on_spawn(m, me, Team::Blue, 9.8, &map);
+        let history = |_: Tick| Some(UnitState::new(Vec2::new(150.0, 0.0), 325.0));
+        let none = BTreeMap::new();
+        book.update_outcomes(5.0, me, 65.0, &history, Tick(60), &none);
+        assert_eq!(book.tracked[&5].shown, Some(Outcome::Hit));
+        book.on_end(5, hit, Some(UnitId(2)), 10.0);
+        let friend = BTreeMap::from([(5, SimTime(SUBTICKS as u64))]);
+        assert!(book.render(13.0, 7.0, 10.0, 65.0, &history, Tick(60), &friend).is_empty());
+        // A shot of ours is the same one before and after the server's word on it.
+        let mut book = MissileBook::default();
+        let ours = Missile { owner: me, team: Team::Blue, cast_seq: 3, ..m };
+        book.predict_own(ours, &map);
+        let keys = |book: &MissileBook, t: f64| {
+            let drawn = book.render(t, t - 6.0, 10.0, 65.0, &history, Tick(60), &none);
+            drawn.iter().map(|r| (r.key, r.confirmed)).collect::<Vec<_>>()
+        };
+        let before = keys(&book, 4.0);
+        book.on_spawn(ours, me, Team::Blue, 10.0, &map);
+        assert_eq!((before.len(), before[0].1), (1, false));
+        assert_eq!(keys(&book, 5.0), [(before[0].0, true)]);
     }
 }

@@ -1,0 +1,12 @@
+// A wardrobe item (22 §4): a docker's arms (Kedge's), plates (build.py): navy wool rolled up in a
+// thick double cuff over each elbow, the forearm bare below it, a rope wound round the wrist.
+(
+    id: "arms.docker_wraps",
+    slot: "arms",
+    name: "Docker's sleeves",
+    layer: "armor",
+    accent: false,
+    rigid: false,
+    // The rope lies on the bare forearm.
+    binds: true,
+)

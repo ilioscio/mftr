@@ -7,6 +7,7 @@ extends Node3D
 ## An ultimate in somebody else's hands looks and sounds like its owner's: `whose` says by which
 ## champion's name a unit's R goes, and `borrow` and `event` give the body its own clip for it.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const FLIGHT_S := 0.38
 const WHITE := Color(1.0, 0.95, 0.80)
@@ -25,7 +26,7 @@ static var _faces := {}
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 ## Whose ultimate a unit casts: its own champion's, or whoever it stole one from.
@@ -73,7 +74,8 @@ func _one(id: int, body, info: Dictionary, ally: bool, seen: Dictionary) -> void
 	if body == null or info.get("champion", "") == "" or not body.visible or info.get("dead", false):
 		return
 	seen[id] = true
-	var hot: bool = info.get("hot", false)
+	# (Kedge's next cast is another one too, but from her anchor: her hands are empty, not burning.)
+	var hot: bool = info.get("hot", false) and main.client.action_of(whose(info), "moor") == ""
 	if hot and not _hot.has(id):
 		_kindle(id, body, info.champion)
 	elif not hot and _hot.has(id):

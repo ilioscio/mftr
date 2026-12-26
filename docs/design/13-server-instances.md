@@ -44,7 +44,8 @@ A spectator picks a queue too and watches its busiest instance.
 ## 3. Champions
 
 - **ARAM modes** stay all-random: champion select deals each player a random champion their
-  team doesn't have, with rerolls and the team bench (06 §2).
+  team doesn't have, with rerolls and the team bench (06 §2). At most two champions are on both
+  teams, in every mode: bots take others to keep it so (`Lobby::spread`), as long as any are free.
 - **Classic** becomes a pick: any champion the team doesn't have yet (the opposing team may
   have it too). A player who doesn't pick before the countdown ends keeps the one dealt to
   them at the start.
@@ -71,11 +72,14 @@ token, without a goodbye (which would give the seat up). After 25 s of that it g
 says why. Only time in which the client was listening counts, so a freeze of its own isn't mistaken for
 the server's.
 
-**Joining waits for the champions.** An update means that every champion is forged again, which takes
-several seconds. The forge screen covers that, and nothing is joined before it's done, however
-the join was started. In a match nothing waits for a forge: a champion somebody has just brought is drawn as the
-template until its own model is there. Before this, the first match after an update began with one frame
-of 6 to 11 s (measured, debug build), and past 10 s the server had let the player go.
+**A match waits for its champions, connected.** An update means that every champion is forged again,
+which happens behind the menu ([27 §2](27-front-end.md)). Joining doesn't wait for it: the waiting is done
+in champion select, where the server hears from us all along. Our own match against bots says
+it's ready once the champions in it are built, ours first, behind the forge screen; the player can start
+without the others. In a champion select with other players, Ready is held until then, and a line
+says who is still being built. If the server's minute runs out first, the loading screen waits on: up to
+45 s for our own champion and 12 s for the others. Whoever is later than that, or has just been brought by
+somebody, is drawn as the template until its own model is there: nothing in a match waits for a forge.
 
 `client/tests/connection_test.gd` plays all of it with real servers: a match on an empty forge cache, a
 champion not built yet, a freeze of 12 s and the way back to the same champion, and a server that stops.
@@ -126,6 +130,11 @@ grounds as servers of their own (hosting.md).
 `mftr-tools loadtest` runs many full matches in one hub, in process: ten simulated players per
 match click around the whole map (moves and stops, 3–8 clicks a second in bursts) while server
 bots fight in the other seats. It times only the server's work (no sockets or encryption).
+With `--watch` the ten seats are bots and the players only watch, so every tick is a real fight; `--runs N`
+repeats the same match and keeps each tick's least time, which tells our own slow ticks from the
+machine's; `--champion-file` brings champions along,
+and `--team NAME,...` says who plays, blue and red in turn: without it ten seats never see the eleventh champion
+(a development server has `--lineup` for that).
 Measured on a 16-thread desktop (release build, Windows), 20 s per run, with jump-point
 search (D58):
 
@@ -192,15 +201,25 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   and the server ends when that closes. The operating system closes it however the client ends:
   leaving the match, quitting, a crash, a kill. A thread of its own waits for it, so a busy
   server ends too. When told to stop, the client also waits for it to be gone (milliseconds),
-  and kills it after 1.5 s.
+  and kills it after 1.5 s. What it prints goes to files of its own beside the log, which the
+  client reads as it looks (`localserver.rs`): no threads read pipes, which could outlast the game.
 - **If the server dies**, the client notices at once, goes back to the menu, says so, and offers
   the server's log (`match-server.log` in the game's data folder, replaced on every start).
 - **No second champion select.** The player has chosen already: the client takes the champion
   and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
   be picked in the all-random modes. If the server refuses the choice (a champion file with a
   problem), champion select opens and says why.
+- **The match's menu pauses it**, and the settings opened from there. The client writes `pause` and
+  `resume` on that same standard input, so nobody can over the network, and no protocol changed. The
+  server answers `paused` only for a player alone in a running match on a `--local` server, never on
+  one for friends (§10), and the client goes on if there's no answer in 1.5 s. Both sides stop the
+  match's time (`clock::Stopwatch`), so timeouts, prediction and interpolation don't see a pause,
+  however long. The connection has its own time, and a packet a second keeps it up. Nothing is won by
+  it: the client takes no orders, the server drops what comes anyway, the camera stays and the
+  view is dimmed. The match goes quiet, loops too, and sounds under way go on after;
+  what's timed by a clock asks `match_clock.gd`, and `delta` is 0 meanwhile.
 - **When the match ends**, the client shows how it went on a page of its own, with Play again, and
-  the server stops. It isn't remembered as a server, and has no seat to come back to.
+  the server stops. For Horde that's the wave reached, minions killed and damage to the waves. It isn't remembered as a server, and has no seat to come back to.
 
 The creator's Test (20 §10) keeps its server inside the client's process: it is a sandbox for one
 champion, opened and closed often.

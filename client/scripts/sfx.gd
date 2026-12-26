@@ -15,14 +15,22 @@ const AMBIENCE_BUS := "Ambience"
 ## What ducks under what: [the bus it listens to, threshold dB, ratio]. What others do makes room
 ## for abilities, and those for what you do. A bus mixes after the ones added later than it, so a
 ## bus listens to a later one.
-const DUCKS := {
-	"World": ["Abilities", -30.0, 3.0],
-	"Attacks": ["Abilities", -28.0, 2.5],
-	"Abilities": ["Own", -26.0, 1.8],
-	AMBIENCE_BUS: ["Own", -34.0, 2.5],
-}
+const DUCKS := [
+	["World", "Abilities", -30.0, 3.0],
+	["Attacks", "Abilities", -28.0, 2.5],
+	["Abilities", "Own", -26.0, 1.8],
+	[AMBIENCE_BUS, "Own", -34.0, 2.5],
+	# A stun on us or our life running out: everything else steps back for it, our own blows too,
+	# but by 10 dB at most: we still hear what we do and what hits us.
+	["Own", "Warning", -32.0, 1.55],
+	["Abilities", "Warning", -32.0, 1.8],
+	["Attacks", "Warning", -32.0, 1.8],
+	["World", "Warning", -32.0, 1.8],
+]
+## Godot's compressor turns down this many times what its ratio says (measured, and in its source).
+const TWICE := 2.08136898
 ## Decibels each bus is trimmed by.
-const TRIM := {"World": -1.5, "Attacks": -1.0, "Own": 1.0}
+const TRIM := {"World": -1.5, "Attacks": -1.0, "Own": 1.0, "Warning": 1.5}
 
 const VOICES := 32
 const FLAT_VOICES := 10
@@ -45,12 +53,19 @@ var _look := Vector3.ZERO
 var _recent := {}                 # event key -> [the last two variants, when, where]
 var _rng := RandomNumberGenerator.new()
 var _clock := 0.0
+const BANK_MS := 2.0              # of a frame, for taking in the banks' sounds
+var _taken := 0
 var _bank := {}                   # event -> [sound], the game's own
+static var _kept := {}            # the same, whole, for the scenes after this one
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
 var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
                                   # bus by itself (FILE.own.wav…), saved as the game closes
 var _tape: AudioStreamPlayer      # silence, for how far a recording is: the log counts in its time
+var _held := []                   # the match is paused: these wait to go on
+var _still := false
+var _after: Array[Callable] = []   # what began in the moment it was paused, for when it goes on
+var _real := 0
 var started := 0
 var refused := 0
 var stolen := 0
@@ -65,21 +80,21 @@ static func ensure_buses() -> void:
 	limiter.release = 0.12
 	AudioServer.add_bus_effect(0, limiter)
 	for pair in [[EFFECTS_BUS, "Master"], [INTERFACE_BUS, "Master"], [AMBIENCE_BUS, "Master"],
-			["World", EFFECTS_BUS], ["Attacks", EFFECTS_BUS], ["Abilities", EFFECTS_BUS], ["Own", EFFECTS_BUS]]:
+			["World", EFFECTS_BUS], ["Attacks", EFFECTS_BUS], ["Abilities", EFFECTS_BUS], ["Own", EFFECTS_BUS],
+			["Warning", EFFECTS_BUS]]:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, pair[0])
 		AudioServer.set_bus_send(i, pair[1])
 		AudioServer.set_bus_volume_db(i, TRIM.get(pair[0], 0.0))
-	for bus in DUCKS:
-		var d: Array = DUCKS[bus]
+	for d in DUCKS:
 		var c := AudioEffectCompressor.new()
-		c.sidechain = d[0]
-		c.threshold = d[1]
-		c.ratio = d[2]
+		c.sidechain = d[1]
+		c.threshold = d[2]
+		c.ratio = 1.0 / (1.0 - (1.0 - 1.0 / d[3]) / TWICE)
 		c.attack_us = 2000.0
 		c.release_ms = 260.0
-		AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), c)
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(d[0]), c)
 
 
 ## Volumes in percent (0 mutes), and whether the game is muted while in the background.
@@ -108,7 +123,7 @@ func _ready() -> void:
 		_tape.stream = silence
 		add_child(_tape)
 		_tape.play()
-		for bus in ["Master", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
+		for bus in ["Master", "Warning", "Own", "Abilities", "Attacks", "World", AMBIENCE_BUS, INTERFACE_BUS]:
 			_records[bus] = AudioEffectRecord.new()
 			AudioServer.add_bus_effect(AudioServer.get_bus_index(bus), _records[bus])
 			_records[bus].set_recording_active(true)
@@ -127,8 +142,12 @@ func _ready() -> void:
 		_flat.append(p)
 
 
-## Starts decoding the game's own banks on a thread; until they're in, those sounds are silent.
+## Starts decoding the game's own banks on a thread, what's heard first in front; each is silent
+## until it's in. Once in they're kept: the next match or menu has them at once.
 func load_banks(art: String) -> void:
+	if not _kept.is_empty():
+		_bank = _kept
+		return
 	_waiting = true
 	MftrModel.bank_start(art, PackedStringArray(["game", "ambience"]))
 
@@ -158,19 +177,49 @@ func bank(event: String) -> Array:
 	return _bank.get(event, [])
 
 
+## The match is paused, or goes on. What's under way waits where it is, loops too, and nothing of
+## the match begins until then; the menus' own sounds (`ui.`) play all the while.
+func hold(on: bool) -> void:
+	if on == _still:
+		return
+	_still = on
+	_real = Time.get_ticks_msec()
+	if on:
+		for p in _voices + _flat + _beds.values():
+			if p.playing and not String(p.get_meta("key", "")).begins_with("ui."):
+				p.stream_paused = true
+				_held.append(p)
+	else:
+		for p in _held:
+			if is_instance_valid(p):
+				p.stream_paused = false
+		_held.clear()
+		for begin in _after:
+			begin.call()
+		_after.clear()
+
+
+## A few of the banks' sounds, now that they're decoded: all at once would hold up a frame.
+func _take_banks() -> void:
+	for s in MftrModel.bank_take(BANK_MS):
+		_taken += 1
+		for event in s.events:
+			if not _bank.has(event):
+				_bank[event] = []
+			_bank[event].append(s)
+	if MftrModel.bank_done():
+		_waiting = false
+		_kept = _bank
+		if logging:
+			print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), _taken])
+
+
 func _process(delta: float) -> void:
-	_clock += delta
+	# (Paused, `delta` is 0, and the menus' sounds still have to be told apart.)
+	_clock += delta if not _still else (Time.get_ticks_msec() - _real) / 1000.0
+	_real = Time.get_ticks_msec()
 	if _waiting:
-		var got: Array = MftrModel.bank_take()
-		if not got.is_empty():
-			_waiting = false
-			for s in got:
-				for event in s.events:
-					if not _bank.has(event):
-						_bank[event] = []
-					_bank[event].append(s)
-			if logging:
-				print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), got.size()])
+		_take_banks()
 	for v in _voices:
 		if v.playing:
 			_place(v)
@@ -229,12 +278,24 @@ func _note(key: String, name_: String, pos: Vector3) -> void:
 	_recent[key] = [[name_] + last.slice(0, 1), _clock, pos]
 
 
+## Whether an event ending in `what` (anybody's) began within `seconds`, as near as `within` metres.
+func lately(what: String, seconds: float, pos: Vector3, within: float) -> bool:
+	for key: String in _recent:
+		if key.ends_with(what) and _clock - float(_recent[key][1]) < seconds and pos.distance_to(_recent[key][2]) < within:
+			return true
+	return false
+
+
 ## Plays one of `variants` (`MftrModel.sounds()` entries bound to one event) at `pos`; `key` names
 ## the event for limits and variation. `how`: `bus`, `rank` (what it may steal from), `gain` dB,
 ## `reach` (how far it carries, 1 as most), `semis` (pitch, semitones). Returns the voice, or null
 ## if it wasn't worth one.
 func play(key: String, variants: Array, pos: Vector3, how := {}) -> AudioStreamPlayer3D:
 	if variants.is_empty():
+		return null
+	if _still:
+		if _after.size() < VOICES:
+			_after.append(play.bind(key, variants, pos, how))
 		return null
 	var reach: float = how.get("reach", 1.0)
 	var at := heard_from(pos, reach)
@@ -248,6 +309,8 @@ func play(key: String, variants: Array, pos: Vector3, how := {}) -> AudioStreamP
 	var v := _free_voice(key, rank, float(at[0]))
 	if v == null:
 		refused += 1
+		if logging:
+			print("MFTR sound: %6.2f no voice for %s (rank %d) at %.0f dB" % [_log_time(), key, rank, at[0]])
 		return null
 	var pick := _pick(key, variants)
 	_note(key, pick.name, pos)
@@ -273,12 +336,22 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 	var variants := bank(event)
 	if variants.is_empty():
 		return
+	if _still and not event.begins_with("ui."):
+		if _after.size() < VOICES:
+			_after.append(play_flat.bind(event, bus, gain))
+		return
 	if _recent.has(event) and _clock - float(_recent[event][1]) < SAME_GAP:
 		return
 	var pick := _pick(event, variants)
 	_note(event, pick.name, Vector3.INF)
-	var v := _flat[0]
-	for p in _flat:
+	var free := _flat.filter(func(p): return p not in _held)
+	if free.is_empty():
+		var one := AudioStreamPlayer.new()
+		add_child(one)
+		_flat.append(one)
+		free = [one]
+	var v: AudioStreamPlayer = free[0]
+	for p in free:
 		if not p.playing:
 			v = p
 			break
@@ -289,6 +362,7 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 	v.pitch_scale = 1.0 + _rng.randf_range(-spread, spread)
 	v.volume_db = linear_to_db(maxf(float(pick.volume), 0.001)) + gain
 	v.bus = bus
+	v.set_meta("key", event)
 	v.play()
 	started += 1
 	if logging:
@@ -298,6 +372,8 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 ## A looping bed at `want` of its level (0 off, 1 full), getting there over a few seconds. Ask
 ## every frame.
 func bed(event: String, want: float) -> void:
+	if _still:
+		return
 	if want <= 0.001:
 		if _beds.has(event):
 			_beds[event].set_meta("want", 0.0)
@@ -330,6 +406,22 @@ func hush(v: AudioStreamPlayer3D, key: String) -> void:
 	t.tween_callback(func():
 		if v.get_meta("key", "") == key:
 			v.stop())
+
+
+## Moves a sound that's playing to another bus and rank; false once it's over.
+func move(v: AudioStreamPlayer3D, key: String, bus: String, rank: int) -> bool:
+	if not still(v, key):
+		return false
+	v.bus = bus
+	v.set_meta("rank", rank)
+	if logging:
+		print("MFTR sound: %6.2f moved %s to %s" % [_log_time(), key, bus])
+	return true
+
+
+## Whether `v` is still playing `key`.
+func still(v: AudioStreamPlayer3D, key: String) -> bool:
+	return v != null and v.playing and v.get_meta("key", "") == key
 
 
 ## Fades the voice playing `key` that is nearest to `pos` (two of a champion can be in a match).

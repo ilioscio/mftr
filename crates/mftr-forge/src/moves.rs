@@ -22,8 +22,11 @@ pub struct Moves {
 }
 
 impl Moves {
-    /// One champion's own moves.
+    /// One champion's own moves, or those it plays with until it has some.
     pub fn of(champion: ChampionId) -> Moves {
+        if let Some((_, ids)) = BORROWERS.iter().find(|(c, _)| *c == champion) {
+            return Moves { ids: ids.map(str::to_string) };
+        }
         let n = champion.def().name.to_lowercase();
         Moves { ids: SLOTS.map(|s| format!("{n}.{s}")) }
     }
@@ -39,12 +42,45 @@ impl Moves {
     }
 }
 
+/// Official champions without a pack of their own: the moves their recipes play with. The creator
+/// has nothing of theirs to offer.
+const BORROWERS: [(ChampionId, [&str; 5]); 1] =
+    [(ChampionId::Kedge, ["lib.docker", "rook.q", "lib.runaway_boulder", "lib.frost_nova", "lib.meteor_call"])];
+
+/// Whether this champion's abilities have clips of their own, for others to take.
+pub fn has_own(champion: ChampionId) -> bool {
+    BORROWERS.iter().all(|(c, _)| *c != champion)
+}
+
 /// A move id's champion and slot, if it names one: `ember.q` → (Ember, "q").
 pub fn parse(id: &str) -> Option<(ChampionId, &'static str)> {
     let (who, slot) = id.split_once('.')?;
-    let c = ChampionId::ALL.into_iter().find(|c| c.def().name.eq_ignore_ascii_case(who))?;
+    let c = ChampionId::ALL.into_iter().find(|c| has_own(*c) && c.def().name.eq_ignore_ascii_case(who))?;
     let slot = SLOTS.into_iter().find(|s| *s == slot)?;
     Some((c, slot))
+}
+
+/// A way to stand, walk and strike that no official champion has (24 §3): its clips in a library pack
+/// of its own (`art/library/<id>`, kind `stance`), taken as the attack `lib.<id>`. The creator doesn't
+/// offer it: it carries something only its own kit has.
+#[derive(Debug)]
+pub struct Stance {
+    pub id: &'static str,
+    /// Who lends what it hasn't of its own: death, recall and emotes, effects and sounds.
+    pub like: ChampionId,
+}
+
+/// Every one there is.
+pub const STANCES: [Stance; 1] = [Stance { id: "docker", like: ChampionId::Rook }];
+
+/// The stance an attack's id names, if it's one of [`STANCES`].
+pub fn stance(id: &str) -> Option<&'static Stance> {
+    STANCES.iter().find(|s| id.strip_prefix("lib.") == Some(s.id))
+}
+
+/// Whether a clip is for empty hands: what is carried is somewhere else just then (`Drive::bare`).
+pub fn bare(clip: &str) -> bool {
+    clip.ends_with(mftr_pack::animator::BARE)
 }
 
 /// The ability a move id brings: an official champion's (by its slot) or a library move's.
@@ -65,6 +101,8 @@ fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'stat
         (Effect::Line(_), true) => "lib.earthsplitter",
         (Effect::Area(_), true) => "lib.meteor_call",
         (Effect::Beam(_), true) => "lib.lance_of_light",
+        (Effect::Raise(_), true) => "lib.ridgeback",
+        (Effect::Form(_), true) => "lib.skyborne",
         (_, true) => return None,
         (Effect::Area(a), _) if a.range > 0.0 => "lib.storm_call",
         (Effect::Area(a), _) => {
@@ -92,6 +130,11 @@ fn stand_in(effect: &mftr_sim::ability::Effect, ultimate: bool) -> Option<&'stat
         (Effect::Lunge(_), _) => "lib.shoulder_charge",
         (Effect::Dash(_), _) => "lib.leap_strike",
         (Effect::Blink(_), _) => "lib.shadow_step",
+        (Effect::Raise(_), _) => "lib.rampart",
+        (Effect::Passage(_), _) => "lib.undermine",
+        (Effect::Strike(_), _) => "lib.wall_slam",
+        (Effect::Mist(_), _) => "lib.creeping_fog",
+        (Effect::Brace(_), _) => "lib.iron_hide",
         _ => return None,
     })
 }
@@ -116,12 +159,146 @@ impl Moves {
     }
 }
 
+/// What a move is for: the filters of the creator's move browser (20 §8.2), each move's main use
+/// first (`uses`).
+pub const USES: [&str; 6] = ["damage", "control", "movement", "protection", "summons", "ultimate"];
+
+/// What an ability is for, out of [`USES`], its main use first: what it does in any stage, its
+/// white-hot version aside. Small extras of a move that's for something else (the burst of a
+/// guard) don't count as damage.
+pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str> {
+    use mftr_sim::ability::{Cc, Damage, Effect, Rider};
+    let mut out: Vec<&'static str> = Vec::new();
+    let add = |out: &mut Vec<&'static str>, u: &'static str| {
+        if !out.contains(&u) {
+            out.push(u);
+        }
+    };
+    let hurts = |d: &Damage| d.base > 0.0 || d.ad_ratio > 0.0 || d.ap_ratio > 0.0;
+    let holds = |c: Cc| c != Cc::None;
+    let stages = || std::iter::once(a.effect).chain(a.recast.steps.into_iter().flatten());
+    // Bones that get up are what a move is about, whatever else it does.
+    if a.has(|r| matches!(r, Rider::Wake { .. } | Rider::Doom { .. })) {
+        add(&mut out, "summons");
+    }
+    for e in stages() {
+        let (main, cc): (&[&'static str], Cc) = match &e {
+            Effect::Line(l) => (if hurts(&l.damage) { &["damage"] } else { &["control"] }, l.cc),
+            Effect::Area(r) => {
+                let cc = if r.cc == Cc::None { r.pulses.cc } else { r.cc };
+                (if hurts(&r.damage) { &["damage"] } else { &["control"] }, cc)
+            }
+            Effect::Beam(b) => (&["damage"], b.cc),
+            Effect::Strike(s) => (if s.kick > 0.0 { &["damage", "movement"] } else { &["damage"] }, s.cc),
+            Effect::Lunge(l) => (&["movement", "damage"], l.cc),
+            Effect::Throw(t) => (&["damage"], t.cc),
+            Effect::Strings(s) => (&["summons", "damage"], s.cc),
+            Effect::Steal(_) | Effect::Claim(_) | Effect::Mirror(_) => (&["damage"], Cc::None),
+            Effect::Dash(d) if d.veil.radius > 0.0 => (&["movement", "protection"], Cc::None),
+            Effect::Dash(_) | Effect::Blink(_) | Effect::Trade(_) | Effect::Passage(_) => (&["movement"], Cc::None),
+            Effect::Call(_) => (&["movement", "protection"], Cc::None),
+            Effect::Shield(_) | Effect::Support(_) | Effect::Ride(_) | Effect::Mist(_) => (&["protection"], Cc::None),
+            Effect::Guard(g) => (&["protection"], g.cc),
+            Effect::Brace(b) => (&["protection"], b.cc),
+            Effect::Effigy(e) => (&["summons"], e.cc),
+            Effect::Raise(r) if hurts(&r.damage) => (&["control", "damage"], r.cc),
+            Effect::Raise(_) => (&["control"], Cc::None),
+            Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
+            Effect::Form(_) => (&["damage"], Cc::None),
+            Effect::Haul(h) => (if hurts(&h.damage) { &["control", "damage"] } else { &["control"] }, Cc::None),
+            Effect::Moor(m) => (&["damage"], m.cc),
+            Effect::HaulIn(_) => (&["movement"], Cc::None),
+            Effect::Hold(_) | Effect::Tide(_) => (&["control"], Cc::None),
+            Effect::Release | Effect::Turn(_) => (&[], Cc::None),
+        };
+        // A hook, a net or a stun is for holding, whatever it also deals.
+        if cc.is_hard() && out.is_empty() && main[0] == "damage" {
+            add(&mut out, "control");
+        }
+        for u in main {
+            add(&mut out, u);
+        }
+        if holds(cc) {
+            add(&mut out, "control");
+        }
+        if let Effect::Line(l) = &e
+            && holds(l.flight.burst.cc)
+        {
+            add(&mut out, "control");
+        }
+    }
+    for r in &a.riders {
+        match r {
+            Rider::Stealth { .. } | Rider::Mend { .. } | Rider::Bind { .. } => add(&mut out, "protection"),
+            Rider::Haste { .. } => add(&mut out, "movement"),
+            Rider::Soul { .. } | Rider::Thread { .. } | Rider::Knot { .. } => add(&mut out, "control"),
+            _ => {}
+        }
+    }
+    if ultimate {
+        out.push("ultimate");
+    }
+    out
+}
+
+/// What a move that only works with another needs of the kit, if it needs anything: "puppets"
+/// (something in the kit has to raise them) or "effigies" (doubles to trade places with).
+pub fn needs(a: &mftr_sim::ability::Ability) -> Option<&'static str> {
+    use mftr_sim::ability::Effect;
+    match a.effect {
+        Effect::Strings(_) => Some("puppets"),
+        Effect::Trade(_) => Some("effigies"),
+        _ => None,
+    }
+}
+
+/// Whether a kit's abilities bring what [`needs`] names.
+pub fn brings(abilities: &[mftr_sim::ability::Ability], what: &str) -> bool {
+    use mftr_sim::ability::{Effect, Rider};
+    abilities.iter().any(|a| match what {
+        "puppets" => a.has(|r| matches!(r, Rider::Wake { .. })),
+        "effigies" => a.effects().any(|(_, e)| matches!(e, Effect::Effigy(_))),
+        _ => false,
+    })
+}
+
+/// What a move does, in a sentence or two, for the browser: a library move's own line, else what
+/// its ability says of itself, else what its shape does.
+pub fn about(id: &str) -> String {
+    use mftr_sim::ability::Effect;
+    if let Some(m) = crate::libmoves::get(id) {
+        return m.about.clone();
+    }
+    let Some(a) = ability_of(id) else { return String::new() };
+    if !a.blurb.is_empty() {
+        return a.blurb.to_string();
+    }
+    match a.effect {
+        Effect::Lunge(_) => "Rushes the enemy nearest the cursor and lands a blow on it.",
+        Effect::Dash(d) if d.veil.radius > 0.0 => "A quick dash that leaves a cloud to hide in where it lands.",
+        Effect::Dash(_) => "A quick dash.",
+        Effect::Blink(_) => "Gone from here, and there at once.",
+        Effect::Shield(_) => "A shield that soaks up damage for a while.",
+        Effect::Support(s) if s.shield > 0.0 => "Shields an ally, or yourself.",
+        Effect::Support(_) => "Heals an ally, or yourself.",
+        Effect::Area(r) if r.range > 0.0 => "Strikes a spot on the ground, a moment after you point at it.",
+        Effect::Area(_) => "Strikes everyone close by.",
+        Effect::Beam(_) => "A beam held along your aim.",
+        Effect::Line(_) => "A shot straight along your aim.",
+        _ => "",
+    }
+    .to_string()
+}
+
 /// Whether a move may go in `slot`: the attack's moves are attacks; abilities go in any of
 /// Q W E R, but ultimates only in R and R only takes ultimates (their numbers are an ultimate's).
 /// Library moves (`lib.*`, `libmoves`) are abilities, ultimates or not.
 pub fn fits(id: &str, slot: &str) -> bool {
     if let Some(m) = crate::libmoves::get(id) {
         return slot != "attack" && SLOTS.contains(&slot) && m.ultimate == (slot == "r");
+    }
+    if stance(id).is_some() {
+        return slot == "attack";
     }
     let Some((_, from)) = parse(id) else { return false };
     match (from, slot) {
@@ -135,7 +312,7 @@ pub fn fits(id: &str, slot: &str) -> bool {
 /// Every move, in roster order: (id, the champion's name and the ability's).
 pub fn library() -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for c in ChampionId::ALL {
+    for c in ChampionId::ALL.into_iter().filter(|c| has_own(*c)) {
         let d = c.def();
         let n = d.name.to_lowercase();
         let kind = if d.attack.bolt_speed == 0.0 { "melee attack" } else { "ranged attack" };
@@ -161,16 +338,24 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
         ChampionId::Cairn => ("staff", &["weapon.warden_staff"]),
         ChampionId::Quill | ChampionId::Marrow => ("staff", &["weapon.staff"]),
         ChampionId::Wren => ("crossbow", &[]),
+        ChampionId::Troth => ("spindle", &["weapon.spindle", "offhand.distaff"]),
         _ => ("unarmed", &[]),
     }
 }
 
-/// The official champion packs, by champion (loaded with the catalog when present).
-pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>);
+/// The official champion packs, by champion (loaded with the catalog when present), the library
+/// moves' sounds, and the stances' packs by their id.
+pub struct Packs(pub Vec<(ChampionId, Loaded)>, pub Vec<sfx::Sound>, pub Vec<(&'static str, Loaded)>);
 
 impl Packs {
     pub fn get(&self, c: ChampionId) -> Option<&Loaded> {
         self.0.iter().find(|(k, _)| *k == c).map(|(_, p)| p)
+    }
+
+    /// The pack of the stance that attack `id` names.
+    pub fn stance(&self, id: &str) -> Option<&Loaded> {
+        let s = stance(id)?;
+        self.2.iter().find(|(k, _)| *k == s.id).map(|(_, p)| p)
     }
 }
 
@@ -200,7 +385,12 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Strings(_) | Effect::Throw(_) => &["slam"],
         Effect::Ride(_) | Effect::Call(_) => &["empower", "howl"],
         Effect::Steal(_) => &["beam", "howl"],
-        Effect::Claim(_) | Effect::Release => &["howl"],
+        Effect::Haul(_) => &["empower", "howl"],
+        Effect::Moor(_) => &["slam"],
+        Effect::HaulIn(_) => &["dash"],
+        Effect::Hold(_) => &["guard", "howl"],
+        Effect::Tide(_) => &["nova", "slam"],
+        Effect::Claim(_) | Effect::Turn(_) | Effect::Release => &["howl"],
     }
 }
 
@@ -237,15 +427,18 @@ pub fn own_clips(
     for slot in ["q", "w", "e", "r"] {
         let id = moves.get(slot);
         let ability = ability_of(id).ok_or(format!("`{id}` isn't a move"))?;
-        let wanted = own_clip_for(&ability.effect);
-        if wanted == ["dash"] {
-            for part in ["start", "travel", "land"] {
-                take(&format!("dash_{part}"), &format!("{slot}_{part}"))?;
+        for (v, effect) in ability.effects() {
+            let wanted = own_clip_for(&effect);
+            let ends = crate::libmoves::ends(v, &effect);
+            if wanted == ["dash"] {
+                for (part, end) in ["start", "travel", "land"].iter().zip(ends) {
+                    take(&format!("dash_{part}"), &format!("{slot}{end}"))?;
+                }
+            } else {
+                let has = |n: &str| base.model.animations.iter().any(|a| a.name == n);
+                let clip = wanted.iter().find(|n| has(n)).unwrap_or(&wanted[wanted.len() - 1]);
+                take(clip, &format!("{slot}{}", ends[0]))?;
             }
-        } else {
-            let has = |n: &str| base.model.animations.iter().any(|a| a.name == n);
-            let clip = wanted.iter().find(|n| has(n)).unwrap_or(&wanted[wanted.len() - 1]);
-            take(clip, slot)?;
         }
     }
     Ok((anims, side))
@@ -261,6 +454,12 @@ fn of_slot<'a>(name: &'a str, slot: &str) -> Option<&'a str> {
     let rest = name.strip_prefix(slot)?;
     let part = rest.strip_prefix(['2', '3', '4']).unwrap_or(rest);
     (part.is_empty() || part.starts_with('_')).then_some(rest)
+}
+
+/// Whether clip `name` is one a look at the move on `slot` needs: the idle it stands in, and the
+/// slot's own.
+pub fn shows(slot: &str, name: &str) -> bool {
+    name == "idle" || if slot == "attack" { name.starts_with("attack") } else { of_slot(name, slot).is_some() }
 }
 
 /// The clip names (and their sidecar entries) that `moves` gives the model: the stance from the
@@ -283,10 +482,21 @@ pub fn clips(
             }
         }
     };
-    let (stance, _) = parse(moves.get("attack")).ok_or(format!("`{}` isn't an attack move", moves.get("attack")))?;
-    let stance_pack = packs.get(stance).ok_or(format!("{}'s pack isn't in the catalog", stance.def().name))?;
+    let attack = moves.get("attack");
+    let own = stance(attack);
+    let who = own.map(|s| s.like).or_else(|| parse(attack).map(|(c, _)| c));
+    let who = who.ok_or(format!("`{attack}` isn't an attack move"))?;
+    if own.is_some() {
+        let pack = packs.stance(attack).ok_or(format!("`{attack}`'s pack isn't in the catalog, or has errors"))?;
+        for a in &pack.model.animations {
+            take(pack, &a.name, &a.name);
+        }
+    }
+    let stance_pack = packs.get(who).ok_or(format!("{}'s pack isn't in the catalog, or has errors", who.def().name))?;
     for a in &stance_pack.model.animations {
-        if !is_ability_clip(&a.name) {
+        // Whoever has a stance of their own stands, walks and strikes in nobody else's.
+        let theirs = ["idle", "walk", "run", "attack"].iter().any(|f| a.name.starts_with(f));
+        if !is_ability_clip(&a.name) && !(own.is_some() && theirs) {
             take(stance_pack, &a.name, &a.name);
         }
     }
@@ -296,22 +506,17 @@ pub fn clips(
             return Err(format!("`{id}` can't go on {}", slot.to_uppercase()));
         }
         if let Some(m) = crate::libmoves::get(id) {
-            let parts: &[&str] = if matches!(m.ability.effect, mftr_sim::ability::Effect::Dash(_)) {
-                &["_start", "_travel", "_land"]
-            } else {
-                &[""]
-            };
-            for part in parts {
-                let from = format!("{}{part}", m.clip);
-                if !library.model.animations.iter().any(|a| a.name == from) {
+            let has = |n: &str| library.model.animations.iter().any(|a| a.name == n);
+            for (from, end) in m.clips(has) {
+                if !has(&from) {
                     return Err(format!("the library has no `{from}` clip for `{id}`"));
                 }
-                take(library, &from, &format!("{slot}{part}"));
+                take(library, &from, &format!("{slot}{end}"));
             }
             continue;
         }
         let (c, from) = parse(id).ok_or(format!("`{id}` isn't a move"))?;
-        let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog", c.def().name))?;
+        let pack = packs.get(c).ok_or(format!("{}'s pack isn't in the catalog, or has errors", c.def().name))?;
         for a in &pack.model.animations {
             if let Some(rest) = of_slot(&a.name, from) {
                 take(pack, &a.name.clone(), &format!("{slot}{rest}"));
@@ -368,20 +573,35 @@ fn rehue(c: (f32, f32, f32), hue: u16) -> (f32, f32, f32) {
     (k(5.0), k(3.0), k(1.0))
 }
 
+/// The official move `id` borrows from where it has nothing of its own: itself, if it is one.
+pub fn official(id: &str) -> String {
+    match (stance(id), crate::libmoves::get(id)) {
+        (Some(s), _) => format!("{}.attack", s.like.def().name.to_lowercase()),
+        (_, Some(m)) => m.sounds_like.clone(),
+        _ => id.to_string(),
+    }
+}
+
 /// The effects the moves bring, renamed for their slots, in the signature hue.
 pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     let mut out = Vec::new();
     for slot in SLOTS {
+        // A stance's own effects, in their own colors; without any, those of the one it's like.
+        let own = packs.stance(moves.get(slot)).and_then(|p| p.vfx.as_ref());
+        out.extend(own.into_iter().flat_map(|f| f.effects.iter().cloned()));
         if let Some(m) = crate::libmoves::get(moves.get(slot)) {
             for e in &m.effects {
                 let mut e = e.clone();
-                e.event = format!("{slot}.{}", e.event);
+                e.event = format!("{slot}{}", e.event);
                 e.ramp = e.ramp.iter().map(|c| rehue(*c, hue)).collect();
                 out.push(e);
             }
             continue;
         }
-        let Some((c, from)) = parse(moves.get(slot)) else { continue };
+        if own.is_some() {
+            continue;
+        }
+        let Some((c, from)) = parse(&official(moves.get(slot))) else { continue };
         let Some(file) = packs.get(c).and_then(|p| p.vfx.as_ref()) else { continue };
         for e in &file.effects {
             let event = if slot == "attack" && (e.event.starts_with("*.") || e.event.starts_with("passive.")) {
@@ -400,10 +620,12 @@ pub fn effects(moves: &Moves, packs: &Packs, hue: u16) -> vfx::VfxFile {
     vfx::VfxFile { effects: out }
 }
 
-/// A bank sound of library move `id` (`<id>.<phase>`), on `slot`.
+/// A bank sound of library move `id` (`<id>.<phase>`, a later stage's `<id>2.<phase>`), on `slot`.
 fn of_move(s: &sfx::Sound, id: &str, slot: &str) -> Option<sfx::Sound> {
-    let phase =
-        |e: &String| e.strip_prefix(id.trim_start_matches("lib."))?.strip_prefix('.').map(|p| format!("{slot}.{p}"));
+    let phase = |e: &String| {
+        let rest = e.strip_prefix(id.trim_start_matches("lib."))?;
+        matches!(rest.split_once('.')?.0, "" | "2" | "3" | "4").then(|| format!("{slot}{rest}"))
+    };
     let events: Vec<String> = s.spec.events.iter().filter_map(phase).collect();
     (!events.is_empty()).then(|| {
         let mut s = s.clone();
@@ -426,8 +648,7 @@ pub fn sounds(moves: &Moves, packs: &Packs) -> Vec<sfx::Sound> {
                 continue;
             }
         }
-        let id = crate::libmoves::get(moves.get(slot)).map_or(moves.get(slot), |m| m.sounds_like.as_str());
-        let Some((c, from)) = parse(id) else { continue };
+        let Some((c, from)) = parse(&official(moves.get(slot))) else { continue };
         let Some(pack) = packs.get(c) else { continue };
         for s in &pack.sounds {
             let mut events: Vec<String> = s.spec.events.iter().filter_map(|e| rename(e, from, slot)).collect();
@@ -458,9 +679,11 @@ mod tests {
         assert!(!fits("ember.q", "r"));
         assert!(fits("rook.r", "r"));
         assert!(!fits("rook.attack", "q"));
-        assert_eq!(library().len(), 50 + crate::libmoves::all().len());
+        assert_eq!(library().len(), (ChampionId::ALL.len() - BORROWERS.len()) * 5 + crate::libmoves::all().len());
         assert!(fits("lib.whirlwind", "q") && !fits("lib.whirlwind", "r") && !fits("lib.whirlwind", "attack"));
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
+        assert!(fits("lib.docker", "attack") && !fits("lib.docker", "q") && !fits("lib.dock", "attack"));
+        assert_eq!(official("lib.docker"), "rook.attack");
         assert_eq!(rename("q.release", "q", "w").as_deref(), Some("w.release"));
         assert_eq!(rename("w.release", "q", "w"), None);
         assert_eq!(rename("q3.fire", "q", "e").as_deref(), Some("e3.fire"));
@@ -490,5 +713,44 @@ mod tests {
         for name in ["gearback", "hollow_warden", "stormwarden", "thornmaw", "venomcoil"] {
             println!("{name}: {:?}", read(name).moves().ids);
         }
+    }
+
+    /// Kedge has the kit the sim's tests are about, and plays with the moves `Moves::of` says.
+    #[test]
+    fn kedge_has_her_kit_and_her_borrowed_moves() {
+        let kit = |path: &str| {
+            let path = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
+            mftr_sim::data::read_champion_and_looks(&std::fs::read_to_string(path).unwrap()).unwrap().0
+        };
+        assert_eq!(kit("crates/mftr-sim/champions/kedge.ron"), kit("crates/mftr-sim/tests/kedge.ron"));
+        let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let r = crate::recipe::Recipe::from_text(&crate::official_recipe(&art, "Kedge").unwrap()).unwrap();
+        assert_eq!(r.moves(), Moves::of(ChampionId::Kedge));
+        assert!(parse("kedge.q").is_none() && parse("troth.q").is_some());
+    }
+
+    /// Every ability in the library can be found by what it's for, and says what it does.
+    #[test]
+    fn every_move_has_a_use_and_a_line() {
+        let mut found = std::collections::HashMap::new();
+        for (id, label) in library() {
+            let Some(a) = ability_of(&id) else {
+                assert!(fits(&id, "attack"), "{id}");
+                continue;
+            };
+            let u = uses(&a, fits(&id, "r"));
+            println!("{label}: {u:?}");
+            assert!(u.iter().any(|u| *u != "ultimate"), "{id} is for nothing");
+            assert!(u.iter().all(|u| USES.contains(u)), "{id}: {u:?}");
+            assert_eq!(u.contains(&"ultimate"), fits(&id, "r"), "{id}");
+            assert!(!about(&id).is_empty(), "{id} says nothing");
+            for u in u {
+                *found.entry(u).or_insert(0) += 1;
+            }
+        }
+        for u in USES {
+            assert!(found.get(u).is_some_and(|n| *n >= 3), "{u}: {found:?}");
+        }
+        println!("{found:?}");
     }
 }

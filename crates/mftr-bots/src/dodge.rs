@@ -97,7 +97,7 @@ fn out_of_circle(map: &Map, me: &Unit, center: Vec2, radius: f32, prefer: Vec2) 
 fn out_of_strike(map: &Map, me: &Unit, shape: Shape, from: Vec2, dir: Vec2, prefer: Vec2) -> (Vec2, f32) {
     match shape {
         Shape::Circle { ahead, radius } => out_of_circle(map, me, from + dir * ahead, radius, prefer),
-        Shape::Cone { radius, .. } => out_of_circle(map, me, from, radius, prefer),
+        Shape::Cone { radius, .. } | Shape::Arc { radius, .. } => out_of_circle(map, me, from, radius, prefer),
         Shape::Rect { half_width, .. } => off_line(map, me, from, dir, half_width, prefer),
     }
 }
@@ -184,7 +184,7 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
             }
             Effect::Strike(s) => {
                 // Shown on the ground from the start of the wind-up (25 §4.3).
-                let from = u.state.pos;
+                let from = u.cast_from(cast.variant);
                 if !s.shape.touches(from, cast.dir, p, r) {
                     continue;
                 }

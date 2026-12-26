@@ -42,9 +42,11 @@ pub fn ground_image(map: &Map) -> Gd<godot::classes::Image> {
 
 /// The cliffs (15 §4): `groups`, triangles per group of wall pieces (PackedVector3Array, meters,
 /// three vertices a triangle), and `outcrops`, the indices of the walls that are boulders in the
-/// field instead (drawn with rock props).
+/// field instead (drawn with rock props); `bays`, the ground past the map's edge.
 pub fn cliffs(map: &Map, height_m: f32) -> VarDictionary {
-    cliffs_dict(mftr_client::cliffs::build(map, height_m))
+    let mut d = cliffs_dict(mftr_client::cliffs::build(map, height_m));
+    d.set("bays", &polygons(&mftr_client::cliffs::bays(map)));
+    d
 }
 
 /// The pieces the cliffs are built from (the walls, then the frame past the map's edges), for
@@ -236,6 +238,14 @@ impl MftrMaps {
             lanes.push(&points(&spec.lane_path(lane)).to_variant());
         }
         d.set("lanes", &lanes);
+        // Drawn ground that isn't joined to the rest: strips as (x, y, length, height).
+        let mut cut_off = PackedVector4Array::new();
+        if !spec.lanes.is_empty() {
+            for (c, l) in mapspec::Grid::build(&spec).cut_off_strips() {
+                cut_off.push(Vector4::new(c.x, c.y, l, mapspec::CELL));
+            }
+        }
+        d.set("cut_off", &cut_off);
         let order = spec.lane_order();
         let mut structures = VarArray::new();
         let mut relics = PackedVector2Array::new();

@@ -3,6 +3,7 @@ extends RefCounted
 ## to strike on, empowered abilities, and what's running (unseen, a guard, a form) as pills above
 ## the bar's left half. `main.gd` calls `box` for every ability it draws and `pills` once.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Hud := preload("res://scripts/hud.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const READY := Color(1.0, 0.86, 0.42)
@@ -47,8 +48,10 @@ func box(ci: CanvasItem, status: Dictionary, slot: int, rect: Rect2, k: float) -
 	if stage(status, slot) == 0:
 		_windows[slot] = 0.0
 		if slot < 3 and status.get("hot", false):
-			var glow := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0)
-			ci.draw_rect(rect.grow(2.0 * k), Color(1.0, 0.75, 0.35, glow), false, 3.0 * k)
+			# White-hot is the next cast only; an anchor may lie out there for a minute.
+			var brief := int(status.get("heat_max", 0)) > 0
+			var glow := 0.6 + 0.4 * sin(MatchClock.ms() / 90.0) if brief else 0.75
+			ci.draw_rect(rect.grow(2.0 * k), Color(1.0, 0.75, 0.35, glow), false, (3.0 if brief else 2.0) * k)
 		return
 	var left := float(status.stage_left[slot])
 	_windows[slot] = maxf(_windows[slot], left)
@@ -91,7 +94,8 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 	for p in [["stealth", "Unseen", Color(0.62, 0.45, 0.95)], ["dark", String(status.get("passive_name", "Empowered")), Color(0.8, 0.5, 1.0)],
 			["guard", "Guarding", Color(1.0, 0.8, 0.4)], ["brace", "Braced", Color(0.55, 0.85, 1.0)], ["flying", "Flying", Color(0.4, 0.95, 0.85)], ["form", String(status.get("form_name", "Form")), Color(0.95, 0.35, 0.3)],
 			["riding", "Carried: Stop to step out" if status.get("held", false) else "Riding", Color(1.0, 0.86, 0.45)], ["doomed", "Doomed", Color(0.7, 0.9, 0.6)], ["heat_left", "", Color(1.0, 0.55, 0.2)],
-			["loaded", String(status.get("stolen", "")), Color(1.0, 0.62, 0.25)]]:
+			["loaded", String(status.get("stolen", "")), Color(1.0, 0.62, 0.25)],
+			["insight", "Insight", Color(0.45, 0.68, 1.0)], ["cinder", "Cinder", Color(1.0, 0.5, 0.25)]]:
 		var left := float(status.get(p[0], 0.0))
 		if left <= 0.0:
 			_full.erase(p[0])
@@ -116,7 +120,11 @@ func pills(ci: CanvasItem, font: Font, status: Dictionary, at: Vector2, k: float
 	var y := at.y
 	var fs := roundi(13.0 * k)
 	for r in rows:
-		var text := "%s  %.1f" % [r[0], r[1]] if r[1] > 0.0 else String(r[0])
+		var text := String(r[0])
+		if r[1] >= 60.0:
+			text += "  %d:%02d" % [int(r[1]) / 60, int(r[1]) % 60]
+		elif r[1] > 0.0:
+			text += "  %.1f" % r[1]
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 16.0 * k
 		if x > at.x and x + w > right:
 			x = at.x

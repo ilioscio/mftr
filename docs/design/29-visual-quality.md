@@ -195,9 +195,51 @@ Whoever Lumen throws is light all through, with a halo and such a trail; so is t
 
 ### 4.11 Rook's rings, spent
 
-The blow that spends his rings strikes a bell (`bell_toll.gd`): bronze light around the one who was hit,
-swinging from the blow, that holds for half a second and fades over 0.4 s. Each ring that was spent
-rolls out as a wave, so three rings are three waves. The waves show no area: only the one inside is hurt.
+The blow that spends his rings rings a small bronze bell over the victim's head (`bell_toll.gd`): solid
+metal with a dark lip and a clapper, clear of the health bar, its mouth tipped to the camera so its outline
+reads. It swings from the blow for 0.6 s and throws off one wave for each ring spent, so three rings are
+three waves. Nothing is drawn on the ground, since a shape there would say an area: the first version, a
+see-through bell round the victim, was taken for one and hid both fighters.
+
+### 4.12 The champions' effects, second pass
+
+What every effect says first, in this order: whose it is (the edge, in the side's color), where it hits
+(its true shape) and when (the fill). Only then may it say what it's made of.
+
+- **Eruptions** (`erupt.gd`, `erupt.gdshader`; kits `ice`, `fangs`, `slabs`): solid crystals, bones and
+  stones burst out of the circle that was hit, ringing its rim and leaning out, never past it. Each stands
+  0.5 to 0.8 s. The shader works out the whole motion from when a piece was born, so nothing is written
+  after that, and one kind is one draw call however many stand. Bastion's Rimeguard, his third blow and
+  Shatter; Marrow's Raise and Curtain Call; Cairn's Rolling Stone and the earth over whoever is in his tunnel.
+- **Motifs in strikes** (`motifs.gdshaderinc`): a strike's ground carries its champion's motif as an area's
+  does: frost for Bastion, cracks for Rook and Cairn, stars for Quill. A beam winding up is drawn in the same
+  grammar (it was a flat orange slab). Aim lines take the side's color; they were orange for friend and foe.
+- **Veils** (`veil.gd`, `mist.gdshader`): four layers of drifting mist over a line at the exact radius, in the
+  side's color. Clouds that run into each other show one outline.
+- **Rimeguard** stands crystals round him, low before the camera and tall behind, growing with what he holds.
+- **Rook's guard** is drawn at a bell's outline and bands only, and ends above the ground. His answer's
+  waves run to its true radius.
+- **Shots and hits** go from the champion's color to white only at the very middle. Smoke is ragged and
+  breaks up; a soul keeps its folds and face.
+
+### 4.13 Crowded fights
+
+Judged on films of the same ARAM fights taken from both sides at once, in every season, at High and Low:
+
+- An area's edge and a strike's are nearly the pure side's color, broader on snow. Gold (it holds whoever it
+  catches) runs inside the side's color, so an area never stops saying whose it is. Blast rings with a true
+  radius take the side's color too.
+- Motifs are fainter than edges. Flames are running tongues; their noise is hashed in whole numbers, since
+  the old one tore into blocks as the match clock grew.
+- On snow an area's fill covers more: light added to snow is only white.
+- Lumen's motes are a small cut star over a ring in the side's color; Rook's hoops are bell metal, which
+  can't be taken for the gold of hard control. Damage numbers step aside for his bell.
+- Shields are clearest in the middle, where the champion is. Vesper's mist keeps a little of her green.
+
+### 4.14 The clothes a new champion starts from
+
+The creator's 28 plain items were block-outs beside the official champions' clothes. They are sewn,
+plated and trimmed like those now: [22, "The plain clothes"](22-body-and-wardrobe.md#the-plain-clothes-2026-12-25-the-creators-own-wardrobe-at-the-champions-level).
 
 ## 5. Cost
 
@@ -241,6 +283,42 @@ triangles, and with the old single batches they made Low a third slower.
 
 The paintings take about 40 MB of video memory with their mipmaps, and the noise texture they
 replace gave back 5 MB. They add nothing to the download.
+
+### 5.4 Script work won back, and what the effects cost
+
+Both builds run at once under the same load (one after the other can't be compared), ten bots, fps before and after:
+
+| View | Preset, graphics | before | after |
+|---|---|---|---|
+| Crossroads, forest, summer | High, RTX 5070 | 129 | **177** |
+| Crossroads, forest, winter | High, RTX 5070 | 102 | **134** |
+| ARAM, the middle, summer (with §4.12) | High, RTX 5070 | 169 | **186** |
+| ARAM, the middle, winter (with §4.12) | Low, RTX 5070 | 188 | **208** |
+
+The time was in posing champions nobody sees and moving eyes nobody can make out. A champion out of the
+camera's view keeps its animation's time and sounds, but its skeleton isn't written, so nothing poses or skins it;
+eyes and blinks run within 12 m of the camera. The forest view gains most, since most champions are elsewhere.
+
+At Low on integrated graphics (AMD Radeon), GPU ms a frame: the forest went from 17.0 (the old scenery) to **11.1** in
+summer and from 19.5 to **10.4** in winter. The ARAM middle, before and after §4.12, is level: 19.3 to 18.2 and 13.3 to 13.5.
+
+Rook's bell costs about 5 µs of script a frame while it hangs and two draw calls; an eruption 20 to 80 µs once
+and one draw call for each kind standing. The first one of a match took 24 ms, for its shader: what a kit may
+draw is now drawn once while the match loads (`vfx.gd` `_warm`).
+
+### 5.5 The plain clothes
+
+At Low on integrated graphics, ten bots in the ARAM, both builds at once: level. 32.8 and 32.6 fps before, 33.1 and
+32.6 after; GPU 14.03 and 14.08 ms before, 13.86 and 14.00 after. (Two copies of one build differ by up to 0.4%. With other
+work on the machine a pair can differ by 10% either way, so measure a build against itself first.) Those bots play the
+official champions, which wear little of the plain set. The eight example champions, which wear most of it, went from 72,331
+triangles together to 75,962 (5% more), each under 10,000.
+
+### 5.6 The rings at the feet
+
+Godot's own torus has 4096 triangles, and every unit stands on one. In an ARAM fight at Low on integrated graphics (up to
+45 rings), with and without them in random order within one run: 13.39 ms of GPU time with them, 0.86 less with none, 0.87
+less with coarse ones (`main.gd` `_hoop`, 384 triangles), 0.01 between two rounds of the same. They look the same.
 
 ## 6. Rules from here
 

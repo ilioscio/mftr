@@ -17,7 +17,8 @@ use mftr_sim::map::MapId;
 use mftr_sim::ping::{Ping, PingKind};
 use mftr_sim::terrain::{Fixture, FixtureKind};
 use mftr_sim::world::{
-    BufferedCast, DamageOrigin, DashMode, EchoCast, MAX_PATH, Path, Progress, Recovery, Rules, Trade, UNDO,
+    BufferedCast, DamageOrigin, DashMode, EchoCast, Leash, MAX_PATH, Path, Progress, Recovery, Rules, Tie, TieEnd,
+    TieKind, Trade, UNDO,
 };
 use mftr_sim::{
     Area, AttackWindup, Bolt, Cast, ChampionId, Channel, Command, CommandKind, DashMove, MinionKind, Missile, Order,
@@ -295,7 +296,7 @@ impl KitView {
             flying: k.flying(now),
             riding: k.riding(now),
             bracing: k.bracing(now),
-            hot: k.white_hot(passive, now),
+            hot: k.empowers(passive, now),
             doomed: k.doom_until > now,
             rings: if k.rings_until > now { k.rings.min(7) } else { 0 },
             loot: k.stolen,
@@ -338,7 +339,8 @@ pub struct ScoreRow {
     pub assists: u16,
     /// Minions killed (last hits).
     pub cs: u16,
-    /// Damage dealt to enemy champions this match, their shields' share included.
+    /// Damage dealt to enemy champions this match (in Horde to every enemy), their shields'
+    /// share included.
     pub damage: u32,
     pub items: [u8; INVENTORY],
     pub augments: [u8; mftr_sim::augments::SLOTS],
@@ -979,19 +981,28 @@ fn write_fixture(w: &mut BitWriter, f: &Fixture) {
     w.write_u32(f.cast_seq);
     match f.kind {
         FixtureKind::Wall { stops_shots } => {
-            w.write(0, 2);
+            w.write(0, 3);
             w.write_bool(stops_shots);
         }
         FixtureKind::Tunnel { speed, shield } => {
-            w.write(1, 2);
+            w.write(1, 3);
             w.write_f32(speed);
             w.write_f32(shield);
         }
         FixtureKind::Mirror { reach, amp, uses } => {
-            w.write(2, 2);
+            w.write(2, 3);
             w.write_f32(reach);
             w.write_f32(amp);
             w.write_u8(uses);
+        }
+        FixtureKind::Anchor => w.write(3, 3),
+        FixtureKind::Hold => w.write(4, 3),
+        FixtureKind::Tide { with_pct, against_pct, out, turned } => {
+            w.write(5, 3);
+            w.write(with_pct as u64, 7);
+            w.write(against_pct as u64, 7);
+            w.write_bool(out);
+            write_time0(w, turned);
         }
     }
 }
@@ -1008,14 +1019,88 @@ fn read_fixture(r: &mut BitReader) -> Result<Fixture, DecodeError> {
         until: read_time(r)?,
         slot: r.read(3)? as u8,
         cast_seq: r.read_u32()?,
-        kind: match r.read(2)? {
+        kind: match r.read(3)? {
             0 => FixtureKind::Wall { stops_shots: r.read_bool()? },
             1 => FixtureKind::Tunnel { speed: read_finite(r)?, shield: read_finite(r)? },
             2 => FixtureKind::Mirror { reach: read_finite(r)?, amp: read_finite(r)?, uses: r.read_u8()? },
+            3 => FixtureKind::Anchor,
+            4 => FixtureKind::Hold,
+            5 => {
+                let (with_pct, against_pct) = (r.read(7)?.min(100) as u8, r.read(7)?.min(100) as u8);
+                FixtureKind::Tide { with_pct, against_pct, out: r.read_bool()?, turned: read_time0(r)? }
+            }
             _ => return Err(DecodeError::Invalid("fixture kind")),
         },
     })
 }
+
+fn write_tie(w: &mut BitWriter, t: &Tie) {
+    w.write_u32(t.id);
+    w.write_u32(t.owner.0);
+    write_team(w, t.team);
+    w.write(t.slot as u64, 3);
+    w.write(t.kind as u64, 2);
+    for e in [t.a, t.b] {
+        match e {
+            TieEnd::Loose => w.write(0, 2),
+            TieEnd::Unit(u) => {
+                w.write(1, 2);
+                w.write_u32(u.0);
+            }
+            TieEnd::At(p) => {
+                w.write(2, 2);
+                write_vec2(w, p);
+            }
+        }
+    }
+    write_time(w, t.from);
+    write_time(w, t.until);
+    write_time0(w, t.haul_at);
+    w.write_f32(t.len);
+    w.write_u8(t.share_pct);
+    w.write_bool(t.knot != 0);
+    if t.knot != 0 {
+        w.write_u32(t.knot);
+    }
+}
+
+fn read_tie(r: &mut BitReader) -> Result<Tie, DecodeError> {
+    let (id, owner, team, slot) = (r.read_u32()?, UnitId(r.read_u32()?), read_team(r)?, r.read(3)? as u8);
+    let kind = match r.read(2)? {
+        0 => TieKind::Thread,
+        1 => TieKind::Friend,
+        2 => TieKind::Knot,
+        _ => TieKind::Spoke,
+    };
+    let mut end = || {
+        Ok(match r.read(2)? {
+            0 => TieEnd::Loose,
+            1 => TieEnd::Unit(UnitId(r.read_u32()?)),
+            2 => TieEnd::At(read_vec2(r)?),
+            _ => return Err(DecodeError::Invalid("thread's end")),
+        })
+    };
+    let (a, b) = (end()?, end()?);
+    let (from, until, haul_at) = (read_time(r)?, read_time(r)?, read_time0(r)?);
+    let (len, share_pct) = (read_finite(r)?, r.read_u8()?);
+    // Its ends as the sim makes them, so nobody has to ask again: somebody at one end at least,
+    // or a spot that's waiting.
+    let whole = match kind {
+        TieKind::Thread => a != TieEnd::Loose || matches!(b, TieEnd::At(_)),
+        TieKind::Friend => matches!((a, b), (TieEnd::Unit(_), TieEnd::Unit(_))),
+        TieKind::Knot => matches!((a, b), (TieEnd::Loose, TieEnd::At(_))),
+        TieKind::Spoke => matches!((a, b), (TieEnd::Unit(_), TieEnd::At(_))),
+    };
+    if !whole || matches!(a, TieEnd::At(_)) || !(0.0..=MAX_TIE).contains(&len) || share_pct > 100 || until < from {
+        return Err(DecodeError::Invalid("thread"));
+    }
+    let knot = if r.read_bool()? { r.read_u32()? } else { 0 };
+    // (What it feeds is the server's to reckon: the client sees the healing.)
+    Ok(Tie { id, owner, team, slot, kind, a, b, from, until, haul_at, len, share_pct, feed_pct: 0, knot })
+}
+
+/// The longest thread or widest knot a client believes in (`limits` allows 1500).
+const MAX_TIE: f32 = 5000.0;
 
 fn read_line_spec(r: &mut BitReader) -> Result<LineSkillshot, DecodeError> {
     let windup = read_duration(r)?;
@@ -1196,6 +1281,7 @@ fn write_origin(w: &mut BitWriter, o: DamageOrigin) {
         }
         DamageOrigin::Fountain => w.write(4, 3),
         DamageOrigin::Passive => w.write(5, 3),
+        DamageOrigin::Tie => w.write(6, 3),
     }
 }
 
@@ -1207,6 +1293,7 @@ fn read_origin(r: &mut BitReader) -> Result<DamageOrigin, DecodeError> {
         3 => DamageOrigin::Augment(r.read_u8()?),
         4 => DamageOrigin::Fountain,
         5 => DamageOrigin::Passive,
+        6 => DamageOrigin::Tie,
         _ => return Err(DecodeError::Invalid("damage origin")),
     })
 }
@@ -1424,12 +1511,29 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             w.write_u32(*id);
             write_time(w, *at);
         }
+        SimEvent::Held { unit, by, at, own } => {
+            w.write(30, EVENT_BITS);
+            w.write_u32(unit.0);
+            w.write_u32(by.0);
+            write_time(w, *at);
+            w.write_bool(*own);
+        }
         SimEvent::Slammed { unit, by, pos, at } => {
             w.write(27, EVENT_BITS);
             w.write_u32(unit.0);
             w.write_u32(by.0);
             write_vec2(w, *pos);
             write_time(w, *at);
+        }
+        SimEvent::Tied(t) => {
+            w.write(28, EVENT_BITS);
+            write_tie(w, t);
+        }
+        SimEvent::Untied { id, at, snapped } => {
+            w.write(29, EVENT_BITS);
+            w.write_u32(*id);
+            write_time(w, *at);
+            w.write_bool(*snapped);
         }
     }
 }
@@ -1542,7 +1646,10 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
         },
         25 => SimEvent::FixturePlaced(read_fixture(r)?),
         26 => SimEvent::FixtureGone { id: r.read_u32()?, at: read_time(r)? },
+        28 => SimEvent::Tied(read_tie(r)?),
+        29 => SimEvent::Untied { id: r.read_u32()?, at: read_time(r)?, snapped: r.read_bool()? },
         27 => SimEvent::Slammed { unit: unit(r)?, by: unit(r)?, pos: read_vec2(r)?, at: read_time(r)? },
+        30 => SimEvent::Held { unit: unit(r)?, by: unit(r)?, at: read_time(r)?, own: r.read_bool()? },
         _ => return Err(DecodeError::Invalid("event kind")),
     })
 }
@@ -1803,6 +1910,20 @@ fn write_kit(w: &mut BitWriter, k: &Kit) {
     write_time0(w, k.rings_until);
     write_id0(w, k.doom_by);
     write_time0(w, k.doom_until);
+    write_time0(w, k.anchor_from);
+    if k.anchor_from.0 != 0 {
+        write_vec2(w, k.anchor);
+    }
+    write_time0(w, k.anchor_shield);
+    for l in &k.leashes {
+        w.write_bool(l.some());
+        if l.some() {
+            write_vec2(w, l.at);
+            w.write_f32(l.len);
+            write_time(w, l.until);
+        }
+    }
+    write_time0(w, k.strung_until);
 }
 
 fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
@@ -1861,6 +1982,20 @@ fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
     k.rings_until = read_time0(r)?;
     k.doom_by = read_id0(r)?;
     k.doom_until = read_time0(r)?;
+    k.anchor_from = read_time0(r)?;
+    if k.anchor_from.0 != 0 {
+        k.anchor = read_vec2(r)?;
+    }
+    k.anchor_shield = read_time0(r)?;
+    for l in &mut k.leashes {
+        if r.read_bool()? {
+            *l = Leash { at: read_vec2(r)?, len: read_finite(r)?, until: read_time(r)? };
+            if !(0.0..=MAX_TIE).contains(&l.len) {
+                return Err(DecodeError::Invalid("leash"));
+            }
+        }
+    }
+    k.strung_until = read_time0(r)?;
     Ok(k)
 }
 
@@ -2233,7 +2368,7 @@ fn minion_from_wire(v: u64) -> MinionKind {
     }
 }
 
-/// Six bits: the official ten are 0–9, the match's customs 10–62 (`champions`), 63 none.
+/// Six bits: the official champions come first, then the match's customs, to 62 (`champions`), 63 none.
 fn write_champion(w: &mut BitWriter, c: Option<ChampionId>) {
     let v = c.and_then(crate::champions::to_wire);
     debug_assert!(c.is_none() || v.is_some(), "{c:?} isn't on this match's roster");
@@ -3599,6 +3734,14 @@ mod tests {
                 rings_until: SimTime(78),
                 doom_by: UnitId(11),
                 doom_until: SimTime(79),
+                anchor: Vec2::new(1234.5, 987.0),
+                anchor_from: SimTime(83),
+                anchor_shield: SimTime(84),
+                leashes: [
+                    Leash { at: Vec2::new(1.5, 2.5), len: 300.0, until: SimTime(80) },
+                    Leash { at: Vec2::new(3.5, 4.5), len: 500.0, until: SimTime(81) },
+                ],
+                strung_until: SimTime(82),
                 worn: UnitId(0),
             },
             ..sample_state()
@@ -3719,7 +3862,19 @@ mod tests {
             SimEvent::FixturePlaced(fixture(2, FixtureKind::Tunnel { speed: 1100.0, shield: 60.0 })),
             SimEvent::FixturePlaced(fixture(3, FixtureKind::Mirror { reach: 800.0, amp: 1.25, uses: 3 })),
             SimEvent::FixtureGone { id: 3, at: SimTime(10_000) },
+            SimEvent::FixturePlaced(Fixture { until: mftr_sim::anchor::NEVER, ..fixture(4, FixtureKind::Anchor) }),
+            SimEvent::FixturePlaced(fixture(5, FixtureKind::Hold)),
+            SimEvent::FixturePlaced(fixture(
+                6,
+                FixtureKind::Tide { with_pct: 25, against_pct: 35, out: true, turned: SimTime(9_000) },
+            )),
+            SimEvent::Held { unit: UnitId(3), by: UnitId(4), at: SimTime(10_002), own: true },
             SimEvent::Slammed { unit: UnitId(3), by: UnitId(4), pos: Vec2::new(1.5, 2.0), at: SimTime(10_001) },
+            SimEvent::Tied(TIE),
+            SimEvent::Tied(Tie { b: TieEnd::At(Vec2::new(5.5, -3.0)), haul_at: SimTime(9_100), knot: 0, ..TIE }),
+            SimEvent::Tied(Tie { a: TieEnd::Loose, b: TieEnd::At(Vec2::new(5.5, 3.0)), kind: TieKind::Knot, ..TIE }),
+            SimEvent::Tied(Tie { b: TieEnd::Unit(UnitId(3)), kind: TieKind::Friend, ..TIE }),
+            SimEvent::Untied { id: 77, at: SimTime(10_002), snapped: true },
             SimEvent::BeamStarted(beam),
             SimEvent::BeamInterrupted { id: 13, at: SimTime(9_000) },
             SimEvent::AreaSpawned(Area {
@@ -3769,6 +3924,69 @@ mod tests {
         for e in &events {
             let kind = r.read(EVENT_BITS).unwrap();
             assert_eq!(read_event_of(kind, &mut r).unwrap(), *e);
+        }
+    }
+
+    const TIE: Tie = Tie {
+        id: 77,
+        owner: UnitId(3),
+        team: Team::Red,
+        slot: 3,
+        kind: TieKind::Thread,
+        a: TieEnd::Unit(UnitId(9)),
+        b: TieEnd::Loose,
+        from: SimTime(9_000),
+        until: SimTime(16_680),
+        haul_at: SimTime(0),
+        len: 900.0,
+        share_pct: 25,
+        feed_pct: 0,
+        knot: 78,
+    };
+
+    /// A thread, or a leash, that the sim would never make is refused, whatever it's made of.
+    #[test]
+    fn a_thread_that_cannot_be_is_refused() {
+        let read = |t: Tie| {
+            let mut w = BitWriter::new();
+            write_tie(&mut w, &t);
+            let bytes = w.finish();
+            read_tie(&mut BitReader::new(&bytes))
+        };
+        assert_eq!(read(TIE), Ok(TIE));
+        let at = |x| TieEnd::At(Vec2::new(x, 1.0));
+        for bad in [
+            Tie { len: f32::NAN, ..TIE },
+            Tie { len: -1.0, ..TIE },
+            Tie { len: 1e9, ..TIE },
+            Tie { share_pct: 101, ..TIE },
+            Tie { until: SimTime(8_999), ..TIE },
+            Tie { b: at(f32::INFINITY), ..TIE },
+            Tie { a: at(1.0), ..TIE },
+            Tie { a: TieEnd::Loose, ..TIE },
+            Tie { kind: TieKind::Friend, ..TIE },
+            Tie { kind: TieKind::Knot, ..TIE },
+            Tie { kind: TieKind::Spoke, ..TIE },
+        ] {
+            assert!(read(bad).is_err(), "{bad:?}");
+        }
+        let kit = |l: Leash| {
+            let k = Kit { leashes: [Leash::NONE, l], strung_until: SimTime(5), ..Kit::NONE };
+            let mut w = BitWriter::new();
+            write_kit(&mut w, &k);
+            let bytes = w.finish();
+            read_kit(&mut BitReader::new(&bytes)).map(|got| assert_eq!(got, k))
+        };
+        let l = Leash { at: Vec2::new(10.0, 20.5), len: 500.0, until: SimTime(9_000) };
+        assert!(kit(l).is_ok());
+        assert!(kit(Leash { len: f32::NAN, ..l }).is_err() && kit(Leash { len: -5.0, ..l }).is_err());
+        assert!(kit(Leash { at: Vec2::new(f32::NAN, 0.0), ..l }).is_err());
+        // Cut short anywhere, it's an error and not a panic.
+        let mut w = BitWriter::new();
+        write_tie(&mut w, &TIE);
+        let bytes = w.finish();
+        for n in 0..bytes.len() {
+            assert!(read_tie(&mut BitReader::new(&bytes[..n])).is_err());
         }
     }
 

@@ -227,6 +227,18 @@ pub fn passive(p: &Passive) -> Option<(&'static str, String)> {
                 secs(every_ms)
             ),
         ),
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, shield_ms, every_ms } => (
+            "Dead Weight",
+            format!(
+                "Anchor in hand: your basic attacks deal {} of your maximum health more. Planted: you attack {} faster and walk {speed} faster, with {} less armor and magic resist, and your abilities come from the anchor. Taking it up shields you for {} of your maximum health for {} (once in {}).",
+                pct(max_hp),
+                pct(attack_speed),
+                pct(frail),
+                pct(shield),
+                secs(shield_ms),
+                secs(every_ms)
+            ),
+        ),
         Passive::Furnace { stacks, .. } => (
             "Furnace",
             format!(

@@ -100,7 +100,8 @@ pub fn hit_chance(a: &Ability) -> f32 {
             let at = (0.7 * s.range).min(1000.0);
             let p = skillshot(secs(s.windup) + crate::flight::time_to(s.speed.max(1.0), f.accel, at), s.radius);
             // Second chances: past the first unit, from the sides, off a wall, at the next enemy.
-            let more = if f.pierce { 0.1 } else { 0.0 }
+            let past = a.has(|r| matches!(r, Rider::Thread { .. } | Rider::Knot { .. }));
+            let more = if f.pierce || past { 0.1 } else { 0.0 }
                 + if f.split.range > 0.0 { 0.12 } else { 0.0 }
                 + if matches!(f.walls, WallRule::Bank { .. }) { 0.06 } else { 0.0 }
                 + if f.chain.count > 0 { 0.1 } else { 0.0 }
@@ -126,6 +127,10 @@ pub fn hit_chance(a: &Ability) -> f32 {
         Effect::Strings(s) => skillshot(secs(s.delay), s.radius),
         Effect::Throw(s) => skillshot(s.airtime(0.0), s.radius),
         Effect::Ride(_) | Effect::Call(_) | Effect::Steal(_) => 1.0,
+        Effect::Moor(m) => skillshot(secs(m.windup) + secs(m.delay), m.radius),
+        Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => 1.0,
+        // Two people stay on the thread for its half second about every other time.
+        Effect::Haul(_) => 0.5,
     }
 }
 
@@ -182,12 +187,18 @@ pub fn features(def: &ChampionDef) -> Features {
             // `stacks` + 1.
             let hot = match def.passive {
                 crate::items::Passive::Furnace { stacks, .. } => 1.0 / (stacks as f32 + 1.0),
+                // *(start)* The anchor lies on the ground two fifths of a fight.
+                crate::items::Passive::DeadWeight { .. } => 0.4,
                 _ => 0.0,
             };
             let often = match v {
                 variant::EMPOWERED => hot,
                 variant::BASE if a.empowered.is_some() => 1.0 - hot,
                 variant::BASE => 1.0,
+                // As measured in bot games: a thread's second end finds somebody less than every
+                // other time, and her own end is seldom given away.
+                _ if a.has(|r| matches!(r, Rider::Thread { .. })) => 0.45,
+                _ if a.has(|r| matches!(r, Rider::Bind { .. })) => 0.1,
                 _ if a.recast.has_beat() => 0.8 * (1.0 + (a.recast.beat_amp - 1.0) * 0.5),
                 _ => 0.8,
             };
@@ -314,6 +325,12 @@ pub fn features(def: &ChampionDef) -> Features {
                         s.heal + bonus * 0.5 + s.heal_ap * ap + s.heal_missing * 300.0 + s.shield + s.shield_ap * ap;
                     f.protection += amount * ally / cd;
                 }
+                Effect::Haul(h) => {
+                    // (On both ends, and whoever the thread lies across.)
+                    f.damage += dmg(h.damage) * p * 1.6 / cd;
+                    f.control += (h.distance / 400.0 + cc_value(Cc::Stun(h.stun)) * 0.6) * p / cd;
+                    f.protection += h.friend * 0.15 / cd;
+                }
                 Effect::Claim(_) | Effect::Release => {}
                 Effect::Guard(g) => {
                     // It blocks an ability every other time, worth a good shield.
@@ -329,6 +346,24 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.protection += 60.0 * e.count as f32 / cd;
                 }
                 Effect::Trade(t) => f.mobility += t.range * 0.5 / cd,
+                // *(start)* values for the anchor: no bot has played it yet.
+                Effect::Moor(m) => {
+                    f.damage += dmg(m.damage) * p / cd;
+                    f.control += cc_value(m.cc) * p / cd;
+                }
+                // Only to where everybody saw it land, and not on every throw.
+                Effect::HaulIn(h) => f.mobility += h.range * 0.5 / cd,
+                // One dash, push or pull in four that would have happened doesn't.
+                Effect::Hold(h) => {
+                    f.control += secs(h.duration) * 0.15 * h.radius / 350.0 / cd;
+                    f.protection += 60.0 / cd;
+                }
+                // A slow for whoever runs the wrong way, about half the time; and legs for a side.
+                Effect::Tide(t) => {
+                    f.control += secs(t.duration) * t.against_pct as f32 / 100.0 * 0.5 * t.radius / 800.0 / cd;
+                    f.mobility += secs(t.duration) * 3.5 * t.with_pct as f32 * 0.5 / cd;
+                }
+                Effect::Turn(_) => f.control += 0.3 / cd,
             }
         }
         for r in a.riders {
@@ -355,6 +390,26 @@ pub fn features(def: &ChampionDef) -> Features {
                 }
                 Rider::Mend { heal, heal_ap } => {
                     f.protection += (heal + heal_ap * ap) * 1.3 / cd;
+                }
+                // A second end is found about half the time, and somebody strikes one of the two for
+                // about 60 a second meanwhile.
+                Rider::Thread { duration, nail, share_pct, feed_pct, .. } => {
+                    // (One end is enough for whoever strikes it.)
+                    f.protection += 60.0 * feed_pct as f32 / 100.0 * secs(duration) * hit_chance(a) / cd;
+                    let both = hit_chance(a) * 0.5;
+                    f.damage += 60.0 * share_pct as f32 / 100.0 * secs(duration) * both / cd;
+                    f.control += secs(nail) * 0.2 * both / cd;
+                }
+                // What one is spared, less the half of it that reaches the other (`tie::BORNE`).
+                Rider::Bind { duration, share_pct, .. } => {
+                    f.protection += 60.0 * share_pct as f32 / 100.0 * secs(duration) * 0.5 / cd;
+                }
+                // Two or three of them, in a fight where everybody strikes.
+                Rider::Knot { duration, share_pct, feed_pct, .. } => {
+                    let p = hit_chance(a);
+                    f.protection += 250.0 * feed_pct as f32 / 100.0 * secs(duration) * p / cd;
+                    f.damage += 250.0 * 1.5 * share_pct as f32 / 100.0 * secs(duration) * p / cd;
+                    f.control += secs(duration) * 0.35 * p / cd;
                 }
                 Rider::None | Rider::Mirror { .. } | Rider::Bank => {}
             }
@@ -462,6 +517,13 @@ fn passive(def: &ChampionDef, f: &mut Features, ad: f32, ap: f32) {
             let s = (every_ms as f32 / 1000.0).max(1.0);
             f.protection += heal / s;
             f.protection += ability_power * most as f32 * 0.1;
+        }
+        // *(start)* In hand three fifths of a fight, bare-handed the rest.
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, every_ms, .. } => {
+            f.dps += max_hp * st.max_health * rate * 0.6 + attack_dps * attack_speed * 0.4;
+            f.speed += speed * 0.4;
+            f.ehp -= st.max_health * (st.armor + st.magic_resist) / 200.0 * frail * 0.4;
+            f.protection += shield * st.max_health * 0.7 / (every_ms as f32 / 1000.0).max(1.0);
         }
         // Its worth is in the white-hot effects.
         Passive::Furnace { .. } => {}
@@ -728,7 +790,7 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
         return Class::Artillery;
     }
     // Whoever raises the fallen stays where they fall.
-    if p.control / skills > 0.18 || matches!(def.passive, crate::items::Passive::Remains { .. }) {
+    if p.control / skills > 0.2 || matches!(def.passive, crate::items::Passive::Remains { .. }) {
         return Class::Battlemage;
     }
     // Hopping from unit to unit happens in the thick of it.
@@ -738,7 +800,7 @@ pub fn infer_class(def: &ChampionDef) -> crate::champion::Class {
     if p.attack * 1.5 > p.damage {
         return Class::Marksman;
     }
-    if p.mobility / skills > 0.07 { Class::Skirmisher } else { Class::Mage }
+    if p.mobility / skills > 0.08 { Class::Skirmisher } else { Class::Mage }
 }
 
 #[cfg(test)]

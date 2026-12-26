@@ -2,6 +2,7 @@
 //! sim's data, so tooltips can't drift from the game.
 
 use godot::prelude::*;
+use mftr_sim::ChampionId;
 use mftr_sim::ability::{Ability, Cc, DamageKind, Effect, FormSpec, Rider};
 use mftr_sim::flight::WallRule;
 use mftr_sim::strike::Shape;
@@ -15,6 +16,8 @@ pub struct Caster {
     pub ability_power: f32,
     pub haste: f32,
     pub camps: u8,
+    /// Its empowered abilities come from a planted anchor (Dead Weight), not from heat.
+    pub planted: bool,
 }
 
 fn secs(t: mftr_sim::SimDuration) -> f32 {
@@ -57,6 +60,7 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         let mut m = VarDictionary::new();
         effect(&mut m, a, e, who);
         d.set("hot", &m);
+        d.set("hot_name", if who.planted { "Planted" } else { "White-hot" });
     }
     let mut riders = VarArray::new();
     for r in a.riders {
@@ -97,6 +101,28 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
                 m.set("slow_pct", slow_pct as i64);
                 m.set("slow", secs(slow));
             }
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
+                m.set("kind", "thread");
+                m.set("seconds", secs(duration));
+                m.set("nail", secs(nail));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Bind { duration, reach, share_pct } => {
+                m.set("kind", "bind");
+                m.set("seconds", secs(duration));
+                m.set("reach", reach as i64);
+                m.set("share_pct", share_pct as i64);
+            }
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                m.set("feed_pct", feed_pct as i64);
+                m.set("kind", "knot");
+                m.set("delay", secs(delay));
+                m.set("seconds", secs(duration));
+                m.set("reach", radius as i64);
+                m.set("share_pct", share_pct as i64);
+            }
             Rider::Mend { heal, heal_ap } => {
                 m.set("kind", "mend");
                 let raw = |r: u8| heal + a.bonus_damage_at(r) * 0.6;
@@ -118,6 +144,31 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         d.set("riders", &riders);
     }
     d
+}
+
+/// What one-lane modes make of a champion (25 §7), in a sentence for its player; "" for one they
+/// leave alone.
+pub fn one_lane(c: ChampionId) -> String {
+    let (dealt, taken) = mftr_sim::champion::one_lane(c);
+    let pct = |v: f32| ((v - 1.0).abs() * 100.0).round() as i32;
+    let more = |v: f32| if v > 1.0 { "more" } else { "less" };
+    let mut parts = Vec::new();
+    if dealt != 1.0 {
+        parts.push(format!("deal {}% {} damage, except to minions", pct(dealt), more(dealt)));
+    }
+    if taken != 1.0 {
+        parts.push(format!("take {}% {} from champions", pct(taken), more(taken)));
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("Your attacks and abilities {}.", parts.join(", and you "))
+}
+
+/// What a champion is called while in the form ability `name` gives, for the HUD: the word its
+/// description uses, else the ability's own name.
+pub fn form_name(name: &'static str) -> &'static str {
+    if name == "Breakthrough" { "Unbound" } else { name }
 }
 
 /// A form's facts: an ability's own, or one taken along with it.
@@ -306,6 +357,38 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("amp", x.amp);
             d.set("uses", x.uses as i64);
         }
+        Effect::Moor(m) => {
+            d.set("kind", "moor");
+            d.set("range", m.range);
+            d.set("radius", m.radius);
+            d.set("windup", secs(m.windup));
+            d.set("delay", secs(m.delay));
+            d.set("damage", &damage(m.damage));
+            set_cc(d, m.cc);
+        }
+        Effect::HaulIn(h) => {
+            d.set("kind", "haul_in");
+            d.set("range", h.range);
+            d.set("speed", h.speed);
+        }
+        Effect::Hold(h) => {
+            d.set("kind", "hold");
+            d.set("radius", h.radius);
+            d.set("delay", secs(h.delay));
+            d.set("duration", secs(h.duration));
+        }
+        Effect::Tide(t) => {
+            d.set("kind", "tide");
+            d.set("radius", t.radius);
+            d.set("delay", secs(t.delay));
+            d.set("duration", secs(t.duration));
+            d.set("with_pct", t.with_pct as i64);
+            d.set("against_pct", t.against_pct as i64);
+        }
+        Effect::Turn(t) => {
+            d.set("kind", "turn");
+            d.set("delay", secs(t.delay));
+        }
         Effect::Mist(m) => {
             d.set("kind", "mist");
             d.set("range", m.range);
@@ -421,6 +504,14 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("damage", &damage(t.damage));
             set_cc(d, t.cc);
         }
+        Effect::Haul(h) => {
+            d.set("kind", "haul");
+            d.set("delay", secs(h.windup));
+            d.set("distance", h.distance);
+            d.set("friend", h.friend);
+            d.set("damage", &damage(h.damage));
+            d.set("stun", secs(h.stun));
+        }
         Effect::Steal(s) => {
             d.set("kind", "steal");
             d.set("range", s.range);
@@ -500,5 +591,28 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("range", t.range);
         }
         Effect::Release => d.set("kind", "release"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_modes_factors_are_said_for_those_who_have_them() {
+        assert_eq!(
+            one_lane(ChampionId::Bastion),
+            "Your attacks and abilities deal 35% more damage, except to minions, and you take 28% less from champions."
+        );
+        for c in ChampionId::ALL {
+            assert_eq!(one_lane(c).is_empty(), mftr_sim::champion::one_lane(c) == (1.0, 1.0), "{}", c.def().name);
+        }
+    }
+
+    /// The HUD's word for a form is one its ability's text uses.
+    #[test]
+    fn bastions_form_has_the_name_his_text_gives_it() {
+        let r = ChampionId::Bastion.ability(3).unwrap();
+        assert!(r.blurb.contains(form_name(r.name)), "{}", r.blurb);
     }
 }

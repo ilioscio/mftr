@@ -22,8 +22,9 @@ use mftr_net::delta;
 use mftr_net::msg::{self, ClientMessage, CommandReport, RemoteUnit, ServerMessage, Snapshot};
 use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
-use mftr_sim::terrain::Fixture;
+use mftr_sim::terrain::{Fixture, FixtureKind};
 use mftr_sim::time::tick_at;
+use mftr_sim::world::{AimPiece, Tie, TieKind};
 use mftr_sim::{
     ChampionId, Command, CommandKind, Order, PlayerId, QPoint, SUBTICKS, SimEvent, SimTime, TICK_DT_F64, Team, Tick,
     Unit, UnitId, UnitKind, UnitState, Vec2, World,
@@ -68,6 +69,8 @@ struct RemoteTrack {
     samples: VecDeque<(Tick, Vec2)>,
     latest: RemoteUnit,
     latest_tick: Tick,
+    /// Something moved it when it came into view, and still does.
+    came_moving: bool,
 }
 
 impl RemoteTrack {
@@ -118,6 +121,25 @@ impl RemoteTrack {
     }
 }
 
+/// How long a landed blow is remembered: longer than any follow-through, shorter than four swings
+/// (when their count, which goes to four, comes round again).
+const BLOW_KNOWN_FOR: mftr_sim::SimDuration = mftr_sim::SimDuration::from_millis(1200);
+
+/// When the latest basic attack in a run of a unit's states (each with its time, oldest first) came
+/// to the blow, and at whom; `None` while it's still being wound up, or if it was stopped.
+fn blow_landed<'a>(states: impl DoubleEndedIterator<Item = (SimTime, &'a UnitState)>) -> Option<(SimTime, UnitId)> {
+    let mut after: Option<(SimTime, &UnitState)> = None;
+    for (at, s) in states.rev() {
+        if let Some(w) = s.attack {
+            let (end, next) = after?;
+            let ran_out = w.fire_at <= end && next.attack_ready_at == s.attack_ready_at;
+            return (ran_out && next.stunned_until <= w.fire_at && next.alive()).then_some((w.fire_at, w.target));
+        }
+        after = Some((at, s));
+    }
+    None
+}
+
 /// A remote unit as the client should draw it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RemoteRender {
@@ -152,6 +174,11 @@ pub struct RemoteRender {
     pub stunned: bool,
     pub rooted: bool,
     pub dashing: bool,
+    /// Dashing by an ability of its own, not thrown, dragged or carried (`dash_moves`): when that
+    /// dash ends, which also tells one from the next (0: it began out of our sight).
+    pub own_dash: Option<SimTime>,
+    /// Hauling itself in to its planted anchor: its own doing, but no dash, and not told as one.
+    pub hauling: bool,
     pub slowed: bool,
     /// Item effects (18): in stasis, under Wounds, burning.
     pub encased: bool,
@@ -174,6 +201,8 @@ pub struct RemoteRender {
     pub attack_variant: u8,
     /// In an ability's follow-through (10 §4.1).
     pub recovering: bool,
+    /// Its latest basic attack came to the blow (it wasn't stopped before).
+    pub landed: bool,
 }
 
 /// A confirmed damage instance, for floating numbers and the combat log.
@@ -197,6 +226,8 @@ pub struct CombatText {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FixtureRender {
     pub fixture: Fixture,
+    /// A tide that was turned: the one that runs the other way is on its way.
+    pub slack: bool,
     /// The same for our prediction of it and for the server's.
     pub key: u32,
     pub ours: bool,
@@ -204,6 +235,21 @@ pub struct FixtureRender {
     /// Seconds until it stands (negative: it does), and until it's gone.
     pub until_up: f32,
     pub left: f32,
+}
+
+/// A thread as drawn (`GameClient::ties_render`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TieRender {
+    pub tie: Tie,
+    /// Our side's.
+    pub ours: bool,
+    /// One of its ends is on our own champion.
+    pub on_us: bool,
+    /// Seconds until a knot's threads run out (negative: they have), and until it's over.
+    pub until_up: f32,
+    pub left: f32,
+    /// Seconds until it's hauled.
+    pub haul_in: Option<f32>,
 }
 
 /// A strike on its way (`strikes_render`): where it will land.
@@ -237,6 +283,11 @@ fn same_fixture(a: &Fixture, b: &Fixture) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
+    /// A thread is gone: snapped, or just over.
+    Untied {
+        id: u32,
+        snapped: bool,
+    },
     Died {
         unit: UnitId,
         killer: UnitId,
@@ -263,6 +314,13 @@ pub enum Notice {
     /// A guard took an ability whole.
     Blocked {
         unit: UnitId,
+    },
+    /// Held ground kept somebody where they stand: a dash or blink of their `own` that didn't
+    /// start (ours from prediction, at the press), or a push or pull. `by`: whose ground.
+    Held {
+        unit: UnitId,
+        by: UnitId,
+        own: bool,
     },
     /// Somebody was knocked into a wall.
     Slammed {
@@ -422,6 +480,8 @@ pub struct ClientSession {
     /// Ask to watch, and whether we are watching.
     spectate: bool,
     spectator: bool,
+    /// The match is paused (13 §9): no orders are taken.
+    held: bool,
     /// The server's queues (13 §1), the one picked, and why the server last turned us away.
     queues: Vec<msg::QueueInfo>,
     queue: Option<u8>,
@@ -488,6 +548,9 @@ pub struct ClientSession {
     snapshot_ack: Tick,
     /// Remote cast windups from `CastStarted` events: `(start, fire, aim)`.
     remote_casts: BTreeMap<UnitId, (SimTime, SimTime, Vec2, u8, u8)>,
+    /// The latest basic attack each unit was told to have landed or let go: which of its swings
+    /// (`attack_variant`), and when.
+    blows: BTreeMap<UnitId, (u8, SimTime)>,
     effects: EffectBook,
     combat_text: Vec<CombatText>,
     /// Hits and crowd control on the own champion, and the recap of its latest death.
@@ -502,7 +565,12 @@ pub struct ClientSession {
     inspected: Option<msg::UnitInfo>,
     /// Casts with no windup (supports, shields, blinks) since the last take: `(unit, slot)`.
     /// Their animation can only start on the confirmed event (A6).
-    instant_casts: Vec<(UnitId, u8, u8)>,
+    /// The last of each: when the dash it is ends, if it is one.
+    instant_casts: Vec<(UnitId, u8, u8, Option<SimTime>)>,
+    /// Each unit's last movement of the dash kind: when it began and ends, and whether it's a dash
+    /// the unit cast. A dash and its cast begin at the same instant (the cast is told second); a
+    /// pull, a push or a ride begins at nobody's cast, and a step into a blow isn't told at all.
+    dash_moves: BTreeMap<UnitId, (SimTime, SimTime, bool)>,
     /// Whose ultimate each unit casts, or cast last, instead of its own (25, Stolen Fire): what
     /// it does and leaves in the world looks and sounds like theirs.
     lenders: BTreeMap<UnitId, ChampionId>,
@@ -515,12 +583,15 @@ pub struct ClientSession {
     /// Walls, tunnels and mirrors (25 §4.1), with the tick we predicted them at if the server
     /// hasn't spoken of them yet.
     fixtures: Vec<Known>,
+    /// Threads the server has told of (`world::tie`).
+    ties: BTreeMap<u32, Tie>,
     /// The earliest start among fixtures the last snapshot told of.
     fixtures_since: Option<SimTime>,
     /// How many of them stood at the last update.
     standing: usize,
     /// Latest own blink already announced (re-simulation replays it).
     last_own_blink: SimTime,
+    last_own_held: SimTime,
 }
 
 impl Default for ClientSession {
@@ -545,6 +616,7 @@ impl ClientSession {
             token: 0,
             spectate: false,
             spectator: false,
+            held: false,
             queues: Vec::new(),
             queue: None,
             rejected: None,
@@ -587,6 +659,7 @@ impl ClientSession {
             book: MissileBook::default(),
             last_event_seq: 0,
             remote_casts: BTreeMap::new(),
+            blows: BTreeMap::new(),
             reconstructed: VecDeque::new(),
             snapshot_ack: Tick(0),
             effects: EffectBook::default(),
@@ -598,14 +671,17 @@ impl ClientSession {
             horde: None,
             inspected: None,
             instant_casts: Vec::new(),
+            dash_moves: BTreeMap::new(),
             lenders: BTreeMap::new(),
             item_uses: Vec::new(),
             veils: Vec::new(),
             notices: Vec::new(),
             fixtures: Vec::new(),
+            ties: BTreeMap::new(),
             fixtures_since: None,
             standing: 0,
             last_own_blink: SimTime(0),
+            last_own_held: SimTime(0),
         }
     }
 
@@ -623,6 +699,12 @@ impl ClientSession {
     /// Ask to watch instead of play.
     pub fn set_spectate(&mut self, spectate: bool) {
         self.spectate = spectate;
+    }
+
+    /// The match is paused, or goes on: while it's paused, no order is taken. The caller stops the
+    /// clock it hands us (`mftr_net::clock::Stopwatch`), as the server stops its own.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
     }
 
     pub fn is_spectator(&self) -> bool {
@@ -743,6 +825,37 @@ impl ClientSession {
         self.champion_name = name;
     }
 
+    /// The champion asked for, as this match numbers it: by its id, else by its name (the
+    /// server's file of the same name, whatever ours says). `None` when nothing was asked for or
+    /// the match doesn't offer it; a custom one has a number only once the roster is loaded.
+    fn offered_request(&self) -> Option<ChampionId> {
+        let on_wire = |&c: &ChampionId| mftr_net::champions::to_wire(c).is_some();
+        if let Some(c) = self.champion_request.filter(on_wire) {
+            return Some(c);
+        }
+        let name = self.asked_name()?;
+        let customs = mftr_net::champions::customs();
+        customs
+            .into_iter()
+            .chain(ChampionId::by_name(name))
+            .filter(on_wire)
+            .find(|c| c.def().name.eq_ignore_ascii_case(name))
+    }
+
+    fn asked_name(&self) -> Option<&str> {
+        self.champion_request.map(|c| c.def().name).or(self.champion_name.as_deref())
+    }
+
+    /// The champion asked for when the server doesn't offer it, once that's known (from champion
+    /// select or the match on): the server has picked another, which the player should be told.
+    pub fn champion_not_offered(&self) -> Option<&str> {
+        if self.spectate || matches!(self.phase, Phase::Connecting | Phase::Queues) || self.offered_request().is_some()
+        {
+            return None;
+        }
+        self.asked_name()
+    }
+
     pub fn champion(&self) -> ChampionId {
         self.champion
     }
@@ -820,19 +933,15 @@ impl ClientSession {
             let bytes = msg::encode_client(&h, &msg);
             return self.finish_packet(bytes);
         }
-        if self.champion_request.is_none()
-            && let Some(name) = &self.champion_name
-            && let Some(id) = ChampionId::by_name(name)
-        {
-            self.champion_request = Some(id);
-        }
         let h = self.header();
         let bytes = msg::encode_client(
             &h,
             &ClientMessage::Hello {
                 protocol: PROTOCOL_VERSION,
                 client_time_us: time_us(now),
-                champion: self.champion_request,
+                // A custom champion has a number only once the server has told its roster; the hello
+                // after that names it.
+                champion: self.offered_request(),
                 resume: self.resume,
                 spectate: self.spectate,
                 queue: self.queue,
@@ -905,6 +1014,17 @@ impl ClientSession {
     /// areas, dashes, blinks and shields are predicted at once.
     pub fn cast(&mut self, slot: u8, target: Vec2, now: f64) -> Option<Command> {
         self.issue(CommandKind::Cast { slot, target: QPoint::from_vec2(target) }, now)
+    }
+
+    /// Whether the ability in `slot` is aimed with the cursor (25 §8).
+    pub fn aims(&self, slot: u8) -> bool {
+        self.world.aims(self.unit, slot)
+    }
+
+    /// What casting `slot` at `cursor` now would do, from where our champion is drawn. `None`:
+    /// it can't be cast now.
+    pub fn aim(&self, slot: u8, cursor: Vec2, now: f64) -> Option<Vec<AimPiece>> {
+        self.world.aim(self.unit, slot, cursor, self.own_render_position(now))
     }
 
     /// Spend an ability point on slot 0–3 (Q W E R).
@@ -1016,7 +1136,7 @@ impl ClientSession {
     }
 
     fn issue(&mut self, kind: CommandKind, now: f64) -> Option<Command> {
-        if self.phase != Phase::Playing {
+        if self.phase != Phase::Playing || self.held {
             return None;
         }
         // Stamps never go backwards, so commands keep their issue order on the server.
@@ -1064,11 +1184,14 @@ impl ClientSession {
             book.prune_predicted(SimTime(u64::MAX), stale);
         }
         self.book = book;
-        // Fixtures: gone ones, and predicted ones the server never confirmed.
+        // Fixtures: gone ones, and predicted ones the server never confirmed. Our anchor stays for as
+        // long as we have it planted: a late confirmation must not put it back in our hands.
         let (now_tick, old) = (self.world.tick(), self.fixtures.len());
+        let planted = self.own_state_now().and_then(|s| s.kit.planted());
         self.fixtures.retain(|o| {
+            let ours = o.f.kind == FixtureKind::Anchor && planted.is_some_and(|(at, _)| at.distance(o.f.a) <= 1.0);
             o.f.until.0 + 60 * SUBTICKS as u64 > SimTime::end_of(now_tick).0
-                && o.predicted.is_none_or(|k| now_tick.0 < k.0 + 30)
+                && o.predicted.is_none_or(|k| ours || now_tick.0 < k.0 + 30)
         });
         let standing = self.fixtures.iter().filter(|o| o.f.active(SimTime::end_of(now_tick))).count();
         if self.fixtures.len() != old || standing != self.standing {
@@ -1076,7 +1199,7 @@ impl ClientSession {
             self.book.retrace(self.world.map());
         }
         if let Some(t_interp) = self.interp_time(now) {
-            self.effects.forget_before(t_interp);
+            self.effects.forget_before(self.input_time(now).unwrap_or(t_interp), t_interp, now);
         }
     }
 
@@ -1129,6 +1252,11 @@ impl ClientSession {
                 SimEvent::Blinked { unit, from, to, at } if unit == self.unit && at > self.last_own_blink => {
                     self.last_own_blink = at;
                     self.notices.push(Notice::Blinked { unit, from, to });
+                }
+                // Refused: said at the press, once however often it's simulated again.
+                SimEvent::Held { unit, by, at, own: true } if unit == self.unit && at > self.last_own_held => {
+                    self.last_own_held = at;
+                    self.notices.push(Notice::Held { unit, by, own: true });
                 }
                 _ => {}
             }
@@ -1475,19 +1603,26 @@ impl ClientSession {
             match *e {
                 SimEvent::CastStarted { unit, at, dir, fire_at, slot, variant, .. } => {
                     if fire_at <= at {
-                        self.instant_casts.push((unit, slot, variant));
+                        let dash = self.dash_moves.get_mut(&unit).filter(|m| m.0 == at).map(|m| {
+                            m.2 = true;
+                            m.1
+                        });
+                        self.instant_casts.push((unit, slot, variant, dash));
                     }
                     if unit != self.unit && fire_at > at {
                         self.remote_casts.insert(unit, (at, fire_at, dir, slot, variant));
                     }
                 }
                 SimEvent::MissileSpawned(m) => self.book.on_spawn(m, self.unit, self.team, now, self.world.map()),
-                SimEvent::MissileHit { id, target, at } => self.book.on_end(id, at, Some(target)),
-                SimEvent::MissileExpired { id, at } => self.book.on_end(id, at, None),
-                SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team),
+                SimEvent::MissileHit { id, target, at } => self.book.on_end(id, at, Some(target), now),
+                SimEvent::MissileExpired { id, at } => self.book.on_end(id, at, None, now),
+                SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team, now),
                 SimEvent::BeamStarted(c) => self.effects.on_beam(c, self.unit, self.team),
                 SimEvent::BeamInterrupted { id, at } => self.effects.on_beam_interrupted(id, at),
-                SimEvent::AttackLaunched(b) => self.effects.on_bolt(b, self.unit, self.team),
+                SimEvent::AttackLaunched(b) => {
+                    self.note_blow(b.owner, b.launched_at);
+                    self.effects.on_bolt(b, self.unit, self.team);
+                }
                 SimEvent::AttackLanded { id, at, .. } => self.effects.on_bolt_landed(id, at),
                 SimEvent::FixturePlaced(f) => {
                     // Ours keeps the key we predicted it with, so what's drawn stays.
@@ -1502,8 +1637,22 @@ impl ClientSession {
                         o.f.until = at;
                     }
                 }
+                SimEvent::Held { unit, own: true, .. } if unit == self.unit => {} // we knew first
+                SimEvent::Held { unit, by, own, .. } => self.notices.push(Notice::Held { unit, by, own }),
+                SimEvent::Tied(t) => _ = self.ties.insert(t.id, t),
+                SimEvent::Untied { id, snapped, .. } => {
+                    if self.ties.remove(&id).is_some() {
+                        self.notices.push(Notice::Untied { id, snapped });
+                    }
+                }
+                SimEvent::Dashed { unit, at, end_at, .. } => {
+                    self.dash_moves.insert(unit, (at, end_at, false));
+                }
                 SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
+                    if origin == mftr_sim::world::DamageOrigin::Attack {
+                        self.note_blow(source, at);
+                    }
                     if source == self.unit {
                         self.stats.damage_dealt += (amount + absorbed) as f64;
                     }
@@ -1623,7 +1772,9 @@ impl ClientSession {
                 samples: VecDeque::new(),
                 latest: *o,
                 latest_tick: s.tick,
+                came_moving: true,
             });
+            track.came_moving &= o.dashing;
             track.samples.push_back((s.tick, o.pos.to_vec2()));
             while track.samples.len() > 32 {
                 track.samples.pop_front();
@@ -1671,6 +1822,9 @@ impl ClientSession {
             }
         }
 
+        if let Some(b) = s.scoreboard {
+            self.scoreboard = Some(*b);
+        }
         if self.spectator {
             // Watching: nothing to predict; just keep the (empty) world on the clock.
             if self.phase == Phase::Joining {
@@ -1681,9 +1835,6 @@ impl ClientSession {
             }
             self.update(now);
             return;
-        }
-        if let Some(b) = s.scoreboard {
-            self.scoreboard = Some(*b);
         }
         let Some((id, server_state)) = s.own else { return };
         if id != self.unit {
@@ -1856,6 +2007,22 @@ impl ClientSession {
         self.own_render_position_raw(now).map(|p| p + self.render_offset)
     }
 
+    /// `unit`'s basic attack reached the blow at `at`: the swing it is on now.
+    fn note_blow(&mut self, unit: UnitId, at: SimTime) {
+        if let Some(track) = self.remote.get(&unit) {
+            self.blows.insert(unit, (track.latest.attack_variant, at));
+        }
+    }
+
+    /// Our latest basic attack, if it comes to the blow as predicted: when, and whether what it was
+    /// aimed at is still there. Its windup ran out with nothing stopping it (an order resets the
+    /// attack timer, a stun just ends the windup). We foresee up to a tick, so the time may still
+    /// be ahead of [`input_sim_time`](Self::input_sim_time), and an order can stop it until then.
+    pub fn own_blow(&self) -> Option<(SimTime, bool)> {
+        let there = |id| self.remote.get(&id).is_some_and(|r| r.latest.health > 0);
+        blow_landed(self.history.iter().map(|(k, s)| (SimTime::end_of(*k), s))).map(|(at, target)| (at, there(target)))
+    }
+
     /// Predicted own position at the end of a tick (Netcode Lab ground-truth comparisons).
     pub fn predicted_at(&self, tick: Tick) -> Option<Vec2> {
         self.history_at(tick).map(|s| s.pos)
@@ -1909,6 +2076,11 @@ impl ClientSession {
                     (0.0..1.0).contains(&p).then_some((p as f32, dir))
                 });
                 let l = &track.latest;
+                let own_dash = self.track_dash(track);
+                let hauls = l
+                    .champion
+                    .and_then(|c| c.ability(windup_slot))
+                    .is_some_and(|a| matches!(a.effect_of(windup_variant), mftr_sim::ability::Effect::HaulIn(_)));
                 Some(RemoteRender {
                     id: l.id,
                     kind: l.kind,
@@ -1932,6 +2104,8 @@ impl ClientSession {
                     stunned: l.stunned,
                     rooted: l.rooted,
                     dashing: l.dashing,
+                    own_dash: own_dash.filter(|_| !hauls),
+                    hauling: own_dash.is_some() && hauls,
                     slowed: l.slowed,
                     encased: l.encased,
                     wounded: l.wounded,
@@ -1945,6 +2119,9 @@ impl ClientSession {
                     facing: mftr_net::msg::facing_from_wire(l.facing),
                     attack_variant: l.attack_variant,
                     recovering: l.recovering,
+                    landed: self.blows.get(&l.id).is_some_and(|&(swing, at)| {
+                        swing == l.attack_variant && t_input * SUBTICKS as f64 - (at.0 as f64) < BLOW_KNOWN_FOR.0 as f64
+                    }),
                 })
             })
             .collect()
@@ -1956,7 +2133,7 @@ impl ClientSession {
             return Vec::new();
         };
         let icpt = self.interceptions();
-        self.book.render(t_input, t_interp, self.own_radius(), &|k| self.history_at(k), self.world.tick(), &icpt)
+        self.book.render(t_input, t_interp, now, self.own_radius(), &|k| self.history_at(k), self.world.tick(), &icpt)
     }
 
     /// Delayed ground areas to draw this frame, each on its display timeline (03a §7).
@@ -1964,7 +2141,7 @@ impl ClientSession {
         let (Some(t_input), Some(t_interp)) = (self.input_time(now), self.interp_time(now)) else {
             return Vec::new();
         };
-        self.effects.areas(t_input, t_interp)
+        self.effects.areas(t_input, t_interp, now)
     }
 
     /// Channeled beams, each stopping where the first enemy on it is drawn.
@@ -2050,7 +2227,8 @@ impl ClientSession {
     }
 
     /// Instant casts since the last call (see `instant_casts`).
-    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8)> {
+    /// A dash too short to be seen in any snapshot is known only from this.
+    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8, Option<SimTime>)> {
         std::mem::take(&mut self.instant_casts)
     }
 
@@ -2081,8 +2259,17 @@ impl ClientSession {
             _ => None,
         };
         let (Some(t_input), Some(t_interp)) = (self.input_time(now), self.interp_time(now)) else { return out };
+        // One from a planted anchor falls round the anchor, whoever swings it.
+        let anchor = |unit: UnitId| {
+            let own = (unit == self.unit).then(|| self.own_state_now()?.kit.planted()).flatten();
+            let seen = self.fixtures.iter().rev().find(|k| k.f.kind == FixtureKind::Anchor && k.f.owner == unit);
+            own.map(|(at, _)| at).or(seen.map(|k| k.f.a))
+        };
         let mut push = |unit, side, c: ChampionId, (slot, variant), pos: Vec2, dir: Vec2, t: f64, fire: SimTime| {
             let Some(s) = strike(c, slot, variant) else { return };
+            let planted = mftr_sim::ability::variant::effect(variant) == mftr_sim::ability::variant::EMPOWERED
+                && matches!(c.def().passive, mftr_sim::items::Passive::DeadWeight { .. });
+            let pos = if planted { anchor(unit).unwrap_or(pos) } else { pos };
             let (fire, whole) = (fire.as_ticks(), (s.windup.0 as f64 / SUBTICKS as f64).max(1e-3));
             let progress = (1.0 - (fire - t) / whole) as f32;
             if !(0.0..1.0).contains(&progress) {
@@ -2123,19 +2310,52 @@ impl ClientSession {
     /// in its time (0 to 1). On the input timeline: that's where they stop our own champion.
     pub fn fixtures_render(&self, now: f64) -> Vec<FixtureRender> {
         let Some(t) = self.input_time(now) else { return Vec::new() };
+        // Our own anchor is in our hands as soon as we pick it up.
+        let planted = self.own_state_now().and_then(|s| s.kit.planted());
+        let stowed = |f: &Fixture| {
+            f.kind == FixtureKind::Anchor
+                && f.owner == self.unit
+                && planted.is_none_or(|(at, _)| at.distance(f.a) > 1.0)
+        };
+        let all: Vec<Fixture> = self.fixtures.iter().map(|k| k.f).collect();
+        let at = SimTime((t.max(0.0) * SUBTICKS as f64) as u64);
         self.fixtures
             .iter()
-            .filter(|o| t < o.f.until.as_ticks())
+            .filter(|o| t < o.f.until.as_ticks() && !stowed(&o.f))
             .map(|&Known { f, key, .. }| {
                 let from = f.from.as_ticks();
                 FixtureRender {
                     fixture: f,
+                    slack: mftr_sim::anchor::slack(&all, &f, at),
                     key,
                     ours: f.team == self.team,
                     own: f.owner == self.unit,
                     until_up: ((from - t) / 30.0) as f32,
                     left: ((f.until.as_ticks() - t) / 30.0) as f32,
                 }
+            })
+            .collect()
+    }
+
+    /// Threads to draw now. One on a champion of others' appears when they're drawn where it
+    /// caught them; one on our own at once.
+    pub fn ties_render(&self, now: f64) -> Vec<TieRender> {
+        let (Some(t), Some(seen)) = (self.input_time(now), self.interp_time(now)) else { return Vec::new() };
+        let secs = |at: SimTime, t: f64| ((at.as_ticks() - t) / 30.0) as f32;
+        self.ties
+            .values()
+            .filter_map(|&tie| {
+                let on_us = tie.has(self.unit);
+                let t = if on_us { t } else { seen };
+                let up = tie.kind == TieKind::Knot || tie.from.as_ticks() <= t;
+                (up && t < tie.until.as_ticks()).then(|| TieRender {
+                    tie,
+                    ours: tie.team == self.team,
+                    on_us,
+                    until_up: secs(tie.from, t),
+                    left: secs(tie.until, t),
+                    haul_in: (tie.haul_at.0 != 0).then(|| secs(tie.haul_at, t)),
+                })
             })
             .collect()
     }
@@ -2210,6 +2430,43 @@ impl ClientSession {
 
     pub fn dodge_stats(&self) -> &DodgeStats {
         &self.book.stats
+    }
+
+    /// When the last movement told of `unit` ends, if it's a dash it cast.
+    fn told_dash(&self, unit: UnitId) -> Option<SimTime> {
+        self.dash_moves.get(&unit).filter(|m| m.2).map(|m| m.1)
+    }
+
+    /// The end of the dash `track`'s unit cast and is in now ([`RemoteRender::own_dash`]).
+    fn track_dash(&self, track: &RemoteTrack) -> Option<SimTime> {
+        let l = &track.latest;
+        if !l.dashing {
+            return None;
+        }
+        let since = SimTime::at(track.latest_tick, mftr_sim::SubTick::START);
+        if self.dash_moves.get(&l.id).is_some_and(|m| m.1 >= since) {
+            return self.told_dash(l.id);
+        }
+        // Nobody told us of it. A step into a blow never is. One that comes out of the fog already
+        // moving is most likely dashing, unless it's stunned (a hook's catch).
+        (track.came_moving && !l.stunned).then_some(SimTime(0))
+    }
+
+    /// When the dash our champion cast and is in now ends ([`RemoteRender::own_dash`]).
+    pub fn own_dash(&self) -> Option<SimTime> {
+        let s = self.own_state_now()?;
+        let d = s.dash.filter(|d| d.mode != mftr_sim::world::DashMode::Haul)?;
+        if self.dash_moves.get(&self.unit).is_some_and(|m| m.1 == d.end_at) {
+            return self.told_dash(self.unit);
+        }
+        // Foreseen, not told yet: ours, unless it's the step into a blow being wound up.
+        s.cast.is_none().then_some(d.end_at)
+    }
+
+    /// Whether our champion is hauling itself in to its anchor ([`RemoteRender::hauling`]).
+    pub fn hauling(&self) -> bool {
+        let dash = self.own_state_now().and_then(|s| s.dash);
+        dash.is_some_and(|d| d.mode == mftr_sim::world::DashMode::Haul)
     }
 
     /// Own state on the input timeline (cooldowns, cast, stun) for HUD display.

@@ -7,6 +7,7 @@ extends Node3D
 ## What an enemy must not be told never gets here: the server sends a double as the champion it
 ## looks like (25 §4.7). Only our own side's doubles say what they are.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const KitHud := preload("res://scripts/kit_hud.gd")
 const KitFire := preload("res://scripts/kit_fire.gd")
 const BellToll := preload("res://scripts/bell_toll.gd")
@@ -28,7 +29,7 @@ var _cloth: ShaderMaterial              # laid over our body while nobody sees i
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 func tick(delta: float) -> void:
@@ -103,7 +104,7 @@ func _unit(id: int, body: Node3D, info: Dictionary, view: Dictionary, delta: flo
 		_tint_double(body)
 		# (Those of a ring arrive with their own effect.)
 		if _now() - float(_blinks.get(id, -9.0)) > 0.5:
-			main._vfx_play(champ, "w", "rise", body.global_position)
+			main._vfx_play(champ, main.client.action_of(champ, "effigy"), "rise", body.global_position)
 	_last[id] = [body.global_position, champ, true, _now()]
 	_show_bell(body, view.get("guarding", false), champ, delta)
 	_show_rings(body, int(view.get("rings", 0)))
@@ -117,19 +118,22 @@ func notice(n: Dictionary) -> bool:
 		"faded":
 			var l = _last.get(int(n.unit))
 			if l != null and n.get("summon", "") == "effigy":
-				main._vfx_play(l[1], "w", "expire", l[0])  # its burst is an area, drawn as one
+				main._vfx_play(l[1], main.client.action_of(l[1], "effigy"), "expire", l[0])  # its burst is an area, drawn as one
 			return true
 		"blocked":
 			var body = main._body_of(int(n.unit))
 			if body != null and main._models_shown(body):
-				body.get_meta("rig").animator.pulse(1, 1)
+				# Its guard's answer, whatever slot the guard is on.
+				var guard: String = main.client.action_of(_champion_of(int(n.unit)), "guard")
+				if guard != "":
+					body.get_meta("rig").animator.pulse("qwer".find(guard[0]), 1)
 			return true
 		"traded":
 			# Told to our own side only.
 			for id in [int(n.unit), int(n.with)]:
 				var l = _last.get(id)
 				if l != null:
-					main._vfx_play(l[1], "w2", "swap", l[0])
+					main._vfx_play(l[1], main.client.action_of(l[1], "trade"), "swap", l[0])
 			return true
 		"blinked":
 			var champ := _champion_of(int(n.unit))
@@ -159,8 +163,13 @@ func hit(c: Dictionary) -> void:
 		var from = main._unit_world_pos(int(c.source))
 		var toll := BellToll.new()
 		add_child(toll)
-		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, _bell(), main.vfx.snowy)
+		toll.strike(body, body.get_meta("rung")[0], from if from != null else p, main.vfx)
 		body.remove_meta("rung")
+		# The blow's own number, already up over their head, moves out from behind the bell.
+		for f in main.floaters:
+			if f.age < 0.3 and (f.pos as Vector3).distance_to(p) < 0.8:
+				f["aside"] = -1.2
+		body.set_meta("belled", MatchClock.ms() + int((BellToll.HOLD + BellToll.GO) * 1000.0))
 	if champ != "" and p != null:
 		main._vfx_play(champ, "passive", "impact", Vector3(p.x, 1.0, p.z), Vector3.ZERO, 0.0, "pas%d_%d" % [c.source, c.target])
 
@@ -183,7 +192,7 @@ func _tint_double(body: Node3D) -> void:
 		stack.append_array(n.get_children())
 
 
-## A guard: a bell of light around whoever holds it, swaying, open at the bottom.
+## A guard: a bell round whoever holds it, seen at its outline and its bands (guard.gdshader).
 func _show_bell(body: Node3D, on: bool, champion: String, delta: float) -> void:
 	var bell: MeshInstance3D = body.get_node_or_null("GuardBell")
 	if bell == null:
@@ -192,45 +201,62 @@ func _show_bell(body: Node3D, on: bool, champion: String, delta: float) -> void:
 		bell = MeshInstance3D.new()
 		bell.name = "GuardBell"
 		bell.mesh = _bell()
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.vertex_color_use_as_albedo = true
-		m.albedo_color = Color(BRONZE.lerp(main.CHAMPION_COLORS.get(champion, BRONZE), 0.35), 0.0)
+		bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/guard.gdshader")
+		m.set_shader_parameter("color", Color(0.72, 0.40, 0.14).lerp(main.CHAMPION_COLORS.get(champion, BRONZE), 0.12))
 		bell.material_override = m
+		bell.set_meta("up", 0.0)
 		body.add_child(bell)
-	var mat: StandardMaterial3D = bell.material_override
-	var a := move_toward(mat.albedo_color.a, 0.85 if on else 0.0, delta * (9.0 if on else 4.0))
-	mat.albedo_color.a = a
+	var a := move_toward(float(bell.get_meta("up")), 1.0 if on else 0.0, delta * (9.0 if on else 5.0))
+	bell.set_meta("up", a)
 	bell.visible = a > 0.01
-	var foot := -body.global_position.y
-	bell.position = Vector3(0, foot, 0)
+	if not bell.visible:
+		return
+	(bell.material_override as ShaderMaterial).set_shader_parameter("strength", a)
+	bell.position = Vector3(0, -body.global_position.y, 0)
 	bell.scale = Vector3.ONE * (1.0 + 0.25 * (1.0 - a))
 	bell.rotation = Vector3(0.05 * sin(_now() * 5.0), 0, 0.05 * cos(_now() * 4.0))
 
 
-## The bell's outline turned round, brighter toward its lip and its crown.
+## The bell's outline turned round; alpha marks its cast bands.
 func _bell() -> ArrayMesh:
 	if _bell_mesh != null:
 		return _bell_mesh
-	var profile := [[0.05, 2.55, 0.55], [0.34, 2.46, 0.4], [0.55, 2.2, 0.2], [0.62, 1.95, 0.5], [0.64, 1.9, 0.1], [0.72, 1.1, 0.07], [0.86, 0.6, 0.1], [0.89, 0.55, 0.5], [0.92, 0.5, 0.1], [1.06, 0.2, 0.12], [1.10, 0.14, 0.9], [1.16, 0.06, 0.9]]
+	var profile := [[0.0, 2.62, 0.0], [0.24, 2.58, 0.0], [0.42, 2.44, 0.0], [0.52, 2.2, 0.0], [0.545, 2.1, 0.0], [0.565, 2.06, 1.0], [0.575, 1.98, 1.0], [0.575, 1.94, 0.0],
+		[0.64, 1.45, 0.0], [0.72, 1.0, 0.0], [0.80, 0.72, 0.0], [0.86, 0.60, 0.6], [0.90, 0.50, 1.0], [0.91, 0.42, 1.0]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SIDES := 28
+	const SIDES := 32
 	for i in profile.size() - 1:
 		for s in SIDES:
 			var q := []
 			for c in [[i, s], [i + 1, s], [i + 1, s + 1], [i, s + 1]]:
 				var ring: Array = profile[c[0]]
-				var ang: float = TAU * c[1] / SIDES
+				var ang: float = TAU * (c[1] % SIDES) / SIDES
 				q.append([Vector3(cos(ang) * ring[0], ring[1], sin(ang) * ring[0]), Color(1, 1, 1, ring[2])])
 			for j in [0, 1, 2, 0, 2, 3]:
 				st.set_color(q[j][1])
 				st.add_vertex(q[j][0])
+	st.index()
+	st.generate_normals()
 	_bell_mesh = st.commit()
 	return _bell_mesh
+
+
+## The metal of his bell. (They were flat orange light, and looked like the ring of gold that says
+## something is about to hold you.)
+static var _hoop_mat: StandardMaterial3D
+
+static func _bronze() -> StandardMaterial3D:
+	if _hoop_mat == null:
+		_hoop_mat = StandardMaterial3D.new()
+		_hoop_mat.albedo_color = Color(0.62, 0.32, 0.12)
+		_hoop_mat.metallic = 0.35
+		_hoop_mat.roughness = 0.35
+		_hoop_mat.emission_enabled = true
+		_hoop_mat.emission = Color(0.13, 0.055, 0.015)
+	return _hoop_mat
 
 
 ## Rook's rings on somebody: up to three thin hoops hanging round them, one above the other.
@@ -246,12 +272,12 @@ func _show_rings(body: Node3D, count: int) -> void:
 		for i in 3:
 			var hoop := MeshInstance3D.new()
 			var torus := TorusMesh.new()
-			torus.inner_radius = 0.60 + 0.05 * i
-			torus.outer_radius = torus.inner_radius + 0.06
+			torus.inner_radius = 0.46 + 0.05 * i
+			torus.outer_radius = torus.inner_radius + 0.055
 			torus.rings = 32
 			torus.ring_segments = 5
 			hoop.mesh = torus
-			hoop.material_override = main._unshaded(BRONZE, 0.9)
+			hoop.material_override = _bronze()
 			hoops.add_child(hoop)
 		body.add_child(hoops)
 	var foot := -body.global_position.y

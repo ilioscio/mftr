@@ -62,6 +62,13 @@ impl Ctx<'_, '_> {
     pub fn role_support(&self) -> bool {
         self.role == Some(Role::Support)
     }
+
+    /// Whether we can cast `slot` now: it's ready, and the ground doesn't refuse it.
+    pub fn can(&self, slot: u8) -> bool {
+        let refused =
+            |s| self.me.ability_now(s, self.now).is_some_and(|a| self.b.world.holds(self.me, &a.effect, self.now));
+        self.me.can_cast(self.now, slot) && !refused(slot)
+    }
 }
 
 /// Counters for the measurements (17 §11).
@@ -93,10 +100,11 @@ pub struct Agent {
     mode_since: SimTime,
     dodging_until: SimTime,
     decided: Vec<(ThreatKey, SimTime, bool)>,
+    /// The pull on our thread we last saw coming: when, when we react, and whether we do.
+    pub(crate) haul_seen: Option<(SimTime, SimTime, bool)>,
     focus: Option<(UnitId, SimTime)>,
     /// This think's read of the local fight (17 §5), for laning's spacing.
     pub local: f32,
-    skew: f32,
     wake: Option<SimTime>,
     pub stats: AgentStats,
     /// The kind of player it plays as (17 §13), rolled once it knows its champion.
@@ -133,9 +141,9 @@ impl Agent {
             mode_since: SimTime(0),
             dodging_until: SimTime(0),
             decided: Vec::new(),
+            haul_seen: None,
             focus: None,
             local: 0.0,
-            skew: 0.0,
             wake: None,
             stats: AgentStats::default(),
             persona: None,
@@ -181,9 +189,11 @@ impl Agent {
         self.wake = Some(self.wake.map_or(t, |w| w.min(t)));
     }
 
-    /// The tier's last-hit timing error for the next decision (s).
-    pub fn last_hit_skew(&self) -> f32 {
-        self.skew
+    /// How far off the tier judges the moment to hit `minion` (s): once per minion. Judged anew at
+    /// every thought, the errors would cancel out, and a beginner would farm like a veteran.
+    pub fn last_hit_skew(&self, minion: UnitId) -> f32 {
+        let roll = Pcg32::new(minion.0 as u64, self.player.0 as u64).next_f32();
+        (roll * 2.0 - 1.0) * self.p.last_hit_error_ms / 1000.0
     }
 
     pub fn count_last_hit_try(&mut self) {
@@ -225,7 +235,7 @@ impl Agent {
         if c.me.state.pos.distance(to) < 60.0 {
             return None;
         }
-        Some(CommandKind::MoveTo(QPoint::from_vec2(to)))
+        Some(CommandKind::MoveTo(QPoint::from_vec2(crate::mooring::across(c, to))))
     }
 
     /// Commands for this think: a menu click (ranks, shop, drafts; free) and an order (paced by
@@ -245,8 +255,6 @@ impl Agent {
         let dt = (k.0.saturating_sub(self.tokens_at)) as f32 / mftr_sim::TICK_HZ as f32;
         self.tokens = (self.tokens + dt * self.p.orders_per_second).min(2.0);
         self.tokens_at = k.0;
-        // A fresh last-hit timing error each think.
-        self.skew = (self.rng.next_f32() * 2.0 - 1.0) * self.p.last_hit_error_ms / 1000.0;
 
         if c.now >= self.misread.1 {
             let v = (self.rng.next_f32() * 2.0 - 1.0) * self.p.read_noise;
@@ -384,10 +392,38 @@ impl Agent {
         if now < self.dodging_until {
             return None;
         }
+        match crate::threads::slip(self, c) {
+            Some(crate::threads::Slip::Now(away)) => {
+                let to = st.pos + away * 300.0;
+                self.dodging_until = now.plus(SimDuration::from_millis(350));
+                self.stats.dodges += 1;
+                return self.dash_out(c, to).or(Some(CommandKind::MoveTo(QPoint::from_vec2(to))));
+            }
+            Some(crate::threads::Slip::Walk(cmd)) => return Some(cmd),
+            None => {}
+        }
         if let Some(cmd) = self.emergency(c) {
             return Some(cmd);
         }
-        self.decide(c)
+        let cmd = self.decide(c);
+        self.finish_swing(c, cmd)
+    }
+
+    /// An attack winding up is let go before walking on or casting, whoever it's at: a step or a
+    /// spell now cancels it, and the hit with it (02 §7). Not when getting out, nor for a spell that
+    /// can't wait; a dodge and what saves a life never come this far.
+    fn finish_swing(&mut self, c: &Ctx, cmd: Option<CommandKind>) -> Option<CommandKind> {
+        let Some(w) = c.me.state.attack.filter(|w| w.fire_at > c.now) else { return cmd };
+        let waits = match cmd {
+            Some(CommandKind::MoveTo(_)) => true,
+            Some(CommandKind::Cast { slot, target }) => micro::can_wait(c, slot, target.to_vec2(), w.fire_at),
+            _ => false,
+        };
+        if !waits || matches!(self.mode, Mode::Retreat | Mode::Recall) {
+            return cmd;
+        }
+        self.wake_at(w.fire_at.plus(SimDuration::from_millis(1)));
+        None
     }
 
     /// Step out of what's about to hit us, after the tier's reaction time, if it chose to try.
@@ -471,7 +507,7 @@ impl Agent {
             return None;
         }
         for slot in [0u8, 1, 2, 3, 5, 4] {
-            if !me.can_cast(c.now, slot) {
+            if !c.can(slot) {
                 continue;
             }
             let range = match me.ability_now(slot, c.now).map(|a| a.effect) {
@@ -506,6 +542,9 @@ impl Agent {
             return Some(cmd);
         }
         if let Some(cmd) = crate::hooks::slip(c, false).or_else(|| micro::veil(c)) {
+            return Some(cmd);
+        }
+        if let Some(cmd) = crate::threads::play(self, c) {
             return Some(cmd);
         }
         micro::support(self, c).or_else(|| crate::hooks::light(self, c)).or_else(|| crate::hooks::tread(self, c))

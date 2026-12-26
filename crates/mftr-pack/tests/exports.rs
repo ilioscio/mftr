@@ -52,6 +52,7 @@ fn committed_exports_are_clean() {
     let mut files: Vec<String> = [
         "rigs/export/biped_v1.glb",
         "library/biped/export/biped_library.glb",
+        "library/docker/export/docker.glb",
         "champions/old/vesper/export/vesper.glb",
         "champions/old/rook/export/rook.glb",
         "champions/old/ember/export/ember.glb",
@@ -393,7 +394,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
         assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
     }
     // Not `fire`: an animation passes that marker as something else already sounds.
-    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+    // Nor for `settle`: most blows end in silence.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| !["fire", "settle"].contains(p)) {
         assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
     }
     for ping in mftr_pack::sfx::PING_EVENTS {
@@ -417,6 +419,59 @@ fn committed_sounds_decode_and_cover_the_kit() {
     ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
+    // Troth's threads. Each of her moves brings only what is bound to its own slot, so an event of
+    // every slot's (`*.snap`) would never reach the champion forged from them.
+    let troth = events("champions/old/troth/export/troth.glb");
+    assert!(!troth.iter().any(|e| e.starts_with("*.")), "{troth:?}");
+    for slot in ["q", "w", "r"] {
+        for phase in ["tie", "taut", "strain", "pull", "snap"] {
+            let event = format!("{slot}.{phase}");
+            assert!(troth.contains(&event), "troth lacks {event}");
+        }
+    }
+    for event in ["q.nail", "r.nail", "e.haul", "e.release", "e.impact"] {
+        assert!(troth.iter().any(|e| e == event), "troth lacks {event}");
+    }
+}
+
+/// Kedge's sounds are there before her model: what the client tells of her anchor, ground and tide
+/// (`kedge_fx.gd`), each on its own slot, for her moves will bring no other.
+#[test]
+fn kedges_sounds_are_ready_for_her_model() {
+    let (sounds, problems) = mftr_pack::sounds_ahead(&art("champions/old/kedge/export/kedge.glb"));
+    assert!(problems.is_empty(), "{problems:?}");
+    let events: Vec<_> = sounds.iter().flat_map(|s| &s.spec.events).collect();
+    assert!(!events.iter().any(|e| e.starts_with("*.")), "{events:?}");
+    for event in [
+        "q.cast",
+        "w.cast",
+        "w.detonate",
+        "q.start",
+        "q4.start",
+        "q.impact",
+        "q4.impact",
+        "w.start",
+        "w.rise",
+        "w.impact",
+        "w4.start",
+        "w.expire",
+        "e.start",
+        "e.rise",
+        "e.held",
+        "e.expire",
+        "r.start",
+        "r.rise",
+        "r.slack",
+        "r.turn",
+        "r.expire",
+        "attack.cast",
+        "attack.fire",
+        "attack.settle",
+        "attack4.cast",
+        "attack4.fire",
+    ] {
+        assert!(events.iter().any(|e| *e == event), "kedge lacks {event}");
+    }
 }
 
 #[test]
@@ -435,6 +490,8 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/cairn/sounds.ron", "champions/old/cairn/export/cairn.sfx.ron"),
         ("champions/old/marrow/sounds.ron", "champions/old/marrow/export/marrow.sfx.ron"),
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
+        ("champions/old/kedge/sounds.ron", "champions/old/kedge/export/kedge.sfx.ron"),
+        ("champions/old/troth/sounds.ron", "champions/old/troth/export/troth.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
         let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();
@@ -491,4 +548,90 @@ fn every_monster_has_a_pack_checked_against_its_kind() {
     // A creature skeleton is only for monsters.
     let champ = side.replace(r#"kind: "monster""#, r#"kind: "champion""#);
     assert_error(&validate(&glb, &champ), "`creature` for a monster");
+}
+
+/// The packaged game's sounds leave out the headers they all share (26 §4): every one of ours
+/// comes back byte for byte, and a folder of them loads as the ordinary files do.
+#[test]
+fn every_sound_shortens_and_comes_back_the_same() {
+    use mftr_pack::{oggshort, sfx};
+    fn oggs(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for p in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if p.is_dir() {
+                oggs(&p, out);
+            } else if p.extension().is_some_and(|e| e == "ogg") {
+                out.push(p);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    oggs(&art(""), &mut all);
+    assert!(all.len() > 700, "{}", all.len());
+    let (mut before, mut after) = (0, 0);
+    for p in &all {
+        let ogg = std::fs::read(p).unwrap();
+        let short = oggshort::shorten(&ogg)
+            .unwrap_or_else(|| panic!("{}: a new opening: run `mftr-tools sfx openings`", p.display()));
+        assert_eq!(oggshort::restore(&short).unwrap(), ogg, "{}", p.display());
+        before += ogg.len();
+        after += short.len();
+    }
+    println!("{} sounds: {before} bytes in the repository, {after} shipped", all.len());
+    // 26 §4: what's shipped, and what's in the repository.
+    assert!(after <= 8_000_000, "{after} bytes of sound shipped");
+    assert!(before <= 9_000_000, "{before} bytes of sound in the repository");
+
+    let dir = std::env::temp_dir().join(format!("mftr-oggshort-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sfx")).unwrap();
+    let from = art("audio/ambience/export");
+    std::fs::copy(from.join("ambience.sfx.ron"), dir.join("ambience.sfx.ron")).unwrap();
+    for p in std::fs::read_dir(from.join("sfx")).unwrap().map(|e| e.unwrap().path()) {
+        let to = dir.join("sfx").join(p.file_name().unwrap()).with_extension(oggshort::EXTENSION);
+        std::fs::write(to, oggshort::shorten(&std::fs::read(&p).unwrap()).unwrap()).unwrap();
+    }
+    let (plain, size, _) = sfx::load_bank(&from, "ambience");
+    let (short, short_size, problems) = sfx::load_bank(&dir, "ambience");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(size, short_size, "the caps count the whole files");
+    assert_eq!(plain.len(), short.len());
+    assert!(plain.iter().zip(&short).all(|(a, b)| a.spec.name == b.spec.name && a.pcm == b.pcm));
+
+    // One of them broken, and one there twice: each named, and the rest still play.
+    let name = &plain[0].spec.name;
+    std::fs::write(dir.join(format!("sfx/{name}.oggshort")), b"MFTRogg1\0\0\0\0\0\0\0\0OggS").unwrap();
+    let twice = &plain[1].spec.name;
+    std::fs::copy(from.join(format!("sfx/{twice}.ogg")), dir.join(format!("sfx/{twice}.ogg"))).unwrap();
+    let (left, _, problems) = sfx::load_bank(&dir, "ambience");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(left.len(), plain.len() - 1);
+    assert!(problems.iter().any(|p| p.contains(&format!("{name}.oggshort: shortened with"))), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains(&format!("{twice}.ogg is there twice"))), "{problems:?}");
+}
+
+/// The banks one sound at a time, as the client takes them in: the same sounds, whoever is wanted
+/// first in front whichever bank they're in, and it stops when nobody takes them.
+#[test]
+fn banks_come_one_sound_at_a_time_the_first_heard_in_front() {
+    let ids = ["game".to_string(), "ambience".to_string()];
+    let first = |s: &mftr_pack::sfx::SoundSpec| u8::from(!s.events.iter().any(|e| e.starts_with("place.")));
+    let mut got = Vec::new();
+    let problems = mftr_pack::sfx::stream_banks(&art("audio"), &ids, first, |s| {
+        got.push(s);
+        true
+    });
+    assert!(problems.is_empty(), "{problems:?}");
+    let places = got.iter().take_while(|s| first(&s.spec) == 0).count();
+    assert!(places > 0 && got[places..].iter().all(|s| first(&s.spec) == 1));
+    let whole: Vec<_> =
+        ids.iter().flat_map(|id| mftr_pack::sfx::load_bank(&art(&format!("audio/{id}/export")), id).0).collect();
+    assert_eq!(got.len(), whole.len());
+    for s in &whole {
+        assert!(got.iter().any(|g| g.spec.name == s.spec.name && g.pcm == s.pcm), "{}", s.spec.name);
+    }
+    let mut n = 0;
+    mftr_pack::sfx::stream_banks(&art("audio"), &ids, first, |_| {
+        n += 1;
+        n < 3
+    });
+    assert_eq!(n, 3);
 }

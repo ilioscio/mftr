@@ -114,14 +114,14 @@ pub fn clear(a: &mut Agent, c: &Ctx, i: usize) -> Option<CommandKind> {
     }
     // Area abilities on the pack.
     for slot in 0..3u8 {
-        if !me.can_cast(c.now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, c.now) else { continue };
         if !kit::use_of(&ab).damage || kit::use_of(&ab).onto_enemy && list.len() > 1 {
             continue;
         }
-        let d = me.state.pos.distance(target.state.pos);
+        let d = kit::origin(me, slot, c.now).distance(target.state.pos);
         if d > kit::reach(&ab) + target.gameplay_radius {
             continue;
         }

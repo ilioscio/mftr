@@ -88,7 +88,10 @@ void fragment() {
 	vec3 c = color * (0.75 + 0.6 * fade);
 	float a = body_a + 0.5 * edge * (0.35 + 0.65 * fade);
 	c = mix(c, edge_color, edge * 0.85);
-	c = mix(c, core_color * 1.8, clamp(core + lead, 0.0, 1.0));
+	// From the champion's color out to white-hot only at the very middle and the front: a shot
+	// that's white all through says nothing of whose it is.
+	float hot = clamp(core + lead * 0.8, 0.0, 1.0);
+	c = mix(c, mix(color * 1.7, core_color * 1.8, hot * hot * hot), hot);
 	a = max(a, clamp(core + lead, 0.0, 1.0));
 	if (hard_cc > 0.5 && x < 0.0) {
 		float chevron = step(0.5, fract((-x + abs(y) * 0.9) / (radius * 0.9) - TIME * 3.0));

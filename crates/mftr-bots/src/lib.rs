@@ -25,9 +25,11 @@ pub mod laning;
 pub mod legacy;
 pub mod memory;
 pub mod micro;
+pub mod mooring;
 pub mod persona;
 pub mod play;
 pub mod shop;
+pub mod threads;
 pub mod tier;
 
 use agent::{Agent, AgentStats, Ctx};
@@ -175,10 +177,12 @@ impl Bots {
     }
 
     fn knowledge(&mut self, world: &World) -> Arc<Knowledge> {
-        let id = Arc::as_ptr(world.map()) as usize;
+        // The loaded map: a raised wall makes the world's another, and bots don't forget who's
+        // dead for that.
+        let id = Arc::as_ptr(world.ground()) as usize;
         if self.map != id || self.knowledge.is_none() {
             self.map = id;
-            self.knowledge = Some(Knowledge::of(world.map()));
+            self.knowledge = Some(Knowledge::of(world.ground()));
             self.minds = [None, None];
         }
         self.knowledge.clone().expect("set above")
@@ -350,5 +354,51 @@ impl Bots {
             .collect();
         out.sort_by_key(|m| m.player);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mftr_sim::vision::Vision;
+    use mftr_sim::world::Rules;
+    use mftr_sim::{ChampionId, CommandKind, QPoint, Vec2};
+
+    /// A wall raised on the map is no other map: what the bots know and remember outlives it.
+    #[test]
+    fn a_raised_wall_does_not_make_the_bots_forget() {
+        let mut w = World::new(1);
+        w.set_map(mftr_sim::map::MapId::Arena.shared());
+        w.set_rules(Rules::ARAM);
+        let cairn = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Cairn, Vec2::new(800.0, 800.0));
+        w.spawn_champion(PlayerId(1), Team::Red, ChampionId::Wren, Vec2::new(1500.0, 800.0));
+        let p = &mut w.unit_mut(cairn).unwrap().state.progress;
+        (p.level, p.ranks) = (6, [2, 2, 1, 1]);
+        let mut bots = Bots::new(1);
+        bots.add(PlayerId(1), Tier::Elite);
+        let slot = ChampionId::Cairn
+            .def()
+            .abilities
+            .iter()
+            .position(|a| matches!(a.effect, mftr_sim::ability::Effect::Raise(_)))
+            .expect("he raises stone") as u8;
+        let (ground, mut knew, mut walled) = (w.map().clone(), None, 0);
+        for i in 0..240 {
+            let k = w.tick().next();
+            let mut due = bots.think(&w, k);
+            if i == 10 {
+                let kind = CommandKind::Cast { slot, target: QPoint::from_vec2(Vec2::new(1100.0, 900.0)) };
+                due.push(Command { player: PlayerId(0), seq: 1, tick: k, sub: SubTick::START, kind });
+            }
+            w.step(&due);
+            let events = w.take_events();
+            let visions = [Vision::of(&w, Team::Blue), Vision::of(&w, Team::Red)];
+            bots.observe(&w, &events, &visions);
+            walled += !Arc::ptr_eq(w.map(), &ground) as u32;
+            let now = bots.knowledge.clone().unwrap();
+            assert!(Arc::ptr_eq(knew.get_or_insert(now.clone()), &now), "step {i}");
+            assert!(Arc::ptr_eq(w.ground(), &ground) && bots.minds[Team::Red as usize].is_some());
+        }
+        assert!(walled > 60, "the wall stood, and the map knew: {walled}");
     }
 }

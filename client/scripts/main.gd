@@ -18,6 +18,7 @@ extends Node3D
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Splashes = preload("res://scripts/splashes.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Springs := preload("res://scripts/springs.gd")
 const PerfReport := preload("res://scripts/perf_report.gd")
 
@@ -79,8 +80,11 @@ const KitHud := preload("res://scripts/kit_hud.gd")
 var hints := preload("res://scripts/hints.gd").new()  # what a first match has to be told
 var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
+var aim_preview                           # what a held ability would do (aim_preview.gd)
+var tie_fx                                # threads between people (tie_fx.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
+var settling := preload("res://scripts/settling.gd").new()   # the quiet second half of a blow
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
 var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
@@ -120,6 +124,8 @@ const MapView := preload("res://scripts/map_view.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 var use_models := true
 var hovered_body: Node3D = null
+const Veil := preload("res://scripts/veil.gd")
+const FACES_M := 12.0                    # nearer than this, eyes move and blink
 const TURN_RATE := deg_to_rad(4500.0)    # 10 §3: a 180° turn in ~40 ms
 const FLASH_TIME := 0.05                 # 10 §4.4: 2-3 frames of white on the target
 const OUTLINE_WIDTH := 0.025
@@ -130,7 +136,7 @@ var vfx: Node3D
 var _vfx_tables := {}                    # champion name -> { event: [effect] }
 var _vfx_recent := {}                    # dedupe key -> time (a prediction and its confirmation)
 const PARTICLE_KITS := ["flare", "burst", "ring", "dust", "slash", "flash", "crack", "pillar", "shock", "rocks", "rain",
-		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning"]
+		"vortex", "embers", "shards", "smoke", "motes", "fire", "lightning", "ice", "fangs", "slabs"]
 # The sound player, what decides what's heard, and each champion's sounds by event, from its
 # pack's `<id>.sfx.ron`, falling back to the game's bank (26).
 var sfx: Node3D
@@ -145,6 +151,7 @@ var _was_dead := false
 
 
 func _ready() -> void:
+	match_pause.host = self
 	if demo_of != null:
 		_ready_demo()
 		return
@@ -168,6 +175,8 @@ func _ready() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -179,32 +188,15 @@ func _ready() -> void:
 	lifeline = Lifeline.new()
 	lifeline.host = self
 	add_child(lifeline)
-	# The champions forged from their recipes take seconds each: start them all now, on
-	# worker threads, kept in the player's data folder between launches (D78). When any has to
-	# be built (after an update), a screen covers the menu until they're done.
+	# The champions forged from their recipes take seconds each: they're built on worker threads
+	# behind the menu, and kept in the player's data folder between launches (D78). The one to
+	# be played or looked at goes first, and a match waits for its own (`_unbuilt`).
 	MftrModel.set_forge_cache(OS.get_user_data_dir().path_join(forge_cache))
-	var forged := []
+	if solo.champion != "" and not Solo.is_file(solo.champion):
+		MftrModel.forge_first(PackedStringArray([solo.champion]))
 	for n in client.champion_names():
 		if not FileAccess.file_exists(_champion_pack(n)):
 			MftrModel.forge_start(_art_root(), n)
-			forged.append(n)
-	if not forged.is_empty():
-		var layer := CanvasLayer.new()
-		layer.layer = 90
-		add_child(layer)
-		var screen = preload("res://scripts/forge_screen.gd").new()
-		screen.add_to_group("forge_screen")
-		screen.art_root = _art_root()
-		screen.portraits = portraits
-		screen.colors = CHAMPION_COLORS
-		layer.add_child(screen)
-		_forging = true
-		screen.watch(forged)
-		screen.finished.connect(func():
-			layer.queue_free()
-			_forging = false
-			if _join_after_forge != "":
-				_connect(_join_after_forge))
 	updates = preload("res://scripts/updates.gd").new()
 	add_child(updates)
 	updates.checked.connect(func(_info):
@@ -334,6 +326,14 @@ func _ready() -> void:
 		elif args[i] == "--kit-lab" and i + 1 < args.size():
 			_kit_lab = args[i + 1]  # scripted casts and pictures of them (kit_lab.gd)
 			_start_kit_lab.call_deferred()
+			i += 1
+		elif args[i] == "--kedge-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # a champion still to be made, over a fight (kedge_lab.gd)
+			_start_kit_lab.call_deferred("kedge_lab")
+			i += 1
+		elif args[i] == "--tie-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # threads drawn over a fight (tie_lab.gd)
+			_start_kit_lab.call_deferred("tie_lab")
 			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
@@ -553,6 +553,11 @@ func _ready() -> void:
 			pass  # sfx.gd reads these two
 		elif args[i] == "--sound-record" and i + 1 < args.size():
 			i += 1
+		elif args[i] == "--link" and i + 1 < args.size():
+			# Play as if over such a connection (03 §14): `typical`, `mid`, `rough`…
+			if not client.simulate_link(args[i + 1]):
+				push_error("MFTR: unknown link %s" % args[i + 1])
+			i += 1
 		elif args[i] == "--champion" and i + 1 < args.size():
 			if not client.set_champion(args[i + 1]):
 				push_error("MFTR: unknown champion %s" % args[i + 1])
@@ -626,6 +631,10 @@ func _start_lineup() -> void:
 	var x := 0.0
 	var center := Vector3(20.0, 0.0, 20.0)
 	var entries := _lineup.split(",")
+	for e in entries:
+		var who: String = names.get(e.strip_edges().get_slice("@", 0).get_slice(":", 0).to_lower(), "")
+		while who != "" and not _model_ready(who):
+			await get_tree().process_frame
 	for e in entries:
 		var spec := e.strip_edges()
 		if spec == "none":
@@ -911,20 +920,47 @@ func _minion_model(kind: String) -> MftrModel:
 	return minion_models[kind]
 
 
+const Pace := preload("res://scripts/pace.gd")
+const KedgeSounds := preload("res://scripts/kedge_sounds.gd")
+const DashTold := preload("res://scripts/dash_told.gd")
 const Lifeline := preload("res://scripts/lifeline.gd")
+const ForgeScreen := preload("res://scripts/forge_screen.gd")
 var lifeline                            # lifeline.gd: a server gone silent
 static var forge_cache := "forged"      # in the player's data folder (a test has its own)
-var _forging := false                   # the launch's champions aren't all built yet
-var _join_after_forge := ""             # …and this address waits for them
+
+
+## The champions of the match being set up (`l`, champion select's state) in the order they're
+## needed: ours, our team's, theirs.
+func _match_champions(l: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for want in [func(s): return s.you, func(s): return s.ally, func(_s): return true]:
+		for s in l.get("slots", []):
+			if s.champion != "" and want.call(s) and not out.has(s.champion):
+				out.append(s.champion)
+	return out
+
+
+## Those of `names` that aren't built here yet, put first in line.
+func _unbuilt(names: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	for n in names:
+		if not _model_ready(n):
+			out.append(n)
+	if not out.is_empty():
+		MftrModel.forge_first(out)
+	return out
+
+
+## "Vesper, Rook and Lumen".
+static func _and_list(names: PackedStringArray) -> String:
+	if names.size() < 2:
+		return "".join(names)
+	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
 
 
 ## Join `address` (as set up: spectating, champion, blind playtest).
 func _connect(address: String) -> void:
 	_server_address = address
-	# The champions first, behind their screen (D78): in a match there's no time to wait for them.
-	_join_after_forge = address if _forging else ""
-	if _forging:
-		return
 	_remembered = false
 	# Reconnect: a match on this server we dropped out of holds our seat (a bot plays it
 	# meanwhile, 13 §4) and gives the champion back. A token the server no longer holds is
@@ -985,6 +1021,8 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
+static var _drawn := ""                 # the map being played out of the map editor
+static var _practice_bench := {}         # the creator as it was left (`creator.bench`): {} without one
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -1015,8 +1053,8 @@ var _shot_season := ""                    # `--shot-season NAME`: switch to it 1
 var shopkeepers: Node3D                   # the shops beside the fountains (shopkeepers.gd)
 
 
-func _start_kit_lab() -> void:
-	var lab := preload("res://scripts/kit_lab.gd").new()
+func _start_kit_lab(which := "kit_lab") -> void:
+	var lab: Node = load("res://scripts/%s.gd" % which).new()
 	lab.setup(self, _kit_lab, _shot_path)
 	add_child(lab)
 
@@ -1061,7 +1099,7 @@ func _update_shot(delta: float) -> void:
 			print("MFTR: saved screenshot to ", _shot_path)
 			get_tree().quit()
 		return
-	if _shot_path == "" or client.phase() != "playing":
+	if _shot_path == "" or client.phase() != "playing" or not _map_built:
 		return
 	_shot_timer += delta
 	if _shot_inspect != "" and _inspect_id < 0 and _shot_timer > _shot_at - 1.5:
@@ -1071,11 +1109,11 @@ func _update_shot(delta: float) -> void:
 		_shot_season = ""
 	if _shot_ping and _shot_timer > _shot_at - 2.0 and _shot_timer - delta <= _shot_at - 2.0:
 		var c := client.own_position()
-		client.ping("group", c + (client.map_geometry().size / 2.0 - c).normalized() * 600.0, -1)
+		client.ping("group", c + (_map_geo.size / 2.0 - c).normalized() * 600.0, -1)
 		_ping_gesture = {"start": overlay.size / 2.0 + Vector2(220, -60), "at": c}
 	# Everything aims toward the arena's center, whichever side we spawned on.
 	var own := client.own_position()
-	var size: Vector2 = client.map_geometry().size
+	var size: Vector2 = _map_geo.size
 	var inward := (size / 2.0 - own).normalized()
 	var side := Vector2(-inward.y, inward.x)
 	if not _shot_moved and _shot_timer > 1.0:
@@ -1275,9 +1313,7 @@ func _build_world() -> void:
 	camera.make_current()
 
 	click_marker = MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.75
-	torus.outer_radius = 0.9
+	var torus := _hoop(0.75, 0.9)
 	click_marker.mesh = torus
 	click_marker.material_override = _unshaded(Color(0.45, 0.75, 1.0))
 	click_marker.visible = false
@@ -1317,9 +1353,15 @@ func _build_effects() -> void:
 	kit_units = KitUnits.new()
 	kit_units.main = self
 	add_child(kit_units)
+	aim_preview = preload("res://scripts/aim_preview.gd").new()
+	aim_preview.main = self
+	add_child(aim_preview)
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
+	tie_fx = preload("res://scripts/tie_fx.gd").new()
+	tie_fx.main = self
+	add_child(tie_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -1380,6 +1422,8 @@ func _apply_audio() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_focused = false
+		if aim_preview != null:
+			aim_preview.drop()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_focused = true
 
@@ -1491,6 +1535,8 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
@@ -1498,11 +1544,11 @@ func _ready_demo() -> void:
 
 ## The arena on a summer's day whatever the season and the weather, so that everything reads, with
 ## a lane map's ground in place of the test arena's grid.
-func _dress_for_demo(geo: Dictionary) -> void:
+func _dress_for_demo(geo: Dictionary, pace: Pace) -> void:
 	_season = "summer"
 	geo["season"] = _season
 	var snow := MapView.snow
-	_dress_map(geo)
+	await _dress_map(geo, pace)
 	MapView.snow = snow
 	var gm: ShaderMaterial = ground.material_override
 	gm.set_shader_parameter("control", ImageTexture.create_from_image(geo.ground))
@@ -1513,11 +1559,13 @@ func _dress_for_demo(geo: Dictionary) -> void:
 
 func _process_demo(delta: float) -> void:
 	var playing := client.phase() == "playing"
-	if playing and not _map_built:
+	if playing and not _map_started:
 		_build_map()
+	elif _pace != null:
+		_pace.step()
 	if not _map_built:
 		return
-	_place_camera(_to_world(_shot_look if _shot_look != null else client.map_geometry().size / 2.0))
+	_place_camera(_to_world(_shot_look if _shot_look != null else _map_geo.size / 2.0))
 	_process_world(delta)
 	sounds.frame(delta, client.phase(), {}, null, remote_info, false)
 	_update_fx(delta)
@@ -1580,7 +1628,7 @@ func _update_backdrop(phase: String, delta: float) -> void:
 	if not _stage_loading:
 		# Not in the menu's first moments, while it slides in, nor when a match is on its way.
 		_stage_wait += delta
-		if _stage_wait > 0.5 and not Solo.running() and phase not in ["joining", "playing"] and get_tree().get_nodes_in_group("forge_screen").is_empty():
+		if _stage_wait > 0.5 and not Solo.running() and phase not in ["joining", "playing"]:
 			_stage_loading = true
 			_load_stage()
 		return
@@ -1618,6 +1666,22 @@ func _load_stage() -> void:
 		print("MFTR: backdrop built over %s frames, %s ms at most at a time" % stage.load_ms)
 
 
+## A flat-looking ring, as under every unit. Godot's own torus has 4096 triangles, and every
+## minion stands on one: in a fight they cost integrated graphics 0.9 of 13.4 ms, and as coarse as
+## this nothing that can be measured. Those of a size are shared.
+var _hoops := {}
+func _hoop(inner: float, outer: float) -> TorusMesh:
+	var key := Vector2(inner, outer)
+	if not _hoops.has(key):
+		var torus := TorusMesh.new()
+		torus.inner_radius = inner
+		torus.outer_radius = outer
+		torus.rings = 48
+		torus.ring_segments = 4
+		_hoops[key] = torus
+	return _hoops[key]
+
+
 func _unshaded(color: Color, alpha := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1643,6 +1707,8 @@ const CHAMPION_COLORS := {
 	"Cairn": Color(0.45, 0.5, 0.3),
 	"Marrow": Color(0.62, 0.58, 0.5),
 	"Wren": Color(0.6, 0.3, 0.5),
+	"Troth": Color(0.27, 0.3, 0.42),
+	"Kedge": Color(0.78, 0.58, 0.16),
 }
 
 
@@ -1706,9 +1772,7 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 			cyl.bottom_radius = 0.34
 			cyl.height = 1.55
 			body.mesh = cyl
-			var halo := TorusMesh.new()
-			halo.inner_radius = 0.22
-			halo.outer_radius = 0.28
+			var halo := _hoop(0.22, 0.28)
 			_part(body, halo, Vector3(0, 1.0, 0), _unshaded(Color(1.0, 0.95, 0.65)))
 		"Shade":
 			# A sharp three-sided blade of a body with two forward blades.
@@ -1778,6 +1842,8 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 			var sphere := SphereMesh.new()
 			sphere.radius = 0.14
 			sphere.height = 0.28
+			sphere.radial_segments = 24
+			sphere.rings = 12
 			_part(body, sphere, Vector3(0.45, 0.55, 0), _unshaded(Color(1.0, 0.7, 0.3)))
 	body.material_override = m
 	var outline := _outline_material(color)
@@ -1787,9 +1853,7 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.set_meta("flash_mats", [m])
 	body.set_meta("placeholder_mesh", body.mesh)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = CHAMPION_RADIUS_U * UNITS_TO_METERS
-	torus.inner_radius = torus.outer_radius - 0.05
+	var torus := _hoop(CHAMPION_RADIUS_U * UNITS_TO_METERS - 0.05, CHAMPION_RADIUS_U * UNITS_TO_METERS)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.84, 0)
 	ring.material_override = _unshaded(color)
@@ -1799,8 +1863,11 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.add_child(_make_root_indicator())
 	body.add_child(_make_slow_indicator())
 	if champion_model != null:
+		# Asked before it's drawn: a forge done meanwhile must still take the stand-in's place.
+		var ready := _model_ready(champion)
 		_attach_model(body, color, champion)
-		if not _model_ready(champion):
+		if not ready:
+			MftrModel.forge_first(PackedStringArray([champion]))
 			_stand_ins.append({"body": body, "color": color, "champion": champion})
 	_apply_model_mode(body)
 	return body
@@ -1926,19 +1993,12 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		body.set_meta("stepping", true)
 	dashing = dashing and not body.get_meta("stepping", false)
 	info["dashing"] = dashing
-	if dashing != bool(body.get_meta("was_dashing", false)):
-		body.set_meta("was_dashing", dashing)
-		var champ: String = info.get("champion", "")
-		var slot := int(body.get_meta("dash_slot", -1))
-		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
-		# Thrown back by a blow of their own: its start was told with the press.
-		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
-		if kicked != "":
-			action = kicked
-		if kicked == "" or not dashing:
-			_vfx_play(champ, action, "start" if dashing else "land", body.global_position)
-		if dashing:
-			for e in _effects(champ, action, "travel"):
+	var mover: String = info.get("champion", "")
+	for told in DashTold.turns(body, dashing, info.get("own_dash", true), int(info.get("dash_ends", 0)), client.dash_action.bind(mover), terrain_fx.kick_of.bind(body)):
+		if told[1] != "kicked":
+			_vfx_play(mover, told[0], told[1], body.global_position)
+		if told[1] != "land":
+			for e in _effects(mover, told[0], "travel"):
 				vfx.follow(body, e)
 	if not _models_shown(body) or delta <= 0.0:
 		return
@@ -1972,6 +2032,8 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	var carried: bool = dashing and int(info.dash_slot) < 0
 	if carried:
 		info["dashing"] = false
+	info["unseen"] = not _in_view(p)
+	info["bare"] = terrain_fx.kedge.bare(body)
 	KitFire.borrow(body, info)
 	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var act := KitFire.event(body, info, played)
@@ -1980,15 +2042,28 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
-			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw, "beat")
 		elif e.begins_with("fire:"):
-			_fire_effects(champ, e.substr(5), p, rig.yaw)
+			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw)
+			settling.struck(body, champ, e.substr(5))
+			vfx.side.a = 0.0
 		else:
-			body.set_meta("wound_" + e, Time.get_ticks_msec())
+			body.set_meta("wound_" + e, MatchClock.ms())
+			settling.stop(body)
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
+	settling.tick(body, rig.animator.acting())
 	info["dashing"] = dashing
-	if rig.get("life") != null and not info.get("dead", false):
+	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
+	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
 		rig.life.tick(rig.skeleton, delta)
+
+
+## Whether any of a body standing at `p` can be on screen, its shadow and what it swings included.
+func _in_view(p: Vector3) -> bool:
+	if camera.is_position_in_frustum(p) or camera.global_position.distance_to(p) < FACES_M:
+		return true
+	return camera.is_position_in_frustum(p + (_look_point - p).limit_length(5.0))
 
 
 func _flash(id: int) -> void:
@@ -2000,11 +2075,20 @@ func _flash(id: int) -> void:
 
 ## Which of a kit's dashes a body is doing (A10): the animator picks that slot's clips, and the
 ## dash effects that slot's. True if `slot` is a dash or lunge.
-func _note_dash(body: Node3D, champion: String, slot: int) -> bool:
+func _note_dash(body: Node3D, champion: String, slot: int, variant := 0) -> bool:
 	if body == null or champion == "" or slot >= SLOT_ACTIONS.size():
 		return false
-	if client.action_info(champion, ["q", "w", "e", "r", "d", "f"][slot]).get("shape", "") != "dash":
+	var action: String = ["q", "w", "e", "r", "d", "f"][slot]
+	if variant > 0 and client.action_info(champion, "%s%d" % [action, variant + 1]).get("shape", "") == "dash":
+		# A dash as a later stage (a shot, then a step): it has that stage's effects and sounds,
+		# not those of the kit's other dash.
+		body.set_meta("dash_says", "%s%d" % [action, variant + 1])
+	if client.action_info(champion, action).get("shape", "") != "dash":
+		if not body.get_meta("was_dashing", false):
+			body.set_meta("dash_slot", -1)   # moved by this one, they play its clip, not the last dash's
 		return false
+	if variant == 0:
+		body.set_meta("dash_says", "")
 	body.set_meta("dash_slot", slot)
 	return true
 
@@ -2020,7 +2104,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 		return
 	var key := champion + "/" + action
 	if not _action_info.has(key):
-		_action_info[key] = client.action_info(champion, action)
+		_action_info[key] = client.action_info(champion, "attack" if action == "attack4" else action)
 	var info: Dictionary = _action_info[key]
 	var ground := Vector3(at.x, 0.0, at.z)
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
@@ -2058,6 +2142,8 @@ func _action_keys(action: String, phase: String) -> Array:
 	var keys := [action + "." + phase]
 	if action.length() == 2 and action[1] in "234":
 		keys.append(action[0] + "." + phase)
+	elif action == "attack4":        # a blow with empty hands: without its own, the armed one's
+		keys.append("attack." + phase)
 	keys.append("*." + phase)
 	return keys
 
@@ -2082,7 +2168,7 @@ func _vfx_table(champion: String) -> Dictionary:
 func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, dir := Vector3.ZERO, radius := 0.0, dedupe := "") -> void:
 	if champion == "" or action == "":
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	if dedupe != "":
 		if now - float(_vfx_recent.get(dedupe, -10.0)) < 0.4:
 			return
@@ -2103,12 +2189,12 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
-			sfx.play(champion + "/" + key, t[key], pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, t[key], pos, how), champion, keys[0], pos, how)
 			return
 	for key in keys:
 		var shared: Array = sfx.bank(key)
 		if not shared.is_empty():
-			sfx.play(champion + "/" + key, shared, pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, shared, pos, how), champion, keys[0], pos, how)
 			return
 
 
@@ -2124,6 +2210,7 @@ func _sfx_table(champion: String) -> Dictionary:
 					if not table.has(event):
 						table[event] = []
 					table[event].append(s)
+			KedgeSounds.lay_over(table, client, champion, _art_root())
 		_sfx_tables[champion] = table
 	return _sfx_tables[champion]
 
@@ -2231,6 +2318,8 @@ func _make_shield_bubble() -> MeshInstance3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.8
 	sphere.height = 1.9
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	bubble.mesh = sphere
 	bubble.material_override = Glows.bubble_material(Color(0.9, 0.94, 1.0))
 	bubble.visible = false
@@ -2256,6 +2345,8 @@ func _cursor_ground():
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if aim_preview != null and aim_preview.takes(event):
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and (event as InputEventKey).keycode == KEY_ESCAPE:
 		# Esc closes what's open, innermost first: settings, the shop, then the pause menu.
 		if settings_panel != null and settings_panel.visible:
@@ -2280,8 +2371,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			client.swap_items(_item_drag, to)
 		_item_drag = -1
 		return
-	if menu_panel != null or (pause_panel != null and pause_panel.visible):
+	if menu_panel != null or (pause_panel != null and pause_panel.visible) or match_pause.on:
 		return
+	if own_body == null and client.phase() == "playing" and not client.is_spectator():
+		return  # behind the loading screen, with nobody there yet to command
 	# Pings (17 §8, 01 §14): Alt + click pings smart (an enemy: attack it; an ally: assist;
 	# the ground: look here); Alt + drag opens the wheel and the drag's direction picks one.
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -2396,12 +2489,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	for slot in SLOT_ACTIONS.size():
 		if event.is_action_pressed(SLOT_ACTIONS[slot], false, true):
-			var aim = _cursor_ground()
-			if aim != null:
-				sounds.tried(slot)
-				client.cast(slot, aim)
-				# Our own dash is predicted before its event arrives: note its slot now.
-				_note_dash(own_body, own_status.get("champion", ""), slot)
+			if not aim_preview.begin(slot, event):
+				cast_at_cursor(slot)
 			return
 	if event.is_action_pressed("camera_lock"):
 		settings.camera_locked = not settings.camera_locked
@@ -2434,6 +2523,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				_apply_model_mode(b)
 
 
+func cast_at_cursor(slot: int) -> void:
+	var aim = _cursor_ground()
+	if aim == null:
+		return
+	sounds.tried(slot)
+	client.cast(slot, aim)
+	# Our own dash is predicted before its event arrives: note its slot now.
+	_note_dash(own_body, own_status.get("champion", ""), slot)
+
+
 ## Ray-cast the mouse onto the ground plane (y = 0). Never assume a fixed px/u (R01 §1).
 func _ground_point(mouse: Vector2):
 	var origin := camera.project_ray_origin(mouse)
@@ -2461,6 +2560,7 @@ func _process(delta: float) -> void:
 		print("MFTR phase: %s -> %s (unit %d, server key %s)" % [_last_phase, phase, client.own_unit_id(), client.server_fingerprint()])
 		_last_phase = phase
 	var playing := phase == "playing"
+	match_pause.update(_match_menu_open())
 	if perf_report != null and perf_report.update(delta, get_viewport(), playing, settings):
 		get_tree().quit()
 	horde_status = client.horde_status() if playing else {}
@@ -2471,6 +2571,10 @@ func _process(delta: float) -> void:
 		return
 	if phase == "lobby" and _last_phase_seen in ["joining", "playing"]:
 		_reset_match_view()  # the match ended; champion select again
+	if playing and _last_phase_seen != "playing" and client.champion_not_offered() != "":
+		var missing := "This server doesn't offer %s, so it picked %s for you" % [client.champion_not_offered(), client.own_status().get("champion", "another")]
+		print("MFTR: %s" % missing)
+		notices.append({ "text": missing, "age": -6.0 })  # longer than a kill's line
 	_last_phase_seen = phase
 	if phase in ["lobby", "joining", "playing"]:
 		_remember_server()
@@ -2485,14 +2589,16 @@ func _process(delta: float) -> void:
 	_update_connecting(phase)
 	_update_queues(phase)
 	_update_backdrop(phase, delta)
-	if playing and not _map_built:
+	if playing and not _map_started:
 		_build_map()
-	elif _map_built:
+	elif _pace != null:
+		_pace.step()
+	if _map_built:
 		_season_check -= delta
 		if _season_check <= 0.0:
 			_season_check = 0.5
 			var want := _wanted_season()
-			if want != _season:
+			if want != _season and _pace == null:
 				_redress_season(want)
 			elif settings.weather != weather.current:
 				_reweather()
@@ -2513,11 +2619,12 @@ func _process(delta: float) -> void:
 	_update_cursor(playing)
 	_save_session(delta, playing)
 	var spectating: bool = playing and client.is_spectator()
-	if spectating:
+	if spectating and _map_built:
 		_update_spectator_camera()
-	if playing and own_body == null and not spectating:
+	if playing and _map_built and own_body == null and not spectating:
 		own_champion = own_status.get("champion", "")
 		own_body = _make_champion(OWN_COLOR, own_champion)
+		_made_own = Engine.get_process_frames()
 		own_body.set_meta("occlude_r", CHAMPION_RADIUS_U * UNITS_TO_METERS)
 		add_child(own_body)
 	if own_body != null:
@@ -2532,7 +2639,13 @@ func _process(delta: float) -> void:
 		_show_item_effects(own_body, own_status.get("encased", false) and float(own_status.get("riding", 0.0)) <= 0.0)
 		_show_recall(own_body, own_status.get("recall", 0.0) > 0.0, ALLY_COLOR, own_status.get("champion", ""))
 		_animate(own_body, own_status, delta)
-	_process_world(delta)
+	if _map_built:
+		_process_world(delta)
+	else:
+		# Nothing stands on the map yet: what happens there meanwhile isn't kept for later.
+		client.take_item_uses()
+		client.take_instant_casts()
+		_update_combat_text(delta)
 	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
 	_update_fx(delta)
 	_update_click_marker(delta)
@@ -2569,12 +2682,14 @@ func _process_world(delta: float) -> void:
 			# A stolen ultimate: its owner's effects, the thief's own clip for it.
 			caster.set_meta("borrowed", int(c.variant))
 			caster.get_meta("rig").animator.pulse(3, 3)
-		elif not _note_dash(caster, who, int(c.slot)):
+		elif not _note_dash(caster, who, int(c.slot), int(c.variant) & 3):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
+		DashTold.cast(caster, int(c.dash_ends))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
+	tie_fx.tick(delta)
 	kit_light.tick(delta)
 	kit_fire.tick(delta)
 	_update_life()
@@ -2631,7 +2746,7 @@ func _update_camera(delta: float, dead: bool) -> void:
 		# Scripted captures follow the champion, or look where `--look` says.
 		cam.center(client.own_position() if _shot_look == null else _shot_look)
 	var units_per_px := CAMERA_DISTANCE_U / camera_zoom * 2.0 * tan(deg_to_rad(CAMERA_VFOV_DEG) / 2.0) / maxf(1.0, get_viewport().get_visible_rect().size.y)
-	cam.update(delta, settings, client.own_position(), client.map_geometry().size, get_viewport(), units_per_px, free)
+	cam.update(delta, settings, client.own_position(), _map_geo.size, get_viewport(), units_per_px, free)
 	_place_camera(_to_world(cam.focus))
 	var confine: bool = settings.confine_cursor and free and _shot_path == ""
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if confine else Input.MOUSE_MODE_VISIBLE
@@ -2692,7 +2807,7 @@ func _show_recall(body: Node3D, on: bool, color: Color, champion: String) -> voi
 		body.add_child(beam)
 	beam.visible = on
 	if on:
-		beam.rotation.y = Time.get_ticks_msec() / 600.0
+		beam.rotation.y = MatchClock.ms() / 600.0
 
 
 var remote_info := {}                   # unit_id -> latest dictionary (for bars and numbers)
@@ -2701,21 +2816,22 @@ var remote_info := {}                   # unit_id -> latest dictionary (for bars
 func _update_remotes(delta: float) -> void:
 	var seen := {}
 	remote_info.clear()
+	var settling := not _settled
+	var began := Time.get_ticks_usec()
+	var made := 1 if _made_own == Engine.get_process_frames() else 0
+	_bodies_left = 0
 	for u in client.remote_units():
 		var id: int = u.id
 		seen[id] = true
+		if settling and not remote_bodies.has(id):
+			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > ((BUILD_MS if demo_of == null else IN_USE_MS) if _made_own != Engine.get_process_frames() else 0.0):
+				_bodies_left += 1
+				continue
+			made += 1
 		remote_info[id] = u
 		if not remote_bodies.has(id):
-			# A Gatehouse rises again where it fell: its ruin goes.
-			if _fallen.has(id):
-				var ruin: Node3D = _fallen[id]
-				_fallen.erase(id)
-				if is_instance_valid(ruin):
-					_structure_stands(ruin, true)
-					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
-					if pile != null and is_instance_valid(pile):
-						pile.queue_free()
-					ruin.queue_free()
+			if u.turret or u.kind in ["gatehouse", "base"]:
+				_clear_ruins(_to_world(u.pos))
 			var b: Node3D
 			var team_color := ALLY_COLOR if u.ally else ENEMY_COLOR
 			if u.kind == "gatehouse":
@@ -2756,20 +2872,7 @@ func _update_remotes(delta: float) -> void:
 		if body.has_meta("prop"):
 			p.y = 0.0
 			if not body.has_meta("faced"):
-				# Face down the lane, toward the enemy's side of the map.
-				var dir := Vector2(1, 0)
-				if _road_segments.size() > 1:
-					# Several lanes: along the nearest road, away from its own fountain.
-					dir = _road_direction(u.pos)
-					for f in client.map_geometry().fountains:
-						if f.ally == u.ally and dir.dot(u.pos - f.center) < 0.0:
-							dir = -dir
-				elif _lane_axis.size() == 2:
-					dir = _lane_axis[1]
-					var half: float = (client.map_geometry().size / 2.0 - _lane_axis[0]).dot(dir)
-					if (u.pos - _lane_axis[0]).dot(dir) > half:
-						dir = -dir
-				body.rotation.y = atan2(dir.x, dir.y)
+				_face_lane(body, u.pos, u.ally)
 				body.set_meta("faced", true)
 		elif u.minion:
 			p.y = 0.45
@@ -2796,7 +2899,8 @@ func _update_remotes(delta: float) -> void:
 				aim_width = float(info.radius) * 2.0
 			elif info.get("shape", "") == "strike":
 				aim_len = 0.0  # its shape on the ground says it all (terrain_fx.gd)
-		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width)
+		_show_windup(body, u.get("windup", -1.0), u.get("windup_dir", Vector2.ZERO), aim_len, aim_width,
+				"ally" if u.ally else "enemy", u.champion, u.get("windup_action", ""))
 		var encased: bool = u.get("encased", false) and not u.get("riding", false)
 		_show_statuses(body, u.stunned and not encased, u.rooted, u.shield, u.get("slowed", false))
 		_show_item_effects(body, encased)
@@ -2806,6 +2910,14 @@ func _update_remotes(delta: float) -> void:
 			_animate(body, u, delta)
 		if u.minion or u.kind == "monster":
 			body.set_meta("last_health", float(u.get("health", 1.0)))
+	if settling and _bodies_left == 0 and (own_body != null or client.is_spectator()) and client.phase() == "playing":
+		_settled = true
+		_settled_s = 0.0
+		_ruins_in = 1.0
+	if _ruins_in > 0.0 and _settled:
+		_ruins_in -= get_process_delta_time()
+		if _ruins_in <= 0.0:
+			_old_ruins()
 	for id in remote_bodies.keys():
 		if not seen.has(id):
 			var gone: Node3D = remote_bodies[id]
@@ -2813,6 +2925,9 @@ func _update_remotes(delta: float) -> void:
 			# Structures are always visible: one that's gone fell. It collapses (15 §5): the
 			# plinth and the stump stay, under rubble.
 			if gone.has_meta("prop"):
+				if remote_bodies.values().any(func(b): return b.has_meta("prop") and _same_spot(b.position, gone.position)):
+					gone.queue_free()    # the next match's stands there already
+					continue
 				_fallen[id] = gone
 				_collapse(gone)
 				continue
@@ -2867,9 +2982,7 @@ func _make_ward(kind: String, color: Color) -> Node3D:
 	eye.material_override = _unshaded(glow, 0.7 if kind == "stealth" else 1.0)
 	root.add_child(eye)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = 0.35
-	torus.inner_radius = 0.31
+	var torus := _hoop(0.31, 0.35)
 	ring.mesh = torus
 	ring.position = Vector3(0, 0.02, 0)
 	ring.material_override = _unshaded(color, 0.8)
@@ -2962,9 +3075,7 @@ func _make_monster(key: String, collision_radius_u: float, ring_color := NEUTRAL
 			horn.set_meta("placeholder", true)
 			root.add_child(horn)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = r
-	torus.inner_radius = r - 0.03
+	var torus := _hoop(r - 0.03, r)
 	ring.mesh = torus
 	ring.position = Vector3(0, 0.02, 0)
 	ring.material_override = _unshaded(ring_color)
@@ -2993,9 +3104,7 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 	m.albedo_color = color
 	body.material_override = m
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = collision_radius_u * UNITS_TO_METERS
-	torus.inner_radius = torus.outer_radius - 0.03
+	var torus := _hoop(collision_radius_u * UNITS_TO_METERS - 0.03, collision_radius_u * UNITS_TO_METERS)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.44, 0)
 	ring.material_override = _unshaded(color.lightened(0.3))
@@ -3015,7 +3124,19 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 
 ## Walls (extruded, vision-blocking) and brush (low translucent tufts) from the map the server
 ## announced. The same polygons drive collision, pathing and vision in the simulation.
+## Built a little each frame behind the loading screen, so that the server hears from us all along
+## (it gives a silent player up after 10 s) and the screen shows how far it is (27 §3).
+var _map_started := false
 var _map_built := false
+var _spots_job := -1                      # …and its search for the shops' places, on a thread
+var _pace: Pace                           # the building under way, null without one
+const BUILD_MS := 16.0                    # of each frame, for the building
+const IN_USE_MS := 4.0                    # …when what's on screen is in use meanwhile
+## Then everybody who is on it, a few a frame too: `_settled` once they've all been given bodies.
+var _settled := false
+var _settled_s := 0.0                     # for how long, up to the loading screen's end
+var _bodies_left := 0
+var _made_own := -1                       # the frame our own body was made in: enough for that one
 var _lane_axis := []                      # a lane map's [blue fountain, unit direction to red's]
 var _life: Node3D                         # the map's small life (MapView/Life), once it's built
 var _road_segments := PackedVector4Array()  # its roads (blue to red) as segments, in meters
@@ -3036,24 +3157,53 @@ var _map_geo: Dictionary = {}
 var _season_check := 0.0
 
 
+func _exit_tree() -> void:
+	match_pause.end()
+	if _pace != null:
+		_pace.drop()  # left while the map was going up
+	if _spots_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
+
+
 ## The season the settings ask for: the calendar's (the default), the map's own, or one picked.
 func _wanted_season() -> String:
 	return Seasons.resolve(settings.season, _map_season, Time.get_date_dict_from_system(), settings.hemisphere)
 
 
 func _build_map() -> void:
-	_map_built = true
+	_map_started = true
+	var pace := Pace.new()
+	pace.driven = true
+	pace.budget_ms = BUILD_MS if demo_of == null else IN_USE_MS
+	_pace = pace
 	var geo: Dictionary = client.map_geometry()
+	await pace.rest("geometry")
 	geo["ground"] = client.map_ground()
+	await pace.rest("ground")
 	geo["cliffs"] = client.map_cliffs()
+	await pace.rest("cliffs")
 	_map_geo = geo
 	# The shops' spots first: their alcoves are cut out of the cliffs (19 §4). Outcrops stay as
 	# the uncut map has them (an alcove never reaches a boulder in the field).
 	var shops_script := preload("res://scripts/shopkeepers.gd")
-	geo["shop_spots"] = shops_script.spots(geo)
+	if demo_of != null:
+		geo["shop_spots"] = []
+		await _read_match(pace)
+	else:
+		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
+		var found := []
+		_spots_job = WorkerThreadPool.add_task(func(): found.append(shops_script.spots(geo)))
+		await _read_match(pace)
+		while not WorkerThreadPool.is_task_completed(_spots_job):
+			await pace.wait()
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
+		_spots_job = -1
+		geo["shop_spots"] = found[0]
 	if geo.shop_spots.any(func(s): return s.get("notch", false)):
 		var cut: Array = shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots)
+		await pace.rest("alcoves")
 		geo.cliffs["groups"] = client.map_cliffs_from(cut).groups
+		await pace.rest("cut cliffs")
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
@@ -3062,9 +3212,13 @@ func _build_map() -> void:
 	if demo_of == null:
 		_build_minimap(geo)
 	if demo_of != null:
-		_dress_for_demo(geo)
+		await _dress_for_demo(geo, pace)
+		_map_built = true
+		_pace = null
 		return
-	_dress_map(geo)
+	await pace.rest("minimap")
+	await _dress_map(geo, pace)
+	await pace.rest("sky")
 	# The shops beside the fountains (19 §4).
 	shopkeepers = preload("res://scripts/shopkeepers.gd").new()
 	shopkeepers.name = "Shopkeepers"
@@ -3072,21 +3226,64 @@ func _build_map() -> void:
 	shopkeepers.forced = _forced_shopkeepers
 	shopkeepers.tour = _shopkeeper_tour
 	add_child(shopkeepers)
+	await pace.rest("shopkeepers")
 	shopkeepers.place(geo, _season, ALLY_COLOR, ENEMY_COLOR)
 	if geo.fountains.size() == 2:
 		var a: Vector2 = geo.fountains[0].center
 		var b: Vector2 = geo.fountains[1].center
 		_lane_axis = [a, (b - a).normalized()]
+	await pace.wait()
 	_render_minimap_terrain()
+	await pace.wait()
+	_map_built = true
+	_pace = null
+	print("MFTR: map built over %d frames, %d ms at most at a time (%s)" % [pace.frames, pace.worst_ms, pace.worst_at])
+
+
+## The champions' models, what they cast looks and sounds like, and the shaders all of it is drawn
+## with: read now, not as they're met or at the first cast.
+func _read_match(pace: Pace) -> void:
+	var rows: Array = client.scoreboard()
+	while rows.is_empty() and pace.frames < 30:
+		await pace.wait()  # the first update is still on its way
+		rows = client.scoreboard()
+	for i in rows.size():
+		var who: String = rows[i].champion
+		if _model_ready(who):
+			_model_for(who)
+			await pace.rest("model of " + who)
+			_vfx_table(who)
+			await pace.rest("effects of " + who)
+			_sfx_table(who)
+			await pace.rest("sounds of " + who)
+		pace.reach(0.1 * (i + 1) / rows.size())
+	for file in ["champion", "outline", "champion_model", "prop", "wall", "ground"]:
+		_drawn_with.append(load("res://shaders/%s.gdshader" % file))
+		await pace.rest("shader " + file)
+	await vfx.warm(pace)
+
+
+var _drawn_with: Array[Shader] = []
 
 
 ## The season's look: the light, the motes in the air, and the world (ground, cliffs, scenery,
 ## life, fountains), shared with the map editor's Actual view.
-func _dress_map(geo: Dictionary) -> void:
+func _dress_map(geo: Dictionary, pace: Pace = null) -> void:
+	var old := get_node_or_null("MapView")
 	var view: Node3D = MapView.new()
-	view.name = "MapView"
+	view.name = "MapView" if old == null else "NextMapView"
+	view.visible = old == null
+	view.set_process(old == null)
 	add_child(view)
-	view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR)
+	await view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR, pace)
+	if old != null:
+		view.take_over(old)
+		remove_child(old)
+		old.queue_free()
+		_life = null
+		view.name = "MapView"
+		view.visible = true
+		view.set_process(true)
 	_road_segments = view.road_segments
 	sounds.ambience.dress(geo)
 	_dress_sky(geo)
@@ -3116,20 +3313,21 @@ func _reweather() -> void:
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 
 
-## The season changed (the settings, or the calendar turned): redress the map at once, mid-match
-## too. Structures and shops keep their nodes and take the new snow; the scenery and life are
-## rebuilt, since a season swaps their props.
+## The season changed (the settings, or the calendar turned): redress the map, mid-match too, a
+## little each frame beside the old one, which stays until the new one is whole. Structures and
+## shops keep their nodes and take the new snow; the scenery and life are rebuilt, since a season
+## swaps their props.
 func _redress_season(name: String) -> void:
 	_season = name
 	MapView.set_snow(Seasons.get_season(name).get("snow", 0.0))
-	var old := get_node_or_null("MapView")
-	if old != null:
-		remove_child(old)
-		old.queue_free()
-	_life = null
 	var geo := _map_geo.duplicate()
 	geo["season"] = name
-	_dress_map(geo)
+	_pace = Pace.new()
+	_pace.driven = true
+	_pace.budget_ms = IN_USE_MS
+	await _dress_map(geo, _pace)
+	print("MFTR: %s over %d frames, %d ms at most at a time (%s)" % [name, _pace.frames, _pace.worst_ms, _pace.worst_at])
+	_pace = null
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 	if shopkeepers != null:
 		shopkeepers.set_season(name)
@@ -3179,6 +3377,7 @@ func _structure_prop(id: String, color: Color, dome_radius: float, dome_lift: fl
 	ring.inner_radius = dome_radius - 0.08
 	ring.outer_radius = dome_radius
 	ring.rings = 48
+	ring.ring_segments = 4
 	ward.mesh = ring
 	ward.position.y = 0.04
 	ward.scale = Vector3(1.0, 0.15, 1.0)
@@ -3389,7 +3588,7 @@ func _stone_impact(at: Vector3, size: float) -> void:
 	vfx.play({"kit": "crack", "ramp": PackedColorArray([Color(0.3, 0.3, 0.32), Color(0.2, 0.2, 0.22), Color(0.14, 0.14, 0.15)]), "count": 5, "size": size, "lifetime": 1.5}, ground)
 
 
-func _leave_rubble(gone: Node3D) -> void:
+func _leave_rubble(gone: Node3D, dust := true) -> void:
 	_structure_stands(gone, false)
 	var kind: String = gone.get_meta("prop")
 	var pile := _prop_node("rubble", Color.WHITE)
@@ -3400,7 +3599,76 @@ func _leave_rubble(gone: Node3D) -> void:
 		add_child(pile)
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
-	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+	if dust:
+		_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+## Face a structure down its lane, toward the enemy's side of the map.
+func _face_lane(body: Node3D, at: Vector2, ally: bool) -> void:
+	var dir := Vector2(1, 0)
+	if _road_segments.size() > 1:
+		# Several lanes: along the nearest road, away from its own fountain.
+		dir = _road_direction(at)
+		for f in _map_geo.fountains:
+			if f.ally == ally and dir.dot(at - f.center) < 0.0:
+				dir = -dir
+	elif _lane_axis.size() == 2:
+		dir = _lane_axis[1]
+		var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
+		if (at - _lane_axis[0]).dot(dir) > half:
+			dir = -dir
+	body.rotation.y = atan2(dir.x, dir.y)
+
+
+## Structures that had fallen before we came (joining, coming back, watching): the map says where
+## they stood, and nobody stands there. They lie there as the others see them, without the fall.
+var _ruins_in := 0.0                      # seconds until we look: by then everyone standing is in
+
+func _old_ruins() -> void:
+	var there := remote_bodies.values().filter(func(b): return b.has_meta("prop")) + _fallen.values().filter(is_instance_valid)
+	for st in client.structures_at_first():
+		var at := _to_world(st.pos)
+		if there.is_empty() or there.any(func(b): return _same_spot(b.position, at)):
+			continue
+		var color: Color = ALLY_COLOR if st.ally else ENEMY_COLOR
+		var body := _make_gatehouse(color) if st.kind == "gatehouse" else (_make_base(color) if st.kind == "base" else _make_turret(color, 80.0))
+		if not body.has_meta("prop"):
+			body.free()                       # no models: nothing is left of one either
+			return
+		add_child(body)
+		body.position = at
+		_face_lane(body, st.pos, st.ally)
+		if body.has_node("Protected"):
+			body.get_node("Protected").visible = false
+		for lamp in body.find_children("Lamp_crystal*", "", true, false):
+			lamp.visible = false
+		var skel: Skeleton3D = body.get_node_or_null("Model/Skeleton")
+		if skel != null:
+			for b in skel.get_bone_count():
+				if skel.get_bone_name(b).begins_with("part_"):
+					skel.set_bone_pose_scale(b, Vector3.ZERO)
+		_fallen["ruin %s" % st.pos] = body
+		_leave_rubble(body, false)
+
+
+static func _same_spot(a: Vector3, b: Vector3) -> bool:
+	return Vector2(a.x - b.x, a.z - b.z).length() < 1.0
+
+
+## A structure stands at `at` again (a Gatehouse that rose, or the next match's): what was left of
+## the one that fell there goes.
+func _clear_ruins(at: Vector3) -> void:
+	for id in _fallen.keys():
+		var ruin = _fallen[id]
+		if not is_instance_valid(ruin):
+			_fallen.erase(id)
+		elif _same_spot(ruin.position, at):
+			_fallen.erase(id)
+			_structure_stands(ruin, true)
+			var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
+			if pile != null and is_instance_valid(pile):
+				pile.queue_free()
+			ruin.queue_free()
 
 
 ## The map's baked shade follows what stands (29 W2).
@@ -3429,6 +3697,8 @@ func _make_turret_shape(color: Color, collision_radius_u: float) -> MeshInstance
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.28
 	sphere.height = 0.56
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	crown.mesh = sphere
 	crown.position = Vector3(0, 1.4, 0)
 	crown.material_override = _unshaded(color.lightened(0.3))
@@ -3454,6 +3724,8 @@ func _make_protected_dome(radius_m: float, lift: float) -> MeshInstance3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = radius_m
 	sphere.height = radius_m * 2.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	dome.mesh = sphere
 	dome.position = Vector3(0, lift - 1.2, 0)
 	dome.material_override = Glows.bubble_material(Color(0.85, 0.9, 1.0), 0.5)
@@ -3485,6 +3757,8 @@ func _make_gatehouse(color: Color) -> Node3D:
 	var orb := SphereMesh.new()
 	orb.radius = 0.35
 	orb.height = 0.7
+	orb.radial_segments = 24
+	orb.rings = 12
 	core.mesh = orb
 	core.position = Vector3(0, 1.3, 0)
 	core.material_override = _unshaded(color.lightened(0.4))
@@ -3527,12 +3801,12 @@ func _make_relic() -> Node3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.3
 	sphere.height = 0.6
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	orb.mesh = sphere
 	orb.material_override = _unshaded(Color(0.45, 1.0, 0.55), 0.85)
 	var glow := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.4
-	ring.outer_radius = 0.5
+	var ring := _hoop(0.4, 0.5)
 	glow.mesh = ring
 	glow.position = Vector3(0, -0.55, 0)
 	glow.material_override = _unshaded(Color(0.45, 1.0, 0.55), 0.6)
@@ -3556,9 +3830,12 @@ func _make_windup_indicator() -> MeshInstance3D:
 	return line
 
 
-func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08) -> void:
+func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, width := 0.08, side := "enemy", champion := "", action := "") -> void:
 	var line: MeshInstance3D = body.get_node("Windup")
 	line.visible = progress >= 0.0
+	var wide := line.visible and width > 0.2
+	terrain_fx.beam_aim(body, progress if wide else -1.0, dir, length, width, side, champion, action)
+	line.visible = line.visible and not wide
 	if not line.visible:
 		return
 	var angle := atan2(dir.y, dir.x)
@@ -3567,15 +3844,13 @@ func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, wi
 	line.scale = Vector3(length / 6.0, 1.0, width / 0.08) / s
 	line.global_rotation = Vector3(0, -angle, 0)
 	line.global_position = Vector3(body.global_position.x, 0.05, body.global_position.z) + Vector3(dir.x, 0, dir.y) * length * 0.5
-	(line.material_override as StandardMaterial3D).albedo_color.a = 0.15 + 0.6 * progress
+	(line.material_override as StandardMaterial3D).albedo_color = Color(_side_color(side), 0.15 + 0.6 * progress)
 
 
 func _make_stun_indicator() -> MeshInstance3D:
 	var ring := MeshInstance3D.new()
 	ring.name = "Stun"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.25
-	torus.outer_radius = 0.35
+	var torus := _hoop(0.25, 0.35)
 	ring.mesh = torus
 	ring.position = Vector3(0, 1.3, 0)
 	ring.material_override = _unshaded(HARD_CC_COLOR)
@@ -3603,9 +3878,7 @@ func _make_slow_indicator() -> MeshInstance3D:
 func _make_root_indicator() -> MeshInstance3D:
 	var ring := MeshInstance3D.new()
 	ring.name = "Root"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.42
-	torus.outer_radius = 0.52
+	var torus := _hoop(0.42, 0.52)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.8, 0)
 	ring.material_override = _unshaded(HARD_CC_COLOR)
@@ -3623,6 +3896,7 @@ func _side_color(side: String) -> Color:
 ## hitbox width, so what you see is what can hit you. Hard CC adds a ring accent (05 §1).
 const HideBones := preload("res://scripts/hide_bones.gd")
 var missile_nodes := {}                 # key -> Node3D
+var _flown := {}                        # key -> [when a shot was last drawn, whether it has hit]
 
 # The champion's style for a projectile's body and an area's inside (14 §4.4): the first
 # `<action>.projectile` / `<action>.telegraph` effect that names one. The edges stay the team's.
@@ -3692,10 +3966,14 @@ func _update_missiles() -> void:
 			var node := _make_missile(m.side, m.radius, m.hard_cc, m.get("champion", ""), m.get("action", ""), monster)
 			add_child(node)
 			missile_nodes[key] = node
+			if _flown.has(key) and _flown[key][1]:
+				# Whatever we're told later, one shot hits once.
+				node.set_meta("impacted", true)
+				node.remove_meta("flash")
 			# Spawn streak (03a §7): enemy missiles are on T_input, their caster on T_interp; a
 			# brief smear from the caster's hand (its projectile socket, 10 §4.4) to the missile
 			# ties the two together. Our own leave from our socket the same way.
-			if flying_on:
+			if flying_on or _flown.has(key):
 				pass
 			elif m.side == "enemy" and remote_bodies.has(m.owner):
 				_spawn_streak(_socket_world(remote_bodies[m.owner], "socket_projectile"), world + Vector3(0, 0.3, 0), ENEMY_COLOR)
@@ -3707,7 +3985,8 @@ func _update_missiles() -> void:
 				var owner = _body_of(m.owner)
 				var src: Vector3 = _socket_world(owner, "socket_projectile") if owner != null else world
 				var dir3 := Vector3(m.dir.x, 0, m.dir.y)
-				if not flying_on:
+				# (One that ran out of sight before we were told it hit has left the hand already.)
+				if not flying_on and not _flown.has(key):
 					_vfx_play(champ, action, "release", src, dir3, 0.0, "rel%d_%s" % [m.owner, action])
 				for e in _effects(champ, action, "projectile"):
 					vfx.decorate(node, e, float(m.radius) * UNITS_TO_METERS)
@@ -3731,7 +4010,7 @@ func _update_missiles() -> void:
 			var arm: Node3D = node.get_node_or_null("Arm")
 			if arm != null and is_instance_valid(owner_node):
 				arm.visible = true
-				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
+				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), MatchClock.ms() * 0.001)
 		node.get_node("Body").visible = not m.impact
 		if m.impact and node.has_meta("flash"):
 			var f: Array = node.get_meta("flash")
@@ -3761,6 +4040,10 @@ func _update_missiles() -> void:
 					_hold_hand(gone.get_meta("chain_owner"), false)
 			gone.queue_free()
 			missile_nodes.erase(key)
+			_flown[key] = [MatchClock.ms(), gone.has_meta("impacted")]
+	for key in _flown.keys():
+		if MatchClock.ms() - int(_flown[key][0]) > 2000:
+			_flown.erase(key)
 	_update_reels()
 
 
@@ -3839,7 +4122,7 @@ func _update_reels() -> void:
 		var f: float = r.t / REEL_SECONDS
 		var p: Vector3 = r.from.lerp(a - r.wrist, f * f)
 		r.hand.global_position = p
-		vfx.string_arm(r.arm, a, p + r.wrist, Time.get_ticks_msec() * 0.001)
+		vfx.string_arm(r.arm, a, p + r.wrist, MatchClock.ms() * 0.001)
 
 
 ## Delayed ground AoE telegraph (05 §1): the outline appears at cast and the inside fills
@@ -3907,7 +4190,7 @@ func _update_beams() -> void:
 		var a3: Vector3 = _socket_world(owner_body, "socket_projectile") if owner_body != null else start + Vector3(0, 1.2, 0)
 		var b3 := end + Vector3(0, 1.0, 0)
 		var span := b3 - a3
-		var flick := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.04)
+		var flick := 1.0 + 0.18 * sin(MatchClock.ms() * 0.04)
 		for name in ["Glow", "Core"]:
 			var shaft: MeshInstance3D = node.get_node(name)
 			shaft.global_position = (a3 + b3) * 0.5
@@ -3943,6 +4226,7 @@ func _make_area(side: String, radius_u: float, hard_cc: bool, champion := "", ac
 		m.set_shader_parameter("core", style.core)
 	m.set_shader_parameter("motif", style.get("motif", 0))
 	m.set_shader_parameter("radius", radius_u)
+	m.set_shader_parameter("snowy", 1.0 if vfx.snowy else 0.0)
 	m.set_shader_parameter("rim_color", HARD_CC_COLOR)
 	m.set_shader_parameter("hard_cc", 1.0 if hard_cc else 0.0)
 	node.material_override = m
@@ -3962,7 +4246,7 @@ func _update_areas() -> void:
 			var node := _make_area(a.side, a.radius, a.get("hard_cc", false), champ, action)
 			add_child(node)
 			area_nodes[key] = node
-			var now := Time.get_ticks_msec() / 1000.0
+			var now := MatchClock.ms() / 1000.0
 			if champ != "" and now - float(_vfx_recent.get(tag, -10.0)) > 1.5:
 				_vfx_recent[tag] = now
 				var owner = _body_of(a.get("owner", -1))
@@ -3971,20 +4255,23 @@ func _update_areas() -> void:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
 				# A thrown area's release (a nova around the caster has its cast sound, and what a
 				# bolt or a boulder bursts into was never thrown).
-				var opens: String = client.action_info(champ, action).get("shape", "") if owner != null else ""
+				var opens: String = client.action_info(champ, action).get("shape", "")
+				var from: Vector3 = owner.global_position if owner != null else center   # cast from out of sight
 				if opens == "area" and _sfx_table(champ).has(action + ".start"):
 					# Its mark on the ground, for whoever stands there to hear; the throw is its `fire`.
 					_sfx_play(champ, [action + ".start"], center)
 				elif opens == "area":
-					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
-				elif opens == "nova" and _sfx_table(champ).has(action + ".cast") \
-						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
+					_sfx_play(champ, _action_keys(action, "release"), from)
+				elif opens == "nova" and owner != null and _sfx_table(champ).has(action + ".cast") \
+						and MatchClock.ms() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.
 					_sfx_play(champ, [action + ".cast"], center)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
 			area_nodes[key].set_meta("detonated", true)
 			vfx.land(tag.hash())
+			vfx.side = _side_color(a.side)
 			_vfx_play(champ, action, "detonate", center, Vector3.ZERO, float(a.radius) * UNITS_TO_METERS, "det" + tag)
+			vfx.side.a = 0.0
 			if a.get("hard_cc", false):
 				_sfx_play(champ, ["cc.hard"], center)
 		var node: MeshInstance3D = area_nodes[key]
@@ -4018,37 +4305,39 @@ func _update_veils() -> void:
 		var r: float = float(v.radius) * UNITS_TO_METERS
 		var node: MeshInstance3D = veil_nodes.get(owner)
 		if node == null:
-			node = MeshInstance3D.new()
-			var puff := SphereMesh.new()
-			puff.radius = 1.0
-			puff.height = 2.0
-			puff.radial_segments = 12
-			puff.rings = 6
-			node.mesh = puff
-			var mat := _unshaded(VEIL_SMOKE, 0.0)
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			node.material_override = mat
+			node = Veil.new()
+			var whose: String = "own" if int(v.owner) == client.own_unit_id() else ("ally" if remote_info.get(int(v.owner), {}).get("ally", false) else "enemy")
+			node.setup(r, _side_color(whose), CHAMPION_COLORS.get(terrain_fx._champion_of(int(v.owner)), VEIL_SMOKE), owner.hash(), vfx.snowy)
 			add_child(node)
 			node.position = center
 			veil_nodes[owner] = node
 			terrain_fx.mist(node, v, false)
-			var ramp := PackedColorArray([Color(0.5, 0.48, 0.6, 0.8), Color(0.3, 0.28, 0.38, 0.5), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": ramp, "count": 28, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
-		# A low dome on the ground: billows in, holds, thins out at the end, with smoke drifting
+			var ramp: PackedColorArray = node.puffs()
+			node.set_meta("smoke", ramp)
+			vfx.play({"kit": "dust", "ramp": ramp, "count": 12, "speed": 2.5, "size": 1.4, "lifetime": 1.2}, center)
+		# Mist in layers over the ground (29 §4.12): billows in, holds, thins out at the end, with smoke drifting
 		# off it.
 		var p: float = float(v.progress)
 		var fade: float = clampf(p / 0.06, 0.0, 1.0) * clampf((1.0 - p) / 0.2, 0.0, 1.0)
 		node.position = center
-		node.scale = Vector3(r, r * 0.45, r)
-		(node.material_override as StandardMaterial3D).albedo_color.a = 0.55 * fade
+		node.show_at(fade)
 		var next: float = float(node.get_meta("puff_at", 0.0))
-		var now_s := Time.get_ticks_msec() / 1000.0
+		var now_s := MatchClock.ms() / 1000.0
 		if now_s >= next and fade > 0.3:
-			node.set_meta("puff_at", now_s + 0.35)
+			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
 			var at := center + Vector3(cos(a), 0, sin(a)) * r * randf_range(0.2, 0.85)
-			var smoke := PackedColorArray([Color(0.42, 0.4, 0.52, 0.55), Color(0.28, 0.26, 0.36, 0.35), Color(0.15, 0.14, 0.2, 0.0)])
-			vfx.play({"kit": "dust", "ramp": smoke, "count": 6, "speed": 0.8, "size": 1.6, "lifetime": 1.6}, at)
+			var smoke: PackedColorArray = node.get_meta("smoke")
+			vfx.play({"kit": "dust", "ramp": smoke, "count": 3, "speed": 0.8, "size": 1.5, "lifetime": 1.6}, at)
+	for owner in live:
+		# One cloud of several draws no edge inside another: together they show one outline.
+		var others: Array[Vector3] = []
+		for other in live:
+			if other != owner and live[other].owner == live[owner].owner:
+				var to: Vector2 = (live[other].center - live[owner].center) / float(live[owner].radius)
+				if to.length() < 1.0 + float(live[other].radius) / float(live[owner].radius):
+					others.append(Vector3(to.x, to.y, float(live[other].radius) / float(live[owner].radius)))
+		veil_nodes[owner].beside(others)
 	for owner in veil_nodes.keys():
 		if not live.has(owner):
 			terrain_fx.mist(veil_nodes[owner], {}, true)
@@ -4268,6 +4557,9 @@ func _update_combat_text(delta: float) -> void:
 		if p == null:
 			continue
 		var total: float = c.amount + c.absorbed
+		var aside := 0.0
+		if MatchClock.ms() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
+			aside = 1.3     # (Rook's bell hangs over them: the number goes beside it)
 		if total < 0.5:
 			continue
 		var color: Color = {"physical": Color(1.0, 0.62, 0.24), "magic": Color(0.45, 0.68, 1.0), "true": Color(1, 1, 1)}.get(c.kind, Color(1.0, 0.62, 0.24))
@@ -4285,10 +4577,10 @@ func _update_combat_text(delta: float) -> void:
 		if crit and not c.heal:
 			text += "!"
 		var size := clampf(19.0 + total / 28.0, 19.0, 34.0) * (1.3 if crit else 1.0)
-		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6), "life": 1.0 })
+		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6) * (1.0 if aside == 0.0 else 0.3), "aside": aside, "life": 1.0 })
 	for n in client.take_notices():
 		sounds.notice(n, me)
-		if kit_fx.notice(n) or terrain_fx.notice(n):
+		if kit_fx.notice(n) or terrain_fx.notice(n) or tie_fx.notice(n):
 			continue
 		var text := ""
 		if n.kind == "died":
@@ -4311,6 +4603,8 @@ func _update_combat_text(delta: float) -> void:
 			if shopkeepers != null:
 				shopkeepers.match_ended(n.won)
 			match_banner = "VICTORY" if n.won else "DEFEAT"
+			if client.is_spectator():
+				match_banner = "BLUE WINS" if n.won else "RED WINS"
 			match_banner_subtitle = "A new match starts shortly"
 			if not horde_status.is_empty():
 				if horde_status.get("won", false):
@@ -4319,7 +4613,7 @@ func _update_combat_text(delta: float) -> void:
 				else:
 					match_banner_subtitle = "Base destroyed on wave %d. A new match starts shortly." % horde_status.get("wave", 0)
 			if Solo.active():
-				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "How it went, shortly")
+				match_banner_subtitle = match_banner_subtitle.replace("A new match starts shortly", "The result in a moment")
 				var won: bool = n.won or horde_status.get("won", false)
 				_keep_last_match(won)
 			match_banner_age = 0.0
@@ -4419,7 +4713,7 @@ func _draw_overlay() -> void:
 		var life: float = f.get("life", 0.9)
 		var t: float = f.age / life
 		var rise := 1.6 + 1.1 * (1.0 - pow(1.0 - t, 2.0))
-		var s = _screen(f.pos + Vector3(f.get("drift", 0.0) * t, rise, 0))
+		var s = _screen(f.pos + Vector3(f.get("aside", 0.0) + f.get("drift", 0.0) * t, rise, 0))
 		if s == null:
 			continue
 		var c: Color = f.color
@@ -4429,6 +4723,8 @@ func _draw_overlay() -> void:
 		var bold := _bold_font()
 		overlay.draw_string_outline(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, maxi(4, fs / 5), Color(0, 0, 0, 0.85 * c.a))
 		overlay.draw_string(bold, s + Vector2(-80, 0), f.text, HORIZONTAL_ALIGNMENT_CENTER, 160, fs, c)
+	terrain_fx.kedge.marks(overlay, k)       # over the damage numbers: nothing hides an anchor
+	bar_rects.clear()
 	if demo_of != null:
 		return
 	_draw_pings(font)
@@ -4485,6 +4781,9 @@ func _draw_augment_pips(font: Font, world: Vector3, held: Array) -> void:
 		overlay.draw_string(font, c + Vector2(-6, 4), initial, HORIZONTAL_ALIGNMENT_CENTER, 12, 10, Color.WHITE)
 
 
+var bar_rects: Array[Rect2] = []         # where this frame's champions' bars are (kedge_fx.gd's marks go above them)
+
+
 ## A health bar over a unit: a dark frame, health with a lighter top, shield in white, recent
 ## damage as a draining pale chip, ticks every 100 health for champions, and a level box.
 func _draw_bar(world: Vector3, size: Vector2, hp: float, max_hp: float, shield: float, color: Color, id = null, level := 0, tick := 0.0) -> void:
@@ -4495,6 +4794,8 @@ func _draw_bar(world: Vector3, size: Vector2, hp: float, max_hp: float, shield: 
 	size *= k
 	var origin: Vector2 = s - Vector2(size.x / 2.0, size.y)
 	var chip := _chip_of(id, hp, max_hp) if id != null else hp
+	if tick > 0.0:
+		bar_rects.append(Rect2(origin - Vector2(size.y + 9.0 * k, 0), size + Vector2(size.y + 9.0 * k, 0)))   # with its level
 	Hud.bar(overlay, Rect2(origin, size), hp, max_hp, color, shield, Color(0.95, 0.95, 0.95), tick, chip)
 	if level > 0:
 		var lb := Rect2(origin - Vector2(size.y + 9.0 * k, 3.0 * k), Vector2(size.y + 7.0 * k, size.y + 6.0 * k))
@@ -4518,7 +4819,7 @@ var _edge_texture: GradientTexture2D
 
 
 func _draw_screen_edges() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	var dt := clampf((now - _edges_ms) / 1000.0, 0.0, 0.1)
 	_edges_ms = now
 	var playing: bool = client.phase() == "playing" and not client.is_spectator() and not own_status.is_empty()
@@ -4723,7 +5024,7 @@ func _draw_bottom_hud(font: Font) -> void:
 				var on := btn.has_point(mouse)
 				var tri := PackedVector2Array([btn.position + Vector2(btn.size.x / 2.0, 3.0 * k), Vector2(btn.end.x - 4.0 * k, btn.end.y - 4.0 * k), Vector2(btn.position.x + 4.0 * k, btn.end.y - 4.0 * k)])
 				Hud.panel(overlay, btn, k, Color(0.3, 0.22, 0.05, 0.95) if not on else Color(0.5, 0.38, 0.1, 0.98), Hud.GOLD)
-				var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 180.0)
+				var pulse := 0.75 + 0.25 * sin(MatchClock.ms() / 180.0)
 				overlay.draw_colored_polygon(tri, Color(1.0, 0.86, 0.4, pulse))
 		kit_hud.box(overlay, own_status, slot, box, k)
 		if slot == 5 and names[5] != "Barrier" and names[5] != "":
@@ -4762,14 +5063,6 @@ func _draw_bottom_hud(font: Font) -> void:
 		var rcolor: Color = {"mana": Color(0.3, 0.55, 1.0), "energy": Color(1.0, 0.86, 0.3), "rage": Color(0.92, 0.25, 0.2)}[rkind]
 		var rb := Rect2(hb.position.x, hb.end.y + 2.0 * k, hb.size.x, 7.0 * k)
 		Hud.bar(overlay, rb, own_status.get("resource", 0.0), maxf(own_status.get("resource_max", 1.0), 1.0), rcolor, 0.0, Color.WHITE, 0.0, 0.0)
-	# Jungle buffs: their names and seconds left, just above the health bar.
-	var bx := hb.position.x
-	for buff in [["insight", "Insight", Color(0.45, 0.68, 1.0)], ["cinder", "Cinder", Color(1.0, 0.5, 0.25)]]:
-		var left: float = own_status.get(buff[0], 0.0)
-		if left > 0.0:
-			var label := "◆ %s %d:%02d" % [buff[1], int(left) / 60, int(left) % 60]
-			Hud.text(overlay, font, Vector2(bx, hb.position.y - 5.0 * k), label, roundi(12.0 * k), buff[2])
-			bx += font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(12.0 * k)).x + 12.0 * k
 	if recall > 0.0:
 		# Recalling: a channel bar above the panel, filling as home gets closer.
 		var total: float = own_status.get("recall_total", 8.0)
@@ -4811,7 +5104,7 @@ func _bold_font() -> Font:
 ## Each ability's kind (line, area, dash…) for its icon, refreshed now and then: an augment can
 ## replace F, and the champion can change between matches.
 func _refresh_ability_kinds() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	if now < _ability_kinds_at:
 		return
 	_ability_kinds_at = now + 500
@@ -4821,6 +5114,9 @@ func _refresh_ability_kinds() -> void:
 		if kind == "support":
 			kind = "heal" if info.has("heal") else "shield_ally"
 		_ability_kinds[slot] = kind
+
+
+var _goal_now := ""                      # what the match is about, in somebody's first (hints.gd)
 
 
 ## Messages over the world: the hint line above the bar, the match banner, the death screen, the
@@ -4840,6 +5136,8 @@ func _draw_hud_messages(font: Font) -> void:
 		if mod != "" and keys.all(func(t): return t.begins_with(mod) and t.length() == mod.length() + 1):
 			joined = mod + "/".join(keys.map(func(t): return t.right(1)))  # "Alt+Q/W/E/R"
 		hint = "%d ability point%s — %s or click ▲" % [own_status.points, "" if own_status.points == 1 else "s", joined]
+	elif _goal_now != "":
+		hint = _goal_now
 	elif own_status.get("ranked", false) and client.can_shop():
 		hint = "[%s] shop" % settings.primary_binding("toggle_shop")
 	if own_body != null and demo_of == null and not own_status.get("dead", false):
@@ -4847,7 +5145,9 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
-	if hint != "" and _bar_rect.size.x > 0.0:
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() \
+		else hints.horde_line(horde_status) if not horde_status.is_empty() else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
+	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
 		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
@@ -4867,7 +5167,7 @@ func _draw_hud_messages(font: Font) -> void:
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if match_banner != "":
-		var won := match_banner == "VICTORY"
+		var won := match_banner in ["VICTORY", "BLUE WINS"]
 		var c := Color(0.5, 0.82, 1.0) if won else Color(1.0, 0.42, 0.36)
 		var band := Rect2(0, overlay.size.y * 0.26, overlay.size.x, 132.0 * k)
 		overlay.draw_rect(band, Color(0.02, 0.03, 0.05, 0.72))
@@ -4889,7 +5189,7 @@ func _draw_horde_status(font: Font) -> void:
 	var k := _hud_k()
 	var h := horde_status
 	var boss: bool = h.has("boss_health")
-	var r := Rect2(overlay.size.x / 2.0 - 240.0 * k, 10.0 * k, 480.0 * k, (120.0 if boss else 82.0) * k)
+	var r := Rect2(overlay.size.x / 2.0 - 240.0 * k, 10.0 * k, 480.0 * k, (140.0 if boss else 102.0) * k)
 	Hud.panel(overlay, r, k)
 	var wave: int = h.get("wave", 0)
 	var preparing: bool = h.get("preparing", false)
@@ -4908,15 +5208,18 @@ func _draw_horde_status(font: Font) -> void:
 		elif shown % 10 == 0:
 			detail = ("Boss wave · " if shown % 20 == 0 else "Miniboss wave · ") + detail
 	if h.get("ended", false):
-		detail = "Base destroyed · A new match starts shortly"
+		detail = "Base destroyed · " + ("The result in a moment" if Solo.active() else "A new match starts shortly")
 	Hud.text(overlay, font, r.position + Vector2(0, 45.0 * k), detail, roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-	var bar := Rect2(r.position + Vector2(12.0, 58.0) * k, Vector2(r.size.x - 24.0 * k, 14.0 * k))
+	var bar := Rect2(r.position + Vector2(12.0, 80.0) * k, Vector2(r.size.x - 24.0 * k, 12.0 * k))
 	Hud.bar(overlay, bar, h.get("base_health", 0), h.get("base_max_health", 1), OWN_COLOR)
-	Hud.text(overlay, font, bar.position + Vector2(0, 11.0 * k), "Defend your Base · %d / %d" % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(11.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
+	Hud.text(overlay, _bold_font(), bar.position - Vector2(0, 9.0 * k), ("Your Base · %d / %d" if h.get("ended", false) else "Defend your Base · %d / %d") % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(17.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
 	if boss:
-		Hud.text(overlay, font, r.position + Vector2(0, 91.0 * k), "%s · %d / %d" % [h.get("boss_name", "Boss"), h.boss_health, h.boss_max_health], roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		Hud.bar(overlay, Rect2(r.position + Vector2(12.0, 99.0) * k, Vector2(r.size.x - 24.0 * k, 10.0 * k)), h.boss_health, h.boss_max_health, ENEMY_COLOR)
+		Hud.text(overlay, font, r.position + Vector2(0, 113.0 * k), "%s · %d / %d" % [h.get("boss_name", "Boss"), h.boss_health, h.boss_max_health], roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		Hud.bar(overlay, Rect2(r.position + Vector2(12.0, 121.0) * k, Vector2(r.size.x - 24.0 * k, 10.0 * k)), h.boss_health, h.boss_max_health, ENEMY_COLOR)
 
+
+var _watched_kills := [0, 0]
+var _watched_due := 0.0
 
 func _draw_top_right(font: Font) -> void:
 	if client.phase() != "playing":
@@ -4929,8 +5232,21 @@ func _draw_top_right(font: Font) -> void:
 	Hud.panel(overlay, r, k)
 	var y := r.position.y + 23.0 * k
 	var kd := "%d / %d" % [stats.kills, stats.deaths]
-	Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
-	Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
+	if client.is_spectator():
+		# Nobody's own kills: both teams'.
+		_watched_due -= _hud_dt
+		if _watched_due <= 0.0:
+			_watched_due = 0.5
+			_watched_kills = [0, 0]
+			for row in client.scoreboard():
+				_watched_kills[0 if row.ally else 1] += int(row.kills)
+		var x := r.position.x + 12.0 * k
+		for part in [[str(_watched_kills[0]), ALLY_COLOR], [":", Hud.DIM], [str(_watched_kills[1]), ENEMY_COLOR]]:
+			Hud.text(overlay, bold, Vector2(x, y), part[0], roundi(15.0 * k), part[1])
+			x += bold.get_string_size(part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x + 6.0 * k
+	else:
+		Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
+		Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
 	Hud.text(overlay, bold, Vector2(r.position.x, y), "%d:%02d" % [int(t) / 60, int(t) % 60], roundi(16.0 * k), Color(1.0, 0.92, 0.7), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var perf := "%d fps  %d ms" % [Engine.get_frames_per_second(), roundi(stats.rtt_ms)]
 	Hud.text(overlay, font, Vector2(r.position.x, y), perf, roundi(12.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12.0 * k)
@@ -5298,6 +5614,10 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	kda.custom_minimum_size = Vector2.ZERO
 	kda.add_theme_font_size_override("font_size", 14)
 	kda.tooltip_text = "Kills / deaths / assists"
+	if not _last_match.get("horde", {}).is_empty():
+		# Nobody to kill there but minions, which have a column.
+		kda.text = "%d death%s" % [r.deaths, "" if r.deaths == 1 else "s"]
+		kda.tooltip_text = ""
 	kda.mouse_filter = Control.MOUSE_FILTER_PASS
 	for l: Label in [name, kda]:
 		l.horizontal_alignment = side
@@ -5305,12 +5625,12 @@ func _result_name(r: Dictionary, kda: Label, mirrored: bool) -> Control:
 	return v
 
 
-## The damage it dealt to champions, and how that compares to the most anyone did.
+## The damage it dealt to champions (in Horde to anything), and how that compares to the most anyone did.
 func _result_damage(r: Dictionary, most: int, mirrored: bool) -> Control:
 	var v := VBoxContainer.new()
 	v.custom_minimum_size = Vector2(76, 0)
 	v.add_theme_constant_override("separation", 2)
-	v.tooltip_text = "Damage dealt to champions"
+	v.tooltip_text = "Damage dealt to champions" if _last_match.get("horde", {}).is_empty() else "Damage dealt"
 	var n := _tab_label(_thousands(r.damage), 16, Color(1.0, 0.62, 0.3))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if mirrored else HORIZONTAL_ALIGNMENT_LEFT
 	v.add_child(n)
@@ -5869,6 +6189,36 @@ func _update_recap(playing: bool) -> void:
 	Windows.place(recap_panel, "recap", settings, default, overlay.size)
 
 
+## The recap's sources with a wave's minions told as one, where the biggest of them stood: a dozen
+## of "Minion, 21" would push what mattered out of sight.
+static func _minions_as_one(sources: Array) -> Array:
+	var out := []
+	var wave := {}
+	var many := 0
+	for src in sources:
+		if src.name != "Minion":
+			out.append(src)
+			continue
+		many += 1
+		if wave.is_empty():
+			wave = src.duplicate(true)
+			out.append(wave)
+			continue
+		wave.total += src.total
+		wave.killer = wave.killer or src.killer
+		for line in src.lines:
+			var same: Array = wave.lines.filter(func(l): return l.what == line.what and l.kind == line.kind)
+			if same.is_empty():
+				wave.lines.append(line.duplicate())
+			else:
+				same[0].total += line.total
+				same[0].hits += line.hits
+	if many > 1:
+		wave.name = "%d minions" % many
+	out.sort_custom(func(a, b): return a.total > b.total)
+	return out
+
+
 func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	for c in box.get_children():
 		c.queue_free()
@@ -5876,6 +6226,14 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	title.text = "Killed by %s" % r.killer
 	title.theme_type_variation = "TitleLabel"
 	box.add_child(title)
+	if r.killer == "Turret":
+		# The first thing that kills a newcomer, and nothing on the map says why.
+		var why := Label.new()
+		why.text = "A turret shoots minions first: go in behind yours, and don't hit an enemy champion next to it."
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		why.custom_minimum_size = Vector2(400, 0)
+		why.theme_type_variation = "HintLabel"
+		box.add_child(why)
 	var sum := RichTextLabel.new()
 	sum.bbcode_enabled = true
 	sum.fit_content = true
@@ -5922,10 +6280,11 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	scroll.add_child(list)
 	box.add_child(scroll)
 	var rows := 0
-	for src in r.sources:
+	var sources := _minions_as_one(r.sources)
+	for src in sources:
 		rows += 1 + src.lines.size()
 	scroll.custom_minimum_size = Vector2(410, minf(rows * 30.0 + 8.0, overlay.size.y * 0.45))
-	for src in r.sources:
+	for src in sources:
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 8)
 		var face := TextureRect.new()
@@ -6182,9 +6541,7 @@ func _spawn_streak(from: Vector3, to: Vector3, color: Color) -> void:
 
 func _blink_marks(from: Vector3, to: Vector3) -> void:
 	var origin := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.35
-	ring.outer_radius = 0.5
+	var ring := _hoop(0.35, 0.5)
 	origin.mesh = ring
 	origin.material_override = _unshaded(Color(1.0, 0.85, 0.35), 0.9)
 	origin.position = Vector3(from.x, 0.05, from.z)
@@ -6381,7 +6738,7 @@ var _lobby_sig := ""                      # the lobby as last drawn (rebuilt whe
 var _lobby_timer: Label
 var _last_lobby := {}                     # the lobby as last seen, for the loading screen
 var _bring_error := ""                    # why the file to bring couldn't be read here (D83)
-var _portraits_seen := 0                  # portraits rendered so far (rebuilds the lobby)
+var _portraits_seen := 0                  # portraits rendered so far (rebuilds the scoreboard and the inspect window)
 
 
 const BOT_TIERS := Solo.TIERS
@@ -6419,10 +6776,11 @@ func _update_lobby(delta: float, phase: String) -> void:
 	if phase == "lobby" and _bring_path != "" and not _bring_sent:
 		_lobby_bring(_bring_path)
 		_bring_sent = true
-	if phase == "lobby" and lobby_panel == null and solo.choosing(client, delta):
+	if phase == "lobby" and lobby_panel == null and solo.choosing(client, delta, _wait_for_forge()):
 		_last_lobby = client.lobby_state()
-		portraits.prepare(_last_lobby.get("slots", []).map(func(x): return x.champion))
+		portraits.prepare(_match_champions(_last_lobby))
 		return
+	_end_forge_wait()
 	if phase != "lobby":
 		if lobby_panel != null or (Solo.active() and not _last_lobby.is_empty()):
 			if lobby_panel != null:
@@ -6458,14 +6816,21 @@ func _update_lobby(delta: float, phase: String) -> void:
 	# Champions others brought are theirs (D83): not in the pick.
 	var theirs_brought: Array = Array(l.get("brought_names", PackedStringArray()))
 	all_names = all_names.filter(func(n): return not theirs_brought.has(n))
-	portraits.prepare((l.slots.map(func(x): return x.champion) + Array(l.bench) + all_names).filter(func(n): return n != ""))
+	portraits.prepare(Array(_match_champions(l)) + (Array(l.bench) + all_names).filter(func(n): return n != ""))
+	# Ready is said once the match's champions are built here: nobody walks in half drawn.
+	var left := _unbuilt(_match_champions(l))
+	if _ready_held and left.is_empty():
+		_ready_held = false
+		client.lobby_ready(true)
+	if _lobby_left != null and is_instance_valid(_lobby_left):
+		_lobby_left.text = _lobby_left_text(left)
 	# Hosted by a friend (or by us), nothing starts before the host is ready.
 	var waits: bool = l.starts_in > 1e6
 	if _lobby_timer != null and is_instance_valid(_lobby_timer):
 		_lobby_timer.text = "" if waits else "%d" % ceili(l.starts_in)
 	# Rebuild only when something but the countdown changed, so buttons keep their hover and
 	# a click isn't lost to a rebuild.
-	var sig := str(l.slots) + str(l.bench) + str(_portraits_seen) + str(l.get("bots", {})) \
+	var sig := str(l.slots) + str(l.bench) + str(_ready_held) + str(l.get("bots", {})) \
 		+ str(l.get("bring", {})) + str(l.get("bring_allowed", false)) + str(l.get("roster_error", "")) + _bring_error \
 		+ str(waits) + str(_hosting_room)
 	if sig == _lobby_sig:
@@ -6532,9 +6897,7 @@ func _update_lobby(delta: float, phase: String) -> void:
 			var b := Button.new()
 			b.custom_minimum_size = Vector2(56, 56)
 			b.focus_mode = Control.FOCUS_NONE
-			b.icon = portraits.portrait(name, "bust")
-			b.expand_icon = true
-			b.text = "" if b.icon != null else String(name).left(2)
+			_face_on(b, name)
 			b.disabled = held.has(name) or name == me.get("champion", "")
 			b.tooltip_text = ("A teammate plays %s" % name) if held.has(name) else ("Play %s" % name)
 			b.pressed.connect(func(): client.lobby_take(name); _lobby_refresh = 0.0)
@@ -6554,9 +6917,7 @@ func _update_lobby(delta: float, phase: String) -> void:
 		b.custom_minimum_size = Vector2(64, 64)
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = "Swap your champion for %s" % name
-		b.icon = portraits.portrait(name, "bust")
-		b.expand_icon = true
-		b.text = "" if b.icon != null else String(name).left(2)
+		_face_on(b, name)
 		b.pressed.connect(func(): client.lobby_take(name); _lobby_refresh = 0.0)
 		bench.add_child(b)
 	lobby_box.add_child(bench)
@@ -6586,7 +6947,7 @@ func _update_lobby(delta: float, phase: String) -> void:
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.alignment = BoxContainer.ALIGNMENT_CENTER
 	var splash := TextureRect.new()
-	splash.texture = portraits.portrait(me.get("champion", ""), "full")
+	_face_in(splash, me.get("champion", ""), "full")
 	splash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	splash.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	splash.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -6620,16 +6981,38 @@ func _update_lobby(delta: float, phase: String) -> void:
 	actions.add_child(reroll)
 	var ready := Button.new()
 	_lobby_ready = me.get("ready", false)
-	ready.text = "Not ready" if _lobby_ready else "Ready"
-	ready.theme_type_variation = "Button" if _lobby_ready else "PrimaryButton"
+	var said := _lobby_ready or _ready_held
+	ready.text = "Not ready" if said else "Ready"
+	ready.theme_type_variation = "Button" if said else "PrimaryButton"
 	ready.custom_minimum_size = Vector2(200, 44)
 	ready.focus_mode = Control.FOCUS_NONE
-	ready.pressed.connect(func(): client.lobby_ready(not _lobby_ready); _lobby_refresh = 0.0)
+	ready.pressed.connect(func():
+		if _lobby_ready or _ready_held:
+			_ready_held = false
+			client.lobby_ready(false)
+		elif _unbuilt(_match_champions(client.lobby_state())).is_empty():
+			client.lobby_ready(true)
+		else:
+			_ready_held = true
+		_lobby_refresh = 0.0)
 	actions.add_child(ready)
 	center.add_child(actions)
+	# What this computer is still building for the match. Its line is always there: nothing moves
+	# when the last is done.
+	_lobby_left = Label.new()
+	_lobby_left.theme_type_variation = "HintLabel"
+	_lobby_left.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lobby_left.text = _lobby_left_text(left)
+	center.add_child(_lobby_left)
 	# Your own champion (D83), on servers that take them.
 	if l.get("bring_allowed", false) and not midgame:
 		center.add_child(_lobby_bring_row(l))
+	if client.champion_not_offered() != "":
+		var missing := Label.new()
+		missing.text = "This server doesn't offer %s." % client.champion_not_offered()
+		missing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		missing.add_theme_color_override("font_color", Color(1.0, 0.78, 0.4))
+		center.add_child(missing)
 	if l.has("roster_error"):
 		var bad := Label.new()
 		bad.text = "A champion someone brought can't be loaded here, so you can't play this match:\n" + String(l.roster_error)
@@ -6775,12 +7158,95 @@ func _lobby_bring_dialog() -> void:
 	d.popup_centered(Vector2i(800, 520))
 
 
-## A portrait arrived: champion select (and the loading screen) show it on their next refresh.
+var _ready_held := false                  # Ready pressed, and said once the champions are built
+var _lobby_left: Label                    # which aren't
+
+
+## Our team's by name; the others' champions are hidden until the match.
+func _lobby_left_text(left: PackedStringArray) -> String:
+	if left.is_empty():
+		return ""
+	var ours := PackedStringArray()
+	for slot in _last_lobby.get("slots", []):
+		if slot.ally and left.has(slot.champion) and not ours.has(slot.champion):
+			ours.append(slot.champion)
+	if ours.size() < left.size():
+		ours.append("the other team's champions")
+	return ("Ready as soon as this computer has built %s" if _ready_held else "This computer is building %s") % _and_list(ours)
+
+
+var _forge_wait: CanvasLayer              # forge_screen.gd over a match against bots being set up
+var _forge_skip := false                  # …and the player would rather start without the rest
+
+
+## In a match against bots nobody else waits, so it starts once its champions are built, behind
+## the forge screen: whether it has to wait. We stay in champion select meanwhile, connected; the
+## server starts by itself after a minute there, and the loading screen waits on.
+func _wait_for_forge() -> bool:
+	var l: Dictionary = client.lobby_state()
+	if _forge_skip or not solo.settled(l):
+		return false
+	var names := _match_champions(l)
+	var left := _unbuilt(names)
+	if _forge_wait == null:
+		if left.is_empty():
+			return false
+		_forge_wait = CanvasLayer.new()
+		_forge_wait.layer = 90
+		add_child(_forge_wait)
+		var screen = ForgeScreen.new()
+		screen.add_to_group("forge_screen")
+		screen.art_root = _art_root()
+		screen.ready_for = _model_ready
+		screen.portraits = portraits
+		screen.colors = CHAMPION_COLORS
+		screen.skipped.connect(func():
+			_forge_skip = true
+			_end_forge_wait())
+		screen.cancelled.connect(_leave)
+		_forge_wait.add_child(screen)
+		screen.watch(names)
+	return not left.is_empty()
+
+
+func _end_forge_wait() -> void:
+	if _forge_wait != null:
+		_forge_wait.get_child(0).leave()
+		_forge_wait = null
+
+
+## A champion's portrait of `kind` in `face`: now, or in its place once it's drawn (`_on_portrait`).
+func _face_in(face: TextureRect, champion: String, kind: String) -> void:
+	face.texture = portraits.portrait(champion, kind)
+	if face.texture == null and champion != "":
+		face.set_meta("face", [champion, kind])
+		face.add_to_group("awaited_faces")
+
+
+## …and on a button, two letters of the name until then.
+func _face_on(b: Button, champion: String) -> void:
+	b.expand_icon = true
+	b.icon = portraits.portrait(champion, "bust")
+	b.text = "" if b.icon != null else champion.left(2)
+	if b.icon == null:
+		b.set_meta("face", [champion, "bust"])
+		b.add_to_group("awaited_faces")
+
+
+## A portrait arrived: it goes in its place wherever it's awaited, and nothing else moves.
 func _on_portrait(champion: String) -> void:
 	_portraits_seen += 1
-	for face in get_tree().get_nodes_in_group("loading_faces"):
-		if face.get_meta("champion") == champion:
-			face.texture = portraits.portrait(champion, "full")
+	for face in get_tree().get_nodes_in_group("awaited_faces"):
+		var what: Array = face.get_meta("face")
+		if what[0] != champion:
+			continue
+		face.remove_from_group("awaited_faces")
+		var shot: Texture2D = portraits.portrait(champion, what[1])
+		if face is Button:
+			face.icon = shot
+			face.text = "" if shot != null else face.text
+		else:
+			face.texture = shot
 
 
 ## One champion-select slot: the champion's portrait, its name, who plays it, and whether
@@ -6810,9 +7276,9 @@ func _lobby_card(slot: Dictionary, team: Color) -> Control:
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	if not hidden:
-		face.texture = portraits.portrait(slot.champion, "bust")
+		_face_in(face, slot.champion, "bust")
 	if face.texture == null:
-		# A hidden enemy (or a portrait still rendering): a dark silhouette with a mark.
+		# A hidden enemy (or a portrait still rendering, over it): a dark silhouette with a mark.
 		var shade := ColorRect.new()
 		shade.color = Color(0.09, 0.1, 0.13)
 		shade.custom_minimum_size = Vector2(64, 64)
@@ -6824,6 +7290,8 @@ func _lobby_card(slot: Dictionary, team: Color) -> Control:
 		q.add_theme_font_size_override("font_size", 26)
 		q.add_theme_color_override("font_color", Color(0.4, 0.43, 0.5))
 		shade.add_child(q)
+		face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		shade.add_child(face)
 		row.add_child(shade)
 	else:
 		row.add_child(face)
@@ -6868,12 +7336,39 @@ func _lobby_card(slot: Dictionary, team: Color) -> Control:
 var loading_panel: Control
 var _loading_age := 0.0
 const LOADING_MIN_S := 3.0
+const LOADING_REST_S := 12.0              # …that long for the other champions still being built
+const LOADING_OWN_S := 45.0               # …and that long for ours; then a stand-in plays
+var _loading_names := PackedStringArray() # the match's champions
+var _loading_tip: Label
+var _loading_bar: ProgressBar
+
+
+## How far the match behind the loading screen is: the map, those on it, the last touches.
+func _loading_part() -> float:
+	if not _map_built:
+		return 0.75 * _pace.progress if _pace != null else 0.0
+	if not _settled:
+		var there := remote_bodies.size()
+		return 0.75 + 0.2 * there / maxf(there + _bodies_left, 1.0)
+	return 0.95 if shopkeepers != null and shopkeepers.setting_up() else 1.0
+
+
+## Everything there, and drawn a few times behind the screen: what the graphics card has to
+## prepare for it is done before anyone looks.
+func _loading_done(delta: float) -> bool:
+	if not _settled:
+		return false
+	_settled_s += delta
+	return _settled_s >= 0.3 and (_loading_part() >= 1.0 or _loading_age >= LOADING_REST_S)
 
 
 func _show_loading(l: Dictionary) -> void:
 	if loading_panel != null:
 		loading_panel.queue_free()
 	_loading_age = 0.0
+	_loading_names = _match_champions(l)
+	_ready_held = false
+	_loading_late = false
 	loading_panel = Control.new()
 	loading_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loading_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -6883,7 +7378,7 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_theme_constant_override("separation", 18)
 	loading_panel.add_child(v)
 	var title := Label.new()
-	title.text = "%s  ·  %s" % [String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()]
+	title.text = "  ·  ".join([String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()].filter(func(t): return t != ""))
 	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
@@ -6899,9 +7394,57 @@ func _show_loading(l: Dictionary) -> void:
 	tip.text = "Loading the map…"
 	tip.theme_type_variation = "HintLabel"
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_tip = tip
 	v.add_child(tip)
-	v.add_child(hints.keys_row(settings))
+	_loading_bar = ProgressBar.new()
+	_loading_bar.max_value = 1.0
+	_loading_bar.step = 0.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(420, 6)
+	_loading_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for look in [["background", Color(1, 1, 1, 0.13)], ["fill", Color(0.78, 0.65, 0.38)]]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = look[1]
+		sb.set_corner_radius_all(3)
+		_loading_bar.add_theme_stylebox_override(look[0], sb)
+	v.add_child(_loading_bar)
+	if not client.is_spectator():
+		v.add_child(hints.keys_row(settings))
+		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		var modes: PackedStringArray = hints.mode_lines(l.get("mode", ""), client.draft_points("Horde" in l.get("mode", "")))
+		if not goals.is_empty() and not modes.is_empty():
+			goals = ["Walk with your minions, break the turrets in order, then the Base. When it falls, you win."]
+		var steps := goals.size() if modes.is_empty() else 0
+		goals.append_array(modes)
+		if not goals.is_empty():
+			var says := VBoxContainer.new()
+			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			says.add_theme_constant_override("separation", 4)
+			for i in goals.size():
+				var one := Label.new()
+				one.text = "%d.  %s" % [i + 1, goals[i]] if i < steps else goals[i]
+				one.add_theme_font_size_override("font_size", 17)
+				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+				says.add_child(one)
+			v.add_child(says)
 	overlay.get_parent().add_child(loading_panel)
+
+
+## A match that's joined as it runs (coming back to one, watching one, a practice duel) had no
+## champion select before it: the screen shows who's in it once the server has said so.
+var _loading_late := false
+
+func _load_late() -> void:
+	var rows: Array = client.scoreboard()
+	if loading_panel != null and (rows.is_empty() or not _loading_names.is_empty()):
+		return
+	var slots := []
+	for r in rows:
+		slots.append({"champion": r.champion, "ally": r.ally, "you": r.you and not client.is_spectator(), "bot": r.bot, "player": slots.size() + 1})
+	var age := _loading_age if loading_panel != null else 0.0
+	_show_loading({"mode": client.game_type(), "slots": slots})
+	_loading_age = age
+	_loading_late = true
 
 
 func _loading_card(slot: Dictionary, team: Color) -> Control:
@@ -6922,10 +7465,7 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	face.custom_minimum_size = Vector2(tall / 1.4, tall)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	face.texture = portraits.portrait(slot.champion, "full")
-	if face.texture == null:
-		face.set_meta("champion", slot.champion)  # still being drawn: `_on_portrait` fills it in
-		face.add_to_group("loading_faces")
+	_face_in(face, slot.champion, "full")
 	v.add_child(face)
 	var champ := Label.new()
 	champ.text = slot.champion
@@ -6944,12 +7484,31 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 
 
 func _update_loading(delta: float) -> void:
+	if client.phase() == "playing" and (not _map_built if loading_panel == null else _loading_late):
+		_load_late()
 	# The HUD waits behind the loading screen, and comes up as it fades.
 	overlay.modulate.a = 1.0 if loading_panel == null else 1.0 - loading_panel.modulate.a
 	if loading_panel == null:
 		return
 	_loading_age += delta
-	var done := _map_built and _loading_age >= LOADING_MIN_S
+	# (A player coming back is let in at once; a watcher has the time to see who's in it.)
+	var least := 0.0 if _loading_late and not client.is_spectator() else LOADING_MIN_S
+	var done := _loading_done(delta) and _loading_age >= least
+	# (The bar isn't full while the screen still has a moment to stay.)
+	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / maxf(least, 0.1)), delta * 2.0)
+	# The champions not built yet are waited for, ours the longest; the rest are stand-ins until
+	# they are (`_swap_stand_ins`).
+	var left := _unbuilt(_loading_names) if loading_panel.modulate.a >= 1.0 else PackedStringArray()
+	if not left.is_empty():
+		var ours := left[0] == _loading_names[0]
+		if not _forge_skip or ours:
+			done = done and _loading_age >= (LOADING_OWN_S if ours else LOADING_REST_S)
+	if not _map_built:
+		_loading_tip.text = "Loading the map…"
+	elif not left.is_empty():
+		_loading_tip.text = "Building %s…" % _and_list(left)
+	else:
+		_loading_tip.text = "Ready" if _settled and _loading_bar.value >= 1.0 else "Bringing everyone in…"
 	if done:
 		loading_panel.modulate.a -= delta / 0.4
 		if loading_panel.modulate.a <= 0.0:
@@ -6977,7 +7536,7 @@ func _update_spectator_camera() -> void:
 	if not remote_info.has(spectate_target):
 		spectate_target = -1
 		_spectate_next()
-	var target: Vector2 = client.map_geometry().size / 2.0
+	var target: Vector2 = _map_geo.size / 2.0
 	if remote_info.has(spectate_target):
 		target = remote_info[spectate_target].pos
 	if _shot_look != null:
@@ -7002,6 +7561,9 @@ var _menu_champion := ""                # "" = the server picks
 var _remembered := false                # this connection's server is saved in the list
 var _last_phase_seen := ""
 var pause_panel: PanelContainer
+var _pause_says: Label
+var _back_to_pause := false             # the settings were opened from it, in a match that pauses
+var match_pause := preload("res://scripts/match_pause.gd").new()
 var connecting_panel: PanelContainer
 var connecting_label: Label
 var connecting_trust: Button
@@ -7096,10 +7658,18 @@ func _show_menu(error: String, page := "") -> void:
 	# Back from the creator's Test: stop the practice server and reopen the creator on it.
 	if practice != null and practice.running():
 		practice.stop()
-		_creator_load = _practice_file
+		if _practice_bench.is_empty():
+			_creator_load = _practice_file
 		_open_creator.call_deferred()
 		return
 	solo.stop()
+	var drawn := _drawn
+	_drawn = ""
+	if drawn != "" and page == "" and error == "":
+		# Back from playing a map out of the map editor: to it again.
+		_editor_map = drawn
+		_open_map_editor.call_deferred()
+		return
 	print("MFTR: start menu")
 	if menu_panel != null:
 		menu_panel.queue_free()
@@ -7223,7 +7793,7 @@ func _release_to_get() -> String:
 
 ## The champion creator (20, CR3), over everything; closing it brings the menu back. A champion
 ## it saves is registered here, so it can be picked and its model forged.
-func _open_creator(file := "") -> void:
+func _open_creator(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _creator_load
 	_creator_load = ""                       # once: the next new champion starts from nothing
@@ -7238,8 +7808,14 @@ func _open_creator(file := "") -> void:
 	overlay.get_parent().add_child(screen)
 	if file != "":
 		screen.call_deferred("load_file", file)
+	if by_hand:
+		screen.call_deferred("offer", file)
+	if not _practice_bench.is_empty() and file == "":
+		screen.call_deferred("go_on", _practice_bench)
+	_practice_bench = {}
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
+	_creator_step = ""
 	if _creator_brush != "":
 		await get_tree().create_timer(1.0).timeout
 		var parts := _creator_brush.split(":")
@@ -7274,7 +7850,9 @@ func _open_creator(file := "") -> void:
 			var bb := bp[2].split(",")
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
-	screen.test.connect(_start_practice)
+	screen.test.connect(func(path: String, champion: String):
+		_practice_bench = screen.bench()
+		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
 		await get_tree().create_timer(maxf(_shot_at, 1.5)).timeout
@@ -7289,13 +7867,15 @@ func _start_practice(path: String, champion: String) -> void:
 		practice = MftrPractice.create()
 	var address: String = practice.start(path)
 	if address == "":
-		_creator_load = path
+		if _practice_bench.is_empty():
+			_creator_load = path
 		_open_creator()
 		return
 	_practice_file = path
 	_menu_champion = champion
 	client.set_spectate(false)
 	client.set_champion(champion)
+	MftrModel.forge_first(PackedStringArray([champion]))
 	_connect(address)
 	if _practice_leave > 0.0:
 		get_tree().create_timer(_practice_leave).timeout.connect(_leave)
@@ -7316,7 +7896,8 @@ var _match_s := 0.0                     # how long we've been playing it
 ## The menu shows it after this scene is gone, items and all.
 func _keep_last_match(won: bool) -> void:
 	_last_match = {"won": won, "title": "VICTORY" if won else "DEFEAT", "rows": client.scoreboard(), "items": _catalog.duplicate(),
-		"what": solo.summary(), "seconds": _match_s, "champion": own_champion}
+		"what": solo.summary(), "seconds": _match_s, "champion": own_champion,
+		"horde": horde_status.duplicate()}
 static var roster := PackedStringArray()  # the game's own champions (files add to the client's)
 static var splash := Splashes.roll()    # what MFTR stands for today
 static var _menu_notice := ""           # what the menu says when we're back in it
@@ -7409,21 +7990,32 @@ func _on_solo_lost(why: String) -> void:
 
 
 ## The map editor (12), over everything; closing it brings the menu back.
-func _open_map_editor(file := "") -> void:
+func _open_map_editor(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _editor_map
 	_editor_map = ""
 	_close_menu()
 	var editor: Control = preload("res://scripts/map_editor.gd").new()
 	editor.add_to_group("editors")
+	editor.season_choice = settings.season
+	editor.hemisphere = settings.hemisphere
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)
-	if file != "":
-		editor.call_deferred("open_map", file)
 	if _editor_actual:
 		editor.call_deferred("show_actual_view", _editor_angle)
+	if file != "":
+		editor.call_deferred("open_map", file)
+	if by_hand:
+		editor.call_deferred("offer", file)
 	editor.closed.connect(func(): _show_menu("", "workshop"))
+	editor.play.connect(func(path: String, kind: String):
+		if solo.map != path:
+			if Solo.mode_info(solo.mode).kind != kind:
+				solo.mode = kind
+			solo.map = path
+		_drawn = path
+		_start_solo())
 
 
 func _menu_join(address: String) -> void:
@@ -7487,7 +8079,9 @@ func _update_connecting(phase: String) -> void:
 			+ "•  They have to be hosting right now, and the address has to be the one their game shows.\n" \
 			+ "•  You both have to be on the same home network; guest Wi-Fi is often kept apart.\n" \
 			+ "•  Their Windows may be blocking it: MFTR's server has to be allowed on private networks in the firewall, and their network set to Private."
-	connecting_label.text = (head % _server_address) + (("\n\n" + err) if err != "" else "")
+	if practice != null and practice.running() and not client.version_mismatch():
+		head = "Setting up the practice duel…%s"
+	connecting_label.text = (head % ("" if head.begins_with("Setting") else _server_address)) + (("\n\n" + err) if err != "" else "")
 	if _update_status != "":
 		connecting_label.text += "\n\n" + _update_status
 	connecting_trust.visible = not client.key_conflict().is_empty()
@@ -7637,9 +8231,23 @@ func _update_queues(phase: String) -> void:
 		_place_left(queues_panel)
 
 
+func _match_menu_open() -> bool:
+	return (pause_panel != null and pause_panel.visible) or (_back_to_pause and settings_panel != null and settings_panel.visible)
+
+
+func _say_paused() -> void:
+	_pause_says.text = (solo.summary() if Solo.active() else "A practice duel for %s" % _menu_champion if _practicing() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
+		+ ("\nThe match waits while this is open." if match_pause.can() else "\nThe match goes on while this is open.") + (" Leaving ends it." if Solo.active() else "")
+
+
+func _practicing() -> bool:
+	return practice != null and practice.running()
+
+
 func _toggle_pause_menu() -> void:
 	if pause_panel != null:
 		pause_panel.visible = not pause_panel.visible
+		_say_paused()
 		_center(pause_panel)
 		return
 	var made := _panel(400 if Solo.is_hosting() else 320)
@@ -7650,7 +8258,8 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
+	_pause_says = where
+	_say_paused()
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
@@ -7661,10 +8270,10 @@ func _toggle_pause_menu() -> void:
 	v.add_child(resume)
 	var open_settings := Button.new()
 	open_settings.text = "Settings"
-	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings())
+	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings(); _back_to_pause = Solo.active())
 	v.add_child(open_settings)
 	var leave := Button.new()
-	leave.text = "Leave match" if Solo.active() else "Leave server"
+	leave.text = "Back to the creator" if _practicing() else "Back to the map editor" if _drawn != "" else "Leave match" if Solo.active() else "Leave server"
 	leave.pressed.connect(_leave)
 	leave.visible = not Solo.is_hosting()    # the card below has Stop hosting
 	v.add_child(leave)
@@ -7696,6 +8305,11 @@ func _open_settings() -> void:
 		overlay.get_parent().add_child(shade)
 		overlay.get_parent().add_child(settings_panel)
 		settings_panel.visibility_changed.connect(func(): shade.visible = settings_panel.visible and menu_panel != null)
+		settings_panel.visibility_changed.connect(func():
+			if _back_to_pause and not settings_panel.visible and settings_panel.is_inside_tree():
+				_back_to_pause = false
+				if pause_panel != null and client.phase() == "playing":
+					pause_panel.visible = true)  # the match still waits
 		settings_panel.visible = false       # so that opening it is a change
 		Windows.make_movable(settings_panel, "settings", settings)
 	settings_panel.open()
@@ -7833,7 +8447,7 @@ func _update_minimap(delta: float, playing: bool) -> void:
 				"color": CHAMPION_COLORS.get(own_champion, Color.GRAY), "face": portraits.portrait(own_champion, "small")})
 		# Champions above everything else.
 		icons.sort_custom(func(a, b): return a.kind != "champion" and b.kind == "champion")
-		minimap.icons = icons
+		minimap.icons = icons + terrain_fx.kedge.far_marks(overlay.size)
 		var corners := []
 		var r := get_viewport().get_visible_rect().size
 		for c in [Vector2(0, 0), Vector2(r.x, 0), Vector2(r.x, r.y), Vector2(0, r.y)]:
@@ -7856,6 +8470,7 @@ func _leave() -> void:
 ## Back to the menu, which then says `notice`.
 func _leave_with(notice: String) -> void:
 	_menu_notice = notice
+	match_pause.end()
 	Lifeline.again = {}
 	client.disconnect_from_server()
 	solo.stop()
@@ -7869,6 +8484,7 @@ func _reset_match_view() -> void:
 		own_body.queue_free()
 		own_body = null
 	own_champion = ""
+	_settled = false
 	shop.reset()
 	_catalog.clear()
 	item_names.clear()
@@ -7950,8 +8566,13 @@ func _update_draft(playing: bool) -> void:
 			col.add_child(reroll)
 			row.add_child(col)
 		var hint := Label.new()
-		hint.text = "Drag this window anywhere: your abilities' tooltips stay in reach."
-		hint.theme_type_variation = "HintLabel"
+		var horde := not horde_status.is_empty()
+		hint.text = hints.draft_line(own_status.get("augments", []).size(), client.draft_points(horde), horde, golden >= 0)
+		if hints.mode_is_new():
+			hint.add_theme_font_size_override("font_size", 14)
+			hint.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+		else:
+			hint.theme_type_variation = "HintLabel"
 		draft_box.add_child(hint)
 	# Its texts ask for more height while they're still narrow, and a container never shrinks by
 	# itself. The shop covers the middle of the screen: the draft waits behind it.

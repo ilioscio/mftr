@@ -143,6 +143,10 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	front._outline(_hint)
 	_pad.add_child(_hint)
+	front._coming = front._coming_label()
+	front._coming.set_anchors_and_offsets_preset(Control.PRESET_HCENTER_WIDE)
+	front._coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pad.add_child(front._coming)
 
 	_screen = PanelContainer.new()
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -205,6 +209,7 @@ func _ready() -> void:
 	foot.add_child(_everyone(size_.x - 80.0 - 270.0 - 18.0, strip_h))
 	var play: Button = front._hero("PLAY", " ", func():
 		front.solo.champion = file if file != "" else shown
+		front.solo.suggested = false
 		front._start())
 	play.custom_minimum_size = Vector2(270, 0)
 	play.tooltip_text = "A match against bots, now"
@@ -315,6 +320,8 @@ func _show(i: int) -> void:
 	if i == 0:
 		_tips("HOW TO PLAY %s" % shown.to_upper(), _about.get("playing", []))
 		_tips("HOW TO PLAY AGAINST", _about.get("against", []))
+		if _about.get("one_lane", "") != "":
+			_tips("IN ARAM, HYPER AND MAYHEM", [_about.one_lane])
 		if _body.get_child_count() == 0:
 			_tips("WHAT IT CAN DO", range(1, 6).map(_named).filter(func(n): return n != ""))
 	elif i == 1:

@@ -9,7 +9,12 @@ extends Node
 signal ready_to_join(address: String)
 signal lost(why: String)
 
+const Names := preload("res://scripts/names.gd")
 const PATH := "user://play.cfg"
+static var saved := PATH                # tests have their own
+## The first match is played with somebody easy, unless another is picked; after that it's random.
+const FIRST := "Vesper"
+const FIRST_WHY := "Good to begin with: she shoots from afar, and has a dash and mist to get away"
 const LOG := "user://match-server.log"
 ## The modes, by the server's name for each. `kind` is the kind of map it's played on.
 const MODES := [
@@ -36,13 +41,14 @@ static var server: MftrLocal = null
 static var hosting := false            # …and it's for friends
 static var port: int = MftrLan.port()  # where friends reach it; another once this one was taken
 static var listen := "0.0.0.0"         # tests keep to this computer
-const KEY := "user://host.key"         # friends' games remember it
+static var key := "user://host.key"    # friends' games remember it (tests have their own)
 
 var mode := "aram"
 var map := ""                          # a map file, or "" for the mode's own
 var tier := 0
 var versus := false                    # hosting: friends against each other, not all against bots
 var champion := ""                     # "" = random; a name, or a champion file's path
+var suggested := false                 # it's `FIRST`, for somebody who has never played
 
 var _waited := 0.0
 var _joined := false
@@ -56,7 +62,9 @@ func _ready() -> void:
 
 func load_choices() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) != OK:
+	suggested = cfg.load(saved) != OK
+	if suggested:
+		champion = FIRST
 		return
 	mode = cfg.get_value("solo", "mode", mode)
 	map = cfg.get_value("solo", "map", map)
@@ -76,9 +84,9 @@ func save_choices() -> void:
 	cfg.set_value("solo", "mode", mode)
 	cfg.set_value("solo", "map", map)
 	cfg.set_value("solo", "tier", tier)
-	cfg.set_value("solo", "champion", champion)
+	cfg.set_value("solo", "champion", "" if suggested and champion == FIRST else champion)
 	cfg.set_value("solo", "versus", versus)
-	cfg.save(PATH)
+	cfg.save(saved)
 
 
 static func mode_info(id: String) -> Dictionary:
@@ -123,7 +131,7 @@ func map_name() -> String:
 static func champion_label(what: String) -> String:
 	if what == "":
 		return "Random champion"
-	return what.get_file().trim_suffix(".champion.ron").replace("_", " ").capitalize() if is_file(what) else what
+	return Names.of(what) if is_file(what) else what
 
 
 ## What Play starts, in a line.
@@ -168,7 +176,7 @@ func start(for_friends := false) -> String:
 	var args := PackedStringArray(["--modes", mode + "-coop", "--bot-tier", TIERS[tier].to_lower(), "--pick",
 		"--max-matches", "1", "--workers", "1", "--player-champions", "on", "--champion-budget", "off"])
 	if for_friends:
-		args = PackedStringArray(["--home", "--bind", "%s:%d" % [listen, port], "--key", ProjectSettings.globalize_path(KEY),
+		args = PackedStringArray(["--home", "--bind", "%s:%d" % [listen, port], "--key", ProjectSettings.globalize_path(key),
 			"--modes", mode + ("-coop" if together() else "-versus"), "--bot-tier", TIERS[tier].to_lower(), "--pick",
 			"--max-matches", "1", "--workers", "1", "--player-champions", "on"])
 	if map != "":
@@ -182,6 +190,8 @@ func start(for_friends := false) -> String:
 	_asked = 0.0
 	if not server.start(exe, args, ProjectSettings.globalize_path(LOG)):
 		return "The match server didn't start: %s" % server.error()
+	if suggested and not for_friends:
+		save_choices()                         # the next one isn't the first
 	print("MFTR: match server %d started: %s" % [server.pid(), " ".join(args)])
 	return ""
 
@@ -213,12 +223,24 @@ func _process(delta: float) -> void:
 
 
 ## ---- Champion select -------------------------------------------------------------------------
+
+## Whether the server has given us the champion chosen, in champion select `l`.
+func settled(l: Dictionary) -> bool:
+	for slot in l.get("slots", []):
+		if slot.you and slot.champion != "":
+			return l.get("bring", {}).get("taken", false) if is_file(champion) else champion in ["", slot.champion]
+	return false
+
+
 ## The player has chosen already: take the champion and say ready, without showing it. Returns
 ## whether that's under way; if the server won't take the choice, champion select is shown.
+## With `hold`, ready isn't said yet.
 
-func choosing(client: MatchClient, delta: float) -> bool:
+func choosing(client: MatchClient, delta: float, hold := false) -> bool:
 	if not active() or _choosing >= CHOOSE_S:
 		return false
+	if hold:
+		return true
 	_choosing += delta
 	_asked -= delta
 	var l: Dictionary = client.lobby_state()

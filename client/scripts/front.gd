@@ -11,6 +11,7 @@ extends Control
 const Catalog := preload("res://scripts/catalog.gd")
 const Solo := preload("res://scripts/solo.gd")
 const Hosting := preload("res://scripts/hosting.gd")
+const Recovery := preload("res://scripts/recovery.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 ## The smallest canvas the pages are laid out for; a smaller one (a small window at a big HUD
 ## scale) gets this much, shrunk to fit.
@@ -42,6 +43,7 @@ var _trail: Array[String] = []           # the pages behind this one
 var _groups := {}                        # name -> ButtonGroup
 var _faces := {}                         # champion -> [TextureRect]
 var _caption: Label                      # the champion on the stage, by name
+var _coming: Label                       # …and that it's still being built
 var _hook: Label
 var _first: Control                      # what the page focuses
 var _refresh := Callable()               # the page's own, after a choice
@@ -115,6 +117,8 @@ func _shape() -> void:
 
 
 func _process(delta: float) -> void:
+	if _cover != null:
+		_uncover(delta)
 	var want := Vector2(PAGES[page][1], PAGES[page][2]) if PAGES.has(page) else Vector2.ZERO
 	_dark = _dark.lerp(want, minf(1.0, delta * 7.0))
 	_left.modulate.a = _dark.x
@@ -126,12 +130,18 @@ func _process(delta: float) -> void:
 		_random_in -= delta
 		if _random == "" or _random_in <= 0.0:
 			_random_in = RANDOM_S
-			var others := Array(host.roster).filter(func(n): return n != _random)
-			_random = others.pick_random() if not others.is_empty() else ""
+			# On a first start, those who are built already.
+			var others := Array(host.roster).filter(func(n): return n != _random and (_random == "" or host._model_ready(n)))
+			if others.is_empty():
+				return
+			_random = others.pick_random()
 			_show_on_stage(_random)
 	if _caption != null and is_instance_valid(_caption):
-		var who: String = stage.champion
-		_caption.text = who.to_upper()
+		var who: String = stage.wanted()
+		_caption.text = who.to_upper() if page != "play" or solo.champion != "" else "RANDOM"
+	if _coming != null and is_instance_valid(_coming):
+		var who: String = stage.wanted()
+		_coming.modulate.a = 0.0 if who == "" or host._model_ready(who) else 1.0
 
 
 ## ---- Pages ------------------------------------------------------------------------------------------
@@ -180,6 +190,7 @@ func _open(to: String, way: float) -> void:
 	_groups = {}
 	_faces = {}
 	_caption = null
+	_coming = null
 	_hook = null
 	_first = null
 	_refresh = Callable()
@@ -190,12 +201,11 @@ func _open(to: String, way: float) -> void:
 	call("_page_" + to)
 	if _refresh.is_valid():
 		_refresh.call()
-	if way != 0.0:
-		_now.modulate.a = 0.0
-		_now.position.x = 48.0 * way
-		var enter := create_tween().set_parallel()
-		enter.tween_property(_now, "modulate:a", 1.0, 0.22).set_delay(0.06)
-		enter.tween_property(_now, "position:x", 0.0, 0.32).set_delay(0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	if not _met:
+		_met = true
+		_first_look(way)
+	elif way != 0.0:
+		_enter(way)
 	_shape()
 	if stage != null:
 		stage.look(PAGES[to][0])
@@ -212,13 +222,61 @@ func _open(to: String, way: float) -> void:
 				first.grab_focus()).call_deferred()
 
 
-## `who`: a champion's name, or a champion file.
+## The page's way in, from the side it lies on.
+func _enter(way: float) -> void:
+	_now.modulate.a = 0.0
+	_now.position.x = 48.0 * way
+	var enter := create_tween().set_parallel()
+	enter.tween_property(_now, "modulate:a", 1.0, 0.22).set_delay(0.06)
+	enter.tween_property(_now, "position:x", 0.0, 0.32).set_delay(0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+
+
+## The game's first page: drawn under a cover that looks like the empty backdrop until the graphics
+## card has what it needs for it, which takes the first frames up to a second on a slow computer.
+## Then it comes in like any other, without the stutter.
+static var _met := false
+const FIRST_FRAMES := 12                 # at most
+var _cover: ColorRect
+var _covered := 0                        # frames under it…
+var _quick := 0                          # …and how many of the last ones came quickly
+var _first_way := 0.0
+## What the map behind the pages and the match are drawn with. Read under the cover, one a frame:
+## the engine compiles them on threads of its own from then on, before the map needs them.
+const SHADERS := ["ground", "prop", "wall", "champion_model", "outline", "vfx_particle", "brush"]
+static var _shaders: Array[Shader] = []
+
+func _first_look(way: float) -> void:
+	_first_way = way
+	_cover = ColorRect.new()
+	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cover.material = host.backdrop.get_child(0).material
+	add_child(_cover)
+
+
+func _uncover(delta: float) -> void:
+	_covered += 1
+	if _shaders.size() < SHADERS.size():
+		_shaders.append(load("res://shaders/%s.gdshader" % SHADERS[_shaders.size()]))
+	_quick = _quick + 1 if delta < 0.04 else 0
+	if _covered < SHADERS.size() or (_quick < 2 and _covered < FIRST_FRAMES):
+		return
+	_cover.queue_free()
+	_cover = null
+	if _first_way != 0.0:
+		_enter(_first_way)
+
+
+## `who`: a champion's name, or a champion file. One still being built goes first in line.
 func _show_on_stage(who: String) -> void:
-	if stage == null or who == "":
+	if who == "":
 		return
 	if Solo.is_file(who):
 		who = _name_of(who)
-	if who != "":
+	if who == "":
+		return
+	host._unbuilt(PackedStringArray([who]))
+	if stage != null:
 		stage.show_champion(who)
 
 
@@ -397,6 +455,9 @@ func _match_page(for_friends: bool) -> void:
 	_caption.add_theme_font_size_override("font_size", 30)
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(_caption)
+	_coming = _coming_label()
+	_coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	plate.add_child(_coming)
 	plate.add_child(_caption)
 	_hook = _label("", "HintLabel")
 	_hook.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -415,7 +476,7 @@ func _match_page(for_friends: bool) -> void:
 	_summary = play.get_meta("sub")
 	_refresh = func():
 		_summary.text = "%s  ·  %s" % [Solo.mode_info(solo.mode).name, Solo.TIERS[solo.tier]]
-		_hook.text = "A different one every match" if solo.champion == "" else _hook_of(solo.champion)
+		_hook.text = "A different one every match" if solo.champion == "" else (Solo.FIRST_WHY if solo.suggested and solo.champion == Solo.FIRST else _hook_of(solo.champion))
 
 
 func _start() -> void:
@@ -499,6 +560,7 @@ func _faces_row(width: float) -> Control:
 func _face(id: String, w: float) -> Button:
 	var b := _choice("champion", "", solo.champion == id, func():
 		solo.champion = id
+		solo.suggested = false
 		if id == "":
 			_random_in = 0.0
 		_show_on_stage(id))
@@ -777,14 +839,15 @@ func _page_workshop() -> void:
 	var champion := _tool(cards, "Champion creator",
 		"Build a champion of your own: sculpt the face and body, dress them, pick a weapon and put together a kit of abilities.",
 		["Play it here against bots, right away.", "Bring it to champion select on servers that allow it.", "It's one small file: send it to anyone."])
-	var create := _button("New champion", func(): host._open_creator())
+	var create := _button("New champion", func(): host._open_creator("", true))
 	create.custom_minimum_size = Vector2(0, 48)
+	_left_line(champion, "user://champions", "New champion")
 	_result_row(champion, create, files.map(func(f): return {"path": f, "name": Solo.champion_label(f), "problem": ""}),
 		"Champions you save show up here, ready to play.",
 		func(e):
 			solo.champion = e.path
 			_start(),
-		func(e): host._open_creator(e.path))
+		func(e): host._open_creator(e.path, true))
 	_first = create
 
 	var drawn := []
@@ -795,14 +858,26 @@ func _page_workshop() -> void:
 	var map := _tool(cards, "Map editor",
 		"Draw a battlefield: lanes, river, jungle, walls and tall grass. The game turns your lines into cliffs, forest and roads as you go.",
 		["Play it here against bots, right away.", "A one-lane map plays ARAM, a three-lane map Classic.", "Export it and any server can host it."])
-	var draw := _button("New map", func(): host._open_map_editor())
+	var draw := _button("New map", func(): host._open_map_editor("", true))
 	draw.custom_minimum_size = Vector2(0, 48)
+	_left_line(map, "user://maps", "New map")
 	_result_row(map, draw, drawn, "Maps you save show up here, ready to play.", func(e):
 		if Solo.mode_info(solo.mode).kind != Solo.mode_info(e.mode).kind:
 			solo.mode = e.mode
 		solo.map = e.path
 		_start(),
-		func(e): host._open_map_editor(e.path))
+		func(e): host._open_map_editor(e.path, true))
+
+
+## What an editor left unsaved when the game stopped (recovery.gd): `button` offers it.
+func _left_line(card: VBoxContainer, where: String, button: String) -> void:
+	var left := Recovery.left(where)
+	if left.is_empty():
+		return
+	var it: Dictionary = left[0]
+	var l := _text("There's unsaved work from %s%s: %s asks about it." % [Recovery.when(it.at), " on %s" % it.name if it.name.strip_edges() != "" else "", button])
+	l.add_theme_color_override("font_color", UiTheme.GOLD)
+	card.add_child(l)
 
 
 func _tool(parent: Control, title: String, what: String, uses: Array) -> VBoxContainer:
@@ -888,6 +963,13 @@ func _page_result() -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.5) if r.won else Color(0.95, 0.5, 0.42))
 	_outline(title)
 	v.add_child(title)
+	var horde: Dictionary = r.get("horde", {})
+	if not horde.is_empty():
+		var wave := _label(_horde_words(horde), "HeaderLabel")
+		wave.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wave.add_theme_font_size_override("font_size", 28)
+		_outline(wave)
+		v.add_child(wave)
 	var sub := _label("%s  ·  %d:%02d" % [r.what, int(r.seconds) / 60, int(r.seconds) % 60])
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(sub)
@@ -908,14 +990,14 @@ func _page_result() -> void:
 		side.add_theme_constant_override("separation", 4)
 		var kills := 0
 		for x in rows:
-			kills += int(x.kills)
-		var h := _label("%s  ·  %d KILLS" % ["YOUR TEAM" if ally else "ENEMY TEAM", kills], "HeaderLabel")
+			kills += int(x.kills if horde.is_empty() else x.cs)
+		var h := _label("%s  ·  %d %s" % ["YOUR TEAM" if ally else "ENEMY TEAM", kills, "KILLS" if horde.is_empty() else "MINIONS"], "HeaderLabel")
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if ally else HORIZONTAL_ALIGNMENT_RIGHT
 		side.add_child(h)
 		for x in rows:
 			side.add_child(host._score_row(x, not ally, most))
 		board.add_child(side)
-	var key := _label("Gold: minions killed   ·   Orange: damage dealt to champions", "HintLabel")
+	var key := _label("Gold: minions killed   ·   Orange: damage dealt" + (" to champions" if horde.is_empty() else ""), "HintLabel")
 	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline(key)
 	v.add_child(key)
@@ -933,6 +1015,14 @@ func _page_result() -> void:
 		b.custom_minimum_size = Vector2(190, 64)
 		foot.add_child(b)
 	_show_on_stage(r.champion)
+
+
+## How far a Horde match got.
+static func _horde_words(h: Dictionary) -> String:
+	var cleared := "%d wave%s cleared" % [h.cleared, "" if h.cleared == 1 else "s"]
+	if h.won:
+		return cleared if h.wave <= h.goal else "%s  ·  held out to wave %d" % [cleared, h.wave]
+	return "You fell on wave %d  ·  %s" % [h.wave, cleared]
 
 
 ## ---- Parts ----------------------------------------------------------------------------------------------------------------
@@ -1013,13 +1103,25 @@ func _name_plate(with_choice: bool) -> void:
 	_caption.add_theme_font_size_override("font_size", 34)
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_outline(_caption)
+	_coming = _coming_label()
+	_coming.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_child(_coming)
 	v.add_child(_caption)
 	if with_choice:
-		var l := _label("Your champion" if solo.champion != "" else "Random: a different one every match")
+		var l := _label(Solo.FIRST_WHY if solo.suggested and solo.champion == Solo.FIRST else ("Your champion" if solo.champion != "" else "Random: a different one every match"))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		l.add_theme_font_size_override("font_size", 14)
 		_outline(l)
 		v.add_child(l)
+
+
+## Over the name of a champion that isn't built yet. Its line is always there, seen or not.
+func _coming_label() -> Label:
+	var l := _label("Being built on this computer: here in a moment")
+	l.add_theme_font_size_override("font_size", 14)
+	l.modulate.a = 0.0
+	_outline(l)
+	return l
 
 
 func _foot(text: String) -> void:
@@ -1154,6 +1256,15 @@ func _portrait_in(b: Button, id: String, label: String) -> void:
 		face.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		face.texture = host.portraits.portrait(id, "bust")
+		if face.texture == null:
+			# Its initial, in its color, until it's built and drawn.
+			var initial := _label(id.left(1), "TitleLabel")
+			initial.add_theme_font_size_override("font_size", 34)
+			initial.add_theme_color_override("font_color", Color(host.CHAMPION_COLORS.get(id, UiTheme.DIM), 0.55))
+			initial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			face.add_child(initial)
 		v.add_child(face)
 		_faces[id] = face
 	var name := _label(label)
@@ -1167,6 +1278,8 @@ func _portrait_in(b: Button, id: String, label: String) -> void:
 func _on_portrait(champion: String) -> void:
 	if _faces.has(champion) and is_instance_valid(_faces[champion]):
 		_faces[champion].texture = host.portraits.portrait(champion, "bust")
+		for c in _faces[champion].get_children():
+			c.queue_free()
 	# The result's rows are drawn once: again when the last of their faces is there.
 	if page == "result" and host._last_match.rows.all(func(r): return host.portraits.is_done(r.champion)):
 		reload()

@@ -10,6 +10,12 @@ extends Node
 
 signal shown_champion(champion: String)
 
+## Who should be standing there: on its way, or there.
+func wanted() -> String:
+	return _wanted if _wanted != "" else champion
+
+
+
 const MapView := preload("res://scripts/map_view.gd")
 const Seasons := preload("res://scripts/seasons.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
@@ -184,9 +190,9 @@ func leave() -> void:
 
 
 func _build(text: String, season: String) -> void:
-	var pace := Pace.new()
 	while not MapView.painted():
 		await Engine.get_main_loop().process_frame
+	var pace := Pace.new()
 	if _leaving:
 		return
 	var built: Dictionary = MftrMaps.build(text)
@@ -425,7 +431,7 @@ func _stand(who: String) -> void:
 		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y, "face": _face_of(skeleton), "wide": mesh.mesh.get_aabb().size.x}
 	_place_body()
 	for i in 12:
-		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
+		_rig.animator.drive(skeleton, {"bare": true}, 0.0, 0.1)
 	for v in _fits.keys():
 		fit(v, _fits[v][0], _fits[v][1], _fits[v][3])
 	shown_champion.emit(who)
@@ -435,6 +441,12 @@ func _stand(who: String) -> void:
 static func _face_of(skeleton: Skeleton3D) -> float:
 	var head := skeleton.find_bone("head")
 	return skeleton.get_bone_global_rest(head).origin.y + 0.12 if head >= 0 else 1.6
+
+
+func _here(on: bool) -> void:
+	if _body != null and _body.visible != on:
+		_body.visible = on
+		_dirty = REDRAW
 
 
 func _place_body() -> void:
@@ -597,8 +609,13 @@ func _process(delta: float) -> void:
 	if frozen or not _loaded:
 		return
 	_t += delta
-	if _wanted != champion and _wanted != "" and _model_ready.call(_wanted):
-		_stand(_wanted)
+	if _wanted != champion and _wanted != "":
+		if _model_ready.call(_wanted):
+			_stand(_wanted)
+		else:
+			_here(false)                  # still being built: nobody stands in for it
+	elif _wanted != "":
+		_here(true)
 	if _glide < 1.0:
 		_glide = minf(1.0, _glide + delta / GLIDE_S)
 	if _dirty <= 0 or not layered:
@@ -612,7 +629,7 @@ func _process(delta: float) -> void:
 	_due = maxf(_due + 1.0 / FPS, 0.0) if _glide >= 1.0 else 0.0
 	_place_camera()
 	if not _rig.is_empty():
-		_rig.animator.drive(_rig.skeleton, {}, 0.0, _elapsed)
+		_rig.animator.drive(_rig.skeleton, {"bare": true}, 0.0, _elapsed)
 		if _rig.life != null:
 			_rig.life.tick(_rig.skeleton, _elapsed)
 	if _air != null:

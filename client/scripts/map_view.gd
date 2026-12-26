@@ -140,6 +140,17 @@ func structure_stands(at: Vector2, stands: bool) -> void:
 			return
 
 
+## This view takes the place of `old`, on the same map: the lamps of what isn't the map's own (the
+## structures, the shops) and which structures have fallen come along.
+func take_over(old: Node3D) -> void:
+	for l in old._lamps:
+		if is_instance_valid(l[0]) and not old.is_ancestor_of(l[0]):
+			_lamps.append(l)
+	if _structures != old._structures and not old._structures.is_empty():
+		_structures = old._structures.duplicate()
+		_shade_start()
+
+
 static func prop_model(id: String) -> MftrModel:
 	if not _models.has(id):
 		var path := art_root.path_join("props/%s/export/%s.glb" % [id, id]).simplify_path()
@@ -270,10 +281,11 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 		life.name = "Life"
 		add_child(life)
 		if pace != null:
-			await pace.rest()
-		life.build(geo, control, season, materials_for)
+			await pace.rest("dressing")
+		await life.build(geo, control, season, materials_for, pace)
 		if pace != null:
-			await pace.rest()
+			await pace.rest("life")
+			pace.reach(0.7)
 	Seasons.apply_palette(season, "ground", gm)
 	if control is Image and not fountains.is_empty():
 		# A lane map (Horde's have only blue's fountain): the ground's materials come from its
@@ -344,29 +356,39 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 	brush_mat.shader = load("res://shaders/brush.gdshader")
 	# The cliffs (15 §4), built whole from the wall pieces (`maps::cliffs`): one mesh per group.
 	var cliffs: Dictionary = geo.get("cliffs", {})
-	for tris in cliffs.get("groups", []):
+	var meshes: Array = cliffs.get("meshes", [])   # made already, when only the season changes
+	for i in cliffs.get("groups", []).size():
 		if pace != null:
-			await pace.rest()
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = tris
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			await pace.rest("cliff meshes")
+		if i >= meshes.size():
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = cliffs.groups[i]
+			var made := ArrayMesh.new()
+			made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			meshes.append(made)
+		var mesh: ArrayMesh = meshes[i]
 		var wall := MeshInstance3D.new()
 		wall.mesh = mesh
 		wall.material_override = wall_mat
 		wall.layers = LAYERS
 		add_child(wall)
+	cliffs["meshes"] = meshes
 	# Tall grass props fill the brush when they're present; else a swaying block of brush.
 	if prop_model("grass_1") == null:
 		for poly in geo.brush:
 			var b := extrude(poly, BRUSH_M, brush_mat)
 			b.layers = LAYERS
 			add_child(b)
+	if pace != null:
+		pace.reach(0.8)
 	if _shade_job != 0:
 		while pace != null and _shade_job != 0 and not MftrPaint.shade_done(_shade_job):
 			await pace.wait()
 		_shade_finish()  # baked while the rest was built
+		if pace != null:
+			await pace.rest("shade")
+			pace.reach(0.85)
 
 
 ## The cliffs' material, for stone a champion raises (25 §4.1); null before the map is built.

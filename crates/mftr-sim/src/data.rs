@@ -665,10 +665,10 @@ fn rider(v: Value, at: &str) -> Result<Rider, DataError> {
         "Bank" => Rider::Bank,
         "Form" => Rider::Form(form(&mut f)?),
         "Refund" => Rider::Refund { slot: f.int("slot", 3)? as u8, duration: f.ms("ms")? },
-        other => match crate::bonds::rider(other, &mut f)? {
+        other => match crate::bonds::rider(other, &mut f)?.or(crate::world::tie::rider(other, &mut f)?) {
             Some(r) => r,
             None => {
-                let more = crate::bonds::RIDERS.join(", ");
+                let more = [&crate::bonds::RIDERS[..], &crate::world::tie::RIDERS[..]].concat().join(", ");
                 return err(at, format!("`{other}`: expected Stealth, Haste, Mirror, Bank, Form, Refund, {more}"));
             }
         },
@@ -800,11 +800,20 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
         "Trade" => Effect::Trade(Trade { range: f.f32("range")? }),
         "Release" => Effect::Release,
         "Claim" => return err(at, "Claim is a utility spell, not a champion ability"),
-        other => match crate::shapes::effect(other, &mut f)?.or(crate::bonds::effect(other, &mut f)?) {
+        other => match crate::shapes::effect(other, &mut f)?
+            .or(crate::bonds::effect(other, &mut f)?)
+            .or(crate::anchor::effect(other, &mut f)?)
+            .or(crate::world::tie::effect(other, &mut f)?)
+        {
             Some(e) => e,
             None => {
-                let kinds: Vec<&str> =
-                    EFFECT_KINDS.into_iter().chain(crate::shapes::EFFECTS).chain(crate::bonds::EFFECTS).collect();
+                let kinds: Vec<&str> = EFFECT_KINDS
+                    .into_iter()
+                    .chain(crate::shapes::EFFECTS)
+                    .chain(crate::bonds::EFFECTS)
+                    .chain(crate::anchor::EFFECTS)
+                    .chain(crate::world::tie::EFFECTS)
+                    .collect();
                 return err(at, format!("`{other}`: expected one of {}", kinds.join(", ")));
             }
         },
@@ -1021,6 +1030,15 @@ fn passive(v: Value, at: &str) -> Result<Passive, DataError> {
             most: f.int_or("most", 200, 0)? as u16,
         },
         "Furnace" => Passive::Furnace { stacks: f.int("stacks", 9)? as u8, ms: millis(&mut f, "ms")? },
+        "DeadWeight" => Passive::DeadWeight {
+            max_hp: f.f32("max_hp")?,
+            attack_speed: f.f32("attack_speed")?,
+            speed: f.f32("speed")?,
+            frail: f.f32("frail")?,
+            shield: f.f32_or("shield", 0.0)?,
+            shield_ms: millis(&mut f, "shield_ms")?,
+            every_ms: millis(&mut f, "every_ms")?,
+        },
         "OnHitMagic" => Passive::OnHitMagic { base: f.f32("base")?, ap_ratio: f.f32_or("ap_ratio", 0.0)? },
         "ThirdHit" => Passive::ThirdHit { base: f.f32("base")?, bonus_ad: f.f32_or("bonus_ad", 0.0)? },
         "Spellblade" => Passive::Spellblade { base_ad: f.f32("base_ad")? },
@@ -1254,6 +1272,9 @@ pub(crate) fn write_effect(e: &Effect) -> String {
             l.wrap("Guard")
         }
         Effect::Form(s) => write_form(&s),
+        Effect::Moor(_) | Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => {
+            crate::anchor::write_effect(e).unwrap_or_default()
+        }
         Effect::Effigy(e) => {
             let mut l = Line::new();
             l.opt("range", e.range).put("count", e.count).opt("scatter", e.scatter);
@@ -1262,6 +1283,7 @@ pub(crate) fn write_effect(e: &Effect) -> String {
             l.wrap("Effigy")
         }
         Effect::Trade(t) => Line::new().put("range", t.range).wrap("Trade"),
+        Effect::Haul(h) => crate::world::tie::write_effect(&h),
         Effect::Release => "Release()".to_string(),
         Effect::Claim(_) => panic!("Claim is a utility spell, not a champion ability"),
     }
@@ -1293,6 +1315,7 @@ fn write_rider(r: &Rider) -> Option<String> {
         Rider::Wake { .. } | Rider::Doom { .. } | Rider::Soul { .. } | Rider::Mend { .. } => {
             return crate::bonds::write_rider(r);
         }
+        Rider::Thread { .. } | Rider::Bind { .. } | Rider::Knot { .. } => return crate::world::tie::write_rider(r),
     })
 }
 
@@ -1314,7 +1337,7 @@ fn write_about(a: &About) -> String {
 }
 
 /// The passive kinds a champion file takes ([`passive`]).
-pub const PASSIVE_KINDS: [&str; 19] = [
+pub const PASSIVE_KINDS: [&str; 20] = [
     "OnHitMagic",
     "ThirdHit",
     "Spellblade",
@@ -1334,6 +1357,7 @@ pub const PASSIVE_KINDS: [&str; 19] = [
     "Remains",
     "Motes",
     "Furnace",
+    "DeadWeight",
 ];
 
 fn write_passive(p: &Passive) -> Option<String> {
@@ -1368,6 +1392,15 @@ fn write_passive(p: &Passive) -> Option<String> {
             .opt("ability_power", ability_power)
             .put("most", most)
             .wrap("Motes"),
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, shield_ms, every_ms } => Line::new()
+            .put("max_hp", max_hp)
+            .put("attack_speed", attack_speed)
+            .put("speed", speed)
+            .put("frail", frail)
+            .opt("shield", shield)
+            .put("shield_ms", shield_ms)
+            .put("every_ms", every_ms)
+            .wrap("DeadWeight"),
         Passive::Furnace { stacks, ms } => Line::new().put("stacks", stacks).put("ms", ms).wrap("Furnace"),
         Passive::OnHitMagic { base, ap_ratio } => {
             Line::new().put("base", base).opt("ap_ratio", ap_ratio).wrap("OnHitMagic")

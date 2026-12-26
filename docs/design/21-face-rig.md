@@ -1042,6 +1042,8 @@ The face bones' pivots are on the head's own landmarks.
 
 Hair, hoods, helmets, circlet, crown, horns, goggles, eyepatch and beard sit well. The great helm and the mask are boxier than the head. The wide hat perches on the crown (its crown ring is narrower than the head is long).
 
+*(2026-12-24)* Goggles, eyepatch, circlet and crown did not sit well after all: a ring's hidden end cap ran through the skull, and pushing its middle out of the skin threw the ring to one side. `conform` now leaves such caps alone, straps (`parts._band`) are laid on the skin itself, and hard things on the face (`RIGID`) are moved to it, not bent to it. The great helm keeps the old rule (`CLOSED`): its lid has to clear the skull. To change a few catalog parts, run a base's `build.py` with `--only <ids>`: a full rebuild settles all hair and cloth anew, and it never comes out twice the same.
+
 **Budget.** A plain champion is 7,060 triangles; `TRIANGLES_TARGET` is now 5,000–10,000 and the cap 14,000. Bases are ~3.4 MB.
 
 **Not yet:**
@@ -1097,7 +1099,7 @@ The feature bones now peak at 0.35–0.6, the eyes at 1.0. At +1 a preset moves 
 - Shift-drag or the wheel sizes it (Alt: only across).
 - With Symmetry on, the other side follows, mirrored, and lights too. On the middle line a change stays centred.
 - A drag off the face turns the model; the wheel off it zooms.
-- Undo (Ctrl+Z) steps back one drag, and Reset features clears them.
+- Undo (Ctrl+Z; Ctrl+Y puts it back) takes back the last change of any kind, in every step: the creator keeps the champion's text before each (60 of them). Reset features clears the drags.
 - The sliders stay below, summed with the drags (`face::compose`).
 
 **Where it departs from §2.4–§4:**

@@ -368,7 +368,9 @@ into" at two screen sizes and fails if anything shifts by a pixel.
 - **The goal.** "Set as goal" pins the build; without a pin it's the recommended build's next
   step. A bar in the shop and a strip over the ability bar show how much of it is paid, what's
   missing and the dearest part your gold buys now; the bar's button, a click on the strip or H buys
-  it. Goal parts have a gold corner in the catalog. A finished goal gives way to the next step.
+  it. Away from home the strip calls for a visit for 15 s when there's gold for something, then only
+  shows the goal; it calls again after 90 s, for something new. Goal parts have a gold corner in the
+  catalog. A finished goal gives way to the next step.
 - The window's size follows the screen, never its contents. Above 1032 lines it leaves the
   ability bar free.
 

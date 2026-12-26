@@ -560,9 +560,10 @@ def unwrap(obj, head_group=None):
     obj.select_set(False)
 
 
-def build(gender, name, build="humanoid_slim"):
-    """The base of `build` for `gender` with its sliders and every catalog part (CR4). Returns
-    (armature, body, parts made)."""
+def build(gender, name, build="humanoid_slim", only=None):
+    """The base of `build` for `gender` with its sliders and every catalog part (CR4); with `only`
+    (ids), of the wardrobe and the hair just those, for `replace_parts`. Returns (armature, body,
+    parts made)."""
     from . import parts
     armature, body = build_base(gender, name, build)
     from . import authored_head
@@ -584,7 +585,8 @@ def build(gender, name, build="humanoid_slim"):
     # physics, after its mass, so the hair lies on the heavy builds' bulk.
     if BODY == "cc0":
         from . import grooming
-        made += grooming.groom_all(armature, body, fit)
+        if only is None or any(i.startswith(("hair.", "beard.")) for i in only):
+            made += grooming.groom_all(armature, body, fit)
         # The steel gauntlets, built on this base's own hands (the cursor's, 05 §6).
         from . import gauntlet
         made.append(gauntlet.game_part(armature, body))
@@ -592,7 +594,7 @@ def build(gender, name, build="humanoid_slim"):
     # after its mass, so a heavy build's cloth sits on its own bulk, not grown from the slim's.
     from . import wardrobe
     if BODY == "cc0":
-        made += wardrobe.fit_items(armature, body, gender, room=1.8 if mass else 1.0)
+        made += wardrobe.fit_items(armature, body, gender, room=1.8 if mass else 1.0, only=only)
     # Weapons ride the prop bones, as the official champions' do, so the moves' clips (whose
     # wrists stay human, 14 §3.3) hold them where their champions held theirs.
     from . import wrists
@@ -618,3 +620,62 @@ def build(gender, name, build="humanoid_slim"):
     keys = len(body.data.shape_keys.key_blocks) - 1
     print(f"{name}: {mesh.triangle_count(body)} triangles, {len(ids)} sliders ({keys} shape keys), {len(made)} parts")
     return armature, body, made
+
+
+def replace_parts(saved, ids, made):
+    """Open the base saved at `saved` and put the catalog parts `ids` just built into it, in place
+    of its own; everything else stays as it was saved. Returns those parts' entries of `made`."""
+    import os
+    import tempfile
+    names = [f"part.{i}" for i in ids]
+    missing = [n for n in names if n not in bpy.data.objects]
+    if missing:
+        raise RuntimeError(f"no such parts: {missing}")
+    # Their own chains' bones (22 §4.5), which the saved base may not have yet.
+    stem = tuple("extra_" + i.replace(".", "_") + "_" for i in ids)
+    rig = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mftr_archetype"))
+    chain = [(b.name, b.head_local.copy(), b.tail_local.copy(), b.matrix_local.to_3x3().col[2].copy(), b.parent.name, b.use_connect)
+             for b in rig.data.bones if b.name.startswith(stem)]
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh = os.path.join(tmp, "fresh.blend")
+        bpy.data.libraries.write(fresh, {bpy.data.objects[n] for n in names})
+        bpy.ops.wm.open_mainfile(filepath=saved)
+        armature = next(o for o in bpy.data.objects if o.type == "ARMATURE" and o.get("mftr_archetype"))
+        order = [o.name for o in bpy.context.scene.objects]
+        bpy.context.view_layer.objects.active = armature
+        bpy.ops.object.mode_set(mode="EDIT")
+        eb = armature.data.edit_bones
+        for old in [b for b in eb if b.name.startswith(stem)]:
+            eb.remove(old)
+        for bone, head, tail, z, parent, connect in chain:
+            b = eb.new(bone)
+            b.head, b.tail, b.parent, b.use_connect = head, tail, eb[parent], connect
+            b.align_roll(z)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for pb in armature.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+        for n in names:
+            if n in bpy.data.objects:
+                old = bpy.data.objects[n].data
+                bpy.data.objects.remove(bpy.data.objects[n])
+                bpy.data.meshes.remove(old)
+        had = {m.name for m in bpy.data.materials}
+        with bpy.data.libraries.load(fresh) as (_, out):
+            out.objects = list(names)
+        for o in out.objects:
+            bpy.context.scene.collection.objects.link(o)
+            o.parent = armature
+            for m in o.modifiers:
+                if m.type == "ARMATURE":
+                    m.object = armature
+            for i, m in enumerate(o.data.materials):
+                if m.name not in had:
+                    o.data.materials[i] = bpy.data.materials[m.name.split(".")[0]]
+        # Nothing lost, and nothing added but what was asked for (a new part joins the saved ones).
+        now = [o.name for o in bpy.context.scene.objects if not (o.type == "ARMATURE" and o != armature)]
+        assert len(now) == len(set(now)) and set(now) == set(order) | set(names), sorted(set(now) ^ set(order))
+        order += [n for n in names if n not in order]  # new ones go last
+        for a in [o for o in bpy.data.objects if o.type == "ARMATURE" and o != armature]:
+            bpy.data.objects.remove(a)
+        bpy.ops.outliner.orphans_purge(do_recursive=True)
+    return [m for m in made if m[0] in ids]

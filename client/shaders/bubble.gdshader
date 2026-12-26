@@ -13,10 +13,10 @@ void vertex() {
 
 void fragment() {
 	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float edge = pow(rim, 3.5);
+	float edge = pow(rim, 4.5);
 	float band = 0.5 + 0.5 * sin(local.y * 9.0 + sin(local.x * 5.0 + TIME) * 1.2 + TIME * 2.6);
 	// The light falls on its upper left, as on everything.
 	float glint = smoothstep(0.88, 0.97, dot(NORMAL, normalize(vec3(-0.45, 0.6, 0.65))));
 	ALBEDO = mix(color, vec3(1.0), edge * 0.45 + glint * 0.6) * (1.0 + 0.35 * edge);
-	ALPHA = clamp(0.05 + 0.08 * band * rim + edge * 0.85 + glint * 0.35, 0.0, 0.95) * strength;
+	ALPHA = clamp(0.015 + 0.06 * band * rim * rim + edge * 0.85 + glint * 0.35, 0.0, 0.95) * strength;
 }

@@ -19,11 +19,34 @@ pub struct Recipe {
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { name: "New Champion".into(), kit: *ChampionId::Rook.def(), looks: Looks::default() }
+        // Rook's numbers to start from, not what's told of him.
+        let kit = mftr_sim::champion::ChampionDef { about: mftr_sim::champion::About::NONE, ..*ChampionId::Rook.def() };
+        Recipe { name: "New Champion".into(), kit, looks: Looks::default() }
     }
 }
 
+/// What a new champion can do before anything is chosen: one of each kind of move, all with the
+/// maul it carries, with points to spare.
+const FIRST_MOVES: [(&str, &str); 5] = [
+    ("attack", "rook.attack"),
+    ("q", "lib.whirlwind"),
+    ("w", "lib.battle_cry"),
+    ("e", "lib.leap_strike"),
+    ("r", "lib.earthsplitter"),
+];
+
 impl Recipe {
+    /// A new champion, as the creator opens with it.
+    pub fn fresh() -> Recipe {
+        let mut r = Recipe::default();
+        r.set_passive("");
+        for (slot, id) in FIRST_MOVES {
+            r.set_move(slot, id);
+        }
+        r.looks.outfit.push("weapon.maul".into());
+        r
+    }
+
     /// Problems that stop it from being saved or played: the name, and the kit's limits
     /// (`mftr_sim::limits`). Empty when it's good.
     pub fn problems(&self) -> Vec<String> {
@@ -62,7 +85,10 @@ impl Recipe {
             }
             None => Looks::default(),
         };
-        Ok(Recipe { name: kit.name.to_string(), kit, looks })
+        let mut r = Recipe { name: kit.name.to_string(), kit, looks };
+        // (Files from before 0.26 kept the words of the champion they started from.)
+        r.own_words();
+        Ok(r)
     }
 
     /// Take an official champion's kit (stats, attack and abilities) and its moves, keeping
@@ -84,13 +110,19 @@ impl Recipe {
         if !crate::moves::fits(id, slot) {
             return false;
         }
+        // What's told of an official champion isn't true of another kit.
+        if ChampionId::ALL.iter().any(|c| c.def().about == self.kit.about) {
+            self.kit.about = mftr_sim::champion::About::NONE;
+        }
         if let Some(m) = crate::libmoves::get(id) {
             let mut moves = self.moves();
             moves.set(slot, id);
             self.looks.moves = Some(moves);
             let i = ["q", "w", "e", "r"].iter().position(|s| *s == slot).unwrap_or(0);
             self.kit.abilities[i] = m.ability;
+            self.stoke(i);
             self.kit.class = mftr_sim::balance::infer_class(&self.kit);
+            self.own_words();
             return true;
         }
         let Some((c, from)) = crate::moves::parse(id) else { return false };
@@ -110,22 +142,77 @@ impl Recipe {
                 let i = ["q", "w", "e", "r"].iter().position(|s| *s == slot).unwrap_or(0);
                 let j = ["q", "w", "e", "r"].iter().position(|s| *s == from).unwrap_or(0);
                 self.kit.abilities[i] = src.abilities[j];
+                self.stoke(i);
             }
         }
         // The class the bots play it as follows the whole kit, not the attack alone (08 CR7).
         self.kit.class = mftr_sim::balance::infer_class(&self.kit);
+        self.own_words();
         true
+    }
+
+    /// What the kit would cost with move `id` on `slot`, and what the move itself is of it (against
+    /// a kit with nothing there; an attack's own share isn't told apart from the body's: 0).
+    pub fn cost_with(&self, slot: &str, id: &str) -> (f32, f32) {
+        use mftr_sim::ability::Ability;
+        let mut r = self.clone();
+        r.set_move(slot, id);
+        let total = mftr_sim::balance::price(&r.kit).total();
+        let Some(i) = ["q", "w", "e", "r"].iter().position(|s| *s == slot) else { return (total, 0.0) };
+        r.kit.abilities[i] = Ability { cooldown: r.kit.abilities[i].cooldown, ..Ability::PLAIN };
+        (total, (total - mftr_sim::balance::price(&r.kit).total()).max(0.0))
+    }
+
+    /// What's told of the kit (its hook, its tips, its passive's text) goes with a kit: once the
+    /// abilities or the passive aren't the official champion's it was written for, it would tell
+    /// of moves this champion hasn't got. Without them, the passive has the catalog's words, or
+    /// those of the official champion who has it.
+    fn own_words(&mut self) {
+        use mftr_sim::champion::ChampionDef;
+        let kit = &mut self.kit;
+        let of = ChampionId::ALL.iter().map(|c| c.def()).find(|d| d.about.hook == kit.about.hook);
+        let same = |d: &ChampionDef| {
+            d.abilities.map(|a| a.name) == kit.abilities.map(|a| a.name) && d.passive.kind() == kit.passive.kind()
+        };
+        if of.is_some_and(|d| !same(d)) {
+            kit.about = mftr_sim::champion::About::NONE;
+        }
+        if kit.about.passive.is_empty() && kit.passive.kind().is_some() {
+            let official = || {
+                let d = ChampionId::ALL.iter().map(|c| c.def()).find(|d| d.passive.kind() == kit.passive.kind());
+                d.map(|d| (d.about.passive, d.about.passive_text))
+            };
+            let words = crate::passives::of(kit.passive).map(|e| (e.1, e.2)).or_else(official);
+            (kit.about.passive, kit.about.passive_text) = words.unwrap_or(("", ""));
+        }
+    }
+
+    /// A move with a white-hot version brings the passive that heats it, if the kit has none yet.
+    fn stoke(&mut self, i: usize) {
+        if self.kit.abilities[i].empowered.is_some() && self.kit.passive == mftr_sim::items::Passive::None {
+            self.set_passive("furnace");
+        }
+    }
+
+    /// Whether some move has a white-hot version that never comes, for want of the passive.
+    pub fn stays_cold(&self) -> bool {
+        self.kit.abilities[..3].iter().any(|a| a.empowered.is_some())
+            && !matches!(self.kit.passive, mftr_sim::items::Passive::Furnace { .. })
     }
 
     /// The passive from the catalog (20 §8.1), by id; "" for none. False if there's no such one.
     pub fn set_passive(&mut self, id: &str) -> bool {
         if id.is_empty() {
             self.kit.passive = mftr_sim::items::Passive::None;
+            (self.kit.about.passive, self.kit.about.passive_text) = ("", "");
+            self.own_words();
             return true;
         }
         match crate::passives::get(id) {
             Some(p) => {
                 self.kit.passive = p;
+                (self.kit.about.passive, self.kit.about.passive_text) = ("", "");
+                self.own_words();
                 true
             }
             None => false,
@@ -268,7 +355,12 @@ fn power_of(a: &mftr_sim::ability::Ability) -> f32 {
         Effect::Mirror(m) => m.reach * 0.1,
         Effect::Mist(m) => m.duration.0 as f32 / 100.0,
         Effect::Brace(b) => d(&b.damage).max(b.cap * 0.4),
-        Effect::Claim(_) | Effect::Release => 0.0,
+        Effect::Haul(h) => d(&h.damage).max(50.0),
+        Effect::Moor(m) => d(&m.damage),
+        Effect::HaulIn(h) => h.range * 0.1,
+        Effect::Hold(h) => h.radius * 0.2,
+        Effect::Tide(t) => t.radius * 0.1,
+        Effect::Claim(_) | Effect::Turn(_) | Effect::Release => 0.0,
     }
 }
 
@@ -432,6 +524,44 @@ mod tests {
         let back = Recipe::from_text(&r.to_text()).unwrap();
         assert_eq!(back.looks.moves, r.looks.moves);
         assert_eq!(back.kit_from(), None);
+    }
+
+    /// A champion made from others' moves doesn't tell of the champion it started from.
+    #[test]
+    fn what_is_told_of_a_kit_goes_with_the_kit() {
+        let mut r = Recipe { name: "Hearsay".into(), ..Recipe::default() };
+        r.borrow_kit(ChampionId::Rook);
+        assert_eq!(r.kit.about, ChampionId::Rook.def().about, "Rook's whole kit keeps his words");
+        assert!(r.set_move("q", "lib.drumbeat"));
+        assert_eq!((r.kit.about.hook, r.kit.about.playing[0]), ("", ""));
+        assert_eq!(r.kit.about.passive, "Resonance", "the passive is still there, and told of");
+        assert!(r.set_passive("last_stand"));
+        assert_ne!(r.kit.about.passive, "Resonance");
+        assert!(!r.kit.about.passive_text.is_empty());
+        assert!(r.set_passive(""));
+        assert_eq!(r.kit.about.passive, "");
+        // A white-hot move brings its passive when there's none, and says when it has the wrong one.
+        assert!(r.set_move("w", "lib.kindle"));
+        assert_eq!((r.passive(), r.stays_cold()), ("furnace", false));
+        assert!(r.set_passive("last_stand") && r.stays_cold());
+        // A file saved with borrowed words loses them; one's own stay.
+        let mut old = r.clone();
+        old.kit.about = ChampionId::Rook.def().about;
+        assert_eq!(Recipe::from_text(&old.to_text()).unwrap().kit.about.hook, "");
+        old.kit.about.hook = "Beats a drum.";
+        assert_eq!(Recipe::from_text(&old.to_text()).unwrap().kit.about, old.kit.about);
+    }
+
+    /// The first sight of Balance is no warning.
+    #[test]
+    fn a_new_champion_is_within_its_points() {
+        let r = Recipe::fresh();
+        let total = mftr_sim::balance::price(&r.kit).total();
+        assert!(total <= mftr_sim::balance::BUDGET && total > 85.0, "{total}");
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+        assert!(r.kit_from().is_none());
+        assert_eq!(r.tuning("q"), (1.0, 1.0));
+        println!("{total}");
     }
 
     #[test]

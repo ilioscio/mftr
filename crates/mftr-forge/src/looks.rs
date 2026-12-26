@@ -449,14 +449,14 @@ pub fn write(l: &Looks) -> String {
         Gender::Masculine | Gender::None => out += "        gender: Masculine,\n",
     }
     let shape: Vec<String> =
-        l.shape.iter().filter(|(_, v)| *v != 0.0).map(|(k, v)| format!("{k}: {}", round(*v))).collect();
+        l.shape.iter().filter(|(_, v)| round(*v) != 0.0).map(|(k, v)| format!("{k}: {}", round(*v))).collect();
     if !shape.is_empty() {
         out += &format!("        shape: ({}),\n", shape.join(", "));
     }
     let props: Vec<String> = Proportions::NAMES
         .iter()
         .enumerate()
-        .filter(|(i, _)| l.proportions.get(*i) != 0.0)
+        .filter(|(i, _)| round(l.proportions.get(*i)) != 0.0)
         .map(|(i, n)| format!("{n}: {}", round(l.proportions.get(i))))
         .collect();
     if !props.is_empty() {

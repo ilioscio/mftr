@@ -61,13 +61,140 @@ pub fn build(map: &Map, height_m: f32) -> Cliffs {
 /// The pieces the cliffs are built from: the map's walls, then the frame past its edges (rock at
 /// the cliffs' height, so a wall along the edge has no drop behind it).
 pub fn pieces(map: &Map) -> Vec<Vec<Vec2>> {
-    let (sx, sy, m) = (map.size.x, map.size.y, MARGIN_U);
-    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
-        vec![Vec2::new(x0, y0), Vec2::new(x1, y0), Vec2::new(x1, y1), Vec2::new(x0, y1)]
+    // The slabs that fence the map in stand just outside it, in the frame's rock: left empty (the
+    // walls keep their indices), or the two would lie in each other, and neither join the walls.
+    let outside = |w: &Vec<Vec2>| {
+        let past = |f: &dyn Fn(&Vec2) -> bool| w.iter().all(f);
+        past(&|p| p.x <= 0.0) || past(&|p| p.y <= 0.0) || past(&|p| p.x >= map.size.x) || past(&|p| p.y >= map.size.y)
     };
-    let frame =
-        [rect(-m, -m, 0.0, sy + m), rect(sx, -m, sx + m, sy + m), rect(0.0, -m, sx, 0.0), rect(0.0, sy, sx, sy + m)];
-    map.walls.iter().cloned().chain(frame).collect()
+    let walls = map.walls.iter().map(|w| {
+        // (One may reach a tile past the edge.)
+        if outside(w) { Vec::new() } else { w.iter().map(|p| p.max(Vec2::ZERO).min(map.size)).collect() }
+    });
+    walls.chain(frame(map)).collect()
+}
+
+/// How far past the map's edge the frame's rock begins where open ground reaches the edge (u).
+const BAY_U: f32 = 110.0;
+/// Points along the frame's inner line there (u), and how near a corner it is open right into it.
+const BAY_STEP: f32 = 40.0;
+
+/// The frame: one piece for each side, meeting at the corners. Where walls stand along the edge it
+/// joins them. Where open ground reaches the edge (a base's platform, a lane at the rim) the rock
+/// stands back from it in an uneven line: along the edge itself it cut the ground off dead
+/// straight, and a cliff that ended at the edge ended in the air.
+fn frame(map: &Map) -> Vec<Vec<Vec2>> {
+    let (s, m) = (map.size, MARGIN_U);
+    // Around the map: each side's start, the way along it and the way out.
+    let sides = [
+        (Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, -1.0), s.x),
+        (Vec2::new(s.x, 0.0), Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0), s.y),
+        (Vec2::new(s.x, s.y), Vec2::new(-1.0, 0.0), Vec2::new(0.0, 1.0), s.x),
+        (Vec2::new(0.0, s.y), Vec2::new(0.0, -1.0), Vec2::new(-1.0, 0.0), s.y),
+    ];
+    let open: Vec<Vec<(f32, f32)>> =
+        sides.iter().map(|&(a, along, out, len)| open_spans(map, a, along, out, len)).collect();
+    // A corner is open if the ground reaches it along both sides.
+    let corner = |i: usize| {
+        let before = &open[(i + 3) % 4];
+        let len = sides[(i + 3) % 4].3;
+        open[i].first().is_some_and(|o| o.0 <= 0.0) && before.last().is_some_and(|o| o.1 >= len)
+    };
+    let corners: Vec<Vec2> = (0..4)
+        .map(|i| {
+            let out = if corner(i) { (sides[i].2 + sides[(i + 3) % 4].2) * (BAY_U * 0.7) } else { Vec2::ZERO };
+            sides[i].0 + out
+        })
+        .collect();
+    (0..4)
+        .map(|i| {
+            let (a, along, out, len) = sides[i];
+            let next = (i + 1) % 4;
+            let far = |c: Vec2, x: Vec2, y: Vec2| c + (x + y) * m;
+            let mut p = vec![far(a, out, sides[(i + 3) % 4].2), far(sides[next].0, out, sides[next].2), corners[next]];
+            for &(from, to) in open[i].iter().rev() {
+                let (round_from, round_to) = (from > 0.0 || !corner(i), to < len || !corner(next));
+                let n = ((to - from) / BAY_STEP).ceil().max(4.0) as usize;
+                for k in (0..=n).rev() {
+                    let x = from + (to - from) * k as f32 / n as f32;
+                    if (k == 0 && !round_from) || (k == n && !round_to) {
+                        continue;
+                    }
+                    // Out quickly from a wall's end, then along, never twice as far.
+                    let mut end = f32::INFINITY;
+                    if round_from {
+                        end = end.min(x - from);
+                    }
+                    if round_to {
+                        end = end.min(to - x);
+                    }
+                    let t = (end / (BAY_U * 1.1)).clamp(0.0, 1.0);
+                    let at = a + along * x;
+                    let wave = (x * 0.0113 + a.x + a.y).sin() * 0.22
+                        + (x * 0.031 + a.x).sin() * 0.12
+                        + jitter(at * U, 7) * 0.1;
+                    let depth = BAY_U * (1.0 - (1.0 - t) * (1.0 - t)).sqrt() * (1.0 + wave);
+                    let q = at + out * depth;
+                    if q.distance(*p.last().unwrap()) > 1.0 {
+                        p.push(q);
+                    }
+                }
+            }
+            if corners[i].distance(*p.last().unwrap()) > 1.0 {
+                p.push(corners[i]);
+            }
+            p
+        })
+        .collect()
+}
+
+/// The ground between the map's edge and the frame's rock where that stands back: for each side
+/// with any, the rock's line, then back along the edge. (The scenery stands on it, not on rock.)
+pub fn bays(map: &Map) -> Vec<Vec<Vec2>> {
+    let s = map.size;
+    let corners = [Vec2::new(0.0, 0.0), Vec2::new(s.x, 0.0), Vec2::new(s.x, s.y), Vec2::new(0.0, s.y)];
+    let mut out = Vec::new();
+    for (i, piece) in frame(map).into_iter().enumerate() {
+        let mut line = piece[2..].to_vec();
+        if line.len() > 2 {
+            for c in [corners[i], corners[(i + 1) % 4]] {
+                if c.distance(*line.last().unwrap()) > 1.0 && c.distance(line[0]) > 1.0 {
+                    line.push(c);
+                }
+            }
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// Where no wall stands along a side of the map: from and to, along it.
+fn open_spans(map: &Map, a: Vec2, along: Vec2, out: Vec2, len: f32) -> Vec<(f32, f32)> {
+    const LOOK: f32 = 10.0;
+    let n = (len / LOOK).ceil() as usize;
+    let near: Vec<&Vec<Vec2>> = map.walls.iter().filter(|w| w.iter().any(|p| (*p - a).dot(out) > -60.0)).collect();
+    let is_open = |k: usize| {
+        let x = (k as f32 * LOOK).clamp(2.0, len - 2.0);
+        let p = a + along * x - out * 2.0;
+        !near.iter().any(|w| mftr_sim::map::point_in_polygon(p, w))
+    };
+    let mut spans: Vec<(f32, f32)> = Vec::new();
+    let mut from = None;
+    for k in 0..=n + 1 {
+        let open = k <= n && is_open(k);
+        match (from, open) {
+            (None, true) => from = Some(k),
+            (Some(f), false) => {
+                let (x0, x1) = (if f == 0 { 0.0 } else { f as f32 * LOOK }, ((k - 1) as f32 * LOOK).min(len));
+                if x1 - x0 >= 80.0 {
+                    spans.push((x0, x1));
+                }
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    spans
 }
 
 /// The cliffs of `pieces` (`pieces`, or those cut by the client: the shops' alcoves, 19 §4); the
@@ -477,6 +604,47 @@ mod tests {
         assert_eq!(t.len(), 4);
         let area: f32 = t.iter().map(|&[a, b, c]| cross(l[b] - l[a], l[c] - l[a]).abs() * 0.5).sum();
         assert!((area - 3.0).abs() < 1e-4, "{area}");
+    }
+
+    /// The frame's four pieces cover the land around the map, all but the bays where open ground
+    /// reaches the edge: they never overlap the map, and leave no gap along a wall.
+    #[test]
+    fn the_frame_stands_back_from_open_ground() {
+        for id in [MapId::Bridge, MapId::Crossroads] {
+            let map = id.shared();
+            let f = frame(&map);
+            let (s, m) = (map.size, MARGIN_U);
+            let area: f32 = f.iter().map(|p| signed_area(p).abs()).sum();
+            let full = (s.x + 2.0 * m) * (s.y + 2.0 * m) - s.x * s.y;
+            let names = ["top", "right", "bottom", "left"];
+            let sides = [
+                (Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, -1.0), s.x),
+                (Vec2::new(s.x, 0.0), Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0), s.y),
+                (Vec2::new(s.x, s.y), Vec2::new(-1.0, 0.0), Vec2::new(0.0, 1.0), s.x),
+                (Vec2::new(0.0, s.y), Vec2::new(0.0, -1.0), Vec2::new(-1.0, 0.0), s.y),
+            ];
+            let mut long = 0.0;
+            for (i, &(a, along, out, len)) in sides.iter().enumerate() {
+                let spans = open_spans(&map, a, along, out, len);
+                println!("{id:?} {}: open {spans:?}", names[i]);
+                long += spans.iter().map(|o| o.1 - o.0).sum::<f32>();
+                for p in &f[i] {
+                    assert!((*p - a).dot(out) >= -0.01, "{p:?} is on the map");
+                }
+            }
+            let bays = full - area;
+            // No piece of rock lies in another past the edge.
+            for w in &pieces(&map)[..map.walls.len()] {
+                assert!(
+                    w.iter().all(|p| p.x >= -0.01 && p.y >= -0.01 && p.x <= s.x + 0.01 && p.y <= s.y + 0.01),
+                    "{w:?}"
+                );
+            }
+            let told: f32 = super::bays(&map).iter().map(|b| signed_area(b).abs()).sum();
+            assert!((told - bays).abs() < 20.0 + bays * 0.001, "the bays told are {told} u², not {bays}");
+            println!("{id:?}: {long} u open, bays of {bays} u²");
+            assert!(bays >= 0.0 && bays <= long * BAY_U * 1.5 + 1.0, "{bays}");
+        }
     }
 
     #[test]

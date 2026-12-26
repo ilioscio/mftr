@@ -1,0 +1,20 @@
+// A wardrobe item (22 §4.7, BW7): Troth's drop spindle, thrown on its thread like a rope dart, held,
+// modelled by build.py in its grip frame: a walnut shaft, an iron point, a bone whorl, black thread.
+(
+    id: "weapon.spindle",
+    slot: "weapon",
+    name: "Drop spindle",
+    accent: false,
+    rigid: true,
+    class: "dagger",
+    weight: "light",
+    // Held as the dagger is.
+    grip: "hand_r",
+    grip_at: 0.55,
+    grip_up: (0.0, 1.0, 0.0),
+    grip_back: (0.0, 0.0, 1.0),
+    grasp_radius: 0.014,
+    grasp_at: -0.05,
+    grasp_span: (-0.12, 0.02),
+    grasp_edge: false,
+)

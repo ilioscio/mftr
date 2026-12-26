@@ -1,6 +1,8 @@
 extends SceneTree
 ## Live queue/lobby/augment/wave smoke test against a local server offering Horde:
 ## godot --headless --path client --script res://tests/horde_test.gd -- 127.0.0.1:7777
+## The server has to offer a choice and champion select, or it goes straight to a match:
+## mftr-server --modes aram-coop,horde --pick
 var client: MatchClient
 var fails := 0
 

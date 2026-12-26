@@ -1121,7 +1121,8 @@ inside the shoulder line and its neckline low, so the heavy feminine build's sho
 don't poke through it. It isn't mirrored: a fold down the middle of the back tore at the mirror
 line. The sewing's last weld now merges only near the seams, so a fold that lies on itself stays
 two layers instead of tearing (garments already built are unchanged until rebuilt). 1,292
-triangles. The block-out `back.cape` stays for the recipes that wear it.
+triangles. The plain `back.cape` was a block-out until
+2026-12-24 ("The plain clothes", below).
 
 **In the pack and the forge.** A base carries every part's chains (they don't count toward its
 bones). The forge drops the chains of parts not worn. Over 32 chain bones (10 §7.2's cap, raised
@@ -1935,3 +1936,47 @@ stone and bark are a step darker. Two looks moved further:
 
 Item colors built in Blender are untouched: they were tuned by eye as they render. Glows (the
 signature hue) are untouched too.
+
+### The plain clothes (2026-12-25): the creator's own wardrobe at the champions' level
+
+The 28 items a new champion starts from were still the first block-outs: boxes and tubes with no
+folds, no thickness and one flat color. They are authored now, round the reference body like the
+champions' own (`art/wardrobe/basics.py`; the table is in `art/wardrobe/README.md`), and keep
+their ids, so every recipe that wears one gets the new one.
+
+- **Fit.** Belts, buttons and buckles lie on the cloth and go with it. Sleeves are grown from the
+  armholes in even rings and follow the arm alone, so cuffs are round on a heavy body and don't
+  stick to the hip. A skirt ignores the hands. A great helm, stone fists and a mask replace the
+  skin under them instead of fighting it.
+- **Budget.** The eight example champions stay under 10,000 triangles each, the top of what the
+  creator aims for.
+- **The bodies.** The heavy neck lost a flap of skin, and the women's breast band no longer paints
+  the insides of the arms.
+- **The champions' own.** Ember's collar no longer shows its lining through its back, Vesper's
+  cloak lies on her shoulder instead of standing in a corner, and Rook's tabard clears its band.
+- **In motion.** The robe and the coat follow the legs, or a running knee comes through the front. The arms are now
+  cleared of the trunk *after* the sliders and the plates have settled, so they keep out of the body that is seen.
+- **Left over.** With every slider at its top at once, the coat lets some thigh through on the slim woman, the jerkin dents at
+  the chest and a long nose comes through the scarf.
+- **What wraps a limb stays with it.** A garment close under a swinging one swings along
+  (`wardrobe::follow`), and so did boots and trousers under a cape: at a run the leather was drawn
+  out behind the leg like a web. They follow only as far as the two hang on the same bones, and
+  keep what the cloth over them hides at rest but lifts off at a run (`loose_under`).
+  Trousers still go with a coat's skirts or a tabard, or they come through them in a wide stance.
+  Small scraps of trouser show behind a coat's knee at full stride.
+- **A robe over boots.** Both are on the `over` layer, so neither was fitted to the other. A torso
+  item now counts as the outer one of a boot on its own layer, and what the robe goes all the way
+  round is hidden (`hide_within`). Below the knee the robe rides on the shins, never on the feet
+  (`rides_shins` in `item.ron`), and only the strip between them sways.
+- **One piece instead of two.** Ember's collar has no separate lining to be pushed through it, and
+  Rook's tabard grows out of its band, so there is no edge between them.
+- **Seen running** on all four bodies: coat and cape, robe, robe and mantle, jerkin and skirt.
+
+Measured by `every_wardrobe_item_passes_the_harness_at_neutral`: at most 12 of a body's points
+through any item, on all four bodies.
+
+*(2026-12-26)* **A neck inside an open collar stays** (`wardrobe::seen_into`). The forge hides skin that has cloth within
+12 cm straight outside it, so a standing collar hid the whole neck, and from the camera, which looks down into the collar, one saw
+through the champion to the grass. Skin of the neck now goes only where there is cloth over it as well.
+Every champion with a standing collar had the fault; test `a_neck_inside_an_open_collar_stays`.
+Found with Kedge's oilskin cape, whose seven parts are in `art/wardrobe/README.md`.

@@ -6,7 +6,7 @@
 use std::sync::OnceLock;
 
 use mftr_pack::vfx;
-use mftr_sim::ability::Ability;
+use mftr_sim::ability::{Ability, Effect, variant};
 use mftr_sim::data::{self, Fields, Value};
 
 const SOURCE: &str = include_str!("../../../art/library/biped/moves.ron");
@@ -14,16 +14,56 @@ const SOURCE: &str = include_str!("../../../art/library/biped/moves.ron");
 pub struct LibMove {
     /// `lib.<id>`.
     pub id: String,
+    /// What it does, and to whom, said to the player.
     pub about: String,
-    /// The library clip it plays; a dash plays `<clip>_start`, `_travel` and `_land`.
+    /// How it looks, for whoever wants to know more ("" for nothing).
+    pub gesture: String,
+    /// The library clip it plays; a dash plays `<clip>_start`, `_travel` and `_land`. A recast's
+    /// stages play `<clip>2` and `<clip>3` and the white-hot version `<clip>4`, where the
+    /// library has them, else the first one's.
     pub clip: String,
     /// The official move whose sounds it borrows (`champion.slot`).
     pub sounds_like: String,
     pub ultimate: bool,
     pub ability: Ability,
-    /// Its effects, each `event` its phase alone (`release`, `detonate`…): the slot's name goes
-    /// in front when a recipe takes it.
+    /// Its effects, each `event` what follows the slot's name when a recipe takes it: the phase
+    /// (`.release`, `.detonate`…), after its stage (`2.swap`, `4.detonate`) if it's a later one's.
     pub effects: Vec<vfx::Effect>,
+}
+
+impl LibMove {
+    /// The clips it plays, each with what its name on a slot ends in: ("move_leap_start",
+    /// "_start"), ("move_drumbeat2", "2"). `has` says whether the library has a clip; the first
+    /// stage's are listed whether it does or not.
+    pub fn clips(&self, has: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for (v, effect) in stages(&self.ability) {
+            for end in ends(v, &effect) {
+                let from = format!("{}{end}", self.clip);
+                if v == variant::BASE || has(&from) {
+                    out.push((from, end));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The effects an ability is cast as, by variant (`variant::action`), and a guard's answer, which
+/// plays as its second stage.
+pub fn stages(a: &Ability) -> Vec<(u8, Effect)> {
+    let mut out: Vec<(u8, Effect)> = a.effects().collect();
+    if matches!(a.effect, Effect::Guard(_)) && a.recast.count() == 0 {
+        out.push((variant::STAGE_1, a.effect));
+    }
+    out
+}
+
+/// What the clips of `effect` cast as `v` end in after their slot's name: a dash has three.
+pub fn ends(v: u8, effect: &Effect) -> Vec<String> {
+    let stage = &variant::action(0, v)[1..];
+    let parts: &[&str] = if matches!(effect, Effect::Dash(_)) { &["_start", "_travel", "_land"] } else { &[""] };
+    parts.iter().map(|p| format!("{stage}{p}")).collect()
 }
 
 /// Every library move, in the file's order.
@@ -56,6 +96,11 @@ fn read(text: &str) -> Result<Vec<LibMove>, String> {
             return Err(format!("{at}: `{id}` is given twice"));
         }
         let about = text(&mut f, "about")?;
+        let gesture = match f.take("gesture") {
+            Some((Value::Str(s), _)) => s,
+            Some((_, a)) => return Err(format!("{a}: expected a string")),
+            None => String::new(),
+        };
         let clip = text(&mut f, "clip")?;
         let sounds_like = text(&mut f, "sounds_like")?;
         let ultimate = match f.take("ultimate") {
@@ -78,12 +123,17 @@ fn read(text: &str) -> Result<Vec<LibMove>, String> {
         f.done().map_err(|e| e.to_string())?;
         // The effects must be valid once a slot's name is in front.
         let check = vfx::VfxFile {
-            effects: effects.iter().map(|e| vfx::Effect { event: format!("q.{}", e.event), ..e.clone() }).collect(),
+            effects: effects.iter().map(|e| vfx::Effect { event: format!("q{}", e.event), ..e.clone() }).collect(),
         };
         if let Some(p) = vfx::check(&check).first() {
             return Err(format!("{at} ({id}): {p}"));
         }
-        out.push(LibMove { id, about, clip, sounds_like, ultimate, ability, effects });
+        // An effect for a stage the ability hasn't got would never show.
+        let stages: Vec<&str> = stages(&ability).iter().map(|(v, _)| &variant::action(0, *v)[1..]).collect();
+        if let Some(e) = effects.iter().find(|e| !stages.contains(&e.event.split('.').next().unwrap_or(""))) {
+            return Err(format!("{at} ({id}): an effect for `{}`, a stage the move hasn't got", e.event));
+        }
+        out.push(LibMove { id, about, gesture, clip, sounds_like, ultimate, ability, effects });
     }
     Ok(out)
 }
@@ -120,8 +170,9 @@ fn effect(v: Value, at: &str) -> Result<vfx::Effect, String> {
     };
     let count = opt("count")?.map(|c| c.max(0.0) as u32);
     let (size, speed, lifetime, arc, tilt) = (opt("size")?, opt("speed")?, opt("lifetime")?, opt("arc")?, opt("tilt")?);
+    let stage = opt("stage")?.map_or(String::new(), |s| format!("{s}"));
     f.done().map_err(|e| e.to_string())?;
-    Ok(vfx::Effect { event: phase, kit, ramp, count, size, speed, lifetime, arc, tilt })
+    Ok(vfx::Effect { event: format!("{stage}.{phase}"), kit, ramp, count, size, speed, lifetime, arc, tilt })
 }
 
 #[cfg(test)]

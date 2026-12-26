@@ -73,7 +73,7 @@ Godot has the same trap. Its native resources (`.tscn`, `.tres`, `.res`, `.scn`)
 ])
 ```
 
-- `name` is the file `sfx/<name>.ogg`: 1–32 characters from `a–z`, `0–9` and `_`, unique within the pack.
+- `name` is the file `sfx/<name>.ogg` (in a packaged game also `.oggshort`, [26 §4](26-audio.md#4-banks-and-packs)): 1–32 characters from `a–z`, `0–9` and `_`, unique within the pack.
 - `events` are any of:
   - `<action>.<phase>`, with the actions and phases of [26 §6](26-audio.md#6-events);
   - `unit.<foot|death|respawn|recall|emote>`;
@@ -104,6 +104,8 @@ Champions made in the creator ([20](20-champion-creator.md)) travel as **recipes
 7. **Gameplay data:** schema-valid, values in sane bounds (no 0 ms cooldowns with 10,000 u ranges unless the server's mode explicitly allows them), and finite effect chains.
 
 **The server validates before offering a pack, and every client validates again.** A failed client validation means the client refuses to join and shows why. It never "tries anyway".
+
+The game's own art, which nobody offers and everybody has, is kinder: a mistake in one champion's effects or sounds costs that champion its effects or its sounds (they fall back to the plain indicators, or to silence), a mistake in its model costs it the model, and nobody else anything. The log names the file and the first mistake, and `mftr-tools pack validate` and the tests still refuse it.
 
 ## 5. Identity, integrity and trust
 

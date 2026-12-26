@@ -28,6 +28,15 @@ pub enum FixtureKind {
     /// Hangs at `a`: its owner's missiles that touch it fly on from there at the nearest enemy
     /// within `reach`, dealing `amp` times the damage. The first `uses` do.
     Mirror { reach: f32, amp: f32, uses: u8 },
+    /// A planted anchor (`crate::anchor`): its owner's abilities come from here. Blocks nothing,
+    /// nobody can hurt or move it; it ends when its owner takes it up.
+    Anchor,
+    /// Within `radius` no dash, blink, push or pull starts, for anybody.
+    Hold,
+    /// Water running to the middle, or `out`: its owner's team walks `with_pct` faster along it,
+    /// the other `against_pct` slower against it. One that runs out took the place of one that ran
+    /// in, which went slack at `turned`.
+    Tide { with_pct: u8, against_pct: u8, out: bool, turned: SimTime },
 }
 
 /// How long the shield from riding an ally's tunnel lasts after coming out.
@@ -99,6 +108,15 @@ impl Fixture {
                 h.write_f32(amp);
                 h.write_u8(uses);
             }
+            FixtureKind::Anchor => h.write_u8(3),
+            FixtureKind::Hold => h.write_u8(4),
+            FixtureKind::Tide { with_pct, against_pct, out, turned } => {
+                h.write_u8(5);
+                h.write_u8(with_pct);
+                h.write_u8(against_pct);
+                h.write_u8(out as u8);
+                h.write_u64(turned.0);
+            }
         }
     }
 }
@@ -150,6 +168,11 @@ impl Terrain {
         }
         self.patched.push((key, map.clone()));
         Some(map)
+    }
+
+    /// The map without raised walls, given `current` (the map in use).
+    pub fn ground<'a>(&'a self, current: &'a Arc<Map>) -> &'a Arc<Map> {
+        self.base.as_ref().unwrap_or(current)
     }
 
     /// Another map was loaded: forget the old one.

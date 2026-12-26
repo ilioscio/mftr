@@ -2,7 +2,7 @@
 //!
 //!   mftr-tools netlab [--profile NAME|all] [--clients N] [--seconds S] [--warmup S] [--seed N] [--fps F]
 //!                     [--scenario empty|minions|dodge|duel] [--no-proxies] [--reaction S]
-//!   mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S]
+//!   mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S] [--watch] [--runs N] [--champion-file FILE,...] [--team NAME,...]
 //!   mftr-tools bot --server HOST:PORT [--queue MODE[-coop]] [--profile NAME] [--seconds S] [--seed N] [--duel] [--champion NAME]
 //!
 //!   mftr-tools blind-report FILE.tsv...
@@ -12,6 +12,8 @@
 //!   mftr-tools sfx mask [--art DIR]                          (what covers the cues that matter)
 //!   mftr-tools sfx wav --out DIR [--art DIR] [--filter TEXT]
 //!   mftr-tools sfx page --out FILE.html [--art DIR] [--old DIR]   (a page to listen to them all)
+//!   mftr-tools sfx shorten DIR      (a packaged copy's sounds, without their repeated headers: 26 §4)
+//!   mftr-tools sfx openings         (writes those headers for mftr-pack, after a new Vorbis encoder)
 //!   mftr-tools map svg open|arena|bridge|crossroads|FILE.mftrmap   (an SVG of the layout, on stdout)
 //!   mftr-tools release-key FILE        (a new release key: private half into FILE, public half printed)
 //!   mftr-tools release-manifest DIR    (latest.json + .sig beside the client archives; key in MFTR_RELEASE_KEY)
@@ -170,6 +172,32 @@ fn main() {
             let list = |name: &str, default: Vec<usize>| -> Vec<usize> {
                 get(name).map_or(default, |w| w.split(',').map(|n| n.parse().expect("N[,N...]")).collect())
             };
+            let champion_files: Vec<String> = get("--champion-file")
+                .iter()
+                .flat_map(|p| p.split(','))
+                .map(|p| std::fs::read_to_string(p.trim()).unwrap_or_else(|e| panic!("{p}: {e}")))
+                .collect();
+            let lineup: Vec<mftr_sim::ChampionId> = get("--team")
+                .iter()
+                .flat_map(|t| t.split(','))
+                .map(|n| mftr_sim::ChampionId::by_name(n).unwrap_or_else(|| panic!("--team: no champion {n}")))
+                .collect();
+            let watch = args.iter().any(|a| a == "--watch");
+            if watch || get("--runs").is_some() {
+                let cfg = mftr_tools::loadtest::LoadConfig {
+                    matches: 1,
+                    humans: num("--humans", 10.0) as usize,
+                    scenario,
+                    seconds: num("--seconds", 30.0),
+                    workers: 1,
+                    seed: num("--seed", 1.0) as u64,
+                    watch,
+                    champion_files,
+                    lineup,
+                };
+                println!("{}", mftr_tools::loadtest::repeat(&cfg, num("--runs", 3.0) as usize));
+                return;
+            }
             println!("{}", mftr_tools::loadtest::LoadResult::header());
             for m in list("--matches", vec![1, 4, 16]) {
                 for w in list("--workers", vec![1]) {
@@ -180,6 +208,9 @@ fn main() {
                         seconds: num("--seconds", 30.0),
                         workers: w,
                         seed: num("--seed", 1.0) as u64,
+                        watch,
+                        champion_files: champion_files.clone(),
+                        lineup: lineup.clone(),
                     });
                     println!("{}", r.row(w));
                 }
@@ -374,7 +405,7 @@ fn main() {
         _ => {
             eprintln!("usage: mftr-tools netlab [--profile NAME|all] [--clients N] [--seconds S] [--seed N]");
             eprintln!(
-                "       mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S]
+                "       mftr-tools loadtest [--mode aram|mayhem|hyper|classic] [--matches N,N...] [--humans N] [--workers N,N...] [--seconds S] [--watch] [--runs N] [--champion-file FILE,...] [--team NAME,...]
        mftr-tools bot --server HOST:PORT [--queue MODE[-coop]] [--profile NAME] [--seconds S] [--seed N] [--duel] [--champion NAME]"
             );
             eprintln!("       mftr-tools blind-report FILE.tsv...");
@@ -383,7 +414,7 @@ fn main() {
             );
             eprintln!("       mftr-tools pack validate FILE.glb|FILE.champion.ron|DIR...");
             eprintln!(
-                "       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE"
+                "       mftr-tools sfx build [sounds.ron|DIR...] | report [--filter TEXT] | mask | wav --out DIR | page --out FILE | shorten DIR | openings"
             );
             eprintln!("       mftr-tools map svg open|arena|bridge|crossroads");
             eprintln!("       mftr-tools release-key FILE");
@@ -459,7 +490,21 @@ fn sfx(args: &[String], get: &dyn Fn(&str) -> Option<String>) -> Result<(), Stri
             println!("{out}");
             Ok(())
         }
-        _ => Err("usage: mftr-tools sfx build|report|mask|wav|page (see the top of main.rs)".into()),
+        Some("shorten") => {
+            let dir = args.get(1).ok_or("sfx shorten needs the packaged copy's DIR")?;
+            // Never the repository's own sounds: those stay files any program can open.
+            if Path::new(dir).join("audio/game/sounds.ron").exists() {
+                return Err(format!("{dir} has the recipes in it: shorten a packaged copy, not the sources"));
+            }
+            let (n, before, after) = mftr_tools::sfx::shorten(Path::new(dir))?;
+            if n == 0 {
+                return Err(format!("no sounds in {dir}"));
+            }
+            println!("{n} sounds shortened: {:.2} MB to {:.2} MB", before as f32 / 1e6, after as f32 / 1e6);
+            Ok(())
+        }
+        Some("openings") => mftr_tools::sfx::openings(Path::new("crates/mftr-pack/src/openings")),
+        _ => Err("usage: mftr-tools sfx build|report|mask|wav|page|shorten|openings (see the top of main.rs)".into()),
     }
 }
 

@@ -16,6 +16,8 @@ use mftr_net::msg::{LobbyAction, LobbySlot, LobbyState};
 use mftr_sim::rng::Pcg32;
 use mftr_sim::{ChampionId, PlayerId, Team};
 
+/// How many champions both teams may have in one match, as far as it's up to the bots.
+const SHARED: usize = 2;
 /// Seconds of champion select once the first human is in.
 pub const LOBBY_SECONDS: f64 = 60.0;
 /// Once every human is ready, the match starts this soon.
@@ -95,6 +97,7 @@ impl Lobby {
         for _ in 0..bots.min(max_players) {
             lobby.add(true);
         }
+        lobby.spread();
         lobby
     }
 
@@ -167,6 +170,7 @@ impl Lobby {
             self.slots.remove(bot);
         }
         let player = self.add_to(team, false)?;
+        self.spread();
         self.starts_at.get_or_insert(now + LOBBY_SECONDS);
         Some(player)
     }
@@ -252,6 +256,7 @@ impl Lobby {
             if !s.bot {
                 self.add_to(s.team(), true);
             }
+            self.spread();
         }
     }
 
@@ -268,10 +273,54 @@ impl Lobby {
         if !self.pick && !was_brought && old != champion {
             self.bench[team].push(old);
         }
+        self.spread();
         true
     }
 
     pub fn act(&mut self, player: PlayerId, action: LobbyAction) {
+        self.act_alone(player, action);
+        if !matches!(action, LobbyAction::Ready(_) | LobbyAction::Bots(_)) {
+            self.spread();
+        }
+    }
+
+    /// At most `SHARED` champions on both teams: a match with half its champions twice is hard to
+    /// read. Bots make room, those on the team with fewer humans first; nobody else changes, nor
+    /// does a bot if everyone is in play already.
+    fn spread(&mut self) {
+        let has = |slots: &[Slot], t: Team, c: ChampionId| slots.iter().any(|s| s.team() == t && s.champion == c);
+        loop {
+            let shared: Vec<ChampionId> = self
+                .pool
+                .iter()
+                .copied()
+                .filter(|c| has(&self.slots, Team::Blue, *c) && has(&self.slots, Team::Red, *c))
+                .collect();
+            if shared.len() <= SHARED {
+                return;
+            }
+            let humans = |t: Team| self.slots.iter().filter(|s| !s.bot && s.team() == t).count();
+            let fewer = if humans(Team::Blue) < humans(Team::Red) { Team::Blue } else { Team::Red };
+            let bots: Vec<usize> = (0..self.slots.len())
+                .filter(|&i| self.slots[i].bot && shared.contains(&self.slots[i].champion))
+                .collect();
+            let there: Vec<usize> = bots.iter().copied().filter(|&i| self.slots[i].team() == fewer).collect();
+            let from = if there.is_empty() { bots } else { there };
+            let free: Vec<ChampionId> = self
+                .pool
+                .iter()
+                .copied()
+                .filter(|c| !self.slots.iter().any(|s| s.champion == *c) && !self.bench.iter().any(|b| b.contains(c)))
+                .collect();
+            if from.is_empty() || free.is_empty() {
+                return;
+            }
+            let i = from[self.rng.next_u32() as usize % from.len()];
+            self.slots[i].champion = free[self.rng.next_u32() as usize % free.len()];
+        }
+    }
+
+    fn act_alone(&mut self, player: PlayerId, action: LobbyAction) {
         let Some(i) = self.slots.iter().position(|s| s.player == player && !s.bot) else { return };
         let team = self.slots[i].team() as usize;
         match action {
@@ -516,6 +565,37 @@ mod tests {
         l.act(me, LobbyAction::Ready(true));
         assert_eq!(l.starts_in(20.0), Some(3.0));
         assert_eq!(l.starts_in(23.5), Some(0.0));
+    }
+
+    /// At most two champions are on both teams, whoever comes, picks or leaves; and it isn't
+    /// always the same ten, or none.
+    #[test]
+    fn few_champions_are_on_both_teams() {
+        let mut counts = [0; 3];
+        for seed in 0..300 {
+            let mut l = Lobby::new(seed, 10, 10, true);
+            let shared = |l: &Lobby| {
+                let of = |t| l.slots().iter().filter(move |s| s.team() == t).map(|s| s.champion);
+                of(Team::Blue).filter(|c| of(Team::Red).any(|d| d == *c)).count()
+            };
+            counts[shared(&l)] += 1;
+            let me = l.add_human(0.0, true).unwrap();
+            assert!(shared(&l) <= 2);
+            for c in ChampionId::ALL {
+                l.act(me, LobbyAction::Take(c));
+                assert!(shared(&l) <= 2 && l.slots().iter().any(|s| s.player == me && s.champion == c), "seed {seed}");
+                for t in [Team::Blue, Team::Red] {
+                    let mut team: Vec<_> = l.slots().iter().filter(|s| s.team() == t).map(|s| s.champion).collect();
+                    team.sort_unstable();
+                    team.dedup();
+                    assert_eq!(team.len(), 5, "no teammate twice");
+                }
+            }
+            l.remove(me);
+            assert!(shared(&l) <= 2);
+        }
+        assert!(counts[2] > 0 && counts[1] + counts[0] > 0, "{counts:?}");
+        println!("shared by both teams, of 300 matches: {counts:?}");
     }
 
     /// 13 §3: Classic is a pick: no rerolls; take any champion no human teammate has (a bot

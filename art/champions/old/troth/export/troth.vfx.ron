@@ -1,0 +1,44 @@
+// Troth's VFX (new-champion-troth, 14 §4): chalk and raw linen, amber only where a thread burns. The
+// threads themselves are drawn by the client (ties.gd). Instances of the client's VFX kit (05 §5.1);
+// hand-authored next to the export; validated by `mftr-tools pack validate`.
+(
+    effects: [
+        // The spindle, flicked out on its cord.
+        (event: "attack.release", kit: "flare", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 5, speed: 1.8, lifetime: 0.2),
+        (event: "attack.projectile", kit: "bolt", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)]),
+        (event: "attack.impact", kit: "flash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 3, size: 0.6),
+        (event: "attack.impact", kit: "burst", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 7, speed: 2.2),
+
+        // Q Spindle: out of a full turn; the second one goes the other way round.
+        (event: "q.release", kit: "slash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 24, size: 1.1, arc: 200, lifetime: 0.22),
+        (event: "q.release", kit: "dust", ramp: [(0.52, 0.42, 0.28), (0.30, 0.25, 0.20), (0.16, 0.13, 0.11)], count: 8, speed: 1.8),
+        (event: "q.projectile", kit: "bolt", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 3, speed: 0.4, lifetime: 0.3),
+        (event: "q.impact", kit: "flash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 5, size: 0.9),
+        (event: "q.impact", kit: "vortex", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 12, speed: 2.2, lifetime: 0.3),
+        (event: "q.impact", kit: "burst", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 8, speed: 2.8),
+        (event: "q2.release", kit: "slash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 24, size: 1.1, arc: 160, lifetime: 0.2),
+        (event: "q2.projectile", kit: "bolt", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 3, speed: 0.4, lifetime: 0.3),
+        (event: "q2.impact", kit: "flash", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 6, size: 1.0),
+        (event: "q2.impact", kit: "vortex", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 16, speed: 2.8, lifetime: 0.32),
+
+        // W Handfast: a turn of cord round the hand that gives it.
+        (event: "w.start", kit: "vortex", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 16, speed: 2.0, lifetime: 0.35),
+        (event: "w.start", kit: "motes", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 6, speed: 0.5, lifetime: 0.8),
+        (event: "w2.start", kit: "vortex", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 14, speed: 2.2, lifetime: 0.3),
+
+        // E Haul: the pull goes through her heels.
+        (event: "e.start", kit: "motes", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 8, speed: 0.6, lifetime: 0.5),
+        (event: "e.fire", kit: "dust", ramp: [(0.52, 0.42, 0.28), (0.30, 0.25, 0.20), (0.16, 0.13, 0.11)], count: 16, speed: 3.0),
+        (event: "e.fire", kit: "shock", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], size: 0.7, lifetime: 0.25),
+        (event: "e.impact", kit: "burst", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 14, speed: 3.6),
+        (event: "e.impact", kit: "flash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 5, size: 1.0),
+
+        // R The Banns: once round over her head, and down the length of the field.
+        (event: "r.release", kit: "slash", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 32, size: 1.5, arc: 300, lifetime: 0.28),
+        (event: "r.release", kit: "dust", ramp: [(0.52, 0.42, 0.28), (0.30, 0.25, 0.20), (0.16, 0.13, 0.11)], count: 14, speed: 2.8),
+        (event: "r.projectile", kit: "bolt", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 5, speed: 0.7, lifetime: 0.4),
+        (event: "r.impact", kit: "shock", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], size: 1.0, lifetime: 0.35),
+        (event: "r.impact", kit: "pillar", ramp: [(1.0, 0.98, 0.86), (1.0, 0.74, 0.34), (0.62, 0.34, 0.10)], count: 22, speed: 2.6, lifetime: 0.5),
+        (event: "r.impact", kit: "flash", ramp: [(1.0, 0.99, 0.94), (0.92, 0.84, 0.66), (0.52, 0.42, 0.28)], count: 8, size: 1.4),
+    ],
+)

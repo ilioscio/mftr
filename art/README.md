@@ -7,6 +7,7 @@ art/
 ├─ rigs/biped_v1.blend            # the biped v1 reference skeleton + faceted template mesh
 │  └─ export/biped_v1.glb (+ .anims.ron)
 ├─ library/biped/biped_library.blend   # shared clips: walk, cast_utility, attack_melee_alt, cc_*
+├─ library/docker/docker.blend         # a stance of its own, not a champion's (24 §3): Kedge's
 │  └─ export/biped_library.glb (+ .anims.ron, .vfx.ron)
 ├─ audio/<game|ambience>/           # the game's own sound banks (docs/design/26): sounds.ron and export/
 ├─ champions/<id>/                 # one folder per champion (see champions/README.md)

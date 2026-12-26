@@ -1,0 +1,51 @@
+// Fenwick: an example of the library's hooks (25 §5), written by mftr-forge's
+// write_hook_examples test. A poacher who is never where you look: fog, tunnels and a javelin over the wall.
+Champion(
+    format: 0,
+    looks: (
+        build: "humanoid_slim",
+        gender: Masculine,
+        skin: 2,
+        outfit: ["offhand.bow", "torso.linen_tunic", "legs.wool_trousers", "back.backpack", "feet.wraps", "head.hood"],
+        signature: 150,
+        moves: (attack: "vesper.attack", q: "lib.far_javelin", w: "lib.creeping_fog", e: "lib.undermine", r: "lib.skyborne"),
+    ),
+    name: "Fenwick",
+    class: Marksman,
+    stats: (max_health: 590, health_regen: 1.4, armor: 28, magic_resist: 30, attack_damage: 50, move_speed: 325),
+    growth: (max_health: 96, health_regen: 0.08, armor: 4.4, magic_resist: 1.3, attack_damage: 1.5),
+    attack: (range: 500, attack_speed: 0.58, windup_fraction: 0.1305, bolt_speed: 2200),
+    passive: OnHitMagic(base: 18, ap_ratio: 0.2),
+    about: (hook: "A poacher who is never where you look: fog, tunnels and a javelin over the wall.", passive: "Arcane strikes", passive_text: "Basic attacks deal extra magic damage."),
+    resource: Mana(max: 300, regen: 6, costs: [40, 50, 60, 100]),
+    abilities: [
+        (
+            name: "Far Javelin",
+            cooldown_ms: 8000,
+            effect: Line(windup_ms: 350, speed: 1700, radius: 45, range: 950, damage: (kind: Physical, base: 60, ad_ratio: 0.8), flight: (walls: Soar(cost: 0.35))),
+            reaction: Poke,
+            per_rank: (damage: 32, cooldown_ms: 500),
+        ),
+        (
+            name: "Creeping Fog",
+            cooldown_ms: 17000,
+            effect: Mist(range: 600, reach: 350, clouds: 4, gap: 190, radius: 160, duration_ms: 4000),
+            reaction: None,
+            per_rank: (cooldown_ms: 1200),
+        ),
+        (
+            name: "Undermine",
+            cooldown_ms: 20000,
+            effect: Passage(windup_ms: 300, range: 750, radius: 100, delay_ms: 350, duration_ms: 5000, speed: 1000, shield: 40),
+            reaction: None,
+            per_rank: (damage: 15, cooldown_ms: 1500),
+        ),
+        (
+            name: "Skyborne",
+            cooldown_ms: 90000,
+            effect: Form(duration_ms: 6000, speed_pct: 20, flying: 1),
+            reaction: None,
+            per_rank: (cooldown_ms: 15000),
+        ),
+    ],
+)

@@ -43,6 +43,8 @@ var _turns := {}                          # autumn: prop id -> the colors its in
 ## `geo` is `map_geometry()`; `materials_for(id)` returns [mesh, materials] for a prop, or null.
 ## The shops' alcoves (units) and how far from each the scenery keeps.
 var _alcoves: Array = []
+## The ground past the map's edge, where its rock stands back (`cliffs::bays`).
+var _bays: Array = []
 const ALCOVE_CLEAR_U := preload("res://scripts/shopkeepers.gd").ALCOVE_R_U + 250.0
 
 
@@ -60,7 +62,8 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	_walls = walls
 	for i in (geo.get("cliffs", {}) as Dictionary).get("outcrops", PackedInt32Array()):
 		_outcrop[i] = true
-	_index_walls(walls, size)
+	_bays = (geo.get("cliffs", {}) as Dictionary).get("bays", [])
+	await _index_walls(walls, size, pace)
 	_size = size
 	var brush: Array = geo.brush
 	# The ground control map (15 §3), when there is one: nothing small stands in the river.
@@ -98,7 +101,8 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	var y := -margin
 	while y < size.y + margin:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("forest")
+			pace.reach(0.1 + 0.3 * (y + margin) / (size.y + 2.0 * margin))
 		var x := -margin
 		while x < size.x + margin:
 			var p := Vector2(x + _rng.randf_range(-110, 110), y + _rng.randf_range(-110, 110))
@@ -110,7 +114,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Outcrops (small walls on their own, in the lane) are drawn as rock clusters.
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			var r := _bounds(poly)
@@ -125,7 +129,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# half a rock would hang over the drop. Only along edges that face open ground.
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -152,7 +156,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# so the edge reads as a meadow's rim rather than a cut (each set back past its own radius).
 	for wi in walls.size():
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var poly: PackedVector2Array = walls[wi]
 		if _outcrop.has(wi):
 			continue
@@ -183,7 +187,7 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Tall grass filling the brush.
 	for poly in brush:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("edges")
 		var r := _bounds(poly)
 		var gy := r.position.y
 		while gy < r.end.y:
@@ -194,8 +198,11 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 					_add("grass_1", p, _rng.randf_range(1.3, 1.9))
 				gx += 55.0
 			gy += 55.0
+	_dress_bays(size)
 	# Small stones in the grass near the walls (ankle high: they never read as blocking).
 	for i in int(size.x * size.y / 900000.0):
+		if pace != null and i % 64 == 0:
+			await pace.rest("stones")
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		var e := _wall_near(p, 260.0)
 		if e and not _inside_wall(p) and not wet.call(p):
@@ -203,13 +210,15 @@ func build(geo: Dictionary, materials_for: Callable, pace = null) -> void:
 	# Tufts scattered over the walkable grass, sparse in the middle of the lane.
 	for i in int(size.x * size.y / 90000.0):
 		if pace != null and i % 64 == 0:
-			await pace.rest()
+			await pace.rest("tufts")
 		var p := Vector2(_rng.randf_range(0, size.x), _rng.randf_range(0, size.y))
 		if _edge_distance(p, walls, size) > 0.0 or wet.call(p):
 			continue
 		var from_mid := clampf(absf((p - _lane_mid).dot(_across)) / 1500.0, 0.0, 1.0) if lane_map else 1.0
 		if _rng.randf() < from_mid * 0.9:
 			_add("grass_1", p, _rng.randf_range(0.7, 1.2))
+	if pace != null:
+		pace.reach(0.6)
 	await _flush(materials_for, pace)
 
 
@@ -243,12 +252,14 @@ func _near_camera(p: Vector2, edge: float) -> bool:
 
 ## Index the walls: bounding boxes, and their edges that face open ground (both sides of a seam
 ## between two traced pieces are rock) in buckets, so queries look only nearby.
-func _index_walls(walls: Array, size: Vector2) -> void:
+func _index_walls(walls: Array, size: Vector2, pace) -> void:
 	_boxes.clear()
 	_edge_cells.clear()
 	for poly in walls:
 		_boxes.append(_bounds(poly).grow(1.0))
 	for poly in walls:
+		if pace != null:
+			await pace.rest("wall edges")
 		var n: int = poly.size()
 		for i in n:
 			var a: Vector2 = poly[i]
@@ -259,14 +270,20 @@ func _index_walls(walls: Array, size: Vector2) -> void:
 			var normal := (b - a).orthogonal().normalized() * 20.0
 			if _inside_wall(mid + normal) and _inside_wall(mid - normal):
 				continue  # a seam inside rock
-			var lo := Vector2i(floori(minf(a.x, b.x) / EDGE_CELL), floori(minf(a.y, b.y) / EDGE_CELL))
-			var hi := Vector2i(floori(maxf(a.x, b.x) / EDGE_CELL), floori(maxf(a.y, b.y) / EDGE_CELL))
-			for cy in range(lo.y, hi.y + 1):
-				for cx in range(lo.x, hi.x + 1):
-					var key := Vector2i(cx, cy)
-					if not _edge_cells.has(key):
-						_edge_cells[key] = []
-					_edge_cells[key].append([a, b])
+			_index_edge(a, b)
+	for e in _bay_edges(size):
+		_index_edge(e[0], e[1])
+
+
+func _index_edge(a: Vector2, b: Vector2) -> void:
+	var lo := Vector2i(floori(minf(a.x, b.x) / EDGE_CELL), floori(minf(a.y, b.y) / EDGE_CELL))
+	var hi := Vector2i(floori(maxf(a.x, b.x) / EDGE_CELL), floori(maxf(a.y, b.y) / EDGE_CELL))
+	for cy in range(lo.y, hi.y + 1):
+		for cx in range(lo.x, hi.x + 1):
+			var key := Vector2i(cx, cy)
+			if not _edge_cells.has(key):
+				_edge_cells[key] = []
+			_edge_cells[key].append([a, b])
 
 
 ## Whether a wall edge facing open ground lies within `reach` of `p`.
@@ -292,7 +309,7 @@ func _inside_wall(p: Vector2) -> bool:
 ## Looks for open ground within NEAR; farther counts as deep inside (9999).
 func _edge_distance(p: Vector2, _walls_unused: Array, size: Vector2) -> float:
 	var outside := p.x < 0 or p.y < 0 or p.x > size.x or p.y > size.y
-	if not outside and not _inside_wall(p):
+	if _in_bay(p) if outside else not _inside_wall(p):
 		return 0.0
 	var best := INF
 	var lo := Vector2i(floori((p.x - NEAR) / EDGE_CELL), floori((p.y - NEAR) / EDGE_CELL))
@@ -302,25 +319,63 @@ func _edge_distance(p: Vector2, _walls_unused: Array, size: Vector2) -> float:
 			for e in _edge_cells.get(Vector2i(cx, cy), []):
 				var c := Geometry2D.get_closest_point_to_segment(p, e[0], e[1])
 				best = minf(best, p.distance_to(c))
-	if outside:
-		# Past the map's edge: open ground just inside it counts too.
-		var q := p.clamp(Vector2.ONE, size - Vector2.ONE)
-		if not _inside_wall(q):
-			best = minf(best, _out_distance(p, size))
 	return best if best <= NEAR else 9999.0
 
 
-func _out_distance(p: Vector2, size: Vector2) -> float:
-	var dx := maxf(maxf(-p.x, p.x - size.x), 0.0)
-	var dy := maxf(maxf(-p.y, p.y - size.y), 0.0)
-	return Vector2(dx, dy).length()
+func _in_bay(p: Vector2) -> bool:
+	return _bays.any(func(b): return Geometry2D.is_point_in_polygon(p, b))
+
+
+## The segments of the bays' rock lines, those along the map's edge left out.
+func _bay_edges(size: Vector2) -> Array:
+	var out := []
+	for b: PackedVector2Array in _bays:
+		for i in b.size():
+			var one := b[i]
+			var two := b[(i + 1) % b.size()]
+			var mid := (one + two) / 2.0
+			if mid.x < -1.0 or mid.y < -1.0 or mid.x > size.x + 1.0 or mid.y > size.y + 1.0:
+				out.append([one, two])
+	return out
+
+
+## Nobody walks past the map's edge, so its bays are overgrown: boulders against the rock, bushes
+## and tufts in front of it, and tufts along the top.
+func _dress_bays(size: Vector2) -> void:
+	for e in _bay_edges(size):
+		var a: Vector2 = e[0]
+		var b: Vector2 = e[1]
+		var len := a.distance_to(b)
+		var into := (b - a).orthogonal().normalized()
+		if _in_bay((a + b) / 2.0 + into * 8.0):
+			into = -into
+		var t := _rng.randf_range(0.0, 60.0)
+		while t < len:
+			var q := a.lerp(b, t / len)
+			t += _rng.randf_range(40.0, 90.0)
+			var roll := _rng.randf()
+			if roll < 0.2:
+				var scale := _rng.randf_range(1.0, 1.5)
+				_add_at(["rock_4", "rock_1", "rock_3"][_rng.randi() % 3], q + into * 40.0 * scale, scale, 0.0)
+			elif roll < 0.42:
+				var g := q - into * _rng.randf_range(40.0, 110.0)
+				if _in_bay(g):
+					_add_at("bush_1", g, _rng.randf_range(0.6, 0.95), 0.0)
+			elif roll < 0.75:
+				var g := q - into * _rng.randf_range(20.0, 150.0)
+				if _in_bay(g):
+					_add_at("grass_1", g, _rng.randf_range(1.1, 1.7), 0.0)
+			else:
+				var g := q + into * _rng.randf_range(60.0, 140.0)
+				if _edge_distance(g, _walls, size) > 50.0:
+					_add_at("grass_1", g, _rng.randf_range(1.0, 1.5), CLIFF_M)
 
 
 ## The ground's height under `p`: cliff tops (inside a wall, not an outcrop) stand CLIFF_M high.
 ## The land past the map's edges is cliff too (the cliffs' frame, 15 §4).
 func _height_at(p: Vector2) -> float:
 	if p.x < 0.0 or p.y < 0.0 or p.x > _size.x or p.y > _size.y:
-		return CLIFF_M
+		return 0.0 if _in_bay(p) else CLIFF_M
 	for i in _walls.size():
 		var box: Rect2 = _boxes[i]
 		if box.has_point(p) and not _outcrop.has(i) and Geometry2D.is_point_in_polygon(p, _walls[i]):
@@ -358,7 +413,7 @@ func _add_at(id: String, p: Vector2, scale: float, height: float) -> void:
 func _flush(materials_for: Callable, pace) -> void:
 	for id in _batches:
 		if pace != null:
-			await pace.rest()
+			await pace.rest("batches")
 		# The season's variant of the prop, when it has one.
 		var made = materials_for.call(_substitute[id]) if _substitute.has(id) else null
 		if made == null:
@@ -377,7 +432,11 @@ func _flush(materials_for: Callable, pace) -> void:
 			if not cells.has(cell):
 				cells[cell] = []
 			cells[cell].append(item)
+		if pace != null:
+			await pace.rest("sorting " + id)
 		for cell: Vector2i in cells:
+			if pace != null:
+				await pace.rest("batch of " + id)
 			var list: Array = cells[cell]
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D

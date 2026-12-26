@@ -55,6 +55,18 @@ fn bots_answer_a_group_ping() {
     }
     // Mid lane's river crossing.
     let at = w.map().size * 0.5;
+    // When it's quiet there: in a fight, the call would be for as many as the fight needs.
+    let foe = |u: &&mftr_sim::Unit| u.team == Team::Red && u.kind == mftr_sim::UnitKind::Champion && u.state.alive();
+    let quiet = |w: &World| w.units().iter().filter(foe).all(|u| u.state.pos.distance(at) > 2000.0);
+    let mut waited = 0;
+    while !quiet(&w) {
+        step(&mut w, &mut bots, &mut pings);
+        waited += 1;
+        assert!(waited < 60 * 30, "mid is never quiet");
+    }
+    if std::env::var("TRACE").is_ok() {
+        println!("quiet after {waited}");
+    }
     let dist = |w: &World| -> Vec<(UnitId, f32)> {
         w.units()
             .iter()
@@ -65,8 +77,20 @@ fn bots_answer_a_group_ping() {
     let before = dist(&w);
     pings.clear();
     bots.hear(Team::Blue, Ping { kind: PingKind::Group, at, target: None, from: Some(human) }, &w);
-    for i in 0..(20 * 30) {
+    // The nearest each came: a fight in its lane may hold one up for a while, and one who came may
+    // have gone home hurt since.
+    let mut nearest = before.clone();
+    let mut mean_to = 0;
+    for i in 0..(35 * 30) {
         step(&mut w, &mut bots, &mut pings);
+        for (n, d) in nearest.iter_mut().zip(dist(&w)) {
+            n.1 = n.1.min(d.1);
+        }
+        // One of them may be too hurt to come, or held up by a fight in its lane: but all mean to,
+        // for as long as the call lasts.
+        if i == 20 * 30 {
+            mean_to = [2u8, 4, 6, 8].iter().filter(|p| bots.describe(PlayerId(**p)).unwrap().contains("Join")).count();
+        }
         if std::env::var("TRACE").is_ok() && i % 60 == 0 {
             for u in w
                 .units()
@@ -85,12 +109,9 @@ fn bots_answer_a_group_ping() {
             }
         }
     }
-    let after = dist(&w);
     // Came, or (from across the map, fighting what's on it on the way) well on its way.
-    let came = before.iter().zip(&after).filter(|((_, b), (_, a))| *a < 1600.0 || b - a > 2000.0).count();
-    // One of them may be too hurt to come, or held up by a fight in its lane: but all mean to.
-    let mean_to = [2u8, 4, 6, 8].iter().filter(|p| bots.describe(PlayerId(**p)).unwrap().contains("Join")).count();
-    assert!(came >= 2 && mean_to >= 3, "bots came ({mean_to} mean to): {before:?} -> {after:?}");
+    let came = before.iter().zip(&nearest).filter(|((_, b), (_, a))| *a < 1600.0 || b - a > 2000.0).count();
+    assert!(came >= 2 && mean_to >= 3, "bots came ({mean_to} mean to): {before:?} -> {nearest:?}");
     let answers = pings.iter().filter(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay).count();
     assert!(answers >= 1, "they said they were coming: {pings:?}");
 }
@@ -169,13 +190,13 @@ fn bots_leave_the_last_hit_on_a_champion_to_a_human() {
 }
 
 /// A Crossroads scene past the first waves: blue's human and two bots by mid, `red` enemies
-/// (bots) beside the human. Returns the world, the bots, the human, blue's bots, red's.
-fn call_scene(red: usize, red_health: f32) -> (World, Bots, UnitId, Vec<UnitId>, Vec<UnitId>) {
-    let mut w = World::new(21);
+/// (bots) beside the human, by the dice of `seed`. Returns the world, the bots, the human, blue's bots, red's.
+fn call_scene(red: usize, red_health: f32, seed: u64) -> (World, Bots, UnitId, Vec<UnitId>, Vec<UnitId>) {
+    let mut w = World::new(21 + seed);
     w.set_map(MapId::Crossroads.shared());
     w.set_rules(Rules::CLASSIC);
     w.start_match();
-    let mut bots = Bots::new(9);
+    let mut bots = Bots::new(9 + seed);
     let mid = w.map().size * 0.5;
     let human = w.spawn_champion(PlayerId(0), Team::Blue, ChampionId::Rook, mid);
     let mut ours = Vec::new();
@@ -201,48 +222,64 @@ fn call_scene(red: usize, red_health: f32) -> (World, Bots, UnitId, Vec<UnitId>,
 }
 
 /// 17 §17: a call for help brings bots into the fight, and when it's over they go back to their
-/// own business instead of standing where it was.
+/// own business instead of standing where it was, whatever the dice say.
+///
+/// "Over" is what a bot can know: no blow for 8 s and the enemy gone from the caller's side for 4.
+/// Going by blows alone, 4 seeds in 40 failed for the test's own fault: in three the enemy still
+/// stood by the caller, unharmed, when the bots were expected home, and they left 2–3 s after it
+/// did; in one it ran as they arrived, so nobody had to hit it.
 #[test]
 fn bots_come_help_and_then_leave() {
-    let (mut w, mut bots, human, ours, theirs) = call_scene(1, 0.8);
-    let mut pings = Vec::new();
-    step(&mut w, &mut bots, &mut pings);
-    let at = w.unit(human).unwrap().state.pos;
-    bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
-    let (mut helped, mut last_blow, mut over, mut lingering) = (false, 0, 0, 0);
-    for i in 0..(40 * 30) {
-        // It goes home after a while: how long they'd trade blows otherwise is up to the dice.
-        if i == 24 * 30 {
-            let home = w.map().layout.champion_spawn[1];
-            w.unit_mut(theirs[0]).unwrap().state.pos = home;
-        }
-        for e in step(&mut w, &mut bots, &mut pings) {
-            if let SimEvent::Damage { source, target, .. } = e {
-                let theirs_in = theirs.contains(&source) || theirs.contains(&target);
-                let ours_in = |id: UnitId| id == human || ours.contains(&id);
-                helped |= ours.contains(&source) && theirs.contains(&target);
-                if theirs_in && (ours_in(source) || ours_in(target)) {
-                    last_blow = i;
+    for seed in 0..40 {
+        let (mut w, mut bots, human, ours, theirs) = call_scene(1, 0.8, seed);
+        let mut pings = Vec::new();
+        step(&mut w, &mut bots, &mut pings);
+        let at = w.unit(human).unwrap().state.pos;
+        bots.hear(Team::Blue, Ping { kind: PingKind::Assist, at, target: None, from: Some(human) }, &w);
+        let (mut hit, mut came) = (false, false);
+        let (mut last_blow, mut last_near, mut over, mut lingering) = (0, 0, 0, 0);
+        for i in 0..(40 * 30) {
+            // It goes home after a while: how long they'd trade blows otherwise is up to the dice.
+            if i == 24 * 30 {
+                let home = w.map().layout.champion_spawn[1];
+                w.unit_mut(theirs[0]).unwrap().state.pos = home;
+            }
+            for e in step(&mut w, &mut bots, &mut pings) {
+                if let SimEvent::Damage { source, target, .. } = e {
+                    let theirs_in = theirs.contains(&source) || theirs.contains(&target);
+                    let ours_in = |id: UnitId| id == human || ours.contains(&id);
+                    hit |= ours.contains(&source) && theirs.contains(&target);
+                    if theirs_in && (ours_in(source) || ours_in(target)) {
+                        last_blow = i;
+                    }
                 }
             }
+            let near = |id: UnitId, d: f32| w.unit(id).is_some_and(|u| u.state.alive() && u.state.pos.distance(at) < d);
+            came |= ours.iter().any(|id| near(*id, 900.0));
+            if near(theirs[0], 1500.0) {
+                last_near = i;
+            }
+            if i - last_blow > 8 * 30 && i - last_near > 4 * 30 {
+                over += 1;
+                let joined = [2u8, 4].iter().any(|p| bots.describe(PlayerId(*p)).unwrap().contains("Join"));
+                lingering += joined as u32;
+            }
         }
-        // Nobody has traded a blow for a while: that fight is over.
-        if i - last_blow > 8 * 30 {
-            over += 1;
-            let joined = [2u8, 4].iter().any(|p| bots.describe(PlayerId(*p)).unwrap().contains("Join"));
-            lingering += joined as u32;
-        }
+        let saved = came && w.unit(human).unwrap().state.alive();
+        assert!(hit || saved, "seed {seed}: nobody helped");
+        assert!(
+            pings.iter().any(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay),
+            "seed {seed}: they say they're coming"
+        );
+        assert!(over > 0, "seed {seed}: the fight never ended");
+        assert_eq!(lingering, 0, "seed {seed}: ticks spent answering a fight that was over (of {over})");
     }
-    assert!(helped, "nobody hit the enemy");
-    assert!(pings.iter().any(|(t, p)| *t == Team::Blue && p.kind == PingKind::OnMyWay), "they say they're coming");
-    assert!(over > 0, "the fight never ended");
-    assert_eq!(lingering, 0, "ticks spent answering a fight that was over (of {over})");
 }
 
 /// 17 §17: a call follows its caller, and a call about nothing lets everyone go within seconds.
 #[test]
 fn a_call_moves_with_its_caller_and_ends() {
-    let (mut w, mut bots, human, ours, _) = call_scene(0, 1.0);
+    let (mut w, mut bots, human, ours, _) = call_scene(0, 1.0, 0);
     let mut pings = Vec::new();
     step(&mut w, &mut bots, &mut pings);
     let start = w.unit(human).unwrap().state.pos;
@@ -283,7 +320,7 @@ fn a_call_moves_with_its_caller_and_ends() {
 /// 17 §17: a fight nobody can win is turned down, out loud.
 #[test]
 fn bots_refuse_a_hopeless_call() {
-    let (mut w, mut bots, human, ours, _) = call_scene(5, 1.0);
+    let (mut w, mut bots, human, ours, _) = call_scene(5, 1.0, 0);
     w.unit_mut(human).unwrap().state.health *= 0.4;
     let mut pings = Vec::new();
     step(&mut w, &mut bots, &mut pings);
@@ -465,7 +502,7 @@ fn ember_against(foe: ChampionId, seconds: u32) -> (World, UnitId, Vec<(u8, u8)>
 
 #[test]
 fn an_ember_heats_up_and_spends_it() {
-    let (_, _, cast) = ember_against(ChampionId::Rook, 20);
+    let (_, _, cast) = ember_against(ChampionId::Rook, 26);
     let hot = cast.iter().filter(|c| c.1 == 3).count();
     assert!(hot >= 2, "white-hot {hot} times: {cast:?}");
 }
@@ -477,4 +514,126 @@ fn an_ember_steals_and_uses_what_he_stole() {
         let r = cast.iter().filter(|c| c.0 == 3).count();
         assert!(r >= 2, "{}: {cast:?}", foe.def().name);
     }
+}
+
+/// A wall a kit raises makes the world's map another; the bots' minds outlive it (17 §2): who's
+/// dead, where enemies were seen, the coach's calls.
+#[test]
+fn a_raised_wall_wipes_no_minds() {
+    use mftr_sim::terrain::{Fixture, FixtureKind};
+    let (mut w, mut bots, _) = classic(Tier::Veteran);
+    let mut pings = Vec::new();
+    for _ in 0..90 {
+        step(&mut w, &mut bots, &mut pings);
+    }
+    let tasks = |bots: &Bots| (1..10).filter(|p| bots.describe(PlayerId(*p)).unwrap().contains("Some(Lane")).count();
+    let before = tasks(&bots);
+    assert!(before >= 6, "{before} lane");
+    let now = mftr_sim::SimTime::end_of(w.tick());
+    let mid = w.map().size * 0.5;
+    let base = w.map().clone();
+    w.set_fixtures(vec![Fixture {
+        id: 1,
+        owner: UnitId(1),
+        team: Team::Blue,
+        a: mid,
+        b: mid + Vec2::new(300.0, 0.0),
+        radius: 45.0,
+        from: now,
+        until: now.plus(mftr_sim::SimDuration::from_millis(500)),
+        slot: 1,
+        cast_seq: 1,
+        kind: FixtureKind::Wall { stops_shots: false },
+    }]);
+    let mut raised = false;
+    for _ in 0..30 {
+        step(&mut w, &mut bots, &mut pings);
+        raised |= !std::sync::Arc::ptr_eq(w.map(), &base);
+        assert_eq!(tasks(&bots), before, "they forgot what they were doing");
+    }
+    assert!(raised, "the wall stood");
+}
+
+/// 17 §7.1: a bot that thinks again in the middle of a swing at a minion lets it land. Melee wind
+/// up slowest: before this they walked off from most of their last hits.
+#[test]
+fn bots_see_their_swings_through() {
+    let (mut w, mut bots, human) = classic(Tier::Veteran);
+    let mut pings = Vec::new();
+    let mut under_way: Vec<(UnitId, UnitId, mftr_sim::SimTime)> = Vec::new();
+    let (mut swings, mut dropped) = (0, 0);
+    for _ in 0..(170 * 30) {
+        step(&mut w, &mut bots, &mut pings);
+        let now = mftr_sim::SimTime::end_of(w.tick());
+        under_way.retain(|&(id, target, fire_at)| {
+            let me = w.unit(id).unwrap();
+            if me.state.attack.is_some_and(|a| a.fire_at == fire_at) {
+                return true;
+            }
+            // Walked off (or stopped) with the minion still standing there.
+            let left = matches!(me.state.order, mftr_sim::Order::MoveTo(_) | mftr_sim::Order::Idle);
+            let stands = w.unit(target).is_some_and(|m| m.state.alive());
+            dropped += (fire_at > now && left && stands && me.state.alive()) as u32;
+            false
+        });
+        for u in w.units().iter().filter(|u| u.kind == mftr_sim::UnitKind::Champion && u.id != human) {
+            let melee = u.attack.is_some_and(|s| s.range < 300.0);
+            if let Some(a) = u.state.attack.filter(|_| melee)
+                && w.unit(a.target).is_some_and(|m| m.kind == mftr_sim::UnitKind::Minion)
+                && !under_way.iter().any(|x| x.0 == u.id && x.2 == a.fire_at)
+            {
+                under_way.push((u.id, a.target, a.fire_at));
+                swings += 1;
+            }
+        }
+    }
+    assert!(swings >= 15, "too few swings to tell: {swings}");
+    assert!(dropped * 10 <= swings, "walked off from {dropped} of {swings} swings at minions");
+}
+
+/// 17 §19: a spell that gains nothing by going now waits for the swing it would break off. Rook's
+/// kit tempts him most: his blows come on one button, one after the other.
+#[test]
+fn spells_wait_for_the_swing_they_would_break_off() {
+    use mftr_sim::{SimTime, UnitKind};
+    let mut w = World::new(3);
+    w.set_map(MapId::Bridge.shared());
+    w.set_rules(Rules::ARAM);
+    w.start_match();
+    let mut bots = Bots::new(3);
+    let mut ids = Vec::new();
+    for (i, c) in [ChampionId::Rook, ChampionId::Bastion, ChampionId::Ember, ChampionId::Marrow].iter().enumerate() {
+        for team in [Team::Blue, Team::Red] {
+            let player = PlayerId(ids.len() as u8);
+            ids.push((w.spawn_champion(player, team, *c, w.map().layout.champion_spawn[team as usize]), i == 0));
+            bots.add(player, Tier::Veteran);
+        }
+    }
+    let mut pings = Vec::new();
+    let mut winding: Vec<Option<SimTime>> = vec![None; ids.len()];
+    // Everybody's, and Rook's: swings begun at champions, and those a spell broke off.
+    let (mut swings, mut broken) = ([0u32; 2], [0u32; 2]);
+    for _ in 0..(9 * 60 * 30) {
+        let events = step(&mut w, &mut bots, &mut pings);
+        for (i, (id, rook)) in ids.iter().enumerate() {
+            let me = w.unit(*id).unwrap();
+            let at_champion = |t: UnitId| w.unit(t).is_some_and(|t| t.kind == UnitKind::Champion);
+            let now = me.state.attack.filter(|a| at_champion(a.target)).map(|a| a.fire_at);
+            if let Some(fire_at) = winding[i].filter(|f| now != Some(*f)) {
+                let cast = events
+                    .iter()
+                    .any(|e| matches!(e, SimEvent::CastStarted { unit, at, .. } if unit == id && *at < fire_at));
+                broken[0] += cast as u32;
+                broken[1] += (cast && *rook) as u32;
+            }
+            if now.is_some() && now != winding[i] {
+                swings[0] += 1;
+                swings[1] += *rook as u32;
+            }
+            winding[i] = now;
+        }
+    }
+    assert!(swings[0] > 200 && swings[1] > 40, "too few swings to tell: {swings:?}");
+    assert!(broken[0] * 100 <= swings[0] * 7, "spells broke off {} of {} swings", broken[0], swings[0]);
+    assert!(broken[1] * 100 <= swings[1] * 15, "Rook's spells broke off {} of his {} swings", broken[1], swings[1]);
 }

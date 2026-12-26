@@ -4,7 +4,8 @@
 // The kit is a copy of crates/mftr-sim/champions/rook.ron (a test checks they match); the
 // game shows this model (0.21.0); the hand-made original is kept in art/champions/old/rook.
 // Rook: Bruiser (melee).
-// Bruiser: a cleave, a missing-health heal, a slowing lunge, and a slowing shockwave.
+// The bell's rhythm: three blows on one button, each struck harder on the beat, a guard that
+// answers, and a maul that rings with everything he has dealt (25 §3.7).
 // Numbers are *(start)* values. Stats are level 1 and gain `growth` each level (02 §1); ability
 // numbers are rank 1, and `per_rank` adds to them each rank (M2 slice 2). Durations are in
 // milliseconds. The format is in `crates/mftr-sim/src/data.rs`.
@@ -23,8 +24,8 @@ Champion(
     ),
     name: "Rook",
     class: Bruiser,
-    stats: (max_health: 650, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
-    growth: (max_health: 102, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
+    stats: (max_health: 665, health_regen: 1.7, armor: 33, magic_resist: 32, attack_damage: 68, move_speed: 340),
+    growth: (max_health: 104, health_regen: 0.08, armor: 4.5, magic_resist: 1.6, attack_damage: 3.8),
     attack: (range: 175, attack_speed: 0.7, windup_fraction: 0.28),
     passive: Resonance(base: 12, bonus_ad: 0.15, stacks: 3, ms: 5000),
     about: (
@@ -48,9 +49,9 @@ Champion(
         (
             name: "Three Tolls",
             cooldown_ms: 11000,
-            effect: Strike(windup_ms: 230, shape: Cone(radius: 280, angle: 150), damage: (kind: Physical, base: 25, ad_ratio: 0.4)),
+            effect: Strike(windup_ms: 230, shape: Cone(radius: 280, angle: 150), damage: (kind: Physical, base: 30, ad_ratio: 0.45)),
             reaction: HardCc,
-            per_rank: (damage: 14, cooldown_ms: 800),
+            per_rank: (damage: 18, cooldown_ms: 800),
             recast: (
                 window_ms: 4000,
                 gap_ms: 300,
@@ -65,7 +66,7 @@ Champion(
         ),
         (
             name: "Counter-Toll",
-            cooldown_ms: 20000,
+            cooldown_ms: 19000,
             effect: Guard(duration_ms: 900, radius: 325, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Stun(ms: 1000)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1500),
@@ -74,7 +75,7 @@ Champion(
         (
             name: "Follow the Weight",
             cooldown_ms: 13000,
-            effect: Lunge(range: 500, speed: 1500, damage: (kind: Physical, base: 45, ad_ratio: 0.5), cc: Slow(pct: 25, ms: 750)),
+            effect: Lunge(range: 500, speed: 1500, damage: (kind: Physical, base: 55, ad_ratio: 0.55), cc: Slow(pct: 25, ms: 750)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1000),
         ),

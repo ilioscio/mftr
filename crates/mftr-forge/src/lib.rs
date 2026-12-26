@@ -26,6 +26,7 @@ pub mod paint;
 pub mod passives;
 pub mod recipe;
 pub mod sculpt;
+pub mod threads;
 pub mod wardrobe;
 
 use std::path::Path;
@@ -61,6 +62,8 @@ pub struct Catalog {
     library: Loaded,
     /// The official champions' packs: the move library's clips, effects and sounds (CR6).
     packs: moves::Packs,
+    /// What's wrong with a champion's pack, by champion: its file and the first mistake.
+    problems: Vec<(mftr_sim::ChampionId, String)>,
     /// Each base's welds for sculpting (CR9), worked out when first needed.
     welds: Vec<std::sync::OnceLock<sculpt::Welds>>,
 }
@@ -126,7 +129,7 @@ impl Catalog {
     /// `load`, given up (`STOPPED`) before the next file once `stop` is set.
     pub fn load_unless(art: &Path, stop: &AtomicBool) -> Result<Catalog, String> {
         going(stop)?;
-        let library = mftr_pack::load_file(&art.join("library/biped/export/biped_library.glb"))?;
+        // The files first, all of them at once; then what each one is for.
         let mut bases = Vec::new();
         for (build, gendered) in looks::BUILDS {
             let keys: Vec<String> = if gendered {
@@ -137,11 +140,6 @@ impl Catalog {
             for key in keys {
                 let path = art.join(format!("creator/{build}/export/{key}.glb"));
                 if path.exists() {
-                    going(stop)?;
-                    let base = mftr_pack::load_file(&path)?;
-                    if base.kind != "base" {
-                        return Err(format!("{}: not a creator base", path.display()));
-                    }
                     let list = path.with_extension("parts.ron");
                     let parts = if list.exists() {
                         let text = std::fs::read_to_string(&list).map_err(|e| e.to_string())?;
@@ -154,7 +152,7 @@ impl Catalog {
                     } else {
                         Vec::new()
                     };
-                    bases.push((key, base, parts));
+                    bases.push((key, path, parts));
                 }
             }
         }
@@ -168,15 +166,86 @@ impl Catalog {
             // champions the game now forges from their recipes, in the champion's folder for Bastion.
             let paths = [format!("champions/old/{id}/export/{id}.glb"), format!("champions/{id}/export/{id}.glb")];
             if let Some(path) = paths.iter().map(|p| art.join(p)).find(|p| p.exists()) {
-                going(stop)?;
-                packs.push((c, mftr_pack::load_file(&path)?));
+                packs.push((c, path));
+            }
+        }
+        let stances: Vec<_> = (moves::STANCES.iter())
+            .map(|s| (s, art.join(format!("library/{0}/export/{0}.glb", s.id))))
+            .filter(|(_, path)| path.exists())
+            .collect();
+        // Each file with what it lost to mistakes in it: only a champion's pack may lose something.
+        type Read = Result<(Loaded, Vec<String>), String>;
+        let whole = bases.len() + 1;
+        let mut files: Vec<(std::path::PathBuf, bool, Read)> = bases
+            .iter()
+            .map(|b| b.1.clone())
+            .chain([art.join("library/biped/export/biped_library.glb")])
+            .chain(packs.iter().map(|p| p.1.clone()))
+            .chain(stances.iter().map(|s| s.1.clone()))
+            .enumerate()
+            .map(|(i, p)| (p, i < whole, Err(STOPPED.to_string())))
+            .collect();
+        threads::each(&mut files, |(path, whole, read)| {
+            if going(stop).is_ok() {
+                *read = match whole {
+                    true => mftr_pack::load_file(path).map(|pack| (pack, Vec::new())),
+                    false => mftr_pack::load_what_works(path),
+                };
+            }
+        });
+        // One left unread because we were told to stop isn't a champion's mistake.
+        going(stop)?;
+        let mut files = files.into_iter();
+        let mut next = || files.next().expect("one for each").2;
+        let bases = bases
+            .into_iter()
+            .map(|(key, path, parts)| match next()?.0 {
+                base if base.kind == "base" => Ok((key, base, parts)),
+                _ => Err(format!("{}: not a creator base", path.display())),
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let library = next()?.0;
+        // One with a mistake costs only the champions who use its moves: their effects or sounds,
+        // or the forge itself when it's the model.
+        let (mut loaded, mut problems) = (Vec::new(), Vec::new());
+        for (c, _) in packs {
+            match next() {
+                Ok((pack, lost)) => {
+                    loaded.push((c, pack));
+                    problems.extend(lost.into_iter().map(|e| (c, e)));
+                }
+                Err(e) => problems.push((c, e)),
+            }
+        }
+        let packs = loaded;
+        let mut own = Vec::new();
+        for (s, _) in stances {
+            match next() {
+                Ok((pack, lost)) => {
+                    own.push((s.id, pack));
+                    problems.extend(lost.into_iter().map(|e| (s.like, e)));
+                }
+                Err(e) => problems.push((s.like, e)),
             }
         }
         let welds = bases.iter().map(|_| std::sync::OnceLock::new()).collect();
         // The library moves' own sounds; without the bank they borrow (`sounds_like`).
         let bank = art.join("audio/moves/export");
         let sounds = if bank.exists() { mftr_pack::sfx::load_bank(&bank, "moves").0 } else { Vec::new() };
-        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds), welds })
+        Ok(Catalog { bases, library, packs: moves::Packs(packs, sounds, own), problems, welds })
+    }
+
+    /// The champion packs that loaded only in part or not at all, each with its file and why.
+    pub fn problems(&self) -> impl Iterator<Item = &str> {
+        self.problems.iter().map(|(_, e)| e.as_str())
+    }
+
+    /// Whether a model of these looks would lack something because of one of `problems`.
+    pub fn lacks_something(&self, looks: &Looks) -> bool {
+        let Some(m) = &looks.moves else { return false };
+        m.ids.iter().any(|id| {
+            moves::parse(&moves::official(id)).is_some_and(|(c, _)| self.problems.iter().any(|(p, _)| *p == c))
+        })
     }
 
     pub fn base(&self, key: &str) -> Option<&Loaded> {
@@ -241,8 +310,10 @@ impl Catalog {
             }
             _ => false,
         });
-        for id in before.iter().filter(|id| !looks.outfit.contains(id)) {
-            dropped.push(format!("`{id}`, which this body has no fitting for"));
+        // A weapon goes without a word: it came with the attack, and creatures fight without.
+        for id in before.iter().filter(|id| !looks.outfit.contains(id) && !id.starts_with("weapon.")) {
+            let name = id.rsplit('.').next().unwrap_or(id).replace('_', " ");
+            dropped.push(format!("{name}, which doesn't fit this body"));
         }
         let worn = looks.outfit.clone();
         let n = looks.paint.len();
@@ -269,12 +340,24 @@ impl Catalog {
     /// `forge`, given up (`STOPPED`) within a clip's work once `stop` is set: a forge takes
     /// seconds, and the client can't quit with one still running.
     pub fn forge_unless(&self, name: &str, looks: &Looks, stop: &AtomicBool) -> Result<Loaded, String> {
+        self.forge_clips(name, looks, None, stop)
+    }
+
+    /// `forge_unless` with only what shows the move on `slot` ("attack", "q" … "r"): its clips and
+    /// the stance's idle, its effects and sounds. For a look at a move before it's taken (20 §8.2),
+    /// in a fraction of a forge's time. The looks are the champion's own but for the shading
+    /// (`finish`), which only an attack's has, whose weapons come with it.
+    pub fn forge_move(&self, looks: &Looks, slot: &str, stop: &AtomicBool) -> Result<Loaded, String> {
+        self.forge_clips("move", looks, Some(slot), stop)
+    }
+
+    fn forge_clips(&self, name: &str, looks: &Looks, only: Option<&str>, stop: &AtomicBool) -> Result<Loaded, String> {
         going(stop)?;
         let key = looks.base_key();
         let (mut model, base) = self.dressed(looks)?;
         going(stop)?;
         let scale = looks.proportions.factor(0) * looks.proportions.factor(1).sqrt();
-        let (clips, vfx, sounds) = if base.library.clips.is_empty() {
+        let (mut clips, vfx, sounds) = if base.library.clips.is_empty() {
             // A humanoid: the shared biped library, then the moves' clips from their champions.
             attach_clips(&mut model, &self.library.model, scale);
             let mut clips = library_clips(&self.library);
@@ -301,6 +384,12 @@ impl Catalog {
             let sounds = moves::sounds(&m, &self.packs);
             (side, Some(moves::effects(&m, &self.packs, looks.signature)), sounds)
         };
+        if let Some(slot) = only {
+            model.animations.retain(|a| moves::shows(slot, &a.name));
+            clips.retain(|c| moves::shows(slot, &c.name));
+        }
+        // Before the arms are cleared: they keep out of the body and the clothes as they'll be seen.
+        self.settle(&mut model, looks);
         if base.library.clips.is_empty() {
             // Hands close on what they hold, in every clip; free hands relax (22 §4.7).
             let held: Vec<&grip::Grasp> = self
@@ -318,11 +407,24 @@ impl Catalog {
                 Some(c) => grip::Kind::Pose { looping: c.looping },
                 None => grip::Kind::Pose { looping: false },
             };
-            grip::apply(&mut model, &held, &worn, &kind, stop);
+            let stance = looks.moves.as_ref().and_then(|m| self.packs.stance(m.get("attack")));
+            match stance {
+                Some(pack) => grip::apply_carried(&mut model, &held, &worn, &kind, stop, &|clip| {
+                    if moves::bare(clip) {
+                        grip::Carried::Nothing
+                    } else if pack.library.clip(clip).is_some() {
+                        grip::Carried::AsLaid
+                    } else {
+                        grip::Carried::Alongside
+                    }
+                }),
+                None => grip::apply(&mut model, &held, &worn, &kind, stop),
+            }
             going(stop)?;
         }
-        self.settle(&mut model, looks);
-        finish::apply(&mut model);
+        if only.is_none_or(|slot| slot == "attack") {
+            finish::apply(&mut model);
+        }
         let side = sidecar::Sidecar {
             id: name.to_string(),
             kind: "champion".to_string(),
@@ -456,7 +558,8 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         return Err("the outfit covers the team accent: wear a part that shows it (20 §7.2)".into());
     }
     let joints = model.skins.first().cloned().unwrap_or_default();
-    // A body helper (21 §9) hides with its parent: it's that bone's mass.
+    // A body helper (21 §9) hides with its parent: it's that bone's mass. The face hides with the
+    // head it's on, and the fingers with their hand.
     let hide_joint: Vec<bool> = joints
         .iter()
         .map(|&n| {
@@ -465,6 +568,14 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
                 Some(p) if mftr_pack::body::is_body_bone(&node.name) => &model.nodes[p].name,
                 _ => &node.name,
             };
+            let mut up = Some(n);
+            while let Some(b) = up {
+                let name = &model.nodes[b].name;
+                if name == "head" || name.starts_with("hand_") {
+                    return hidden.contains(&name.as_str()) || hidden.contains(&owner.as_str());
+                }
+                up = model.nodes[b].parent;
+            }
             hidden.contains(&owner.as_str())
         })
         .collect();
@@ -514,9 +625,16 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     if !covering.is_empty() {
         let body: Vec<usize> =
             model.nodes.iter().filter(|n| !n.name.starts_with("part.")).filter_map(|n| n.mesh).collect();
+        let neck = model.node_by_name("neck").map(|n| world(model)[n].0[1]);
+        let seen: Vec<_> = (body.iter().zip(neck.into_iter().cycle()))
+            .map(|(&m, y)| (m, wardrobe::seen_into(model, m, &covering, y)))
+            .collect();
         wardrobe::hide_covered(model, &body, &covering);
         wardrobe::hide_flecks(model, &body, &covering);
         wardrobe::hide_enclosed(model, &body, &covering);
+        for (m, kept) in &seen {
+            wardrobe::put_back(model, *m, kept);
+        }
     }
     // Hair and beards hide under headwear and masks (22 §7 item 5).
     let meshes_in = |model: &Model, slot: &str| -> Vec<usize> {
@@ -538,23 +656,45 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     // Layered items worn together: each outer one clear of each inner one (22 §4.3).
     let mesh_of = |id: &str| model.nodes.iter().find(|n| n.name.strip_prefix("part.") == Some(id)).and_then(|n| n.mesh);
     let rank = |p: &Part| wardrobe::LAYERS.iter().position(|l| *l == p.layer);
+    let chains = |id: &str| format!("extra_{}_", id.replace('.', "_"));
     let mut pairs = Vec::new();
     for a in worn.iter().filter(|p| rank(p).is_some()) {
-        for b in worn.iter().filter(|p| rank(p) > rank(a)) {
+        // A robe hangs over the boots of its own layer.
+        let over = |b: &Part| rank(b) > rank(a) || (rank(b) == rank(a) && a.slot == "feet" && b.slot == "torso");
+        for b in worn.iter().filter(|p| over(p)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
                 let apart = b.rigid && b.slot == "shoulders";
-                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str()), apart));
+                // What wraps a limb stays with it when what hangs over it hangs from the shoulders
+                // (`follow`); trousers go with a coat's skirts or a tabard. Boots go with neither.
+                let swings = |id: &str| model.nodes.iter().any(|n| n.name.starts_with(&chains(id)));
+                let boots = wardrobe::TUCKING.contains(&a.slot.as_str());
+                let wraps = boots || (a.slot == "legs" && b.slot == "back" && !swings(&a.id));
+                let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
+                let robe = rank(a) == rank(b);
+                // A cape goes with the shoulders, a sleeve under it with the arm: as the arm goes up
+                // the one came through the other.
+                let cape = b.slot == "shoulders" && !b.rigid && a.slot == "torso";
+                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe, cape));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks, apart) in pairs {
+    let all = vec![true; joints.len()];
+    for (inner, outer, tucks, apart, wraps, lifts, robe, cape) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
+            // What a hanging garment covers of the legs at rest shows when it swings: it stays.
+            let legs = lifts.then(|| wardrobe::loose_under(model, inner, outer));
             wardrobe::layer(model, &[inner], &[outer], 0.05, apart);
-            wardrobe::follow(model, &[inner], &[outer], &swings);
+            if let Some(legs) = legs {
+                wardrobe::put_back(model, inner, &legs);
+            }
+            if robe {
+                wardrobe::hide_within(model, inner, outer);
+            }
+            wardrobe::follow(model, &[inner], &[outer], if cape { &all } else { &swings }, wraps);
         }
     }
     let tris = model.triangles();
@@ -1066,6 +1206,90 @@ mod tests {
         Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art")).unwrap()
     }
 
+    /// A mistake in one champion's effects, sounds or model costs nobody else theirs.
+    /// A look at a move (20 §8.2) moves like the champion will once it has it, on the same bones.
+    #[test]
+    fn a_look_at_a_move_is_the_move() {
+        let cat = catalog();
+        let mut r = recipe::Recipe::default();
+        let stop = AtomicBool::new(false);
+        for (slot, id) in
+            [("q", "lib.arcane_bolt"), ("e", "lib.leap_strike"), ("r", "ember.r"), ("attack", "vesper.attack")]
+        {
+            assert!(r.set_move(slot, id));
+            let t = std::time::Instant::now();
+            let look = cat.forge_move(&r.looks, slot, &stop).unwrap();
+            let quick = t.elapsed();
+            let full = cat.forge("x", &r.looks).unwrap();
+            println!("{id}: {quick:?}, the whole champion {:?}", t.elapsed() - quick);
+            assert_eq!(look.library.rig.names, full.library.rig.names);
+            let shown: Vec<_> = full.library.clips.iter().filter(|c| moves::shows(slot, &c.name)).collect();
+            assert!(shown.len() >= 2, "{id}");
+            assert_eq!(look.library.clips.len(), shown.len(), "{id}");
+            for c in shown {
+                let (a, b) = (look.library.clip(&c.name).unwrap(), full.library.clip(&c.name).unwrap());
+                for (p, q) in look.library.sample(a, 0.2).iter().zip(&full.library.sample(b, 0.2)) {
+                    assert!(p.r.iter().zip(&q.r).all(|(x, y)| (x - y).abs() < 1e-3), "{id}: {}", c.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_bad_pack_costs_only_its_champion() {
+        use mftr_sim::ChampionId as C;
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art");
+        let tmp = std::env::temp_dir().join(format!("mftr-bad-pack-{}", std::process::id()));
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for e in std::fs::read_dir(from).unwrap().flatten() {
+                let to = to.join(e.file_name());
+                if e.path().is_dir() { copy(&e.path(), &to) } else { std::fs::copy(e.path(), to).map(|_| ()).unwrap() }
+            }
+        }
+        for p in ["library/biped/export", "creator/spectre/export", "champions/bastion/export"] {
+            copy(&art.join(p), &tmp.join(p));
+        }
+        for c in C::ALL {
+            let p = format!("champions/old/{}/export", c.def().name.to_lowercase());
+            if art.join(&p).exists() {
+                copy(&art.join(&p), &tmp.join(&p));
+            }
+        }
+        let export = |id: &str, file: &str| tmp.join(format!("champions/old/{id}/export/{id}.{file}"));
+        // Ember: an effect longer than any may be. Quill: one sound too many. Rook: no model at all.
+        let vfx = std::fs::read_to_string(export("ember", "vfx.ron")).unwrap();
+        std::fs::write(export("ember", "vfx.ron"), vfx.replacen("lifetime: ", "lifetime: 90", 1)).unwrap();
+        let sfx = std::fs::read_to_string(export("quill", "sfx.ron")).unwrap();
+        let more: String = (0..49).map(|i| format!("(name: \"x{i}\", events: [\"q.cast\"], volume: 0.5),")).collect();
+        std::fs::write(export("quill", "sfx.ron"), sfx.replacen("sounds: [", &format!("sounds: [{more}"), 1)).unwrap();
+        std::fs::write(export("rook", "glb"), b"not a model").unwrap();
+        let cat = Catalog::load(&tmp);
+        std::fs::remove_dir_all(&tmp).unwrap();
+        let cat = cat.unwrap();
+        let told: Vec<&str> = cat.problems().collect();
+        assert_eq!(told.len(), 3, "{told:?}");
+        for file in ["ember.vfx.ron", "quill.sfx.ron", "rook.glb"] {
+            assert!(told.iter().any(|t| t.contains(file)), "{file} isn't named: {told:?}");
+        }
+        let ember = cat.packs.get(C::Ember).unwrap();
+        assert!(ember.vfx.is_none() && !ember.sounds.is_empty() && !ember.library.clips.is_empty());
+        let quill = cat.packs.get(C::Quill).unwrap();
+        assert!(quill.vfx.is_some() && quill.sounds.is_empty());
+        assert!(cat.packs.get(C::Rook).is_none());
+        for c in C::ALL.into_iter().filter(|c| ![C::Ember, C::Quill, C::Rook].contains(c)) {
+            if !moves::has_own(c) {
+                assert!(cat.packs.get(c).is_none(), "{} has a pack now", c.def().name);
+                continue;
+            }
+            let p = cat.packs.get(c).unwrap();
+            assert!(p.vfx.is_some() && !p.sounds.is_empty(), "{}", c.def().name);
+        }
+        let with = |c| Looks { moves: Some(moves::Moves::of(c)), ..Default::default() };
+        assert!(!cat.lacks_something(&with(C::Vesper)));
+        assert!(cat.lacks_something(&with(C::Ember)));
+    }
+
     fn head_top(m: &Model) -> f32 {
         m.meshes.iter().flatten().flat_map(|p| p.positions.iter().map(|v| v[1])).fold(f32::MIN, f32::max)
     }
@@ -1163,7 +1387,10 @@ mod tests {
             // The brutes on the heavy build (CR8), the rest on the slim one.
             let heavy = matches!(
                 champ,
-                mftr_sim::ChampionId::Rook | mftr_sim::ChampionId::Bastion | mftr_sim::ChampionId::Cairn
+                mftr_sim::ChampionId::Rook
+                    | mftr_sim::ChampionId::Bastion
+                    | mftr_sim::ChampionId::Cairn
+                    | mftr_sim::ChampionId::Kedge
             );
             assert_eq!(r.looks.build, if heavy { "humanoid_heavy" } else { "humanoid_slim" }, "{id}");
             let f = c.forge(&r.name, &r.looks).unwrap();
@@ -1405,6 +1632,130 @@ mod tests {
         catalog().forge("Stormwarden", &r.looks).unwrap();
         let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples/stormwarden.champion.ron");
         std::fs::write(&art, r.to_text()).unwrap();
+    }
+
+    /// Wrote the examples made of the library's hooks (25 §5): three from the ground, from walls and
+    /// from flight, three from casts, bodies and units (`art/champions/examples/<name>.champion.ron`).
+    #[test]
+    #[ignore]
+    fn write_hook_examples() {
+        let c = catalog();
+        let art = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../art/champions/examples");
+        type Example =
+            (&'static str, &'static str, [&'static str; 5], &'static str, &'static [&'static str], u16, &'static str);
+        let examples: [Example; 6] = [
+            (
+                "Stonehand",
+                "humanoid_heavy",
+                ["rook.attack", "lib.runaway_boulder", "lib.rampart", "lib.wall_slam", "lib.ridgeback"],
+                "last_stand",
+                &[
+                    "weapon.hammer",
+                    "shoulders.boulders",
+                    "torso.tunic",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "beard.braided",
+                ],
+                30,
+                "A mason who builds the wall and then throws you into it.",
+            ),
+            (
+                "Flint",
+                "humanoid_slim",
+                ["wren.attack", "lib.skipping_disc", "lib.leaping_spark", "lib.springheel", "lib.skyborne"],
+                "third_blow",
+                &[
+                    "weapon.hand_crossbow",
+                    "torso.jerkin",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "face.goggles",
+                    "hair.locs",
+                ],
+                55,
+                "A street trickster: shots off walls and off people, hops off anybody.",
+            ),
+            (
+                "Fenwick",
+                "humanoid_slim",
+                ["vesper.attack", "lib.far_javelin", "lib.creeping_fog", "lib.undermine", "lib.skyborne"],
+                "arcane_strikes",
+                &["offhand.bow", "torso.linen_tunic", "legs.wool_trousers", "back.backpack", "feet.wraps", "head.hood"],
+                150,
+                "A poacher who is never where you look: fog, tunnels and a javelin over the wall.",
+            ),
+            (
+                "Tambour",
+                "humanoid_heavy",
+                ["rook.attack", "lib.drumbeat", "lib.turn_aside", "lib.second_breath", "lib.war_shape"],
+                "last_stand",
+                &[
+                    "weapon.maul",
+                    "torso.breastplate",
+                    "waist.tassets",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "hair.buzz",
+                    "beard.full",
+                ],
+                350,
+                "A war drummer: three blows to a beat, and a larger shape to strike them in.",
+            ),
+            (
+                "Jackstraw",
+                "humanoid_slim",
+                ["shade.attack", "lib.shot_and_step", "lib.straw_man", "lib.out_of_sight", "lib.last_cut"],
+                "from_the_dark",
+                &[
+                    "weapon.shadow_blade",
+                    "torso.wren_tunic",
+                    "legs.wool_trousers",
+                    "feet.wraps",
+                    "head.hood",
+                    "back.travel_cape",
+                ],
+                45,
+                "A scarecrow's apprentice: throws a straw man in, and is the straw man.",
+            ),
+            (
+                "Kilnwright",
+                "humanoid_heavy",
+                ["lumen.attack", "lib.arcane_bolt", "lib.kindle", "lib.cast_net", "lib.steel_rain"],
+                "furnace",
+                &[
+                    "weapon.staff",
+                    "torso.tunic",
+                    "legs.wool_trousers",
+                    "feet.boots",
+                    "waist.tassets",
+                    "hair.buzz",
+                    "beard.full",
+                ],
+                15,
+                "A potter who saves the white heat for the ground you're netted to.",
+            ),
+        ];
+        for (name, build, moves, passive, outfit, hue, blurb) in examples {
+            let mut r = recipe::Recipe { name: name.into(), ..recipe::Recipe::default() };
+            r.looks.build = build.into();
+            for (slot, id) in moves::SLOTS.iter().zip(moves) {
+                assert!(r.set_move(slot, id), "{name}: {slot} {id}");
+            }
+            assert!(r.set_passive(passive) && r.set_resource("mana"));
+            r.kit.about.hook = blurb;
+            r.looks.outfit = outfit.iter().map(|s| s.to_string()).collect();
+            r.looks.signature = hue;
+            r.auto_fit();
+            assert!(r.problems().is_empty(), "{name}: {:?}", r.problems());
+            c.forge(name, &r.looks).unwrap();
+            let body = r.to_text().lines().filter(|l| !l.starts_with("//")).collect::<Vec<_>>().join("\n");
+            let text = format!(
+                "// {name}: an example of the library's hooks (25 §5), written by mftr-forge's\n\
+                 // write_hook_examples test. {blurb}\n{body}\n"
+            );
+            std::fs::write(art.join(format!("{}.champion.ron", name.to_lowercase())), text).unwrap();
+        }
     }
 
     /// Wrote the examples of the serpentoid, spectre and machine builds
@@ -1920,7 +2271,8 @@ mod tests {
                 continue;
             }
             assert!(!own.exists(), "{id}: a pack in its folder would hide the redesign");
-            assert!(art.join(format!("champions/old/{id}/export/{id}.glb")).exists(), "{id}: the original is kept");
+            let original = art.join(format!("champions/old/{id}/export/{id}.glb")).exists();
+            assert_eq!(original, moves::has_own(champ), "{id}: the original is kept, if there was one");
             assert!(!art.join(format!("champions/neo/{id}-neo.champion.ron")).exists(), "{id}: neo is retired");
             c.forge(name, &r.looks).unwrap();
         }
@@ -2075,9 +2427,10 @@ mod tests {
         let c = catalog();
         let rows = wardrobe::check_bodies(&c, false);
         assert!(rows.len() >= 12, "{}", rows.len());
-        for r in &rows {
-            assert!(r.fit.poke <= wardrobe::POKE_MAX, "{} {:?}: {:?}", r.base, r.outfit, r.fit);
-        }
+        // Every one that fails, not just the first: a refit moves them all.
+        let bad = rows.iter().filter(|r| r.fit.poke > wardrobe::POKE_MAX);
+        let bad: Vec<String> = bad.map(|r| format!("{} {:?}: {:?}", r.base, r.outfit, r.fit)).collect();
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]
@@ -2212,6 +2565,45 @@ mod tests {
             for (i, &node) in joints.iter().enumerate() {
                 if m.nodes[node].name.starts_with("extra_") {
                     assert!(weighed[i], "{} carries nothing", m.nodes[node].name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn boots_never_swing_with_a_cape() {
+        // Boots under a cape took its weights once, whole, and at a run the leather was drawn out
+        // between the leg and the cape like a web.
+        let c = catalog();
+        for build in ["humanoid_slim", "humanoid_heavy"] {
+            for gender in [looks::Gender::Masculine, looks::Gender::Feminine] {
+                for over in ["back.cape", "back.travel_cape", "back.long_coat", "torso.robe", "torso.coat"] {
+                    let looks = Looks {
+                        build: build.into(),
+                        gender,
+                        outfit: vec![over.into(), "legs.wool_trousers".into(), "feet.boots".into()],
+                        ..Looks::default()
+                    };
+                    let m = c.forge("Coat", &looks).unwrap().model;
+                    let side: Vec<usize> = m.skins[0]
+                        .iter()
+                        .map(|&j| match m.nodes[j].name.trim_start_matches("body_") {
+                            "calf_l" | "foot_l" | "toe_l" => 0,
+                            "calf_r" | "foot_r" | "toe_r" => 1,
+                            n if n.starts_with("extra_") => 2,
+                            _ => 3,
+                        })
+                        .collect();
+                    let boots = m.nodes.iter().find(|n| n.name == "part.feet.boots").unwrap().mesh.unwrap();
+                    let mut seen = 0;
+                    for (j, w) in m.meshes[boots].iter().flat_map(|p| p.joints.iter().zip(&p.weights)) {
+                        let mut on = [0.0f32; 4];
+                        (0..4).for_each(|k| on[side[j[k] as usize]] += w[k]);
+                        assert!(on[2] < 0.15, "{build} {gender:?} {over}: a boot swings with it, {on:?}");
+                        assert!(on[0].min(on[1]) < 0.15, "{build} {gender:?} {over}: a boot on both legs, {on:?}");
+                        seen += 1;
+                    }
+                    assert!(seen > 100, "{build} {gender:?} {over}: {seen} points of the boots");
                 }
             }
         }
@@ -2378,19 +2770,39 @@ mod tests {
     #[test]
     fn parts_follow_the_sliders() {
         let c = catalog();
-        let mut l = Looks { outfit: vec!["head.helmet".into()], ..Looks::default() };
-        let narrow = c.forge("A", &l).unwrap();
-        l.set_slider("head_width", 1.0);
-        let wide = c.forge("B", &l).unwrap();
-        // The helmet is weighted to the face bones under it (FR2), so it widens with them; a
-        // little, as the face widens more than the skull it covers.
-        let width = |m: &Model| {
-            let node = m.nodes.iter().find(|n| n.name == "part.head.helmet").unwrap();
-            let xs: Vec<f32> = face::skinned(m)[node.mesh.unwrap()].iter().flatten().map(|v| v[0]).collect();
-            xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min)
+        // How wide a part is, and the body beside it (between its lowest point and its highest).
+        let widths = |m: &Model, part: &str| {
+            let skinned = face::skinned(m);
+            let id = format!("part.{part}");
+            let of = |keep: &dyn Fn(&str) -> bool| -> Vec<[f32; 3]> {
+                let nodes = m.nodes.iter().filter(|n| keep(&n.name));
+                nodes.filter_map(|n| n.mesh).flat_map(|i| skinned[i].iter().flatten().copied()).collect()
+            };
+            let wide = |v: &[[f32; 3]]| {
+                v.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - v.iter().map(|p| p[0]).fold(f32::MAX, f32::min)
+            };
+            let worn = of(&|n| n == id);
+            let (lo, hi) = worn.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+            let mut body = of(&|n| !n.starts_with("part."));
+            body.retain(|p| p[1] > lo && p[1] < hi);
+            (wide(&worn), wide(&body))
         };
-        let gain = width(&wide.model) / width(&narrow.model);
-        assert!(gain > 1.008, "{gain}");
+        let forged = |part: &str, width: f32| {
+            let mut l = Looks { outfit: vec![part.into()], ..Looks::default() };
+            l.set_slider("head_width", width);
+            widths(&c.forge("A", &l).unwrap().model, part)
+        };
+        // A beard grows on the jaw and goggles sit round the eyes: both are weighted to the face
+        // bones under them (FR2), and widen with the head.
+        for (part, least) in [("beard.full", 1.04), ("face.goggles", 1.008)] {
+            let gain = forged(part, 1.0).0 / forged(part, 0.0).0;
+            assert!(gain > least, "{part}: {gain}");
+        }
+        // A helmet is iron: it keeps its shape, with room for the widest head.
+        for width in [-1.0, 0.0, 1.0] {
+            let (helmet, head) = forged("head.helmet", width);
+            assert!(helmet > head, "at {width}: the helmet is {helmet} m across, the head {head}");
+        }
     }
 
     #[test]

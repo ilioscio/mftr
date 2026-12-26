@@ -1,0 +1,15 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "head.helmet",
+    slot: "head",
+    name: "Helmet",
+    layer: "over",
+    accent: false,
+    rigid: true,
+    // On the head bone, scaled with the base's head (`grip_scale`: the head it was made on).
+    grip: "head",
+    grip_at: 0.0,
+    grip_up: (0.0, 1.0, 0.0),
+    grip_back: (0.0, 0.0, -1.0),
+    grip_scale: 0.2352,
+)

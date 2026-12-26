@@ -6,7 +6,7 @@ chest in a V, and two rows of gold buttons between them.
 
 Plates (`mftr_blender.plates`), measured on the CC0 male: the band is lathed round the neck; the
 petals rise from the band's top ring, each column standing further out as it climbs (clear of the
-head when it turns), the lining a second sheet just inside the black; the lapels are ribbons laid
+head when it turns), black outside and red within; the lapels are ribbons laid
 on the body from the front, the brooch and buttons small domes.
 
     blender -b --python art/wardrobe/shoulders/ember_collar/build.py
@@ -45,7 +45,7 @@ POINTS = 8                  # petals across the span
 PETAL = 0.05                # how far each petal's point rises over the notches beside it
 STAND = 0.025              # how far out from the band's top the first row above it stands (clear
                            # of the back of the skull over the nape)
-LINING = 0.006              # the red lining just inside the black
+THICK = 0.006               # black outside, red within
 # The lapels, the right one (the left mirrors it): from the band at the throat down to the waist.
 LAPEL = [(0.060, 1.385), (0.085, 1.30), (0.075, 1.20), (0.035, 1.075)]
 LAPEL_WIDTH = 0.042
@@ -105,7 +105,7 @@ def build():
         hit, _n, _i, _d = tree.ray_cast(Vector((o.x, o.y, top)), d)
         base.append((hit + d * BAND_LIFT, d))
 
-    def point(c, r, inset):
+    def point(c, r):
         p, d = base[c]
         t = r / ROWS
         a = cols[c]
@@ -114,17 +114,22 @@ def build():
             # Flame-like points: each petal's middle rises, the notches between them dip.
             k = (c / COLS) * POINTS
             rise += PETAL * (1 - abs((k % 1) * 2 - 1)) - PETAL * 0.5
-        return p + d * (STAND * min(t * ROWS, 1.0) + OUT * t ** 0.9 - inset) + Vector((0.0, 0.0, rise * t))
+        return p + d * (STAND * min(t * ROWS, 1.0) + OUT * t ** 0.9) + Vector((0.0, 0.0, rise * t))
 
-    for name, color, inset, thick in (("petals", SOOT, 0.0, 0.004), ("lining", EMBER, LINING, 0.002)):
-        bm, faces = bmesh.new(), {}
-        grid = [[bm.verts.new(point(c, r, inset)) for r in range(ROWS + 1)] for c in range(COLS + 1)]
-        for c in range(COLS):
-            for r in range(ROWS):
-                f = bm.faces.new((grid[c][r], grid[c + 1][r], grid[c + 1][r + 1], grid[c][r + 1]))
-                faces[f] = color
-        axis = lambda q: Vector((o.x, o.y, q.z))  # noqa: E731
-        objs.append(plates.finish(bm, faces, axis, thick, name))
+    # One sheet, its inside painted red: a second sheet for the lining was pushed through the black
+    # at the nape on some bodies.
+    bm, faces = bmesh.new(), {}
+    grid = [[bm.verts.new(point(c, r)) for r in range(ROWS + 1)] for c in range(COLS + 1)]
+    for c in range(COLS):
+        for r in range(ROWS):
+            f = bm.faces.new((grid[c][r], grid[c + 1][r], grid[c + 1][r + 1], grid[c][r + 1]))
+            faces[f] = SOOT
+    outside = len(bm.verts)
+    petals = plates.finish(bm, faces, lambda q: Vector((o.x, o.y, q.z)), THICK, "petals")
+    col = petals.data.color_attributes["Col"].data
+    for i in range(outside, len(col)):          # the thickening's own points, all inside
+        col[i].color = (*EMBER[0], 1.0)
+    objs.append(petals)
 
     # The lapels, the brooch and the buttons.
     bm, faces = bmesh.new(), {}

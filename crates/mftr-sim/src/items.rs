@@ -174,6 +174,20 @@ pub enum Passive {
         stacks: u8,
         ms: u64,
     },
+    /// An anchor to fight with (`crate::anchor`). In hand, basic attacks deal `max_hp` of the
+    /// holder's own maximum health more. Planted: attacks `attack_speed` faster, `speed` more
+    /// movement speed, `frail` less armor and magic resist, and the Q, W, E and R that have one are
+    /// their `empowered` selves. Taking it up shields for `shield` of maximum health, once in
+    /// `every_ms`.
+    DeadWeight {
+        max_hp: f32,
+        attack_speed: f32,
+        speed: f32,
+        frail: f32,
+        shield: f32,
+        shield_ms: u64,
+        every_ms: u64,
+    },
     /// Basic attacks deal extra magic damage: `base + ap_ratio × AP`.
     OnHitMagic {
         base: f32,
@@ -336,7 +350,7 @@ pub enum Passive {
 }
 
 /// Kinds of unique passives (one of each counts).
-pub const PASSIVE_KINDS: usize = 36;
+pub const PASSIVE_KINDS: usize = 37;
 
 impl Passive {
     /// Its kind (an index below `PASSIVE_KINDS`), `None` for no passive.
@@ -379,6 +393,7 @@ impl Passive {
             Passive::Trajectory { .. } => 33,
             Passive::Ricochet { .. } => 34,
             Passive::Vantage { .. } => 35,
+            Passive::DeadWeight { .. } => 36,
         })
     }
 
@@ -412,6 +427,7 @@ impl Passive {
             Passive::Remains { radius, .. } => radius,
             Passive::Motes { heal, .. } => heal,
             Passive::Furnace { stacks, .. } => stacks as f32,
+            Passive::DeadWeight { max_hp, .. } => max_hp,
             Passive::Bedrock { cut, .. } => cut,
             Passive::Shatter { base, .. } => base,
             Passive::Trajectory { amp, .. } => amp,
@@ -1813,8 +1829,8 @@ mod tests {
         }
     }
 
-    /// 02 §10 golden case: flat AP first, then the Grand Grimoire's +35%, so 80 + 20 + 120
-    /// = 220 AP becomes 297.
+    /// 02 §10 golden case: flat AP first, then the Grand Grimoire's +35%, so Ember's
+    /// own + 20 + 120 AP grows by 35%.
     #[test]
     fn stat_stack_applies_flat_then_percent() {
         let inv = [SPARK_SHARD, GRAND_GRIMOIRE, 0, 0, 0, 0];
@@ -1825,7 +1841,11 @@ mod tests {
             &[0; 4],
             crate::augments::Growth::NONE,
         );
-        assert!((s.ability_power - 220.0 * 1.35).abs() < 1e-3, "{}", s.ability_power);
+        assert!(
+            (s.ability_power - (ChampionId::Ember.def().stats.ability_power + 140.0) * 1.35).abs() < 1e-3,
+            "{}",
+            s.ability_power
+        );
     }
 
     #[test]
