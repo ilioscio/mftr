@@ -308,29 +308,64 @@ fn minions_flinch_when_hit_and_finish_their_swings() {
 }
 
 #[test]
-fn a_champion_standing_there_ends_the_blow_that_landed_and_walking_or_stopping_cuts_it() {
+fn a_champion_standing_there_ends_the_blow_that_landed_and_walking_cuts_it_and_a_stopped_one_never_was() {
     let lib = rook();
     let clip = lib.clip("attack_1").unwrap();
     let rest = lib.clips[clip].end() - lib.clips[clip].fire();
     let kind = ActionKind::Attack { variant: 1 };
-    for (upto, speed, plays_on) in [(1.0, 0.0, true), (0.95, 0.0, true), (1.0, 330.0, false), (0.5, 0.0, false)] {
+    // How far its windup was last drawn, whether it landed, how many frames later we hear of it.
+    for (upto, landed, late, speed, plays_on) in [
+        (0.99, true, 0, 0.0, true),
+        (0.95, true, 0, 0.0, true),
+        (0.4, true, 0, 0.0, true),  // another's, quicker than its clip
+        (0.95, true, 3, 0.0, true), // another's, over a bad line
+        (0.95, true, 0, 330.0, false),
+        (0.95, true, 3, 330.0, false),
+        (0.5, false, 0, 0.0, false),
+        (0.95, false, 0, 0.0, false),
+        (0.99, false, 0, 0.0, false),
+        (0.99, false, 0, 330.0, false),
+    ] {
         let mut anim = Animator::new(&lib);
         let mut hits = 0;
         for i in 0..=10 {
-            let progress = Some(upto * i as f32 / 10.0);
+            // One's own swing has its progress told, another's plays at the clip's own rate.
+            let progress = (late == 0).then_some(upto * i as f32 / 10.0);
             let action = Some(Action { kind, phase: Phase::Windup, progress });
             anim.update(&lib, &Drive { dt: 0.016, action, ..Default::default() });
             hits += anim.events.iter().filter(|e| **e == AnimEvent::Fire(kind)).count();
         }
         let mut t = 0.0;
+        let mut frame = 0;
         while anim.action_time().is_some() && t < 3.0 {
-            anim.update(&lib, &Drive { dt: 0.016, speed, ..Default::default() });
+            anim.update(&lib, &Drive { dt: 0.016, speed, landed: landed && frame >= late, ..Default::default() });
+            frame += 1;
             hits += anim.events.iter().filter(|e| **e == AnimEvent::Fire(kind)).count();
             t += 0.016;
         }
-        assert_eq!(hits, usize::from(upto > 0.9), "{upto} {speed}: a hit is told once, and only if it landed");
-        assert_eq!(t > rest - 0.05, plays_on, "{upto} {speed}: {t:.2} s of {rest:.2}");
+        let which = format!("{upto} {landed} {late} {speed}");
+        assert_eq!(hits, usize::from(landed), "{which}: a hit is told once, and only if it landed");
+        assert_eq!(t > rest - 0.05, plays_on, "{which}: {t:.2} s of {rest:.2}");
+        assert!(plays_on || t < 0.25, "{which}: walking or stopping takes over at once ({t:.2} s)");
     }
+}
+
+#[test]
+fn a_swing_of_ones_own_that_was_stopped_stays_stopped() {
+    // The order that stopped it reached the server late: the prediction thinks for a moment, after
+    // the swing is gone, that it landed.
+    let lib = rook();
+    let kind = ActionKind::Attack { variant: 1 };
+    let mut anim = Animator::new(&lib);
+    for i in 0..=10 {
+        let action = Some(Action { kind, phase: Phase::Windup, progress: Some(0.095 * i as f32) });
+        anim.update(&lib, &Drive { dt: 0.016, action, ..Default::default() });
+    }
+    for i in 0..30 {
+        anim.update(&lib, &Drive { dt: 0.016, landed: i > 2, ..Default::default() });
+        assert!(anim.events.is_empty());
+    }
+    assert!(anim.action_time().is_none());
 }
 
 fn rook() -> Library {

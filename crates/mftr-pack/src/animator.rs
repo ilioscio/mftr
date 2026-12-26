@@ -106,6 +106,9 @@ pub struct Drive {
     pub dead: bool,
     /// Took a hit this frame: units with a `flinch` clip (minions, 10 §5.4) play it.
     pub hit: bool,
+    /// The basic attack that just ended came to the blow. Without it a swing that ends was stopped:
+    /// nothing hit, so nothing is told, and it isn't played on.
+    pub landed: bool,
     /// Stands ready while idle, as just after a fight: a form is on (25).
     pub ready: bool,
     /// In the air over walls and units (25).
@@ -127,6 +130,8 @@ struct Playing {
     fired: bool,
     /// An instant cast's `pulse`: plays to its end on its own.
     pulse: bool,
+    /// Its windup's timing is known exactly (one's own, predicted), so its end is too.
+    timed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,9 +163,8 @@ pub struct Animator {
     /// Seconds into the flinch playing, if one is.
     flinch_t: Option<f32>,
     /// Minions (A5): an attack whose windup ended plays its follow-through to the end while the
-    /// unit stands still, instead of being cut, wherever in it that was. Everybody else's does once
-    /// the blow has landed: nobody is told how long another champion's attack takes to end, and
-    /// one's own has a way to go (to its target) all the while it stands there hitting.
+    /// unit stands still, instead of being cut, wherever in it that was. Everybody else's does
+    /// once the blow has landed (`Drive::landed`).
     pub finish_attacks: bool,
     upper: Vec<bool>,
     /// The rest: root, pelvis and legs.
@@ -295,6 +299,7 @@ impl Animator {
                 leaving: false,
                 fired: true,
                 pulse: true,
+                timed: false,
             });
             self.pending.push(AnimEvent::Fire(kind));
         }
@@ -582,6 +587,7 @@ impl Animator {
                         leaving: false,
                         fired: false,
                         pulse: false,
+                        timed: false,
                     }
                 } else {
                     self.action.unwrap_or(Playing {
@@ -593,6 +599,7 @@ impl Animator {
                         leaving: false,
                         fired: false,
                         pulse: false,
+                        timed: false,
                     })
                 };
                 let before = if fresh { -1.0 } else { p.time };
@@ -610,6 +617,7 @@ impl Animator {
                     }
                     self.events.push(AnimEvent::Fire(a.kind));
                 }
+                p.timed = a.progress.is_some();
                 p.weight = 1.0;
                 if p.fired && a.phase == Phase::FollowThrough {
                     self.followed = Some(a.kind);
@@ -619,10 +627,17 @@ impl Animator {
             None => {
                 if let Some(p) = &mut self.action {
                     let end = lib.clips[p.clip].end();
-                    let landed = p.fired || p.time >= 0.85 * lib.clips[p.clip].fire();
-                    let follow = (self.finish_attacks || landed)
+                    let attack = matches!(p.kind, Some(ActionKind::Attack { .. }));
+                    // The word that it landed may come a little after the windup's end (another's,
+                    // over a bad line): a swing on its way out comes back for it. One's own was
+                    // either over in time or stopped, whatever a correction thinks later.
+                    let landed = attack && (p.fired || d.landed && !(p.leaving && p.timed));
+                    if landed && !p.fired && p.leaving {
+                        p.leaving = d.speed >= MOVING;
+                    }
+                    let follow = attack
+                        && (self.finish_attacks || landed)
                         && !p.leaving
-                        && matches!(p.kind, Some(ActionKind::Attack { .. }))
                         && d.speed < MOVING
                         && !d.dead
                         && !d.stunned;
@@ -635,13 +650,17 @@ impl Animator {
                             self.events.push(AnimEvent::Fire(kind));
                         }
                         p.time = (p.time.max(lib.clips[p.clip].fire()) + dt).min(end);
+                        p.weight = (p.weight + dt / ACTION_OUT).min(1.0);
+                        p.upper_w = (p.upper_w + dt / ACTION_OUT).min(1.0);
                         return;
                     }
-                    // Ended at the very end of its windup: the action fired, though no
-                    // follow-through showed it (a caster walking on skips it, 10 §4.1).
-                    if !p.leaving
-                        && !p.fired
-                        && p.time >= 0.85 * lib.clips[p.clip].fire()
+                    // A blow landed, or a cast ended at the very end of its windup: it fired, though
+                    // no follow-through showed it (who walks on skips it, 10 §4.1).
+                    let cast = !attack && !p.leaving && p.time >= 0.85 * lib.clips[p.clip].fire();
+                    if !p.fired
+                        && (landed || cast)
+                        && !d.dead
+                        && !d.stunned
                         && let Some(kind) = p.kind
                     {
                         p.fired = true;
@@ -672,6 +691,7 @@ impl Animator {
             leaving: false,
             fired: false,
             pulse: false,
+            timed: false,
         };
         let blocked = d.dead || d.stunned;
         if d.dashing && !self.was_dashing {
@@ -752,6 +772,7 @@ impl Animator {
                     leaving: false,
                     fired: false,
                     pulse: false,
+                    timed: false,
                 })
             }
             (None, Some(p)) => {
