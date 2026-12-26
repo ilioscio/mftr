@@ -2524,6 +2524,45 @@ mod tests {
     }
 
     #[test]
+    fn boots_never_swing_with_a_cape() {
+        // Boots under a cape took its weights once, whole, and at a run the leather was drawn out
+        // between the leg and the cape like a web.
+        let c = catalog();
+        for build in ["humanoid_slim", "humanoid_heavy"] {
+            for gender in [looks::Gender::Masculine, looks::Gender::Feminine] {
+                for over in ["back.cape", "back.travel_cape", "back.long_coat", "torso.robe", "torso.coat"] {
+                    let looks = Looks {
+                        build: build.into(),
+                        gender,
+                        outfit: vec![over.into(), "legs.wool_trousers".into(), "feet.boots".into()],
+                        ..Looks::default()
+                    };
+                    let m = c.forge("Coat", &looks).unwrap().model;
+                    let side: Vec<usize> = m.skins[0]
+                        .iter()
+                        .map(|&j| match m.nodes[j].name.trim_start_matches("body_") {
+                            "calf_l" | "foot_l" | "toe_l" => 0,
+                            "calf_r" | "foot_r" | "toe_r" => 1,
+                            n if n.starts_with("extra_") => 2,
+                            _ => 3,
+                        })
+                        .collect();
+                    let boots = m.nodes.iter().find(|n| n.name == "part.feet.boots").unwrap().mesh.unwrap();
+                    let mut seen = 0;
+                    for (j, w) in m.meshes[boots].iter().flat_map(|p| p.joints.iter().zip(&p.weights)) {
+                        let mut on = [0.0f32; 4];
+                        (0..4).for_each(|k| on[side[j[k] as usize]] += w[k]);
+                        assert!(on[2] < 0.15, "{build} {gender:?} {over}: a boot swings with it, {on:?}");
+                        assert!(on[0].min(on[1]) < 0.15, "{build} {gender:?} {over}: a boot on both legs, {on:?}");
+                        seen += 1;
+                    }
+                    assert!(seen > 100, "{build} {gender:?} {over}: {seen} points of the boots");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_folded_chain_gives_its_weight_to_the_bone_it_hangs_from() {
         // Over the extras' cap the innermost garment goes still: its chains' weights move to the
         // bone each hangs from, and pruning then drops them.

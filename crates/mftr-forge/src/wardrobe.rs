@@ -571,8 +571,8 @@ impl Cloth {
 /// joints) swings with it there: it takes that one's weights at the nearest point. On its own
 /// weights a jacket's skirt would follow the thighs while the tabard over it hangs, and come
 /// through it at the first step. `wraps`: the inner one goes round a limb, and follows only as far
-/// as the two share its bones: a tabard over a thigh, but never a coat's tail between the legs,
-/// which drew boots and trousers out into a web from one leg to the other.
+/// as the two share its bones: a tabard over a thigh, but never a cape behind the leg,
+/// which drew boots and trousers out after it like a web.
 pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[bool], wraps: bool) {
     let cloth = Cloth::new(model, outer);
     let swing = |bones: &Bones| -> f32 {
