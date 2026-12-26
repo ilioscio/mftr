@@ -5053,7 +5053,7 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
-	if hint != "" and _bar_rect.size.x > 0.0:
+	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
 		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
@@ -6095,6 +6095,36 @@ func _update_recap(playing: bool) -> void:
 	Windows.place(recap_panel, "recap", settings, default, overlay.size)
 
 
+## The recap's sources with a wave's minions told as one, where the biggest of them stood: a dozen
+## of "Minion, 21" would push what mattered out of sight.
+static func _minions_as_one(sources: Array) -> Array:
+	var out := []
+	var wave := {}
+	var many := 0
+	for src in sources:
+		if src.name != "Minion":
+			out.append(src)
+			continue
+		many += 1
+		if wave.is_empty():
+			wave = src.duplicate(true)
+			out.append(wave)
+			continue
+		wave.total += src.total
+		wave.killer = wave.killer or src.killer
+		for line in src.lines:
+			var same: Array = wave.lines.filter(func(l): return l.what == line.what and l.kind == line.kind)
+			if same.is_empty():
+				wave.lines.append(line.duplicate())
+			else:
+				same[0].total += line.total
+				same[0].hits += line.hits
+	if many > 1:
+		wave.name = "%d minions" % many
+	out.sort_custom(func(a, b): return a.total > b.total)
+	return out
+
+
 func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	for c in box.get_children():
 		c.queue_free()
@@ -6156,10 +6186,11 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	scroll.add_child(list)
 	box.add_child(scroll)
 	var rows := 0
-	for src in r.sources:
+	var sources := _minions_as_one(r.sources)
+	for src in sources:
 		rows += 1 + src.lines.size()
 	scroll.custom_minimum_size = Vector2(410, minf(rows * 30.0 + 8.0, overlay.size.y * 0.45))
-	for src in r.sources:
+	for src in sources:
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 8)
 		var face := TextureRect.new()
