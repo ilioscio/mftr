@@ -149,6 +149,11 @@ first.
 | `feet.shadow_boots` | feet, over | plates: soft black leather, two wraps across the foot, shafts wound in wraps to the middle of the calf (Shade's) | 836 |
 | `weapon.shadow_blade` | weapon, held | modelled: a long curved blade held forward past the knuckles over a dark steel guard, its outer edge burning violet, a wrapped grip and a violet stone (Shade's right hand) | 154 |
 | `offhand.shadow_blade` | offhand, held | the shadow blade mirrored, for the left hand (Shade's) | 154 |
+| `offhand.distaff` | offhand, held | modelled: a forked walnut staff as tall as she is, a fat bundle of jet thread with chalk turns between its tines, a bone foot; carried upright (Troth's) | 888 |
+| `weapon.spindle` | weapon, held | modelled: a walnut shaft, an iron point, a bone whorl, jet thread and a loop of cord (Troth's) | 652 |
+| `head.braid_crown` | head | modelled: a thick braid pinned up round the head, two bone pins; worn over short hair (Troth's) | 1452 |
+| `shoulders.cord_coil` | shoulders, armor | coils of jet and chalk cord over the right shoulder and across the chest, one knotted end (Troth's) | 1296 |
+| `waist.pleated_apron` | waist, armor | undyed linen in knife pleats to the ankles, bound in jet and chalk, a team-colored band under cords; swings on 4 chains (Troth's) | 2352 |
 | `head.cairn_antlers` | head, accessory | modelled (the armory's bending tubes) on the heavy masculine head: great branching antlers of weathered bone from the brow, three tines on each beam, emerald beads set in a burr at each root; worn on the head bone, scaled to each base's (Cairn's) | 640 |
 | `shoulders.stone_mantle` | shoulders, armor | plates: granite slabs over the chest and the back up to the neck, a granite pauldron over each shoulder above a slab, moss over whatever looks up; rigid (Cairn's) | 840 |
 | `torso.bark_cuirass` | torso, over | plates: strips of bark close round the chest and the belly on a leather band, open under the arms top to bottom (the arms pass there), lower at the back (under a cloak's top), an emerald in a granite boss at the breastbone; rigid (Cairn's) | 936 |

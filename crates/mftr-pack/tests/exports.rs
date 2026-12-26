@@ -419,6 +419,19 @@ fn committed_sounds_decode_and_cover_the_kit() {
     ] {
         assert!(vesper.iter().any(|e| e == event), "vesper lacks {event}");
     }
+    // Troth's threads. Each of her moves brings only what is bound to its own slot, so an event of
+    // every slot's (`*.snap`) would never reach the champion forged from them.
+    let troth = events("champions/old/troth/export/troth.glb");
+    assert!(!troth.iter().any(|e| e.starts_with("*.")), "{troth:?}");
+    for slot in ["q", "w", "r"] {
+        for phase in ["tie", "taut", "strain", "pull", "snap"] {
+            let event = format!("{slot}.{phase}");
+            assert!(troth.contains(&event), "troth lacks {event}");
+        }
+    }
+    for event in ["q.nail", "r.nail", "e.haul", "e.release", "e.impact"] {
+        assert!(troth.iter().any(|e| e == event), "troth lacks {event}");
+    }
 }
 
 /// Kedge's sounds are there before her model: what the client tells of her anchor, ground and tide
@@ -478,6 +491,7 @@ fn generated_sounds_are_built_from_the_current_recipe() {
         ("champions/old/marrow/sounds.ron", "champions/old/marrow/export/marrow.sfx.ron"),
         ("champions/old/wren/sounds.ron", "champions/old/wren/export/wren.sfx.ron"),
         ("champions/old/kedge/sounds.ron", "champions/old/kedge/export/kedge.sfx.ron"),
+        ("champions/old/troth/sounds.ron", "champions/old/troth/export/troth.sfx.ron"),
     ] {
         let text = std::fs::read_to_string(art(recipe)).unwrap();
         let file = mftr_pack::sfx::parse_binding(&std::fs::read_to_string(art(binding)).unwrap()).unwrap();

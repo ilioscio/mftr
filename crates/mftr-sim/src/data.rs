@@ -665,10 +665,10 @@ fn rider(v: Value, at: &str) -> Result<Rider, DataError> {
         "Bank" => Rider::Bank,
         "Form" => Rider::Form(form(&mut f)?),
         "Refund" => Rider::Refund { slot: f.int("slot", 3)? as u8, duration: f.ms("ms")? },
-        other => match crate::bonds::rider(other, &mut f)? {
+        other => match crate::bonds::rider(other, &mut f)?.or(crate::world::tie::rider(other, &mut f)?) {
             Some(r) => r,
             None => {
-                let more = crate::bonds::RIDERS.join(", ");
+                let more = [&crate::bonds::RIDERS[..], &crate::world::tie::RIDERS[..]].concat().join(", ");
                 return err(at, format!("`{other}`: expected Stealth, Haste, Mirror, Bank, Form, Refund, {more}"));
             }
         },
@@ -803,6 +803,7 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
         other => match crate::shapes::effect(other, &mut f)?
             .or(crate::bonds::effect(other, &mut f)?)
             .or(crate::anchor::effect(other, &mut f)?)
+            .or(crate::world::tie::effect(other, &mut f)?)
         {
             Some(e) => e,
             None => {
@@ -811,6 +812,7 @@ fn effect(v: Value, at: &str) -> Result<Effect, DataError> {
                     .chain(crate::shapes::EFFECTS)
                     .chain(crate::bonds::EFFECTS)
                     .chain(crate::anchor::EFFECTS)
+                    .chain(crate::world::tie::EFFECTS)
                     .collect();
                 return err(at, format!("`{other}`: expected one of {}", kinds.join(", ")));
             }
@@ -1281,6 +1283,7 @@ pub(crate) fn write_effect(e: &Effect) -> String {
             l.wrap("Effigy")
         }
         Effect::Trade(t) => Line::new().put("range", t.range).wrap("Trade"),
+        Effect::Haul(h) => crate::world::tie::write_effect(&h),
         Effect::Release => "Release()".to_string(),
         Effect::Claim(_) => panic!("Claim is a utility spell, not a champion ability"),
     }
@@ -1312,6 +1315,7 @@ fn write_rider(r: &Rider) -> Option<String> {
         Rider::Wake { .. } | Rider::Doom { .. } | Rider::Soul { .. } | Rider::Mend { .. } => {
             return crate::bonds::write_rider(r);
         }
+        Rider::Thread { .. } | Rider::Bind { .. } | Rider::Knot { .. } => return crate::world::tie::write_rider(r),
     })
 }
 

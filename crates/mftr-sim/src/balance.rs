@@ -100,7 +100,8 @@ pub fn hit_chance(a: &Ability) -> f32 {
             let at = (0.7 * s.range).min(1000.0);
             let p = skillshot(secs(s.windup) + crate::flight::time_to(s.speed.max(1.0), f.accel, at), s.radius);
             // Second chances: past the first unit, from the sides, off a wall, at the next enemy.
-            let more = if f.pierce { 0.1 } else { 0.0 }
+            let past = a.has(|r| matches!(r, Rider::Thread { .. } | Rider::Knot { .. }));
+            let more = if f.pierce || past { 0.1 } else { 0.0 }
                 + if f.split.range > 0.0 { 0.12 } else { 0.0 }
                 + if matches!(f.walls, WallRule::Bank { .. }) { 0.06 } else { 0.0 }
                 + if f.chain.count > 0 { 0.1 } else { 0.0 }
@@ -128,6 +129,8 @@ pub fn hit_chance(a: &Ability) -> f32 {
         Effect::Ride(_) | Effect::Call(_) | Effect::Steal(_) => 1.0,
         Effect::Moor(m) => skillshot(secs(m.windup) + secs(m.delay), m.radius),
         Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => 1.0,
+        // Two people stay on the thread for its half second about every other time.
+        Effect::Haul(_) => 0.5,
     }
 }
 
@@ -192,6 +195,10 @@ pub fn features(def: &ChampionDef) -> Features {
                 variant::EMPOWERED => hot,
                 variant::BASE if a.empowered.is_some() => 1.0 - hot,
                 variant::BASE => 1.0,
+                // As measured in bot games: a thread's second end finds somebody less than every
+                // other time, and her own end is seldom given away.
+                _ if a.has(|r| matches!(r, Rider::Thread { .. })) => 0.45,
+                _ if a.has(|r| matches!(r, Rider::Bind { .. })) => 0.1,
                 _ if a.recast.has_beat() => 0.8 * (1.0 + (a.recast.beat_amp - 1.0) * 0.5),
                 _ => 0.8,
             };
@@ -318,6 +325,12 @@ pub fn features(def: &ChampionDef) -> Features {
                         s.heal + bonus * 0.5 + s.heal_ap * ap + s.heal_missing * 300.0 + s.shield + s.shield_ap * ap;
                     f.protection += amount * ally / cd;
                 }
+                Effect::Haul(h) => {
+                    // (On both ends, and whoever the thread lies across.)
+                    f.damage += dmg(h.damage) * p * 1.6 / cd;
+                    f.control += (h.distance / 400.0 + cc_value(Cc::Stun(h.stun)) * 0.6) * p / cd;
+                    f.protection += h.friend * 0.15 / cd;
+                }
                 Effect::Claim(_) | Effect::Release => {}
                 Effect::Guard(g) => {
                     // It blocks an ability every other time, worth a good shield.
@@ -377,6 +390,26 @@ pub fn features(def: &ChampionDef) -> Features {
                 }
                 Rider::Mend { heal, heal_ap } => {
                     f.protection += (heal + heal_ap * ap) * 1.3 / cd;
+                }
+                // A second end is found about half the time, and somebody strikes one of the two for
+                // about 60 a second meanwhile.
+                Rider::Thread { duration, nail, share_pct, feed_pct, .. } => {
+                    // (One end is enough for whoever strikes it.)
+                    f.protection += 60.0 * feed_pct as f32 / 100.0 * secs(duration) * hit_chance(a) / cd;
+                    let both = hit_chance(a) * 0.5;
+                    f.damage += 60.0 * share_pct as f32 / 100.0 * secs(duration) * both / cd;
+                    f.control += secs(nail) * 0.2 * both / cd;
+                }
+                // What one is spared, less the half of it that reaches the other (`tie::BORNE`).
+                Rider::Bind { duration, share_pct, .. } => {
+                    f.protection += 60.0 * share_pct as f32 / 100.0 * secs(duration) * 0.5 / cd;
+                }
+                // Two or three of them, in a fight where everybody strikes.
+                Rider::Knot { duration, share_pct, feed_pct, .. } => {
+                    let p = hit_chance(a);
+                    f.protection += 250.0 * feed_pct as f32 / 100.0 * secs(duration) * p / cd;
+                    f.damage += 250.0 * 1.5 * share_pct as f32 / 100.0 * secs(duration) * p / cd;
+                    f.control += secs(duration) * 0.35 * p / cd;
                 }
                 Rider::None | Rider::Mirror { .. } | Rider::Bank => {}
             }

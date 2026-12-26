@@ -674,6 +674,7 @@ def replace_parts(saved, ids, made):
         # Nothing lost, and nothing added but what was asked for (a new part joins the saved ones).
         now = [o.name for o in bpy.context.scene.objects if not (o.type == "ARMATURE" and o != armature)]
         assert len(now) == len(set(now)) and set(now) == set(order) | set(names), sorted(set(now) ^ set(order))
+        order += [n for n in names if n not in order]  # new ones go last
         for a in [o for o in bpy.data.objects if o.type == "ARMATURE" and o != armature]:
             bpy.data.objects.remove(a)
         bpy.ops.outliner.orphans_purge(do_recursive=True)

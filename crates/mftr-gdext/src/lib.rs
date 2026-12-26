@@ -1254,6 +1254,48 @@ impl MatchClient {
         out
     }
 
+    /// Threads between people (`mftr_sim::world::tie`): `[{ id, owner, champion, action, ours, on_us,
+    /// kind: "thread"|"friend"|"knot"|"spoke", a, b (unit ids, 0 none), at (the spot at its other
+    /// end, if it has one), len, knot, until_up, left, haul_in (seconds, -1: no haul) }]`. How one
+    /// ended comes as the notice "untied".
+    #[func]
+    fn ties(&self) -> VarArray {
+        use mftr_sim::world::{TieEnd, TieKind};
+        let mut out = VarArray::new();
+        let champions = self.champions_by_unit();
+        for r in self.session.ties_render(self.now()) {
+            let t = r.tie;
+            let mut d = VarDictionary::new();
+            d.set("id", t.id as i64);
+            d.set("owner", t.owner.0 as i64);
+            d.set("champion", self.whose(&champions, t.owner, t.slot));
+            d.set("action", variant::action(t.slot, 0));
+            d.set("ours", r.ours);
+            d.set("on_us", r.on_us);
+            d.set(
+                "kind",
+                match t.kind {
+                    TieKind::Thread => "thread",
+                    TieKind::Friend => "friend",
+                    TieKind::Knot => "knot",
+                    TieKind::Spoke => "spoke",
+                },
+            );
+            d.set("a", t.a.unit().map_or(0, |u| u.0) as i64);
+            d.set("b", t.b.unit().map_or(0, |u| u.0) as i64);
+            if let TieEnd::At(p) = t.b {
+                d.set("at", Vector2::new(p.x, p.y));
+            }
+            d.set("len", t.len);
+            d.set("knot", t.knot as i64);
+            d.set("until_up", r.until_up);
+            d.set("left", r.left);
+            d.set("haul_in", r.haul_in.unwrap_or(-1.0));
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// Channeled beams: `{ key, owner, champion, action, origin, dir, length, radius, side,
     /// strikes }`, `length` to where the first enemy on it is drawn, `strikes` so far.
     #[func]
@@ -1314,6 +1356,8 @@ impl MatchClient {
             d.set("slot", slot);
             // A champion's own passive spent on a blow (25: From the Dark, Resonance).
             d.set("passive", c.origin == mftr_sim::world::DamageOrigin::Passive);
+            // It came along a thread, from whoever is at the other end.
+            d.set("tied", c.origin == mftr_sim::world::DamageOrigin::Tie);
             d.set("absorbed", c.absorbed);
             d.set("heal", c.heal);
             d.set("crit", c.crit);
@@ -1357,6 +1401,11 @@ impl MatchClient {
                     d.set("unit", unit.0 as i64);
                     d.set("by", by.0 as i64);
                     d.set("own", own);
+                }
+                Notice::Untied { id, snapped } => {
+                    d.set("kind", "untied");
+                    d.set("tie", id as i64);
+                    d.set("snapped", snapped);
                 }
                 Notice::Slammed { unit, by, pos } => {
                     d.set("kind", "slammed");
@@ -2472,6 +2521,7 @@ impl MatchClient {
                         (augments::augment(id).map_or("Augment".to_string(), |a| a.name.to_string()), "")
                     }
                     DamageOrigin::Fountain => ("Fountain".to_string(), ""),
+                    DamageOrigin::Tie => ("Shared along a thread".to_string(), ""),
                 };
                 x.set("what", what.as_str());
                 x.set("key", key);
@@ -2951,6 +3001,7 @@ pub(crate) fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Call(_) => "call",
         Effect::Throw(_) => "throw",
         Effect::Steal(_) => "steal",
+        Effect::Haul(_) => "haul",
         Effect::Release => "nova",
         Effect::Strike(_) => "strike",
         Effect::Raise(_) => "wall",

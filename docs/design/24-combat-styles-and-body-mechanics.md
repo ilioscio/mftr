@@ -59,6 +59,7 @@ states it above the clips.
 | Cairn | **The mountain** | The foot comes down, the hips settle, and only then the staff arrives, with the ground behind it. Long stillness after |
 | Kedge (new, not one of the ten yet) | **The docker** | Every movement is a lift: feet wide, hips under the load, the anchor across her shoulders and she turning under it, its ends last. Without it, up on her toes with short forearms. Four blows each |
 | Marrow | **The puppeteer** | Folded and still, then a string is pulled and one part of her is elsewhere. The free hand does the work |
+| Troth | **The maypole** | The distaff stands and she turns about it. Her feet hardly move; the spindle never stops, is thrown like a rope dart, and every blow ends with the cord drawn tight across her |
 
 A creator champion gets a style with its attack: the stance's idles, runs and whole attack chain
 come from the pack its attack is taken from ([20 §8](20-champion-creator.md)).

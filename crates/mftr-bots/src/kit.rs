@@ -222,6 +222,7 @@ pub fn use_of(a: &Ability) -> Use {
         // The new shapes (25) have their own plays (`hooks`); as plain uses they do nothing.
         Effect::Guard(_) | Effect::Form(_) | Effect::Effigy(_) | Effect::Trade(_) | Effect::Release => Use::default(),
         Effect::Strings(_) | Effect::Ride(_) | Effect::Call(_) | Effect::Throw(_) | Effect::Steal(_) => Use::default(),
+        Effect::Haul(_) => Use::default(), // (`threads`)
     }
 }
 
@@ -270,7 +271,7 @@ pub fn reach(a: &Ability) -> f32 {
         Effect::HaulIn(h) => h.range,
         Effect::Hold(h) => h.radius,
         Effect::Tide(t) => t.radius,
-        Effect::Guard(_) | Effect::Form(_) | Effect::Turn(_) | Effect::Release => 0.0,
+        Effect::Guard(_) | Effect::Form(_) | Effect::Turn(_) | Effect::Haul(_) | Effect::Release => 0.0,
     }
 }
 

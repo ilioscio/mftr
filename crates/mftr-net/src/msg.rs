@@ -17,7 +17,8 @@ use mftr_sim::map::MapId;
 use mftr_sim::ping::{Ping, PingKind};
 use mftr_sim::terrain::{Fixture, FixtureKind};
 use mftr_sim::world::{
-    BufferedCast, DamageOrigin, DashMode, EchoCast, MAX_PATH, Path, Progress, Recovery, Rules, Trade, UNDO,
+    BufferedCast, DamageOrigin, DashMode, EchoCast, Leash, MAX_PATH, Path, Progress, Recovery, Rules, Tie, TieEnd,
+    TieKind, Trade, UNDO,
 };
 use mftr_sim::{
     Area, AttackWindup, Bolt, Cast, ChampionId, Channel, Command, CommandKind, DashMove, MinionKind, Missile, Order,
@@ -1033,6 +1034,74 @@ fn read_fixture(r: &mut BitReader) -> Result<Fixture, DecodeError> {
     })
 }
 
+fn write_tie(w: &mut BitWriter, t: &Tie) {
+    w.write_u32(t.id);
+    w.write_u32(t.owner.0);
+    write_team(w, t.team);
+    w.write(t.slot as u64, 3);
+    w.write(t.kind as u64, 2);
+    for e in [t.a, t.b] {
+        match e {
+            TieEnd::Loose => w.write(0, 2),
+            TieEnd::Unit(u) => {
+                w.write(1, 2);
+                w.write_u32(u.0);
+            }
+            TieEnd::At(p) => {
+                w.write(2, 2);
+                write_vec2(w, p);
+            }
+        }
+    }
+    write_time(w, t.from);
+    write_time(w, t.until);
+    write_time0(w, t.haul_at);
+    w.write_f32(t.len);
+    w.write_u8(t.share_pct);
+    w.write_bool(t.knot != 0);
+    if t.knot != 0 {
+        w.write_u32(t.knot);
+    }
+}
+
+fn read_tie(r: &mut BitReader) -> Result<Tie, DecodeError> {
+    let (id, owner, team, slot) = (r.read_u32()?, UnitId(r.read_u32()?), read_team(r)?, r.read(3)? as u8);
+    let kind = match r.read(2)? {
+        0 => TieKind::Thread,
+        1 => TieKind::Friend,
+        2 => TieKind::Knot,
+        _ => TieKind::Spoke,
+    };
+    let mut end = || {
+        Ok(match r.read(2)? {
+            0 => TieEnd::Loose,
+            1 => TieEnd::Unit(UnitId(r.read_u32()?)),
+            2 => TieEnd::At(read_vec2(r)?),
+            _ => return Err(DecodeError::Invalid("thread's end")),
+        })
+    };
+    let (a, b) = (end()?, end()?);
+    let (from, until, haul_at) = (read_time(r)?, read_time(r)?, read_time0(r)?);
+    let (len, share_pct) = (read_finite(r)?, r.read_u8()?);
+    // Its ends as the sim makes them, so nobody has to ask again: somebody at one end at least,
+    // or a spot that's waiting.
+    let whole = match kind {
+        TieKind::Thread => a != TieEnd::Loose || matches!(b, TieEnd::At(_)),
+        TieKind::Friend => matches!((a, b), (TieEnd::Unit(_), TieEnd::Unit(_))),
+        TieKind::Knot => matches!((a, b), (TieEnd::Loose, TieEnd::At(_))),
+        TieKind::Spoke => matches!((a, b), (TieEnd::Unit(_), TieEnd::At(_))),
+    };
+    if !whole || matches!(a, TieEnd::At(_)) || !(0.0..=MAX_TIE).contains(&len) || share_pct > 100 || until < from {
+        return Err(DecodeError::Invalid("thread"));
+    }
+    let knot = if r.read_bool()? { r.read_u32()? } else { 0 };
+    // (What it feeds is the server's to reckon: the client sees the healing.)
+    Ok(Tie { id, owner, team, slot, kind, a, b, from, until, haul_at, len, share_pct, feed_pct: 0, knot })
+}
+
+/// The longest thread or widest knot a client believes in (`limits` allows 1500).
+const MAX_TIE: f32 = 5000.0;
+
 fn read_line_spec(r: &mut BitReader) -> Result<LineSkillshot, DecodeError> {
     let windup = read_duration(r)?;
     let (speed, radius, range) = (read_finite(r)?, read_finite(r)?, read_finite(r)?);
@@ -1212,6 +1281,7 @@ fn write_origin(w: &mut BitWriter, o: DamageOrigin) {
         }
         DamageOrigin::Fountain => w.write(4, 3),
         DamageOrigin::Passive => w.write(5, 3),
+        DamageOrigin::Tie => w.write(6, 3),
     }
 }
 
@@ -1223,6 +1293,7 @@ fn read_origin(r: &mut BitReader) -> Result<DamageOrigin, DecodeError> {
         3 => DamageOrigin::Augment(r.read_u8()?),
         4 => DamageOrigin::Fountain,
         5 => DamageOrigin::Passive,
+        6 => DamageOrigin::Tie,
         _ => return Err(DecodeError::Invalid("damage origin")),
     })
 }
@@ -1454,6 +1525,16 @@ fn write_event(w: &mut BitWriter, e: &SimEvent) {
             write_vec2(w, *pos);
             write_time(w, *at);
         }
+        SimEvent::Tied(t) => {
+            w.write(28, EVENT_BITS);
+            write_tie(w, t);
+        }
+        SimEvent::Untied { id, at, snapped } => {
+            w.write(29, EVENT_BITS);
+            w.write_u32(*id);
+            write_time(w, *at);
+            w.write_bool(*snapped);
+        }
     }
 }
 
@@ -1565,6 +1646,8 @@ fn read_event_of(kind: u64, r: &mut BitReader) -> Result<SimEvent, DecodeError> 
         },
         25 => SimEvent::FixturePlaced(read_fixture(r)?),
         26 => SimEvent::FixtureGone { id: r.read_u32()?, at: read_time(r)? },
+        28 => SimEvent::Tied(read_tie(r)?),
+        29 => SimEvent::Untied { id: r.read_u32()?, at: read_time(r)?, snapped: r.read_bool()? },
         27 => SimEvent::Slammed { unit: unit(r)?, by: unit(r)?, pos: read_vec2(r)?, at: read_time(r)? },
         30 => SimEvent::Held { unit: unit(r)?, by: unit(r)?, at: read_time(r)?, own: r.read_bool()? },
         _ => return Err(DecodeError::Invalid("event kind")),
@@ -1832,6 +1915,15 @@ fn write_kit(w: &mut BitWriter, k: &Kit) {
         write_vec2(w, k.anchor);
     }
     write_time0(w, k.anchor_shield);
+    for l in &k.leashes {
+        w.write_bool(l.some());
+        if l.some() {
+            write_vec2(w, l.at);
+            w.write_f32(l.len);
+            write_time(w, l.until);
+        }
+    }
+    write_time0(w, k.strung_until);
 }
 
 fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
@@ -1895,6 +1987,15 @@ fn read_kit(r: &mut BitReader) -> Result<Kit, DecodeError> {
         k.anchor = read_vec2(r)?;
     }
     k.anchor_shield = read_time0(r)?;
+    for l in &mut k.leashes {
+        if r.read_bool()? {
+            *l = Leash { at: read_vec2(r)?, len: read_finite(r)?, until: read_time(r)? };
+            if !(0.0..=MAX_TIE).contains(&l.len) {
+                return Err(DecodeError::Invalid("leash"));
+            }
+        }
+    }
+    k.strung_until = read_time0(r)?;
     Ok(k)
 }
 
@@ -3636,6 +3737,11 @@ mod tests {
                 anchor: Vec2::new(1234.5, 987.0),
                 anchor_from: SimTime(83),
                 anchor_shield: SimTime(84),
+                leashes: [
+                    Leash { at: Vec2::new(1.5, 2.5), len: 300.0, until: SimTime(80) },
+                    Leash { at: Vec2::new(3.5, 4.5), len: 500.0, until: SimTime(81) },
+                ],
+                strung_until: SimTime(82),
                 worn: UnitId(0),
             },
             ..sample_state()
@@ -3764,6 +3870,11 @@ mod tests {
             )),
             SimEvent::Held { unit: UnitId(3), by: UnitId(4), at: SimTime(10_002), own: true },
             SimEvent::Slammed { unit: UnitId(3), by: UnitId(4), pos: Vec2::new(1.5, 2.0), at: SimTime(10_001) },
+            SimEvent::Tied(TIE),
+            SimEvent::Tied(Tie { b: TieEnd::At(Vec2::new(5.5, -3.0)), haul_at: SimTime(9_100), knot: 0, ..TIE }),
+            SimEvent::Tied(Tie { a: TieEnd::Loose, b: TieEnd::At(Vec2::new(5.5, 3.0)), kind: TieKind::Knot, ..TIE }),
+            SimEvent::Tied(Tie { b: TieEnd::Unit(UnitId(3)), kind: TieKind::Friend, ..TIE }),
+            SimEvent::Untied { id: 77, at: SimTime(10_002), snapped: true },
             SimEvent::BeamStarted(beam),
             SimEvent::BeamInterrupted { id: 13, at: SimTime(9_000) },
             SimEvent::AreaSpawned(Area {
@@ -3813,6 +3924,69 @@ mod tests {
         for e in &events {
             let kind = r.read(EVENT_BITS).unwrap();
             assert_eq!(read_event_of(kind, &mut r).unwrap(), *e);
+        }
+    }
+
+    const TIE: Tie = Tie {
+        id: 77,
+        owner: UnitId(3),
+        team: Team::Red,
+        slot: 3,
+        kind: TieKind::Thread,
+        a: TieEnd::Unit(UnitId(9)),
+        b: TieEnd::Loose,
+        from: SimTime(9_000),
+        until: SimTime(16_680),
+        haul_at: SimTime(0),
+        len: 900.0,
+        share_pct: 25,
+        feed_pct: 0,
+        knot: 78,
+    };
+
+    /// A thread, or a leash, that the sim would never make is refused, whatever it's made of.
+    #[test]
+    fn a_thread_that_cannot_be_is_refused() {
+        let read = |t: Tie| {
+            let mut w = BitWriter::new();
+            write_tie(&mut w, &t);
+            let bytes = w.finish();
+            read_tie(&mut BitReader::new(&bytes))
+        };
+        assert_eq!(read(TIE), Ok(TIE));
+        let at = |x| TieEnd::At(Vec2::new(x, 1.0));
+        for bad in [
+            Tie { len: f32::NAN, ..TIE },
+            Tie { len: -1.0, ..TIE },
+            Tie { len: 1e9, ..TIE },
+            Tie { share_pct: 101, ..TIE },
+            Tie { until: SimTime(8_999), ..TIE },
+            Tie { b: at(f32::INFINITY), ..TIE },
+            Tie { a: at(1.0), ..TIE },
+            Tie { a: TieEnd::Loose, ..TIE },
+            Tie { kind: TieKind::Friend, ..TIE },
+            Tie { kind: TieKind::Knot, ..TIE },
+            Tie { kind: TieKind::Spoke, ..TIE },
+        ] {
+            assert!(read(bad).is_err(), "{bad:?}");
+        }
+        let kit = |l: Leash| {
+            let k = Kit { leashes: [Leash::NONE, l], strung_until: SimTime(5), ..Kit::NONE };
+            let mut w = BitWriter::new();
+            write_kit(&mut w, &k);
+            let bytes = w.finish();
+            read_kit(&mut BitReader::new(&bytes)).map(|got| assert_eq!(got, k))
+        };
+        let l = Leash { at: Vec2::new(10.0, 20.5), len: 500.0, until: SimTime(9_000) };
+        assert!(kit(l).is_ok());
+        assert!(kit(Leash { len: f32::NAN, ..l }).is_err() && kit(Leash { len: -5.0, ..l }).is_err());
+        assert!(kit(Leash { at: Vec2::new(f32::NAN, 0.0), ..l }).is_err());
+        // Cut short anywhere, it's an error and not a panic.
+        let mut w = BitWriter::new();
+        write_tie(&mut w, &TIE);
+        let bytes = w.finish();
+        for n in 0..bytes.len() {
+            assert!(read_tie(&mut BitReader::new(&bytes[..n])).is_err());
         }
     }
 

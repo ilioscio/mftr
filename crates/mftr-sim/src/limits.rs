@@ -237,6 +237,45 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
                     c.fail("riders: Mend needs a line that passes through");
                 }
             }
+            Rider::Thread { duration, nail, reach, share_pct, feed_pct } => {
+                c.range("thread.feed %", feed_pct as f32, 0.0, 40.0);
+                c.time("thread", duration, 1500.0, 6000.0);
+                c.time("thread.nail", nail, 500.0, 3000.0);
+                c.range("thread.reach", reach as f32, 300.0, 1500.0);
+                c.range("thread %", share_pct as f32, 0.0, 40.0);
+                let plain = |e: Effect| matches!(e, Effect::Line(l) if threads(&l));
+                if !plain(a.effect) || a.recast.count() != 1 || !a.recast.steps[0].is_some_and(plain) {
+                    c.fail("riders: Thread needs a line and one recast line, that end at the first hit and at walls");
+                }
+                if a.transforms.0 != 0 {
+                    c.fail("riders: one thread at a time (no transforms)");
+                }
+            }
+            Rider::Bind { duration, reach, share_pct } => {
+                c.time("bind", duration, 1000.0, 6000.0);
+                c.range("bind.reach", reach as f32, 300.0, 1500.0);
+                c.range("bind %", share_pct as f32, 10.0, 50.0);
+                let ally = |e: Effect| matches!(e, Effect::Support(s) if s.range > 0.0);
+                if !a.effects().all(|(_, e)| ally(e)) || a.recast.count() > 1 {
+                    c.fail("riders: Bind needs a support that reaches an ally, and at most one more");
+                }
+            }
+            Rider::Knot { delay, duration, radius, share_pct, feed_pct } => {
+                c.range("knot.feed %", feed_pct as f32, 0.0, 30.0);
+                c.time("knot.delay", delay, 300.0, 1500.0);
+                c.time("knot", duration, 1000.0, 5000.0);
+                c.range("knot.radius", radius as f32, 250.0, 700.0);
+                c.range("knot %", share_pct as f32, 0.0, 30.0);
+                if slot != 3 {
+                    c.fail("riders: only an ultimate can drop a knot");
+                }
+                if !matches!(a.effect, Effect::Line(l) if !l.flight.pierce) || a.recast.count() > 0 {
+                    c.fail("riders: Knot needs one line that ends at its hit");
+                }
+                if a.transforms.0 != 0 {
+                    c.fail("riders: one knot at a time (no transforms)");
+                }
+            }
             Rider::Mirror { share_pct } => c.range("mirror %", share_pct as f32, 10.0, 100.0),
             Rider::Refund { slot, duration } => {
                 c.range("refund slot", slot as f32, 0.0, 2.0);
@@ -265,6 +304,12 @@ fn ability(c: &mut Check, a: &Ability, slot: usize) {
     for (_, effect) in a.effects() {
         self::effect(c, a, effect, slot);
     }
+}
+
+/// Whether a line can carry a thread: it ends at its first hit, and at walls.
+fn threads(l: &crate::ability::LineSkillshot) -> bool {
+    let f = l.flight;
+    f.walls == WallRule::Stop && crate::flight::Flight { walls: WallRule::Ignore, ..f }.is_none()
 }
 
 /// One effect of an ability: the base, a recast stage or the empowered one.
@@ -519,6 +564,19 @@ fn effect(c: &mut Check, a: &Ability, effect: Effect, slot: usize) {
                 c.fail("Turn: only a tide turns");
             }
         }
+        Effect::Haul(h) => {
+            // Everyone on a thread sees it coming this long, and any dash is a way out (D36).
+            c.time("windup", h.windup, 400.0, 1500.0);
+            c.range("distance", h.distance, 50.0, 400.0);
+            c.range("friend", h.friend, 0.0, 600.0);
+            c.damage(&h.damage);
+            c.time("stun", h.stun, 0.0, 1500.0);
+            c.range("speed", h.speed, 400.0, 3000.0);
+            c.range("radius", h.radius, 20.0, 150.0);
+            if a.recast.count() > 0 {
+                c.fail("Haul: spends its threads, so there's nothing to recast");
+            }
+        }
         Effect::Release => {}
         Effect::Claim(_) => c.fail("Claim is a utility spell, not a champion ability"),
     }
@@ -590,6 +648,16 @@ pub fn problems(def: &ChampionDef) -> Vec<String> {
     for (i, a) in def.abilities.iter().enumerate() {
         let slot = ["Q", "W", "E", "R"][i];
         ability(&mut Check { out: &mut out, at: format!("{slot} {}: ", a.name) }, a, i);
+    }
+    let ties = |r: &Rider| matches!(r, Rider::Thread { .. } | Rider::Bind { .. } | Rider::Knot { .. });
+    for a in &def.abilities {
+        if a.riders.iter().filter(|r| ties(r)).count() > 1 {
+            out.push(format!("{}: an ability throws one kind of thread", a.name));
+        }
+    }
+    let hauls = def.abilities.iter().any(|a| a.effects().any(|(_, e)| matches!(e, Effect::Haul(_))));
+    if hauls && !def.abilities.iter().any(|a| a.has(ties)) {
+        out.push("Haul: no ability throws a thread to pull on".into());
     }
     passive(&mut Check { out: &mut out, at: "passive: ".into() }, &def.passive);
     resource(&mut Check { out: &mut out, at: "resource: ".into() }, &def.resource);

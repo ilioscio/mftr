@@ -126,6 +126,32 @@
             (env: (0.004, 0.1, 0.45), noise: (band: [(0, 1500), (0.3, 520), (0.7, 180)], q: 0.65, color: "pink", gust: (0.55, 12))),
             (gain: 1, thump: (from: 105, to: 38, fall: 0.06, t60: 0.35)),
         ]),
+        // Threads between people (`tie_sounds.gd`): the note both ends play, the knock of an end in the
+        // ground, two creaks, the pull's warning, the pull, and the snap.
+        (name: "tie", events: ["*.tie"], level: -21, layers: [
+            (pluck: (notes: [110], t60: 0.45, bright: 0.45, dull: 0.6, snap: 0.4)),
+            (gain: -5, strike: (of: "leather", size: 1.2, hard: 0.5)),
+        ]),
+        (name: "nail", events: ["*.nail"], level: -23, pitch: 0.05, glue: 0.85, warm: 6, layers: [
+            (strike: (of: "wood", size: 1.8, hard: 0.8, rough: 0.4)),
+            (gain: -2, strike: (of: "earth", size: 1.5, hard: 0.5, rough: 0.7)),
+        ]),
+        (name: "taut", events: ["*.taut", "*.strain"], level: -28, pitch: 0.06, takes: 2, layers: [
+            (scrape: (of: "leather", size: 1.5, rate: [(0, 38), (0.22, 85)], over: 0.25, rough: 0.8)),
+        ]),
+        (name: "haul", events: ["*.haul"], level: -19, cut: 0.52, layers: [
+            (swell: [(0, -9), (0.5, 0)], scrape: (of: "leather", size: 1.9, rate: [(0, 30), (0.5, 230)], over: 0.52, rough: 0.8)),
+            (gain: -3, grains: (of: "wood", count: 22, size: (0.4, 0.8), over: 0.5, shape: "rise", wide: 0.0)),
+        ]),
+        (name: "pull", events: ["*.pull"], level: -21, pitch: 0.05, glue: 0.85, warm: 7, layers: [
+            (thump: (from: 150, to: 50, fall: 0.03, t60: 0.22)),
+            (gain: -2, strike: (of: "leather", size: 2.0, hard: 0.6, rough: 0.6)),
+        ]),
+        (name: "snap", events: ["*.snap"], level: -20, pitch: 0.05, glue: 0.85, warm: 9, layers: [
+            (env: (0.0005, 0.006, 0.045), noise: (band: [(0, 4600), (0.04, 1400)], q: 0.5)),
+            (gain: 0, strike: (of: "leather", size: 1.0, hard: 0.9, ring: 0.4)),
+            (gain: -1, thump: (from: 240, to: 90, fall: 0.012, t60: 0.08)),
+        ]),
 
         // ==== Bodies ============================================================================
         (name: "step", events: ["unit.foot"], level: -41, pitch: 0.09, takes: 3, layers: [

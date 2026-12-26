@@ -192,6 +192,7 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
             Effect::Raise(_) => (&["control"], Cc::None),
             Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
             Effect::Form(_) => (&["damage"], Cc::None),
+            Effect::Haul(h) => (if hurts(&h.damage) { &["control", "damage"] } else { &["control"] }, Cc::None),
             Effect::Moor(m) => (&["damage"], m.cc),
             Effect::HaulIn(_) => (&["movement"], Cc::None),
             Effect::Hold(_) | Effect::Tide(_) => (&["control"], Cc::None),
@@ -215,9 +216,9 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
     }
     for r in &a.riders {
         match r {
-            Rider::Stealth { .. } | Rider::Mend { .. } => add(&mut out, "protection"),
+            Rider::Stealth { .. } | Rider::Mend { .. } | Rider::Bind { .. } => add(&mut out, "protection"),
             Rider::Haste { .. } => add(&mut out, "movement"),
-            Rider::Soul { .. } => add(&mut out, "control"),
+            Rider::Soul { .. } | Rider::Thread { .. } | Rider::Knot { .. } => add(&mut out, "control"),
             _ => {}
         }
     }
@@ -324,6 +325,7 @@ pub fn weapon(champion: ChampionId) -> (&'static str, &'static [&'static str]) {
         ChampionId::Cairn => ("staff", &["weapon.warden_staff"]),
         ChampionId::Quill | ChampionId::Marrow => ("staff", &["weapon.staff"]),
         ChampionId::Wren => ("crossbow", &[]),
+        ChampionId::Troth => ("spindle", &["weapon.spindle", "offhand.distaff"]),
         _ => ("unarmed", &[]),
     }
 }
@@ -370,6 +372,7 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Strings(_) | Effect::Throw(_) => &["slam"],
         Effect::Ride(_) | Effect::Call(_) => &["empower", "howl"],
         Effect::Steal(_) => &["beam", "howl"],
+        Effect::Haul(_) => &["empower", "howl"],
         Effect::Moor(_) => &["slam"],
         Effect::HaulIn(_) => &["dash"],
         Effect::Hold(_) => &["guard", "howl"],
@@ -663,7 +666,7 @@ mod tests {
         assert!(!fits("ember.q", "r"));
         assert!(fits("rook.r", "r"));
         assert!(!fits("rook.attack", "q"));
-        assert_eq!(library().len(), 50 + crate::libmoves::all().len());
+        assert_eq!(library().len(), ChampionId::ALL.len() * 5 + crate::libmoves::all().len());
         assert!(fits("lib.whirlwind", "q") && !fits("lib.whirlwind", "r") && !fits("lib.whirlwind", "attack"));
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
         assert!(fits("lib.docker", "attack") && !fits("lib.docker", "q") && !fits("lib.dock", "attack"));

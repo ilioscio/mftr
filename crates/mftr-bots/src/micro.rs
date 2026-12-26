@@ -328,9 +328,10 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
         let u = use_of(&ab);
         // (An anchor's plays are `mooring`'s: what comes from where it stands isn't aimed from here.)
         let apart = matches!(ab.effect, Effect::Moor(_)) || kit::origin(me, slot, now) != me.state.pos;
-        if !u.damage || matches!(ab.effect, Effect::Claim(_)) || apart {
+        if !u.damage || matches!(ab.effect, Effect::Claim(_)) || apart || crate::threads::aims(c, slot, &ab) {
             continue;
         }
+        let target = crate::threads::first(a, c, &ab, target);
         if a.rng_f32() > a.p.ability_use {
             continue;
         }
@@ -428,6 +429,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
                 }
                 let aim_at = aim::aim(&ab, me.state.pos, target, now, a.p.lead, a.p.aim_error, a.rng());
                 let blocked = u.blocked_by_units
+                    && !ab.has(|r| matches!(r, mftr_sim::ability::Rider::Thread { .. }))
                     && kit::line_blocked(me.state.pos, target.state.pos, kit::width(&ab), blockers.iter().copied());
                 let chance = kit::hit_chance(&ab, me, target, now, blocked);
                 // A channel locks us: only from safety, or for a kill.
@@ -687,6 +689,12 @@ pub fn support(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
             Effect::Shield(_) => (0.0, false, true),
             _ => continue,
         };
+        if ab.has(|r| matches!(r, mftr_sim::ability::Rider::Bind { .. })) {
+            if let Some(cmd) = crate::threads::bind(c, slot, &ab, range) {
+                return Some(cmd);
+            }
+            continue;
+        }
         let mut best: Option<(f32, Vec2)> = None;
         for ally in c.b.allies.iter().filter(|x| x.state.alive()) {
             let d = ally.state.pos.distance(me.state.pos);

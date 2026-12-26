@@ -24,7 +24,7 @@ use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker, seq_greater};
 use mftr_sim::ability::DamageKind;
 use mftr_sim::terrain::{Fixture, FixtureKind};
 use mftr_sim::time::tick_at;
-use mftr_sim::world::AimPiece;
+use mftr_sim::world::{AimPiece, Tie, TieKind};
 use mftr_sim::{
     ChampionId, Command, CommandKind, Order, PlayerId, QPoint, SUBTICKS, SimEvent, SimTime, TICK_DT_F64, Team, Tick,
     Unit, UnitId, UnitKind, UnitState, Vec2, World,
@@ -237,6 +237,21 @@ pub struct FixtureRender {
     pub left: f32,
 }
 
+/// A thread as drawn (`GameClient::ties_render`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TieRender {
+    pub tie: Tie,
+    /// Our side's.
+    pub ours: bool,
+    /// One of its ends is on our own champion.
+    pub on_us: bool,
+    /// Seconds until a knot's threads run out (negative: they have), and until it's over.
+    pub until_up: f32,
+    pub left: f32,
+    /// Seconds until it's hauled.
+    pub haul_in: Option<f32>,
+}
+
 /// A strike on its way (`strikes_render`): where it will land.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StrikeRender {
@@ -268,6 +283,11 @@ fn same_fixture(a: &Fixture, b: &Fixture) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
+    /// A thread is gone: snapped, or just over.
+    Untied {
+        id: u32,
+        snapped: bool,
+    },
     Died {
         unit: UnitId,
         killer: UnitId,
@@ -563,6 +583,8 @@ pub struct ClientSession {
     /// Walls, tunnels and mirrors (25 §4.1), with the tick we predicted them at if the server
     /// hasn't spoken of them yet.
     fixtures: Vec<Known>,
+    /// Threads the server has told of (`world::tie`).
+    ties: BTreeMap<u32, Tie>,
     /// The earliest start among fixtures the last snapshot told of.
     fixtures_since: Option<SimTime>,
     /// How many of them stood at the last update.
@@ -655,6 +677,7 @@ impl ClientSession {
             veils: Vec::new(),
             notices: Vec::new(),
             fixtures: Vec::new(),
+            ties: BTreeMap::new(),
             fixtures_since: None,
             standing: 0,
             last_own_blink: SimTime(0),
@@ -1616,6 +1639,12 @@ impl ClientSession {
                 }
                 SimEvent::Held { unit, own: true, .. } if unit == self.unit => {} // we knew first
                 SimEvent::Held { unit, by, own, .. } => self.notices.push(Notice::Held { unit, by, own }),
+                SimEvent::Tied(t) => _ = self.ties.insert(t.id, t),
+                SimEvent::Untied { id, snapped, .. } => {
+                    if self.ties.remove(&id).is_some() {
+                        self.notices.push(Notice::Untied { id, snapped });
+                    }
+                }
                 SimEvent::Dashed { unit, at, end_at, .. } => {
                     self.dash_moves.insert(unit, (at, end_at, false));
                 }
@@ -2304,6 +2333,29 @@ impl ClientSession {
                     until_up: ((from - t) / 30.0) as f32,
                     left: ((f.until.as_ticks() - t) / 30.0) as f32,
                 }
+            })
+            .collect()
+    }
+
+    /// Threads to draw now. One on a champion of others' appears when they're drawn where it
+    /// caught them; one on our own at once.
+    pub fn ties_render(&self, now: f64) -> Vec<TieRender> {
+        let (Some(t), Some(seen)) = (self.input_time(now), self.interp_time(now)) else { return Vec::new() };
+        let secs = |at: SimTime, t: f64| ((at.as_ticks() - t) / 30.0) as f32;
+        self.ties
+            .values()
+            .filter_map(|&tie| {
+                let on_us = tie.has(self.unit);
+                let t = if on_us { t } else { seen };
+                let up = tie.kind == TieKind::Knot || tie.from.as_ticks() <= t;
+                (up && t < tie.until.as_ticks()).then(|| TieRender {
+                    tie,
+                    ours: tie.team == self.team,
+                    on_us,
+                    until_up: secs(tie.from, t),
+                    left: secs(tie.until, t),
+                    haul_in: (tie.haul_at.0 != 0).then(|| secs(tie.haul_at, t)),
+                })
             })
             .collect()
     }

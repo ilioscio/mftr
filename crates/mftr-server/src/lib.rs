@@ -13,6 +13,7 @@ use mftr_net::packet::{PacketHeader, ReceiveTracker, SendTracker};
 use mftr_sim::ability::LineSkillshot;
 use mftr_sim::map::MapId;
 use mftr_sim::vision::Vision;
+use mftr_sim::world::TieEnd;
 use mftr_sim::{
     Area, ChampionId, Channel, Command, MinionKind, Missile, PlayerId, QPoint, SimEvent, SimTime, SubTick, TICK_DT_F64,
     TICK_HZ, Team, Tick, UnitId, UnitKind, Vec2, World,
@@ -184,6 +185,9 @@ pub struct ServerConfig {
     /// it for sandbox play, D83; the limits always apply). Ranked queues, when there are any
     /// (M5), keep it whatever this says.
     pub champion_budget: bool,
+    /// Who the bots of a match without a champion select play, seat by seat, blue and red in turn
+    /// (`--lineup`, for development: dealt out in turn, ten seats never see an eleventh champion).
+    pub lineup: Vec<ChampionId>,
     /// Players pick their champion in every mode, the all-random ones too (`--pick`): the
     /// player's own server (13 §9).
     pub pick: bool,
@@ -211,6 +215,7 @@ impl Default for ServerConfig {
             champions: customs::ChampionPolicy::Official,
             player_champions: false,
             champion_budget: true,
+            lineup: Vec::new(),
             pick: false,
             ready_seconds: lobby::READY_SECONDS,
             waits_for_host: false,
@@ -256,6 +261,8 @@ struct Conn {
     /// Missiles, areas and bolts this client has been told about (03 §10: enemy ones only
     /// once they enter vision), so it also gets their ends.
     revealed: BTreeSet<u32>,
+    /// Threads this client knows of, as it was told.
+    ties: BTreeMap<u32, mftr_sim::world::Tie>,
     /// What this client reconstructed for other units at each recent tick (delta baselines,
     /// 03b §6), oldest first.
     sent: VecDeque<(Tick, BTreeMap<UnitId, RemoteUnit>)>,
@@ -289,6 +296,7 @@ impl Conn {
             next_event_seq: 1,
             team,
             revealed: BTreeSet::new(),
+            ties: BTreeMap::new(),
             sent: VecDeque::new(),
             snapshot_ack: Tick(0),
             last_heard: now,
@@ -481,7 +489,11 @@ impl ServerCore {
         if !cfg.lobby {
             for _ in 0..cfg.bots.min(cfg.max_players) {
                 let Some(player) = game.free_player() else { break };
-                game.join(player, None);
+                // The host's own champions are there to be seen: one of each on both sides.
+                let hosts = cfg.champions != customs::ChampionPolicy::Official && cfg.scenario.is_match();
+                let own = cfg.customs.ids.get(player.0 as usize / 2).copied().filter(|_| hosts);
+                let own = cfg.lineup.get(player.0 as usize).copied().or(own);
+                game.join(player, own);
                 bots.add(player, cfg.bot_tier);
             }
         }
@@ -1686,6 +1698,23 @@ impl ServerCore {
                     push(conn, tell(SimEvent::FixturePlaced(*f)));
                 }
             }
+            // Threads: a team's own, those on oneself, and others' while either end is seen. New
+            // ones and changed ones, from the world like the walls.
+            for t in self.game.world.ties() {
+                let ends = [t.a, t.b].iter().any(|e| match *e {
+                    TieEnd::Unit(u) => u == conn.unit || seen_ti.contains(&u),
+                    TieEnd::At(p) => sees(ti, p),
+                    TieEnd::Loose => false,
+                });
+                if at_spawn(t.team) || ends {
+                    let told = tell(SimEvent::Tied(*t));
+                    if let SimEvent::Tied(tie) = told
+                        && conn.ties.insert(t.id, tie) != Some(tie)
+                    {
+                        push(conn, told);
+                    }
+                }
+            }
             // Enemy beams: shown once any part of the line is in vision (its caster may not be).
             for c in self.channels.values() {
                 if !at_spawn(c.team)
@@ -1701,6 +1730,11 @@ impl ServerCore {
             }
             // Ends: only for things this client knows about.
             for e in &events {
+                if let SimEvent::Untied { id, .. } = *e
+                    && conn.ties.remove(&id).is_some()
+                {
+                    push(conn, *e);
+                }
                 if let SimEvent::MissileHit { id, .. }
                 | SimEvent::MissileExpired { id, .. }
                 | SimEvent::AreaDetonated { id, .. }
@@ -3394,6 +3428,50 @@ mod tests {
         assert!(hp < ChampionId::Ember.def().stats.max_health - 50.0, "red was hit: {hp}");
         assert!(red_heard, "the victim's client hears its own damage");
         assert!(!blue_saw_red && !blue_heard, "nothing about the hidden unit reaches blue");
+    }
+
+    /// A thread between two people the other side can't see isn't there for it, haul and all; once
+    /// one of them comes into sight it is, and its end is told to whoever knew of it.
+    #[test]
+    fn a_thread_out_of_sight_is_not_sent() {
+        let customs = include_str!("../../mftr-sim/tests/troth.ron").to_string();
+        let customs = customs::Customs::load(vec![customs]).unwrap();
+        let id = customs.ids[0];
+        let mut core = ServerCore::new(ServerConfig { scenario: Scenario::Duel, ..Default::default() }, 0.0);
+        hello_as(&mut core, 1, ChampionId::Wren);
+        hello_as(&mut core, 2, ChampionId::Rook);
+        // (The two are in already, so nobody has to fetch her file first.)
+        core.cfg.customs = customs;
+        core.update_roster();
+        let (wren, rook) = (core.conns[&1].unit, core.conns[&2].unit);
+        let at = |x: f32| Vec2::new(x, 1300.0);
+        let her = core.world_mut().spawn_champion(PlayerId(9), Team::Blue, id, at(600.0));
+        core.world_mut().unit_mut(wren).unwrap().state.pos = at(800.0);
+        core.world_mut().unit_mut(rook).unwrap().state.pos = at(3400.0);
+        let mut heard = [Vec::new(), Vec::new()];
+        let mut run = |core: &mut ServerCore, from: u32, to: u32| {
+            for i in from..to {
+                for (conn, bytes) in core.step(i as f64 / 30.0) {
+                    let Ok((_, ServerMessage::Snapshot(s))) = decode_server(&bytes) else { continue };
+                    let ties =
+                        s.events.iter().filter(|(_, e)| matches!(e, SimEvent::Tied(_) | SimEvent::Untied { .. }));
+                    heard[conn as usize - 1].extend(ties.map(|(_, e)| *e));
+                }
+            }
+            std::mem::take(&mut heard)
+        };
+        run(&mut core, 1, 3);
+        let tick = core.game.world.tick().next();
+        let kind = mftr_sim::CommandKind::Cast { slot: 1, target: QPoint::from_vec2(at(800.0)) };
+        core.world_mut().step(&[Command { player: PlayerId(9), seq: 1, tick, sub: SubTick::START, kind }]);
+        assert!(core.game.world.ties().iter().any(|t| t.has(her) && t.has(wren)));
+        let [ours, theirs] = run(&mut core, 4, 20);
+        assert!(!ours.is_empty() && theirs.is_empty(), "{theirs:?}");
+        core.world_mut().unit_mut(rook).unwrap().state.pos = at(1300.0);
+        let [_, theirs] = run(&mut core, 20, 40);
+        assert!(theirs.iter().any(|e| matches!(e, SimEvent::Tied(_))), "in plain sight now");
+        let [_, theirs] = run(&mut core, 40, 160);
+        assert!(theirs.iter().any(|e| matches!(e, SimEvent::Untied { snapped: false, .. })), "and over");
     }
 
     /// Fog honesty for doubles (25 §4.7), on the bytes an enemy's client gets: every Shade it's

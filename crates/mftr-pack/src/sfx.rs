@@ -64,6 +64,7 @@ pub const PHASES: &[&str] = &[
     "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
     "swap", "hatch", // doubles and puppets
     "held", "slack", "turn", // held ground refuses somebody; a tide goes slack and turns
+    "tie", "nail", "taut", "strain", "haul", "pull", "snap", // threads between people
 ];
 pub const UNIT_EVENTS: &[&str] = &["foot", "death", "respawn", "recall", "emote"];
 pub const MATCH_EVENTS: &[&str] = &["victory", "defeat"];

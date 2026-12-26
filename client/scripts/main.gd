@@ -81,6 +81,7 @@ var hints := preload("res://scripts/hints.gd").new()  # what a first match has t
 var _hud_top := 0.0                       # where the next line over the ability bar can go
 var kit_hud := KitHud.new()               # recasts, beats and forms on the ability bar (25)
 var aim_preview                           # what a held ability would do (aim_preview.gd)
+var tie_fx                                # threads between people (tie_fx.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
 var settling := preload("res://scripts/settling.gd").new()   # the quiet second half of a blow
@@ -175,6 +176,7 @@ func _ready() -> void:
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
 	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -328,6 +330,10 @@ func _ready() -> void:
 		elif args[i] == "--kedge-lab" and i + 1 < args.size():
 			_kit_lab = args[i + 1]  # a champion still to be made, over a fight (kedge_lab.gd)
 			_start_kit_lab.call_deferred("kedge_lab")
+			i += 1
+		elif args[i] == "--tie-lab" and i + 1 < args.size():
+			_kit_lab = args[i + 1]  # threads drawn over a fight (tie_lab.gd)
+			_start_kit_lab.call_deferred("tie_lab")
 			i += 1
 		elif args[i] == "--practice" and i + 1 < args.size():
 			# The creator's Test without the creator (screenshots): a practice duel for this file.
@@ -625,6 +631,10 @@ func _start_lineup() -> void:
 	var x := 0.0
 	var center := Vector3(20.0, 0.0, 20.0)
 	var entries := _lineup.split(",")
+	for e in entries:
+		var who: String = names.get(e.strip_edges().get_slice("@", 0).get_slice(":", 0).to_lower(), "")
+		while who != "" and not _model_ready(who):
+			await get_tree().process_frame
 	for e in entries:
 		var spec := e.strip_edges()
 		if spec == "none":
@@ -1349,6 +1359,9 @@ func _build_effects() -> void:
 	terrain_fx = preload("res://scripts/terrain_fx.gd").new()
 	terrain_fx.main = self
 	add_child(terrain_fx)
+	tie_fx = preload("res://scripts/tie_fx.gd").new()
+	tie_fx.main = self
+	add_child(tie_fx)
 	vfx = preload("res://scripts/vfx.gd").new()
 	add_child(vfx)
 	sfx = preload("res://scripts/sfx.gd").new()
@@ -1523,6 +1536,7 @@ func _ready_demo() -> void:
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
 	settling.host = self
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
@@ -2673,6 +2687,7 @@ func _process_world(delta: float) -> void:
 	kit_fx.tick(delta)
 	kit_units.tick(delta)
 	terrain_fx.tick(delta)
+	tie_fx.tick(delta)
 	kit_light.tick(delta)
 	kit_fire.tick(delta)
 	_update_life()
@@ -4563,7 +4578,7 @@ func _update_combat_text(delta: float) -> void:
 		floaters.append({ "pos": p, "text": text, "color": color, "age": 0.0, "size": size, "drift": randf_range(-0.6, 0.6) * (1.0 if aside == 0.0 else 0.3), "aside": aside, "life": 1.0 })
 	for n in client.take_notices():
 		sounds.notice(n, me)
-		if kit_fx.notice(n) or terrain_fx.notice(n):
+		if kit_fx.notice(n) or terrain_fx.notice(n) or tie_fx.notice(n):
 			continue
 		var text := ""
 		if n.kind == "died":

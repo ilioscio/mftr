@@ -1,9 +1,9 @@
 //! Champions as data (CR1, D8, D73): stats, a basic attack and four abilities, read from
-//! champion files ([`crate::data`]). The official ten are `champions/<id>.ron`, embedded at
+//! champion files ([`crate::data`]). The official eleven are `champions/<id>.ron`, embedded at
 //! build time; the champion creator's recipes carry the same kit (20 §11).
 //!
 //! A [`ChampionId`] is a handle into a process-wide **registry** of champion definitions. The
-//! official ten always hold ids 0–9, in the order of [`ChampionId::ALL`], so the wire and
+//! official ones always hold ids 0–10, in the order of [`ChampionId::ALL`], so the wire and
 //! replays see the same numbers as before. Any other definition is added with
 //! [`ChampionId::register`], which returns the same id for the same definition, so a recipe
 //! read twice is one champion. Definitions are never removed: the registry is append-only and
@@ -20,7 +20,7 @@ use crate::combat::stat_at_level;
 use crate::data;
 use crate::time::SimDuration;
 
-/// A champion: an index into the registry. The official ten are named constants.
+/// A champion: an index into the registry. The official ones are named constants.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChampionId(u16);
 
@@ -28,7 +28,7 @@ pub struct ChampionId(u16);
 pub const REGISTRY_CAPACITY: usize = 4096;
 
 /// The official champions' files, in id order.
-const OFFICIAL: [&str; 10] = [
+const OFFICIAL: [&str; 11] = [
     include_str!("../champions/ember.ron"),
     include_str!("../champions/vesper.ron"),
     include_str!("../champions/bastion.ron"),
@@ -39,6 +39,7 @@ const OFFICIAL: [&str; 10] = [
     include_str!("../champions/cairn.ron"),
     include_str!("../champions/marrow.ron"),
     include_str!("../champions/wren.ron"),
+    include_str!("../champions/troth.ron"),
 ];
 
 static SLOTS: [OnceLock<&'static ChampionDef>; REGISTRY_CAPACITY] = [const { OnceLock::new() }; REGISTRY_CAPACITY];
@@ -53,7 +54,7 @@ fn load_official() {
         for (i, text) in OFFICIAL.iter().enumerate() {
             let def = data::read_champion(text).unwrap_or_else(|e| panic!("official champion {i}: {e}"));
             let id = add(def).expect("the registry holds the official champions");
-            assert_eq!(id.0 as usize, i, "official champions take ids 0–9");
+            assert_eq!(id.0 as usize, i, "official champions take the first ids");
         }
     });
 }
@@ -100,9 +101,11 @@ impl ChampionId {
     pub const Marrow: ChampionId = ChampionId(8);
     /// Skirmisher: mobile ranged physical damage.
     pub const Wren: ChampionId = ChampionId(9);
+    /// Enchanter: threads that tie two units together.
+    pub const Troth: ChampionId = ChampionId(10);
 
     /// The official roster, in id order.
-    pub const ALL: [ChampionId; 10] = [
+    pub const ALL: [ChampionId; 11] = [
         ChampionId::Ember,
         ChampionId::Vesper,
         ChampionId::Bastion,
@@ -113,6 +116,7 @@ impl ChampionId {
         ChampionId::Cairn,
         ChampionId::Marrow,
         ChampionId::Wren,
+        ChampionId::Troth,
     ];
 
     /// The registry index.
@@ -126,7 +130,7 @@ impl ChampionId {
         Self::ALL.get(v as usize).copied()
     }
 
-    /// Whether this is one of the official ten.
+    /// Whether this is one of the official champions.
     pub fn is_official(self) -> bool {
         (self.0 as usize) < Self::ALL.len()
     }
@@ -458,12 +462,12 @@ pub fn max_rank(slot: u8, level: u8) -> u8 {
 mod tests {
     use super::*;
 
-    /// Ten archetypes (M2's six, M3's four), each with a distinct kit.
+    /// Each with a kit of its own.
     #[test]
-    fn ten_champions_with_unique_names() {
+    fn champions_have_unique_names() {
         let names: std::collections::BTreeSet<&str> =
             ChampionId::ALL.iter().flat_map(|c| c.def().abilities.map(|a| a.name)).collect();
-        assert_eq!(names.len(), 40);
+        assert_eq!(names.len(), ChampionId::ALL.len() * 4);
         for (i, c) in ChampionId::ALL.into_iter().enumerate() {
             assert_eq!(ChampionId::from_u8(i as u8), Some(c));
             assert_eq!(ChampionId::by_name(c.def().name), Some(c));
@@ -493,13 +497,13 @@ mod registry_tests {
     }
 
     #[test]
-    fn the_official_ten_hold_ids_0_to_9() {
+    fn the_official_ones_hold_the_first_ids() {
         for (i, c) in ChampionId::ALL.into_iter().enumerate() {
             assert_eq!(c.index() as usize, i);
             assert!(c.is_official());
             assert_eq!(format!("{c:?}"), c.def().name);
         }
-        assert_eq!(ChampionId::from_u8(10), None);
+        assert_eq!(ChampionId::from_u8(ChampionId::ALL.len() as u8), None);
     }
 
     #[test]

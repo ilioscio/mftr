@@ -969,6 +969,9 @@ pub(super) fn hash_world(w: &World, h: &mut StateHasher) {
         h.write_u32(*seq);
         h.write_u32(t.0);
     }
+    for t in &w.ties {
+        t.hash_into(h);
+    }
     for i in &w.impacts {
         h.write_u64(i.at.0);
         h.write_u32(i.owner.0);

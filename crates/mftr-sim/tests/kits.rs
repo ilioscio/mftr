@@ -1032,6 +1032,11 @@ fn he_can_use_all_nine() {
                 a.wait(1.2);
                 assert!(!a.damage_to(foe).is_empty(), "{name}: and lands on them");
             }
+            C::Troth => {
+                a.wait(1.8);
+                assert!(!a.damage_to(foe).is_empty(), "{name}");
+                assert!(a.w.ties().iter().any(|t| t.owner == me && t.has(foe)), "{name}: the threads are his");
+            }
             C::Ember => unreachable!(),
             _ => panic!("{name}'s ultimate hasn't been tried in Ember's hands"),
         }
