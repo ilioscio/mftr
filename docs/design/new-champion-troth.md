@@ -25,7 +25,7 @@ at most one of each ability at once. What passes along a thread doesn't pass on 
 | **Passive: One Flesh** | Two enemies tied to each other share pain: a part of the damage either takes from champions reaches the other. Any champion of hers who strikes somebody on a thread, one end or two, is healed by a part of the blow | 25% shared, as magic damage; 25% healed |
 | **Q Spindle** | Throws her spindle past everyone but champions; the first one hit has the **loose end** in them. Again, thrown from her: the next one hit is **tied** to them. If it hits a wall instead, they're **nailed**: they can come nearer to the nail or go round it, but not get farther off than they were. **A first throw that hits nobody stands in the ground where it ended**: throw again to nail somebody to it, or haul it back | 1,000 u, 80 wide, 40 (+30% AP), slow 25% for 1 s; again within 4 s, the same; nailed 2 s; cooldown 12 s |
 | **W Handfast** | Ties a friend to her, or (again) to another friend. A shield on both, and 30% of the damage one takes is kept off; half of that reaches the other, never the last of their health | range 800, holds to 1,000 u, shield 110 (+50% AP) for 3 s, again 65 (+30% AP), cooldown 14 s |
-| **E Haul** | Pulls every thread she has tight. Two enemies are dragged toward each other and stunned if they meet; a nailed one is dragged to the nail; a friend is drawn to the other end; she stands her ground. A spindle nobody hangs on flies back to her and strikes everyone on its way. Whatever a pulled thread lies across is hurt too. With no thread, it can't be cast | 0.5 s of warning, 250 u each, a friend 400 u, 50 (+35% AP), stun 0.75 s on meeting; cooldown 13 s |
+| **E Haul** | Pulls every thread she has tight. Two enemies are dragged toward each other and stunned if they meet; a nailed one is dragged to the nail; a friend is drawn to the other end; she stands her ground. A spindle nobody hangs on flies back to her and strikes everyone on its way. Whatever a pulled thread lies across is hurt too. With no thread, it can't be cast | 0.5 s of warning, 250 u each, a friend 400 u, 50 (+35% AP), stun 0.75 s on meeting; cooldown 13.5 s |
 | **R The Banns** | A slow, heavy spindle. Where it strikes its first champion the knot drops **to the ground**, and threads run out from it to every enemy champion within 500 u. For 4 s they all share pain (15%, and 15% healed) and none can walk farther than 500 u from the knot | 1,000 u, 100 wide, speed 1,300, 150 (+50% AP); threads arrive after 0.5 s; cooldown 110 s |
 
 **The decision.** Haul spends the threads: pull now, or leave them on and let the damage run along?
@@ -133,11 +133,12 @@ error in brackets. Lumen in that seat wins 46–48% (4.6).
 | whoever strikes the tied is healed, a wider spindle | 35.9% (3.1) |
 | stronger shields, a weaker throw | 37.4% (3.2) |
 | the same, and the spindle flies past minions | 41.8% (3.2) |
+| as she is: the pull every 13.5 s, on the bots and champions of December 25 | 46.1% (3.3), Lumen 48.7% (3.2) |
 
 - **Her spindle was the weak button.** With Lumen's Q in its place she won 52%; with Lumen's W in place of
   Handfast, 16%. Minions ate the throws, and a tied enemy gave her side nothing at once.
 - More health, more damage, longer sharing, a stronger heal or a shorter cooldown moved nothing measurable. Telling
   bots to strike whoever is tied didn't either (32.0%), so they don't.
 - Bots followed four first throws in ten with a second (counted before the last two changes). A person who does better will win more than they do.
-- **The price** is under 100, but not only by trimming: a second throw and the giving away of her own end
+- **The price** is 99.9, but not only by trimming: a second throw and the giving away of her own end
   used to be priced as if they always came off, and are now priced as often as bots manage them.

@@ -35,7 +35,7 @@ Champion(
          riders: [Bind(duration_ms: 4000, reach: 1000, share_pct: 30)],
          recast: (window_ms: 4000, gap_ms: 300, steps: [Support(range: 800, shield: 65, shield_ap: 0.3, duration_ms: 3000)]),
          blurb: "Ties a friend to her and shields both. Part of what one suffers is kept off, and half of that reaches the other. Again: gives her own end to another friend."),
-        (name: "Haul", cooldown_ms: 13000,
+        (name: "Haul", cooldown_ms: 13500,
          effect: Haul(windup_ms: 500, distance: 250, friend: 400, damage: (kind: Magic, base: 50, ap_ratio: 0.35), stun_ms: 750, speed: 1500, radius: 70),
          reaction: None, per_rank: (damage: 25, cooldown_ms: 750),
          blurb: "Pulls all her threads tight. Tied enemies are dragged together and stunned if they meet; friends are drawn to the other end. A spindle nobody hangs on flies back to her and strikes everyone on its way."),
