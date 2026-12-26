@@ -71,7 +71,7 @@ Recipes are rendered **at build time** to Ogg Vorbis at 44.1 kHz.
 | | Rendered to Ogg | Synthesized at load |
 |---|---|---|
 | Download | About 6 MB for ten champions and the shared sounds (§5) | Almost nothing |
-| Load | 184 sounds decode on a thread in 0.4 s (3 s in a debug build), then go to the engine about 2 ms a frame: 450 ms in one frame before (debug) | Many times that, on every machine |
+| Load | 184 sounds decode on a thread, in 1 to 2 s on two processors, and each goes to the engine as it's done, about 2 ms a frame (§4) | Many times that, on every machine |
 | Quality | Reverb and oversampling cost nothing at runtime | Limited by the slowest machine |
 | The same everywhere | The bytes are committed | Floating point differs by platform and compiler |
 | Recorded samples later | Same format and loader: drop in a file | A second path |
@@ -120,6 +120,9 @@ The measures catch what is wrong. They don't say that something is good.
   official one's (`sounds_like`). An official champion's move brings that champion's sounds.
   Moves share takes where the same thing happens: a step is a step, and a double bursts and fades the same way
   whoever left it. A guard's answer binds `detonate` (its burst), a lunge's hit `land`.
+- **What's heard first is decoded first** (`heard_first`): the menu's clicks and a match's opening, the wind and the
+  places, the game's own, then the weather and the leaves. The first are there with the menu's first frame. Once in, the
+  banks are kept, so the next match or menu has them at once.
 - `looped` sounds have their end faded into their beginning by the build.
 
 **Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.3 and

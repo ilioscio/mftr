@@ -53,6 +53,7 @@ var _clock := 0.0
 const BANK_MS := 2.0              # of a frame, for taking in the banks' sounds
 var _taken := 0
 var _bank := {}                   # event -> [sound], the game's own
+static var _kept := {}            # the same, whole, for the scenes after this one
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
 var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
@@ -134,8 +135,12 @@ func _ready() -> void:
 		_flat.append(p)
 
 
-## Starts decoding the game's own banks on a thread; until they're in, those sounds are silent.
+## Starts decoding the game's own banks on a thread, what's heard first in front; each is silent
+## until it's in. Once in they're kept: the next match or menu has them at once.
 func load_banks(art: String) -> void:
+	if not _kept.is_empty():
+		_bank = _kept
+		return
 	_waiting = true
 	MftrModel.bank_start(art, PackedStringArray(["game", "ambience"]))
 
@@ -175,6 +180,7 @@ func _take_banks() -> void:
 			_bank[event].append(s)
 	if MftrModel.bank_done():
 		_waiting = false
+		_kept = _bank
 		if logging:
 			print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), _taken])
 
