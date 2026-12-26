@@ -1,0 +1,21 @@
+// A wardrobe item (22 §4.7, BW7): Troth's distaff, held, modelled by build.py in its grip frame: a
+// forked walnut staff with a fat bundle of jet black thread between its tines.
+(
+    id: "offhand.distaff",
+    slot: "offhand",
+    name: "Distaff",
+    accent: false,
+    rigid: true,
+    // Its weapon class and weight class (22 §4.7: the weight will pick the clip set).
+    class: "lantern",
+    weight: "light",
+    // Carried upright at the left hand's prop point, as the lantern is.
+    grip: "hand_l",
+    grip_at: 0.745,
+    grip_up: (-0.673, -0.736, 0.068),
+    grip_back: (0.0, -0.092, -0.996),
+    grasp_radius: 0.021,
+    grasp_at: 0.0,
+    grasp_span: (-0.09, 0.09),
+    grasp_upright: true,
+)
