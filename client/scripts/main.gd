@@ -3163,7 +3163,7 @@ func _build_map() -> void:
 	var shops_script := preload("res://scripts/shopkeepers.gd")
 	if demo_of != null:
 		geo["shop_spots"] = []
-		await vfx.warm(pace)
+		await _read_match(pace)
 	else:
 		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
 		var found := []
