@@ -754,6 +754,9 @@ func _draw_canvas() -> void:
 			_fill(_screen_poly(poly), wall_color)
 		for poly in built.brush:
 			_fill(_screen_poly(poly), Color(0.2, 0.5, 0.18, 0.7))
+	# Ground that isn't joined to the rest: it can't stay so.
+	for r in (built.get("cut_off", PackedVector4Array()) as PackedVector4Array):
+		c.draw_rect(Rect2(to_screen(Vector2(r.x, r.y)), Vector2(r.z, r.w) * k + Vector2.ONE), Color(1.0, 0.25, 0.2, 0.75))
 	# Red's half (blue's turned), shaded; the river line.
 	c.draw_colored_polygon(PackedVector2Array([to_screen(Vector2.ZERO), to_screen(Vector2(s, 0)), to_screen(Vector2(s, s))]), Color(0.6, 0.1, 0.1, 0.12))
 	_dashed(to_screen(Vector2.ZERO), to_screen(Vector2(s, s)), Color(0.6, 0.8, 1.0, 0.6))
@@ -1336,6 +1339,8 @@ func _next_step() -> String:
 			return "Press Camp and place at least three, with an Azure Warden and an Ember Brute among them."
 		if (spec.objectives as PackedVector2Array).is_empty():
 			return "Press Great objective and click by the river: its twin comes with it."
+	if not (built.get("cut_off", PackedVector4Array()) as PackedVector4Array).is_empty():
+		return "The ground marked red isn't joined to anything: draw a lane or a path up to it, or pick it with Select / move and press Delete."
 	if not problems.is_empty():
 		return "Solve what's listed below, and it can be played."
 	if aram and (spec.relics as PackedVector2Array).is_empty():

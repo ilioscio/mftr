@@ -238,6 +238,14 @@ impl MftrMaps {
             lanes.push(&points(&spec.lane_path(lane)).to_variant());
         }
         d.set("lanes", &lanes);
+        // Drawn ground that isn't joined to the rest: strips as (x, y, length, height).
+        let mut cut_off = PackedVector4Array::new();
+        if !spec.lanes.is_empty() {
+            for (c, l) in mapspec::Grid::build(&spec).cut_off_strips() {
+                cut_off.push(Vector4::new(c.x, c.y, l, mapspec::CELL));
+            }
+        }
+        d.set("cut_off", &cut_off);
         let order = spec.lane_order();
         let mut structures = VarArray::new();
         let mut relics = PackedVector2Array::new();

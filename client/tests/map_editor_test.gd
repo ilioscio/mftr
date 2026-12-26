@@ -111,6 +111,19 @@ func _init() -> void:
 	check(ed.dirty, "moving it does")
 	ed._undo()
 	check(ed.spec.lane[0].points[1].is_equal_approx(Vector2(0.3, 0.7) * A), "and is undone")
+	# Ground on its own is shown, until it's joined.
+	ed._set_tool("clearing")
+	var alone := Vector2(0.15, 0.4) * A
+	ed._press(alone, false, false)
+	ed._rebuild_now()
+	var red := func(p: Vector2) -> bool: return Array(ed.built.cut_off).any(func(r): return Rect2(r.x, r.y, r.z, r.w).has_point(p))
+	check(red.call(alone) and red.call(Vector2(A, A) - alone) and not red.call(Vector2(0.3, 0.7) * A) and "marked red" in ed.next_label.text, "a clearing on its own is marked, on both halves, and nothing else")
+	ed._set_tool("jungle")
+	ed._press(alone, false, false)
+	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	ed._finish_line()
+	ed._rebuild_now()
+	check(ed.built.cut_off.is_empty() and ed.problems.is_empty(), "a path to it, and it's fine: %s" % " | ".join(ed.problems))
 	# Saving: with the player's maps, under a name of its own.
 	ed.open_map("bridge")
 	ed._save()
