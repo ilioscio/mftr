@@ -101,6 +101,9 @@ behind them is in [29 §4.1](29-visual-quality.md#41-painted-materials-d91).
   one face along it; the tops are the pieces' own, following the face. Only a group of pieces
   that is small and on its own is an outcrop (drawn with rock props). The land past the map's
   edges is rock at the cliffs' height, so a wall along the edge never shows a drop behind it.
+  Where open ground reaches the edge (Crossroads' bases) the rock stands back about a meter in an
+  uneven line, overgrown (`cliffs::bays`). The simulation's thin walls around the map aren't drawn:
+  they would lie inside that rock.
 - **Scenery is drawn by the stretch** (`scenery.gd`): a batch per prop and 26 m of map, so what's
   out of sight costs nothing.
 - **Rocks:** boulders are placed from each wall's edges *at ground level*, their centers inside

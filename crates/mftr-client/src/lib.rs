@@ -439,6 +439,8 @@ pub struct ClientSession {
     /// Ask to watch, and whether we are watching.
     spectate: bool,
     spectator: bool,
+    /// The match is paused (13 §9): no orders are taken.
+    held: bool,
     /// The server's queues (13 §1), the one picked, and why the server last turned us away.
     queues: Vec<msg::QueueInfo>,
     queue: Option<u8>,
@@ -568,6 +570,7 @@ impl ClientSession {
             token: 0,
             spectate: false,
             spectator: false,
+            held: false,
             queues: Vec::new(),
             queue: None,
             rejected: None,
@@ -648,6 +651,12 @@ impl ClientSession {
     /// Ask to watch instead of play.
     pub fn set_spectate(&mut self, spectate: bool) {
         self.spectate = spectate;
+    }
+
+    /// The match is paused, or goes on: while it's paused, no order is taken. The caller stops the
+    /// clock it hands us (`mftr_net::clock::Stopwatch`), as the server stops its own.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
     }
 
     pub fn is_spectator(&self) -> bool {
@@ -1079,7 +1088,7 @@ impl ClientSession {
     }
 
     fn issue(&mut self, kind: CommandKind, now: f64) -> Option<Command> {
-        if self.phase != Phase::Playing {
+        if self.phase != Phase::Playing || self.held {
             return None;
         }
         // Stamps never go backwards, so commands keep their issue order on the server.

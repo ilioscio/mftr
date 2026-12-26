@@ -55,6 +55,7 @@
 //! (`--key`), as friends' games remember it; champion select waits for the player on this
 //! computer, whose game started it; and it tells everyone when it ends.
 
+use mftr_net::clock::Stopwatch;
 use mftr_net::lan;
 use mftr_net::msg::{self, RejectReason, ServerMessage};
 use mftr_net::packet::PacketHeader;
@@ -62,6 +63,7 @@ use mftr_net::secure::{Fingerprint, Identity, Received, SecureServer};
 use mftr_server::hub::{self, HOSTED_MODES, ModeOffer};
 use mftr_server::{ClientKey, Hub, HubConfig, QueueSpec, Scenario, ServerConfig};
 use std::collections::HashMap;
+use std::io::BufRead;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -83,6 +85,8 @@ fn on_off(v: Option<String>, flag: &str) -> bool {
 const USAGE: &str = "mftr-server [--bind ADDR] [--key FILE] [--fingerprint] [--seed N] [--modes aram,mayhem-coop,hyper,classic-versus,horde,...] [--map FILE.mftrmap]... [--max-matches N] [--workers N] [--replay DIR] [--bot-tier recruit|veteran|elite|nightmare] [--champion-file FILE.champion.ron]... [--champion-dir DIR] [--champions official|customs|both] [--pick]\n       mftr-server --local [...]\n       mftr-server --home [--bind ADDR] [...]\n       mftr-server --scenario duel|aram|mayhem|hyper|classic|horde|minions|dodge|empty [--bots N] [--lobby] [--max-players N] [...]\n       mftr-server --version";
 /// Told to end while hosting for friends: they're told, then it does.
 static CLOSING: AtomicBool = AtomicBool::new(false);
+/// The player asks for their own match to be paused (`--local`, 13 §9).
+static PAUSE: AtomicBool = AtomicBool::new(false);
 /// How long that may take, in milliseconds.
 const GOODBYE_MS: u64 = 400;
 /// Instances running at once, by default.
@@ -158,10 +162,14 @@ fn replay_file(dir: &str, inst: &hub::Instance, queue: &QueueSpec) -> PathBuf {
 /// or stuck server ends too.
 fn end_with_the_client(say_goodbye: bool) {
     std::thread::spawn(move || {
-        use std::io::Read;
-        let mut buf = [0u8; 64];
-        let mut input = std::io::stdin().lock();
-        while matches!(input.read(&mut buf), Ok(n) if n > 0) {}
+        for line in std::io::stdin().lock().lines() {
+            match line.as_deref() {
+                Ok("pause") => PAUSE.store(true, Ordering::Relaxed),
+                Ok("resume") => PAUSE.store(false, Ordering::Relaxed),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
         if say_goodbye {
             CLOSING.store(true, Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(GOODBYE_MS));
@@ -438,6 +446,8 @@ fn main() -> std::io::Result<()> {
 
     let clock = Instant::now();
     let now = || clock.elapsed().as_secs_f64();
+    // The matches' own time, which a pause stops. Connections live by `now`.
+    let mut pause = Stopwatch::default();
     let workers = workers.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
     let development = scenario.is_some();
     let mut hub = Hub::new(HubConfig { queues, base, max_matches, workers, development });
@@ -490,8 +500,9 @@ fn main() -> std::io::Result<()> {
                             }
                         }
                         Received::Data(packet) => {
-                            if let Some(&key) = peers.keys.get(&from) {
-                                let out = hub.handle_packet(key, &packet, now());
+                            // (While paused nothing is taken in: an order would wait for the match.)
+                            if let Some(&key) = peers.keys.get(&from).filter(|_| !pause.held()) {
+                                let out = hub.handle_packet(key, &packet, pause.at(now()));
                                 send_all(&socket, &mut secure, &peers, out);
                             }
                         }
@@ -507,10 +518,27 @@ fn main() -> std::io::Result<()> {
             }
         }
 
+        if local && PAUSE.load(Ordering::Relaxed) != pause.held() {
+            // Only for somebody alone in their match.
+            let alone = peers.addrs.len() == 1
+                && matches!(hub.instances(), [m] if !m.core.in_champion_select()
+                    && m.core.connected_humans() == 1 && m.core.spectators() == 0);
+            if pause.held() {
+                pause.hold(false, now());
+                println!("resumed");
+            } else if alone {
+                pause.hold(true, now());
+                println!("paused");
+            } else {
+                PAUSE.store(false, Ordering::Relaxed);
+                println!("not paused: only a player alone in their match can");
+            }
+        }
+
         let t = now();
-        if hub.next_tick_due().is_some_and(|due| t >= due) {
+        if !pause.held() && hub.next_tick_due().is_some_and(|due| pause.at(t) >= due) {
             let started = Instant::now();
-            let out = hub.step(t);
+            let out = hub.step(pause.at(t));
             send_all(&socket, &mut secure, &peers, out);
             let cost = started.elapsed().as_secs_f64();
             busy += cost;
@@ -579,7 +607,7 @@ fn main() -> std::io::Result<()> {
             last_report = t;
         }
 
-        let wait = hub.next_tick_due().map_or(0.001, |due| (due - now()).clamp(0.0, 0.001));
+        let wait = hub.next_tick_due().map_or(0.001, |due| (due - pause.at(now())).clamp(0.0, 0.001));
         std::thread::sleep(Duration::from_secs_f64(wait));
     }
 }

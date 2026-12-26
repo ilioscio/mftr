@@ -4,6 +4,7 @@ extends Node3D
 ## `terrain_fx.gd` makes one and hands it the fixtures that are hers; `marks` draws on the overlay.
 
 const MapView := preload("res://scripts/map_view.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const SeenThrough := preload("res://scripts/seen_through.gd")
 const U := 0.01
 const HUE := 205.0
@@ -404,7 +405,7 @@ func notice(n: Dictionary) -> bool:
 		return false
 	var id := int(n.unit)
 	var body = main._body_of(id)
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	# (A pull says so again every tick it pulls.)
 	if body == null or now - float(_said.get(id, -9.0)) < 0.3:
 		return true
