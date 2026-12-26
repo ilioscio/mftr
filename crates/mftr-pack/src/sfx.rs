@@ -276,21 +276,33 @@ fn load_under(
     let mut sounds = Vec::new();
     let mut total = 0;
     for s in &f.sounds {
-        match files(&s.name).and_then(|b| {
-            total += b.len();
-            decode_under(&b, caps)
-        }) {
-            Ok((rate, channels, pcm)) => {
-                sounds.push(Sound {
-                    spec: s.clone(),
-                    rate,
-                    channels,
-                    pcm: Arc::new(pcm.iter().flat_map(|v| v.to_le_bytes()).collect()),
-                });
-            }
-            Err(e) => out.push(format!("sfx/{}.ogg: {e}", s.name)),
+        match load_one(s, &files, caps, &mut total) {
+            Ok(sound) => sounds.push(sound),
+            Err(e) => out.push(e),
         }
     }
+    check_files(f, present, caps, total, &mut out);
+    (sounds, total, out)
+}
+
+fn load_one(
+    s: &SoundSpec,
+    files: impl Fn(&str) -> Result<Vec<u8>, String>,
+    caps: &Caps,
+    total: &mut usize,
+) -> Result<Sound, String> {
+    let (rate, channels, pcm) = files(&s.name)
+        .and_then(|b| {
+            *total += b.len();
+            decode_under(&b, caps)
+        })
+        .map_err(|e| format!("sfx/{}.ogg: {e}", s.name))?;
+    let pcm = Arc::new(pcm.iter().flat_map(|v| v.to_le_bytes()).collect());
+    Ok(Sound { spec: s.clone(), rate, channels, pcm })
+}
+
+/// What's wrong with the files as a whole: twice there, bound to nothing, too many bytes.
+fn check_files(f: &SfxFile, present: &[String], caps: &Caps, total: usize, out: &mut Vec<String>) {
     for p in present.iter().enumerate().filter(|(i, p)| present[..*i].contains(p)).map(|(_, p)| p) {
         out.push(format!("sfx/{p}.ogg is there twice, once shortened"));
     }
@@ -302,7 +314,6 @@ fn load_under(
     if total > caps.total {
         out.push(format!("sounds total {total} bytes, over the {} byte budget (10 §9, 26 §5)", caps.total));
     }
-    (sounds, total, out)
 }
 
 /// The sound a file in `sfx/` holds: `<name>.ogg`, or `<name>.oggshort` in a packaged game.
@@ -332,10 +343,61 @@ pub fn read_file(sfx: &Path, name: &str, cap: usize) -> Result<Vec<u8>, String> 
 /// A bank of the game's own sounds: `<dir>/<id>.sfx.ron` and `<dir>/sfx/*.ogg`. Returns what
 /// decoded, its size, and every problem found.
 pub fn load_bank(dir: &Path, id: &str) -> (Vec<Sound>, usize, Vec<String>) {
+    let (file, present, problems) = match open_bank(dir, id) {
+        Ok(b) => b,
+        Err(e) => return (Vec::new(), 0, vec![e]),
+    };
+    let read = |name: &str| read_file(&dir.join("sfx"), name, BANK.file);
+    load_under(&file, read, &present, &BANK, problems)
+}
+
+/// Decodes the banks in `<audio>/<id>/export` one sound at a time, those with the lowest `order`
+/// first whichever bank they're in, and gives each to `each` as soon as it's there. `each` says
+/// whether to go on. Returns every problem found.
+pub fn stream_banks(
+    audio: &Path,
+    ids: &[String],
+    order: impl Fn(&SoundSpec) -> u8,
+    mut each: impl FnMut(Sound) -> bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut banks = Vec::new();
+    for id in ids {
+        let dir = audio.join(id).join("export");
+        match open_bank(&dir, id) {
+            Ok((file, present, problems)) => {
+                out.extend(problems);
+                banks.push((dir.join("sfx"), file, present, 0));
+            }
+            Err(e) => out.push(e),
+        }
+    }
+    let mut all: Vec<(usize, SoundSpec)> =
+        banks.iter().enumerate().flat_map(|(i, b)| b.1.sounds.iter().map(move |s| (i, s.clone()))).collect();
+    all.sort_by_key(|(_, s)| order(s)); // stable: otherwise as the files have them
+    for (i, s) in &all {
+        let (sfx, _, _, total) = &mut banks[*i];
+        match load_one(s, |name| read_file(sfx, name, BANK.file), &BANK, total) {
+            Ok(sound) => {
+                if !each(sound) {
+                    return out;
+                }
+            }
+            Err(e) => out.push(e),
+        }
+    }
+    for (_, file, present, total) in &banks {
+        check_files(file, present, &BANK, *total, &mut out);
+    }
+    out
+}
+
+/// A bank's binding, the sounds in its folder, and what's wrong with the binding.
+fn open_bank(dir: &Path, id: &str) -> Result<(SfxFile, Vec<String>, Vec<String>), String> {
     let bind = dir.join(format!("{id}.sfx.ron"));
     let file = match std::fs::read_to_string(&bind).map_err(|e| e.to_string()).and_then(|t| parse_under(&t, &BANK)) {
         Ok(f) => f,
-        Err(e) => return (Vec::new(), 0, vec![format!("{}: {e}", bind.display())]),
+        Err(e) => return Err(format!("{}: {e}", bind.display())),
     };
     let sfx = dir.join("sfx");
     let mut present: Vec<String> = std::fs::read_dir(&sfx)
@@ -345,8 +407,8 @@ pub fn load_bank(dir: &Path, id: &str) -> (Vec<Sound>, usize, Vec<String>) {
         .filter_map(|e| sound_name(&e.file_name().to_string_lossy()).map(String::from))
         .collect();
     present.sort();
-    let read = |name: &str| read_file(&sfx, name, BANK.file);
-    load_under(&file, read, &present, &BANK, check_under(&file, &BANK, &bank_event_ok))
+    let problems = check_under(&file, &BANK, &bank_event_ok);
+    Ok((file, present, problems))
 }
 
 /// The recipe hash recorded in a generated file's `source` (FNV-1a 64 over the text without

@@ -498,12 +498,12 @@ func bolt(b: Dictionary, pos: Vector3) -> void:
 			var siege: bool = from.minion_kind in ["siege", "super"]
 			_at("minion.siege.shot" if siege else "minion.caster.shot", pos, "World", Sfx.MINION)
 		"turret", "gatehouse", "base":
-			_at("turret.shot", pos, "World", Sfx.ATTACK, 0.0, 1.3)
-			if from.ally or _own.is_empty() or _own.get("dead", false):
-				return
 			var to := Vector2(_own_pos.x - pos.x, _own_pos.z - pos.z)
-			if to.length() < 12.0 and to.normalized().dot(Vector2(b.dir.x, b.dir.y)) > 0.985:
-				# Aimed at us: said once, not with every shot.
+			var at_us: bool = not (from.ally or _own.is_empty() or _own.get("dead", false)) \
+					and to.length() < 12.0 and to.normalized().dot(Vector2(b.dir.x, b.dir.y)) > 0.985
+			# One at us is ours to hear, over the others' fight.
+			_at("turret.shot", pos, "Own" if at_us else "World", Sfx.ABILITY if at_us else Sfx.ATTACK, 0.0, 1.3)
+			if at_us:   # and the warning, said once, not with every shot
 				if _t - float(_warned.get(int(b.owner), -10.0)) > 4.0:
 					sfx.play_flat("turret.warn", "Warning")
 				_warned[int(b.owner)] = _t

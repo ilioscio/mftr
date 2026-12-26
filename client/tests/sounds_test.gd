@@ -57,6 +57,60 @@ func _sounding() -> Array:
 	return out
 
 
+func _tone(hz: float, db: float) -> AudioStreamWAV:
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = 44100
+	var b := PackedByteArray()
+	b.resize(44100 * 2)
+	for i in 44100:
+		b.encode_s16(i * 2, int(32767.0 * db_to_linear(db) * sin(TAU * hz * i / 44100.0)))
+	w.data = b
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = 44100
+	return w
+
+
+## The bus of the voice playing `key`, which then stops.
+func _voice_bus(key: String) -> String:
+	for v in sfx._voices:
+		if v.playing and v.get_meta("key", "") == key:
+			v.stop()
+			return v.bus
+	return ""
+
+
+## A loud warning turns what we do down, but never off (it once took 40 dB).
+func _ducking() -> void:
+	var at := AudioServer.get_bus_index("Own")
+	var ear := AudioEffectCapture.new()
+	AudioServer.add_bus_effect(at, ear)
+	var players := []
+	var heard := []
+	for c in [["Own", 441.0, -20.0], ["Warning", 300.0, -3.0]]:
+		var p := AudioStreamPlayer.new()
+		p.stream = _tone(c[1], c[2])
+		p.bus = c[0]
+		root.add_child(p)
+		p.play()
+		players.append(p)
+		await _rest(600)
+		ear.clear_buffer()
+		var top := 0.0
+		for i in 60:
+			await process_frame
+			for v in ear.get_buffer(ear.get_frames_available()):
+				top = maxf(top, absf(v.x))
+			if i > 5 and top > 0.0:
+				break
+		heard.append(linear_to_db(maxf(top, 0.00001)))
+	for p in players:
+		p.queue_free()
+	AudioServer.remove_bus_effect(at, AudioServer.get_bus_effect_count(at) - 1)
+	var down: float = heard[0] - heard[1]
+	_say(down > 6.0 and down < 13.0, "a warning turns our own sounds down %.1f dB" % down)
+
+
 ## A paused match is silent, bed and all, and goes on where it was; the menus still click.
 func _pausing() -> void:
 	for p in sfx._voices + sfx._flat:
@@ -192,10 +246,14 @@ func _run() -> void:
 	sfx._recent.clear()
 	sounds.bolt({"owner": 3, "dir": Vector2(0, 1)}, Vector3(3, 1, 0))
 	var past: bool = sfx._recent.has("turret.warn")
+	var shot_past := _voice_bus("turret.shot")
+	sfx._recent.clear()
 	sounds.bolt({"owner": 3, "dir": Vector2(-1, 0)}, Vector3(3, 1, 0))
 	var at_us: bool = sfx._recent.has("turret.warn")
+	var shot_at_us := _voice_bus("turret.shot")
 	fails += 0 if at_us and not past else 1
 	print("%s  turret.warn only when it is aimed at us" % ("PASS" if at_us and not past else "FAIL"))
+	_say(shot_past == "World" and shot_at_us == "Own", "a turret's shot at us is ours to hear (%s, %s past us)" % [shot_at_us, shot_past])
 	check("structure.fall", func():
 		remotes.erase(3)
 		_frame())
@@ -226,6 +284,7 @@ func _run() -> void:
 	for i in 30:
 		await process_frame
 	await _pausing()
+	await _ducking()
 	quit(1 if fails > 0 else 0)
 
 
