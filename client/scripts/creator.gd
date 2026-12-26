@@ -12,6 +12,9 @@ signal saved(path: String)
 ## Test: play the saved champion (its file, its name) in a practice room (20 §10).
 signal test(path: String, champion: String)
 
+## What the practice duel plays: a copy, so trying something never changes the champion's own file.
+const TRIAL := "user://practice/trial.champion.ron"
+
 const DIR := "user://champions"
 const UI := preload("res://scripts/ui_theme.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
@@ -88,7 +91,7 @@ const BUILD_INFO := {
 }
 var file_path := ""
 var dirty := false
-# Undo, for everything in the creator: the champion's text before each change, the text now, the
+# Undo, for everything in the creator: the champion's draft before each change, the text now, the
 # one that's saved, and how long until a change counts as made (a slider's drag is one).
 const PAST_MAX := 60
 var _past: PackedStringArray = []
@@ -246,7 +249,7 @@ func _build_steps() -> Control:
 	test_button.text = "Test in a practice duel"
 	test_button.theme_type_variation = "PrimaryButton"
 	test_button.custom_minimum_size = Vector2(0, 44)
-	test_button.tooltip_text = "Save, then play it in a practice duel against a bot (leave the match to come back here)."
+	test_button.tooltip_text = "Play it as it is now in a practice duel against a bot. It isn't saved by that; leave the match to come back here."
 	test_button.pressed.connect(_test)
 	v.add_child(test_button)
 	var gap2 := Control.new()
@@ -1410,7 +1413,7 @@ func _changed(shape: bool) -> void:
 ## The change under way is made: undo goes back to before it.
 func _settle() -> void:
 	_settle_in = -1.0
-	var now: String = creator.text()
+	var now: String = creator.draft()
 	if now != _at:
 		_past.append(_at)
 		if _past.size() > PAST_MAX:
@@ -1422,7 +1425,7 @@ func _settle() -> void:
 ## Another champion, or this one just saved: from here on.
 func _begin(fresh: bool) -> void:
 	_settle_in = -1.0
-	_at = creator.text()
+	_at = creator.draft()
 	_saved = _at
 	if fresh:
 		_past.clear()
@@ -1435,8 +1438,9 @@ func _undo() -> void:
 		return
 	_at = _past[-1]
 	_past.remove_at(_past.size() - 1)
-	creator.set_text(_at)
+	creator.set_draft(_at)
 	dirty = _at != _saved
+	_at = creator.draft()                # (as it's written now, so that isn't taken for a change)
 	_undo_button.disabled = _past.is_empty()
 	_rebuild_in = 0.06
 	_show_step(step)
@@ -2054,12 +2058,37 @@ func _save() -> void:
 	saved.emit(path)
 
 
+## A duel with the champion as it is now: from a copy, whatever its file says.
 func _test() -> void:
-	_save()
-	if file_path == "" or dirty:
+	_settle()
+	var path := ProjectSettings.globalize_path(TRIAL)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var err: String = creator.save(path)
+	if err != "":
+		_toast_show("Can't be tried yet: " + err, "error")
 		return
-	test.emit(file_path, creator.name())
+	test.emit(path, creator.name())
 	queue_free()
+
+
+## The creator as it stands, to go on from after the duel (`go_on`): the champion, its undo, and
+## which file is its own.
+func bench() -> Dictionary:
+	return {"at": _at, "past": _past.duplicate(), "saved": _saved, "file": file_path, "step": step}
+
+
+func go_on(from: Dictionary) -> void:
+	creator.set_draft(from.at)
+	_at = from.at
+	_past = from.past
+	_saved = from.saved
+	file_path = from.file
+	dirty = _at != _saved
+	_undo_button.disabled = _past.is_empty()
+	if file_path != "":
+		MftrModel.load_champion_file(file_path)   # everywhere else it's as it was saved, not as it was tried
+	_show_step(from.step)
+	_rebuild()
 
 
 func load_file(path: String) -> void:

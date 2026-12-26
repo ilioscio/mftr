@@ -30,6 +30,7 @@ func _run() -> void:
 		if i < c.STEPS.size() - 1:
 			c._go(1)
 	_undo(c)
+	c = await _duel(c)
 	c._show_step("moves")
 	await _browse(c)
 	var played := await _point_at_all(c)
@@ -48,22 +49,72 @@ func _run() -> void:
 	quit(1 if fails > 0 else 0)
 
 
+## Trying a champion leaves its file alone, and the creator goes on where it was, undo and all.
+func _duel(c: Control) -> Control:
+	c.creator.set_name("Duel Test")
+	c._changed(false)
+	c._save()
+	var file: String = c.file_path
+	var on_disk := FileAccess.get_file_as_string(file)
+	c._randomize()
+	c._settle()
+	c.creator.set_name("")
+	c._changed(false)
+	var tried := []
+	c.test.connect(func(path, champion): tried.append([path, champion]))
+	c._test()
+	check(tried.is_empty() and not c.is_queued_for_deletion(), "one without a name can't be tried")
+	c._undo()
+	check(c.creator.name() == "Duel Test", "and the name taken away comes back")
+	c.creator.set_name("Duel Test Two")
+	c._changed(false)
+	c._show_step("body")
+	c._test()
+	check(tried.size() == 1 and tried[0][0] != file and tried[0][1] == "Duel Test Two" and "Duel Test Two" in FileAccess.get_file_as_string(tried[0][0]), "what's tried is a copy, as it is now")
+	check(FileAccess.get_file_as_string(file) == on_disk, "its own file isn't touched")
+	check(not tried[0][0].get_base_dir().ends_with("champions"), "and the copy isn't among the player's champions")
+	var bench: Dictionary = c.bench()
+	var was: String = c.creator.draft()
+	var art: String = c.art_root
+	await process_frame
+	var d: Control = load("res://scripts/creator.gd").new()
+	d.setup(art)
+	root.add_child(d)
+	d.go_on(bench)
+	check(d.creator.draft() == was and d.step == "body" and d.file_path == file and d.dirty, "back from it: the same champion, step and file, and still unsaved")
+	d._undo()
+	check(d.creator.name() == "Duel Test" and d.dirty, "undo goes on from before the duel")
+	d._undo()
+	check(not d.dirty and d.creator.text() == on_disk, "back to what's saved")
+	DirAccess.remove_absolute(file)
+	DirAccess.remove_absolute(tried[0][0])
+	return d
+
+
 ## Undo takes back whatever was done, one thing at a time, and the champion is as it was.
 func _undo(c: Control) -> void:
-	var texts := [c.creator.text()]
+	var texts := [c.creator.draft()]
 	for what in [c._randomize, func(): c.creator.set_kit("Shade"); c._changed(true), func(): c.creator.fill("body", 0, 20); c._changed(true),
 			func(): c.creator.set_build("beast"); c._changed(true), c._reset]:
 		what.call()
 		c._settle()
-		if c.creator.text() != texts[-1]:
-			texts.append(c.creator.text())
+		if c.creator.draft() != texts[-1]:
+			texts.append(c.creator.draft())
 	check(texts.size() >= 5, "%d changes were made" % (texts.size() - 1))
 	texts.pop_back()
 	var right := true
 	while not texts.is_empty():
 		c._undo()
-		right = right and c.creator.text() == texts.pop_back()
+		right = c.creator.draft() == texts.pop_back() and right
 	check(right, "each is taken back whole")
+	var same := 0
+	for i in 60:
+		c.creator.randomize(i)
+		var was: String = c.creator.draft()
+		c.creator.set_draft(was)
+		same += 1 if c.creator.draft() == was else 0
+	check(same == 60, "a champion reads back as it was written (%d of 60)" % same)
+	c.creator.set_draft(c._at)
 	check(not c.dirty and c._undo_button.disabled, "and then there's nothing unsaved, and nothing to undo")
 
 
