@@ -1968,6 +1968,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	info["dashing"] = dashing
 	if dashing != bool(body.get_meta("was_dashing", false)):
 		body.set_meta("was_dashing", dashing)
+		var hauled: bool = tie_fx.drags(body, dashing)
 		var champ: String = info.get("champion", "")
 		var slot := int(body.get_meta("dash_slot", -1))
 		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
@@ -1977,9 +1978,9 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
 		if kicked != "":
 			action = kicked
-		if kicked == "" or not dashing:
+		if not hauled and (kicked == "" or not dashing):
 			_vfx_play(champ, action, "start" if dashing else "land", body.global_position)
-		if dashing:
+		if dashing and not hauled:
 			for e in _effects(champ, action, "travel"):
 				vfx.follow(body, e)
 	if not _models_shown(body) or delta <= 0.0:

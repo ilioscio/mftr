@@ -81,6 +81,11 @@ func _show(t: Dictionary) -> void:
 func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 	for t in all:
 		var s: Dictionary = _seen.get_or_add(t.id, {"stage": "", "mark": 0, "haul": false})
+		if t.haul_in >= 0.0:
+			for id in [int(t.a), int(t.b)]:
+				var body = main._body_of(id) if id != 0 else null
+				if body != null:
+					body.set_meta("hauled", Time.get_ticks_msec())
 		var a = _at(t.a) if t.a != 0 else null
 		var b = _ground(t.at) if t.has("at") else (_at(t.b) if t.b != 0 else null)
 		var at = a if b == null else (b if a == null else (a + b) * 0.5)
@@ -118,6 +123,16 @@ func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 			if mark > s.mark:
 				moment.emit("taut", t.champion, at, on_us, mark - 1, s.more)
 			s.mark = mark
+
+
+## Whether a pull is what moves `body`, which begins (or ends) a dash: nothing of its own to show,
+## though the match moves it as if it leapt.
+func drags(body: Node3D, begins: bool) -> bool:
+	if begins:
+		body.set_meta("dragged", Time.get_ticks_msec() - int(body.get_meta("hauled", -9999)) < 250)
+		if body.get_meta("dragged"):
+			body.set_meta("dash_slot", -1)
+	return body.get_meta("dragged", false)
 
 
 func _haul(t: Dictionary) -> float:
