@@ -1962,6 +1962,8 @@ their ids, so every recipe that wears one gets the new one.
   (`wardrobe::follow`), and so did boots and trousers under a cape: at a run the leather was drawn
   out behind the leg like a web. They follow only as far as the two hang on the same bones, and
   keep what the cloth over them hides at rest but lifts off at a run (`loose_under`).
+  Trousers still go with a coat's skirts or a tabard, or they come through them in a wide stance.
+  Small scraps of trouser show behind a coat's knee at full stride.
 - **A robe over boots.** Both are on the `over` layer, so neither was fitted to the other. A torso
   item now counts as the outer one of a boot on its own layer, and what the robe goes all the way
   round is hidden (`hide_within`). Below the knee the robe rides on the shins, never on the feet

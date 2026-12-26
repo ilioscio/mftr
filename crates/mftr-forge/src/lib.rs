@@ -631,9 +631,11 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
         for b in worn.iter().filter(|p| over(p)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
                 let apart = b.rigid && b.slot == "shoulders";
-                // What wraps a limb stays with it (`follow`).
+                // What wraps a limb stays with it when what hangs over it hangs from the shoulders
+                // (`follow`); trousers go with a coat's skirts or a tabard. Boots go with neither.
                 let swings = |id: &str| model.nodes.iter().any(|n| n.name.starts_with(&chains(id)));
-                let wraps = wardrobe::TUCKING.contains(&a.slot.as_str()) || (a.slot == "legs" && !swings(&a.id));
+                let boots = wardrobe::TUCKING.contains(&a.slot.as_str());
+                let wraps = boots || (a.slot == "legs" && b.slot == "back" && !swings(&a.id));
                 let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
                 let robe = rank(a) == rank(b);
                 pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe));
