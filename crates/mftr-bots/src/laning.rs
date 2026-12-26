@@ -84,15 +84,19 @@ pub fn health_at(m: &Unit, hits: &[(f32, f32)], t: f32) -> (f32, Option<f32>) {
 }
 
 /// Seconds until our attack would land on `m` from here: walking into range, the attack timer,
-/// the wind-up and the bolt's flight.
+/// the wind-up and the bolt's flight. A swing at it already under way lands when it lands: its
+/// timer runs for the next one.
 pub fn our_hit_in(me: &Unit, m: &Unit, now: SimTime) -> f32 {
     let Some(spec) = me.attack else { return f32::INFINITY };
     let d = me.state.pos.distance(m.state.pos);
     let reach = spec.range + m.gameplay_radius;
     let walk = (d - reach).max(0.0) / me.state.speed_at(now).max(1.0);
+    let travel = if spec.bolt_speed > 0.0 { d.min(reach) / spec.bolt_speed } else { 0.0 };
+    if let Some(w) = me.state.attack.filter(|w| w.target == m.id) {
+        return if w.fire_at > now { w.fire_at.secs_since(now) } else { 0.0 } + travel;
+    }
     let ready = if me.state.attack_ready_at > now { me.state.attack_ready_at.secs_since(now) } else { 0.0 };
     let windup = spec.windup().0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
-    let travel = if spec.bolt_speed > 0.0 { d.min(reach) / spec.bolt_speed } else { 0.0 };
     walk.max(ready) + windup + travel
 }
 
@@ -165,7 +169,13 @@ pub fn last_hit<'w>(a: &mut Agent, c: &Ctx<'_, 'w>, within: f32) -> LastHit<'w> 
     let away = keep_away(a, c);
     // Our own bolt already flying at a minion: that one's handled.
     let shot: Vec<mftr_sim::UnitId> = c.b.world.bolts().iter().filter(|b| b.owner == me.id).map(|b| b.target).collect();
-    let winding = me.state.attack.map(|w| w.target);
+    // A swing begun is let go, well judged or not: thinking again halfway, and walking off, was
+    // where most last hits went (the slower the wind-up, the likelier).
+    if let Some(w) = me.state.attack
+        && let Some(m) = c.b.enemy_minions.iter().copied().find(|m| m.id == w.target && m.targetable())
+    {
+        return LastHit::Take(m);
+    }
     for m in c.b.enemy_minions.iter().copied() {
         if shot.contains(&m.id) {
             continue;
@@ -181,9 +191,7 @@ pub fn last_hit<'w>(a: &mut Agent, c: &Ctx<'_, 'w>, within: f32) -> LastHit<'w> 
         let ours = our_hit_in(me, m, now) + a.last_hit_skew();
         let dmg = kit::attack_damage(me, m) * 0.98;
         let Some((open, close)) = window(m, &hits, dmg) else { continue };
-        // The swing under way stays on its minion while that's still a last hit.
-        let gold = mftr_sim::lane::minion_reward(m.attack.map_or(0.0, |s| s.range)).0
-            + if winding == Some(m.id) { 1000.0 } else { 0.0 };
+        let gold = mftr_sim::lane::minion_reward(m.attack.map_or(0.0, |s| s.range)).0;
         if ours >= open && close.is_none_or(|c| ours < c - 0.02) {
             if take.is_none_or(|(g, _)| gold > g) {
                 take = Some((gold, m));
@@ -329,7 +337,9 @@ pub fn farm(a: &mut Agent, c: &Ctx, lane: usize, push: bool) -> Option<CommandKi
         return Some(cmd);
     }
     if let LastHit::Take(m) = lh {
-        a.count_last_hit_try();
+        if me.state.attack.is_none_or(|w| w.target != m.id) {
+            a.count_last_hit_try();
+        }
         return Some(CommandKind::Attack(m.id));
     }
     if !leave_cs && let Some(cmd) = ability_last_hit(a, c) {
