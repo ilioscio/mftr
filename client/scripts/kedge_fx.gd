@@ -461,9 +461,6 @@ func notice(n: Dictionary) -> bool:
 			action = f.action
 	if champion != "":
 		main._vfx_play(champion, action, "held", body.global_position)
-		if main.sounds.sfx.bank("*.held").is_empty() and not main._sfx_table(champion).has(action + ".held"):
-			if mine:
-				main.sounds.sfx.play_flat("ui.deny")
 	return true
 
 

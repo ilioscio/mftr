@@ -137,6 +137,38 @@ in random order within one run (`--kedge-lab cost`), a frame of 9.2 ms in summer
 
 The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`), and its torn foam only where there is foam.
 
+## Built: playable, before the model
+
+She can be played in a match with a blockout body and borrowed moves
+(`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
+
+    .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','art\champions\examples\kedge.champion.ron','--champion','Kedge'
+
+**What a match shows** (`kedge_fx.gd`). The anchor hangs from her hand until she throws it, flies over
+everybody's heads and stands where it lands; her planted Slew swings it round once there. A rope is laid
+round held ground and runs back when it lets go. The tide spreads, stands slack while it turns, and runs
+the other way. Hauling in, she goes along the rope, and it isn't told as a dash. Whoever's dash is refused
+gets a loop of rope pegged round the feet, "HELD" over the head and the sound, at the press; others see it
+smaller.
+
+**The anchor's mark.** In a crowd the outline wasn't enough: at full game size the anchor was hard to find.
+So a planted anchor carries a disc in its side's color with a white anchor on it and a line down to the
+spot, over the bodies, the bars and the damage numbers. It's always there, not only when something hides
+the anchor: a mark that comes and goes would say something happened. It lands large and settles in 0.35 s.
+
+Looked at as a stranger would, full-size pictures of ten-bot fights in summer, where the eye goes first:
+
+| Fight | Whose | First | Then |
+| --- | --- | --- | --- |
+| Eight champions, Bastion on top of it | enemy | the red disc | the golden beam |
+| In a purple pool | ally | the disc | |
+| Open lane | enemy | the red disc, with the pennant | |
+| The densest, golden area and numbers | ally | the golden area | the disc |
+| Mid-size | enemy | the red disc | |
+
+**Not there yet.** Bots play her but only throw and strike: no haul, held ground or tide. An anchor off
+screen isn't shown on the minimap. Bare hands and anchor in hand use the same idle, run and attack.
+
 ## Built: the engine's half
 
 `mftr_sim::anchor` has the effects and rules, `world::mooring` plays them; her numbers are a test's file,
