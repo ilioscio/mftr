@@ -218,6 +218,18 @@ pub fn use_of(a: &Ability) -> Use {
     }
 }
 
+/// Whether casting this cancels an attack that's winding up (the simulation's `try_cast`). Shields,
+/// guards, forms and what's thrown in passing don't.
+pub fn breaks_swing(a: &Ability) -> bool {
+    match a.effect {
+        Effect::Line(_) | Effect::Beam(_) | Effect::Area(_) | Effect::Strike(_) => true,
+        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) => true,
+        Effect::Dash(_) | Effect::Lunge(_) | Effect::Blink(_) | Effect::Ride(_) | Effect::Trade(_) => true,
+        Effect::Effigy(e) => e.scatter > 0.0,
+        _ => false,
+    }
+}
+
 /// How far from the caster an ability reaches a target's center (plus the target's radius for
 /// areas and beams).
 pub fn reach(a: &Ability) -> f32 {

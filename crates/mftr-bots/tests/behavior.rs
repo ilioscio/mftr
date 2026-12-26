@@ -578,3 +578,50 @@ fn bots_see_their_swings_through() {
     assert!(swings >= 15, "too few swings to tell: {swings}");
     assert!(dropped * 10 <= swings, "walked off from {dropped} of {swings} swings at minions");
 }
+
+/// 17 §19: a spell that gains nothing by going now waits for the swing it would break off. Rook's
+/// kit tempts him most: his blows come on one button, one after the other.
+#[test]
+fn spells_wait_for_the_swing_they_would_break_off() {
+    use mftr_sim::{SimTime, UnitKind};
+    let mut w = World::new(3);
+    w.set_map(MapId::Bridge.shared());
+    w.set_rules(Rules::ARAM);
+    w.start_match();
+    let mut bots = Bots::new(3);
+    let mut ids = Vec::new();
+    for (i, c) in [ChampionId::Rook, ChampionId::Bastion, ChampionId::Ember, ChampionId::Marrow].iter().enumerate() {
+        for team in [Team::Blue, Team::Red] {
+            let player = PlayerId(ids.len() as u8);
+            ids.push((w.spawn_champion(player, team, *c, w.map().layout.champion_spawn[team as usize]), i == 0));
+            bots.add(player, Tier::Veteran);
+        }
+    }
+    let mut pings = Vec::new();
+    let mut winding: Vec<Option<SimTime>> = vec![None; ids.len()];
+    // Everybody's, and Rook's: swings begun at champions, and those a spell broke off.
+    let (mut swings, mut broken) = ([0u32; 2], [0u32; 2]);
+    for _ in 0..(9 * 60 * 30) {
+        let events = step(&mut w, &mut bots, &mut pings);
+        for (i, (id, rook)) in ids.iter().enumerate() {
+            let me = w.unit(*id).unwrap();
+            let at_champion = |t: UnitId| w.unit(t).is_some_and(|t| t.kind == UnitKind::Champion);
+            let now = me.state.attack.filter(|a| at_champion(a.target)).map(|a| a.fire_at);
+            if let Some(fire_at) = winding[i].filter(|f| now != Some(*f)) {
+                let cast = events
+                    .iter()
+                    .any(|e| matches!(e, SimEvent::CastStarted { unit, at, .. } if unit == id && *at < fire_at));
+                broken[0] += cast as u32;
+                broken[1] += (cast && *rook) as u32;
+            }
+            if now.is_some() && now != winding[i] {
+                swings[0] += 1;
+                swings[1] += *rook as u32;
+            }
+            winding[i] = now;
+        }
+    }
+    assert!(swings[0] > 200 && swings[1] > 40, "too few swings to tell: {swings:?}");
+    assert!(broken[0] * 100 <= swings[0] * 7, "spells broke off {} of {} swings", broken[0], swings[0]);
+    assert!(broken[1] * 100 <= swings[1] * 15, "Rook's spells broke off {} of his {} swings", broken[1], swings[1]);
+}

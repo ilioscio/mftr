@@ -468,6 +468,56 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
     best
 }
 
+/// Whether casting `slot` at `at` can wait for our swing to land at `until`: cast now it would break
+/// the swing off, so it waits unless it would lose more than the hit (17 §19). It goes at once to
+/// interrupt a cast, to kill, on somebody about to be out of its reach or who stands still only
+/// now, and when its follow-up's beat or window would pass. What doesn't break the swing off never waits.
+pub fn can_wait(c: &Ctx, slot: u8, at: Vec2, until: mftr_sim::SimTime) -> bool {
+    let (me, now) = (c.me, c.now);
+    let Some(ab) = me.ability_now(slot, now) else { return false };
+    if !kit::breaks_swing(&ab) || crate::tier::off("swing_casts") {
+        return false;
+    }
+    // A follow-up: before its beat is over, or its window, with a moment to think it over again.
+    let late = until.plus(mftr_sim::SimDuration::from_millis(100));
+    let k = &me.state.kit;
+    if k.stage_at(slot, now) > 0 {
+        let i = slot as usize;
+        let recast = me.ability(slot).map(|a| a.recast).filter(|r| r.has_beat());
+        let beat = recast.map(|r| mftr_sim::SimTime(k.stage_from[i].0 - r.gap.0 + r.beat_to.0));
+        if late >= k.stage_until[i] || beat.is_some_and(|b| now < b && b <= late) {
+            return false;
+        }
+    }
+    let u = use_of(&ab);
+    let Some(t) = foes(c).min_by(|x, y| x.state.pos.distance(at).total_cmp(&y.state.pos.distance(at))) else {
+        return true;
+    };
+    let casting = t.state.cast.is_some() || c.b.world.channels().iter().any(|b| b.owner == t.id);
+    if !u.damage {
+        return true;
+    }
+    if u.hard_cc && casting {
+        return false;
+    }
+    let rank = kit::rank(me, slot, true);
+    let (kind, raw) = kit::raw_damage(&ab, me, rank);
+    let finished = me.state.attack.is_some_and(|w| w.target == t.id) && kit::attack_damage(me, t) >= t.state.health;
+    if kit::mitigated(kind, raw, t) >= t.state.health && !finished {
+        return false;
+    }
+    // Rooted by its own swing, a cast or a stun, it's a surer hit now than once that's over: worth
+    // ours, if that's how much of the spell waiting would lose.
+    let surer = kit::hit_chance(&ab, me, t, now, false) - kit::hit_chance(&ab, me, t, until, false);
+    let swing = me.state.attack.and_then(|w| c.b.world.unit(w.target)).map_or(0.0, |x| kit::attack_damage(me, x));
+    if surer * kit::value_on(&ab, me, t, rank, team_dps(c, me.state.pos)) > swing {
+        return false;
+    }
+    let left = until.secs_since(now);
+    let then = (t.state.pos + crate::memory::velocity(t, now) * left).distance(me.state.pos);
+    then <= kit::reach(&ab) + t.gameplay_radius * 0.5
+}
+
 /// Attack `t`, kiting when the tier does and it pays (a ranged champion against a shorter
 /// reach); `chase`: walk after it when out of reach.
 pub fn attack(a: &mut Agent, c: &Ctx, t: &Unit, chase: bool) -> Option<CommandKind> {
