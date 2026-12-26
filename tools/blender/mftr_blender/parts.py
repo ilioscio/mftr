@@ -204,6 +204,10 @@ def write_catalog(path, base, made, only=False):
     if only:
         new = {x.split('"')[1]: x for x in lines if x.startswith('        (id: "')}
         with open(path, encoding="utf-8") as f:
-            lines = [new.get(x.split('"')[1], x) if x.startswith('        (id: "') else x for x in f.read().split("\n")]
+            lines = [new.pop(x.split('"')[1], x) if x.startswith('        (id: "') else x for x in f.read().split("\n")]
+        # A new part goes after its slot's others.
+        for pid, x in new.items():
+            slot = f'        (id: "{pid.split(".")[0]}.'
+            lines.insert(max(i for i, y in enumerate(lines) if y.startswith(slot)) + 1, x)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))

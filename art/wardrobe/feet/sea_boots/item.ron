@@ -1,0 +1,10 @@
+// A wardrobe item (22 §4): sea boots (Kedge's), plates (build.py): tarred leather to the knee, the
+// tops folded down in a broad pale cuff, thick soles.
+(
+    id: "feet.sea_boots",
+    slot: "feet",
+    name: "Sea boots",
+    layer: "over",
+    accent: false,
+    rigid: false,
+)

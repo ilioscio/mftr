@@ -1,0 +1,11 @@
+// A wardrobe item (22 §4): a harbor hand's belt (Kedge's), plates (build.py): three turns of bleached
+// rope over a leather apron's band, the apron to mid-thigh in front, a coil of line at the left hip,
+// a wooden fid at the right; a band of the team's color.
+(
+    id: "waist.rope_belt",
+    slot: "waist",
+    name: "Rope belt",
+    layer: "armor",
+    accent: true,
+    rigid: false,
+)

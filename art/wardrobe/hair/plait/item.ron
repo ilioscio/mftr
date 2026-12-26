@@ -1,0 +1,9 @@
+// A hairstyle (22 §7 item 5, BH1): drawn to one tie at the nape, a single thick plait down the back, groomed by physics (groom.py).
+(
+    id: "hair.plait",
+    slot: "hair",
+    name: "Plait",
+    layer: "hair",
+    accent: false,
+    rigid: false,
+)
