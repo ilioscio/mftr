@@ -25,6 +25,7 @@ pub mod laning;
 pub mod legacy;
 pub mod memory;
 pub mod micro;
+pub mod mooring;
 pub mod persona;
 pub mod play;
 pub mod shop;

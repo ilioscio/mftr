@@ -184,7 +184,7 @@ pub fn threats(world: &World, me: &Unit, memory: &Memory, now: SimTime, prefer: 
             }
             Effect::Strike(s) => {
                 // Shown on the ground from the start of the wind-up (25 §4.3).
-                let from = u.state.pos;
+                let from = u.cast_from(cast.variant);
                 if !s.shape.touches(from, cast.dir, p, r) {
                     continue;
                 }

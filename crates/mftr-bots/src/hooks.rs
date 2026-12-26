@@ -18,7 +18,7 @@ fn secs(d: SimDuration) -> f32 {
 
 /// The slot whose cast now is `f`, if it's ready.
 fn ready<T>(c: &Ctx, f: impl Fn(Effect) -> Option<T>) -> Option<(u8, T)> {
-    (0..4u8).filter(|s| c.me.can_cast(c.now, *s)).find_map(|s| f(c.me.ability_now(s, c.now)?.effect).map(|x| (s, x)))
+    (0..4u8).filter(|s| c.can(*s)).find_map(|s| f(c.me.ability_now(s, c.now)?.effect).map(|x| (s, x)))
 }
 
 fn acting(c: &Ctx) -> bool {
@@ -147,9 +147,8 @@ fn stoke(a: &Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
                 .is_some_and(|x| kit::cc_seconds(&x) > 0.0 && kit::reach(&x) * 0.75 > d)
     });
     let (slot, b) = ready(c, |e| if let Effect::Blink(b) = e { Some(b) } else { None })?;
-    let others = (0..3u8)
-        .filter(|s| *s != slot && st.can_cast(now, *s))
-        .any(|s| c.me.ability(s).is_some_and(|x| kit::reach(&x) > d));
+    let others =
+        (0..3u8).filter(|s| *s != slot && c.can(*s)).any(|s| c.me.ability(s).is_some_and(|x| kit::reach(&x) > d));
     if !big || slot > 2 || others || st.health < c.me.stats.max_health * 0.3 {
         return None;
     }
@@ -178,6 +177,9 @@ fn nearest_enemy(c: &Ctx, p: Vec2) -> f32 {
 pub fn slip(c: &Ctx, fleeing: bool) -> Option<CommandKind> {
     if crate::tier::off("hooks") || acting(c) {
         return None;
+    }
+    if let Some(cmd) = crate::mooring::slip(c, fleeing) {
+        return Some(cmd);
     }
     let (me, st) = (c.me, &c.me.state);
     let max = me.stats.max_health.max(1.0);
@@ -220,6 +222,9 @@ pub fn fight(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
     // Worth something with a long cooldown: a real fight, not the end of one.
     let worth = crowd >= 2 || (share > 0.3 && st.health > me.stats.max_health * 0.2);
 
+    if let Some(cmd) = crate::mooring::fight(a, c, t) {
+        return Some(cmd);
+    }
     // Through a double that stands by them, when they're out of our reach: the next hit comes
     // from the dark, and from behind.
     if d > reach + 150.0
@@ -305,7 +310,7 @@ fn bonds_near(c: &Ctx, at: Vec2, reach: f32) -> usize {
 /// Raise the dead for a fight with `t`: under its feet when the bones lie there, else where the
 /// most of them are, if they're near enough to matter.
 fn raise(c: &Ctx, t: &Unit) -> Option<CommandKind> {
-    let (slot, ar) = (0..3u8).filter(|s| c.me.can_cast(c.now, *s)).find_map(|s| {
+    let (slot, ar) = (0..3u8).filter(|s| c.can(*s)).find_map(|s| {
         let ab = c.me.ability_now(s, c.now)?;
         let wakes = ab.has(|r| matches!(r, Rider::Wake { .. }));
         if let Effect::Area(ar) = ab.effect { wakes.then_some((s, ar)) } else { None }
@@ -350,6 +355,9 @@ pub fn tread(a: &Agent, c: &Ctx) -> Option<CommandKind> {
     if nearest_enemy(c, me) < 550.0 - 150.0 * c.persona.nerve {
         return None;
     }
+    if let Some(cmd) = crate::mooring::fetch(c) {
+        return Some(cmd);
+    }
     if let Some(p) = mote(c) {
         return Some(CommandKind::MoveTo(mftr_sim::QPoint::from_vec2(p)));
     }
@@ -382,7 +390,7 @@ pub fn carried(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     if there && a.rng_f32() < a.p.ability_use {
         // Whatever goes off around us goes off around the host.
         for slot in 0..4u8 {
-            let Some(ab) = me.ability_now(slot, now).filter(|_| me.can_cast(now, slot)) else { continue };
+            let Some(ab) = me.ability_now(slot, now).filter(|_| c.can(slot)) else { continue };
             let cmd = match ab.effect {
                 Effect::Area(ar) if ar.range == 0.0 && near < ar.radius => Some(st.pos),
                 Effect::Line(l) if !l.flight.pierce || near < l.range * 0.8 => {
@@ -447,7 +455,7 @@ pub fn light(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     if let Some((slot, k)) = ready(c, |e| if let Effect::Call(k) = e { Some(k) } else { None }) {
         let far = |u: &&Unit| {
             let d = u.state.pos.distance(st.pos);
-            d < k.range && d > 700.0
+            d < k.range && d > 700.0 && !crate::mooring::pinned(c, u.state.pos)
         };
         // Out of trouble, if it's any better here.
         let dying = friends()

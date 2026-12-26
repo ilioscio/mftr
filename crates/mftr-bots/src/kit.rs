@@ -210,7 +210,7 @@ pub fn use_of(a: &Ability) -> Use {
             ..Use::default()
         },
         Effect::Moor(m) => Use { damage: true, slow: slow(m.cc), skillshot: true, ..Use::default() },
-        // An anchor's ground has no plays of its own yet.
+        // The anchor's ground has its own plays (`mooring`).
         Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => Use::default(),
         Effect::Brace(_) => Use { sustain: true, ..Use::default() },
         // Terrain has its own plays (`ground`).
@@ -258,6 +258,11 @@ pub fn reach(a: &Ability) -> f32 {
     }
 }
 
+/// Where `slot`'s cast now would start: from `u`, or from its planted anchor.
+pub fn origin(u: &Unit, slot: u8, now: SimTime) -> mftr_sim::Vec2 {
+    u.cast_from(u.variant_at(slot, now))
+}
+
 /// Seconds from the cast until it lands on something `dist` away.
 pub fn impact_time(a: &Ability, dist: f32) -> f32 {
     let s = |d: mftr_sim::SimDuration| d.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
@@ -270,6 +275,7 @@ pub fn impact_time(a: &Ability, dist: f32) -> f32 {
         Effect::Lunge(l) => dist / l.speed.max(1.0),
         Effect::Strings(st) => s(st.delay),
         Effect::Throw(t) => t.airtime(dist),
+        Effect::Moor(m) => s(m.windup) + s(m.delay),
         _ => 0.0,
     }
 }
@@ -282,6 +288,7 @@ pub fn width(a: &Ability) -> f32 {
         Effect::Raise(r) => r.radius,
         Effect::Area(ar) => ar.radius,
         Effect::Beam(b) => b.radius,
+        Effect::Moor(m) => m.radius,
         _ => 0.0,
     }
 }
@@ -350,6 +357,7 @@ pub fn kit_damage(a: &Ability, caster: &Unit, rank: u8) -> (DamageKind, f32) {
             (l.damage.kind, (l.damage.raw(ad, ap) + bonus) * share)
         }
         Effect::Strike(s) => (s.damage.kind, s.damage.raw(ad, ap) + bonus),
+        Effect::Moor(m) => (m.damage.kind, m.damage.raw(ad, ap) + bonus),
         Effect::Raise(r) if r.damage != mftr_sim::ability::Damage::NONE => {
             (r.damage.kind, r.damage.raw(ad, ap) + bonus)
         }

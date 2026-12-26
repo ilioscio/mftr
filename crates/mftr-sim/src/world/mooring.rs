@@ -32,6 +32,13 @@ impl Unit {
     }
 }
 
+impl World {
+    /// Whether the ground `u` stands on would refuse it `e` now.
+    pub fn holds(&self, u: &Unit, e: &Effect, at: SimTime) -> bool {
+        carries(e) && held(&self.fixtures, u.state.pos, at).is_some()
+    }
+}
+
 /// Where an anchor thrown at `point` stands: on the nearest ground its owner can stand on.
 fn berth(unit: &Unit, point: Vec2, map: &Map) -> Vec2 {
     nearest_open(map, point, unit.collision_radius)

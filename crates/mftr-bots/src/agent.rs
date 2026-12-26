@@ -62,6 +62,13 @@ impl Ctx<'_, '_> {
     pub fn role_support(&self) -> bool {
         self.role == Some(Role::Support)
     }
+
+    /// Whether we can cast `slot` now: it's ready, and the ground doesn't refuse it.
+    pub fn can(&self, slot: u8) -> bool {
+        let refused =
+            |s| self.me.ability_now(s, self.now).is_some_and(|a| self.b.world.holds(self.me, &a.effect, self.now));
+        self.me.can_cast(self.now, slot) && !refused(slot)
+    }
 }
 
 /// Counters for the measurements (17 §11).
@@ -225,7 +232,7 @@ impl Agent {
         if c.me.state.pos.distance(to) < 60.0 {
             return None;
         }
-        Some(CommandKind::MoveTo(QPoint::from_vec2(to)))
+        Some(CommandKind::MoveTo(QPoint::from_vec2(crate::mooring::across(c, to))))
     }
 
     /// Commands for this think: a menu click (ranks, shop, drafts; free) and an order (paced by
@@ -471,7 +478,7 @@ impl Agent {
             return None;
         }
         for slot in [0u8, 1, 2, 3, 5, 4] {
-            if !me.can_cast(c.now, slot) {
+            if !c.can(slot) {
                 continue;
             }
             let range = match me.ability_now(slot, c.now).map(|a| a.effect) {

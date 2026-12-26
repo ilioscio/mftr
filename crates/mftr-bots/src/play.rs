@@ -219,7 +219,7 @@ pub fn look(a: &mut Agent, c: &Ctx) -> Option<Play> {
     }
     let me = c.me;
     let reach = me.attack.map_or(150.0, |s| s.range).max(500.0) + 350.0;
-    let blink = me.can_cast(c.now, 4) && a.p.strategy >= 1;
+    let blink = c.can(4) && a.p.strategy >= 1;
     let mut best: Option<(Stake, UnitId)> = None;
     for t in c.b.enemies.iter().copied().filter(|t| candidate(c, t, reach + 250.0)) {
         if a.p.strategy >= 1 && micro::humans_kill(c, t) {
@@ -419,7 +419,7 @@ pub fn run(a: &mut Agent, c: &Ctx, p: Play) -> Option<CommandKind> {
     if d > range + 90.0
         && d < range + 380.0
         && a.p.strategy >= 1
-        && me.can_cast(now, 4)
+        && c.can(4)
         && let Some(Effect::Blink(b)) = me.ability(4).map(|x| x.effect)
     {
         let sure = stake(a, c, t, true);

@@ -218,7 +218,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     }
     let enemy_close = c.b.enemies.iter().any(|e| e.state.pos.distance(me.state.pos) < 1000.0);
     for slot in 0..3u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
@@ -233,7 +233,7 @@ pub fn ability_last_hit(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         }
         let (kind, raw) = kit::kit_damage(&ab, me, rank);
         for m in c.b.enemy_minions.iter().copied() {
-            let d = me.state.pos.distance(m.state.pos);
+            let d = kit::origin(me, slot, now).distance(m.state.pos);
             if d > kit::reach(&ab) + m.gameplay_radius * 0.5 || micro::turret_unsafe(c, m.state.pos) {
                 continue;
             }

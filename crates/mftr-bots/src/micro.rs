@@ -188,6 +188,9 @@ pub fn pick_target<'w>(a: &Agent, c: &Ctx<'_, 'w>, chase: bool) -> Option<&'w Un
         }
         let focus = c.memory.damage_on(t.id, 2.0, c.now);
         score *= 1.0 + (focus / t.stats.max_health.max(1.0)).min(1.0);
+        if crate::mooring::disarmed(t) {
+            score *= 1.35; // now, before it has that back
+        }
         // Follow a human's lead.
         let human_on_it = c.b.allies.iter().any(|ally| {
             ally.id != me.id && !c.is_bot(ally) && matches!(ally.state.order, mftr_sim::Order::Attack(id) if id == t.id)
@@ -262,6 +265,9 @@ pub fn escapes_down(a: &Agent, c: &Ctx, t: &Unit) -> bool {
             continue;
         }
         any = true;
+        if c.b.world.holds(t, &ab.effect, c.now) {
+            continue;
+        }
         if c.memory.ready(t, slot, c.now, a.p.tracking) {
             return false;
         }
@@ -315,12 +321,14 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
             .map(|m| (m.state.pos, m.gameplay_radius))
             .collect();
     for slot in 0..6u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
         let u = use_of(&ab);
-        if !u.damage || matches!(ab.effect, Effect::Claim(_)) {
+        // (An anchor's plays are `mooring`'s: what comes from where it stands isn't aimed from here.)
+        let apart = matches!(ab.effect, Effect::Moor(_)) || kit::origin(me, slot, now) != me.state.pos;
+        if !u.damage || matches!(ab.effect, Effect::Claim(_)) || apart {
             continue;
         }
         if a.rng_f32() > a.p.ability_use {
@@ -579,7 +587,7 @@ pub fn close_in(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
     let dir = (t.state.pos - me.state.pos).normalize_or_zero();
     // A ready nova with the target just outside it: step in (the next think casts it).
     for slot in 0..4u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         if let Some(Effect::Area(ar)) = me.ability_now(slot, now).map(|ab| ab.effect)
@@ -598,7 +606,7 @@ pub fn close_in(a: &mut Agent, c: &Ctx, t: &Unit) -> Option<CommandKind> {
         return None;
     }
     for slot in 0..4u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let range = match me.ability_now(slot, now).map(|ab| ab.effect) {
@@ -623,7 +631,7 @@ pub fn support(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     let me = c.me;
     let now = c.now;
     for slot in 0..6u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
@@ -692,6 +700,7 @@ pub fn actives(c: &Ctx, local: f32) -> Option<CommandKind> {
             .filter(move |e| e.targetable() && e.state.pos.distance(st.pos) <= r + e.gameplay_radius)
     };
     let at = |slot: usize, p: Vec2| CommandKind::UseItemAt { slot: slot as u8, target: QPoint::from_vec2(p) };
+    let pinned = crate::mooring::pinned(c, st.pos);
     for (slot, id) in st.progress.items.iter().copied().enumerate() {
         if st.progress.gear.ready[slot] > now {
             continue;
@@ -738,7 +747,7 @@ pub fn actives(c: &Ctx, local: f32) -> Option<CommandKind> {
                     return Some(at(slot, a.state.pos));
                 }
             }
-            Active::Plunge { range, .. } if local > 0.1 - 0.25 * nerve => {
+            Active::Plunge { range, .. } if !pinned && local > 0.1 - 0.25 * nerve => {
                 let prey = champs(range + 65.0)
                     .filter(|e| e.state.health / e.stats.max_health.max(1.0) < 0.45 + 0.15 * nerve.max(0.0))
                     .min_by(|a, b| a.state.health.total_cmp(&b.state.health));
@@ -746,7 +755,7 @@ pub fn actives(c: &Ctx, local: f32) -> Option<CommandKind> {
                     return Some(at(slot, e.state.pos));
                 }
             }
-            Active::Surge { .. } => {
+            Active::Surge { .. } if !pinned => {
                 if let Some(e) = champs(650.0).min_by(|a, b| a.state.health.total_cmp(&b.state.health))
                     && (local > -0.2 - 0.2 * nerve || share > 0.6)
                 {
@@ -785,7 +794,7 @@ pub fn veil(c: &Ctx) -> Option<CommandKind> {
     for slot in 0..4u8 {
         let Some(ab) = me.ability_now(slot, c.now) else { continue };
         let Effect::Dash(d) = ab.effect else { continue };
-        if !d.veil.some() || !st.can_cast(c.now, slot) {
+        if !d.veil.some() || !c.can(slot) {
             continue;
         }
         let center = near.iter().fold(Vec2::ZERO, |s, e| s + e.state.pos) * (1.0 / near.len() as f32);
@@ -811,7 +820,7 @@ pub fn escape(a: &mut Agent, c: &Ctx, safe: Vec2) -> Option<CommandKind> {
     }
     // Slow or stop it.
     for slot in 0..6u8 {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
@@ -833,7 +842,7 @@ pub fn escape(a: &mut Agent, c: &Ctx, safe: Vec2) -> Option<CommandKind> {
     let dir = (safe - me.state.pos).normalize_or_zero();
     let desperate = me.state.health < me.stats.max_health * 0.25;
     for slot in [2u8, 0, 1, 3, 5, 4] {
-        if !me.can_cast(now, slot) {
+        if !c.can(slot) {
             continue;
         }
         let Some(ab) = me.ability_now(slot, now) else { continue };
