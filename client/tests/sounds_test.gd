@@ -126,7 +126,7 @@ func _run() -> void:
 	root.add_child(sfx)
 	sfx.load_banks(ProjectSettings.globalize_path("res://").path_join("../art"))
 	for i in 1200:
-		if not sfx.bank("structure.fall").is_empty():
+		if not sfx._waiting:   # all of them: they come in a few a frame
 			break
 		await process_frame
 	sounds = Sounds.new()

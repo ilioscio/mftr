@@ -50,6 +50,8 @@ var _look := Vector3.ZERO
 var _recent := {}                 # event key -> [the last two variants, when, where]
 var _rng := RandomNumberGenerator.new()
 var _clock := 0.0
+const BANK_MS := 2.0              # of a frame, for taking in the banks' sounds
+var _taken := 0
 var _bank := {}                   # event -> [sound], the game's own
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
@@ -189,21 +191,26 @@ func hold(on: bool) -> void:
 		_after.clear()
 
 
+## A few of the banks' sounds, now that they're decoded: all at once would hold up a frame.
+func _take_banks() -> void:
+	for s in MftrModel.bank_take(BANK_MS):
+		_taken += 1
+		for event in s.events:
+			if not _bank.has(event):
+				_bank[event] = []
+			_bank[event].append(s)
+	if MftrModel.bank_done():
+		_waiting = false
+		if logging:
+			print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), _taken])
+
+
 func _process(delta: float) -> void:
 	# (Paused, `delta` is 0, and the menus' sounds still have to be told apart.)
 	_clock += delta if not _still else (Time.get_ticks_msec() - _real) / 1000.0
 	_real = Time.get_ticks_msec()
 	if _waiting:
-		var got: Array = MftrModel.bank_take()
-		if not got.is_empty():
-			_waiting = false
-			for s in got:
-				for event in s.events:
-					if not _bank.has(event):
-						_bank[event] = []
-					_bank[event].append(s)
-			if logging:
-				print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), got.size()])
+		_take_banks()
 	for v in _voices:
 		if v.playing:
 			_place(v)

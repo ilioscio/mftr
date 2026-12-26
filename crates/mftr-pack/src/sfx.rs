@@ -99,7 +99,8 @@ pub struct Sound {
     pub rate: u32,
     pub channels: u8,
     /// Interleaved 16-bit samples, shared: champions borrow each other's sounds.
-    pub pcm: Arc<Vec<i16>>,
+    /// 16-bit little-endian, as the engine takes it: nothing left to do where it's played.
+    pub pcm: Arc<Vec<u8>>,
 }
 
 pub fn parse(text: &str) -> Result<SfxFile, String> {
@@ -280,7 +281,12 @@ fn load_under(
             decode_under(&b, caps)
         }) {
             Ok((rate, channels, pcm)) => {
-                sounds.push(Sound { spec: s.clone(), rate, channels, pcm: Arc::new(pcm) });
+                sounds.push(Sound {
+                    spec: s.clone(),
+                    rate,
+                    channels,
+                    pcm: Arc::new(pcm.iter().flat_map(|v| v.to_le_bytes()).collect()),
+                });
             }
             Err(e) => out.push(format!("sfx/{}.ogg: {e}", s.name)),
         }

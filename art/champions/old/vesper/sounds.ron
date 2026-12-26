@@ -10,7 +10,7 @@
             (scrape: (of: "wood", size: 1.3, rate: [(0, 60), (0.16, 24)], over: 0.17, rough: 0.7)),
             (gain: -2, scrape: (of: "leather", size: 0.9, rate: [(0, 130), (0.15, 60)], over: 0.16, rough: 0.9)),
         ]),
-        (name: "loose", events: ["attack.release"], level: -25, pitch: 0.035, takes: 4, layers: [
+        (name: "loose", events: ["attack.release"], level: -25, pitch: 0.035, takes: 3, layers: [
             (pluck: (notes: [98], t60: 0.13, bright: 0.45, dull: 0.7, snap: 0.9)),
             (gain: -1, strike: (of: "wood", size: 1.6, hard: 0.7, rough: 0.5)),
             (gain: -5, strike: (of: "leather", size: 0.8, hard: 0.9)),

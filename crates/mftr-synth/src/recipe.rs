@@ -72,6 +72,9 @@ pub struct Sound {
     /// Cut here with a short fade, seconds.
     #[nserde(default)]
     pub cut: Option<f32>,
+    /// Keeps its tail to the last (see [`TAIL`]): for a sound that is known by how it rings away.
+    #[nserde(default)]
+    pub whole: bool,
     /// Ambience: loops, the last so many seconds melting into the start.
     #[nserde(default)]
     pub looped: Option<f32>,
@@ -302,6 +305,44 @@ pub fn render(s: &Sound, take: u32) -> Result<Buf, String> {
     master(s, dry).map_err(named)
 }
 
+/// Where a tail ends: once it's this quiet in the game (dB, as `Sound::level` counts) it's more than
+/// 12 dB under the softest wind, and nobody hears it. Never less than 26 dB under the sound's own height.
+const TAIL: f32 = -56.0;
+
+/// Sounds that end when they're over and no sooner: a match's own moments, the weather, ultimates,
+/// what `sings`, and those whose recipe says so.
+fn whole(s: &Sound) -> bool {
+    const WHOLE: [&str; 8] = ["match.", "base.", "structure.", "kill.", "death.", "weather.", "level.", "air."];
+    let ultimate = |e: &str| e.starts_with('r') && matches!(e.split_once('.'), Some(("r" | "r2" | "r3" | "r4", _)));
+    s.whole
+        || s.sings.is_some()
+        || s.looped.is_some()
+        || s.events.iter().any(|e| ultimate(e) || WHOLE.iter().any(|w| e.starts_with(w)))
+}
+
+/// Ends `b` where its tail goes under [`TAIL`], fading over the last tenth of a second.
+fn end_tail(s: &Sound, b: &mut Buf) {
+    let step = samples(0.02);
+    let power = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
+    let pieces: Vec<f32> = b.l.chunks(step).zip(b.r.chunks(step)).map(|(l, r)| power(l) + power(r)).collect();
+    // Its height over a tenth of a second: near enough what `level` is about.
+    let top = pieces.windows(5.min(pieces.len())).map(|w| w.iter().sum::<f32>() / w.len() as f32).fold(0.0, f32::max);
+    let under = top * db(-(s.level - TAIL).max(26.0)).powi(2);
+    let Some(last) = pieces.iter().rposition(|p| *p > under) else { return };
+    let fade = samples(0.1);
+    let n = (last + 1) * step + fade;
+    if n >= b.len() {
+        return;
+    }
+    b.each(|v| {
+        v.truncate(n);
+        v[n - fade..].iter_mut().enumerate().for_each(|(i, x)| {
+            let u = 1.0 - (i + 1) as f32 / fade as f32;
+            *x *= u * u * (3.0 - 2.0 * u);
+        });
+    });
+}
+
 fn master(s: &Sound, mut b: Buf) -> Result<Buf, String> {
     if !s.stereo {
         b = Buf::mono(b.mid());
@@ -336,6 +377,9 @@ fn master(s: &Sound, mut b: Buf) -> Result<Buf, String> {
         let n = samples(cut).min(b.len());
         b.each(|v| v.truncate(n));
     }
+    if !whole(s) {
+        end_tail(s, &mut b);
+    }
     // To where it's 58 dB down, then a short fade.
     let floor = PEAK * db(-58.0);
     let last = |v: &[f32]| v.iter().rposition(|x| x.abs() > floor).map_or(1, |i| i + 1);
@@ -369,4 +413,48 @@ fn loop_over(mut b: Buf, over: f32, cut: Option<f32>) -> Buf {
         b.scale(PEAK / peak);
     }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A burst of noise and a long, quiet one behind it.
+    fn burst(event: &str, more: &str) -> Buf {
+        let text = format!(
+            r#"(pack: "x", sounds: [(name: "x", events: ["{event}"], level: -24, {more} layers: [
+                (env: (0.001, 0.05, 0.1), noise: (band: [(0, 1000)])), (gain: -20, env: (0.001, 0.0, 3.0), noise: (band: [(0, 1000)])),
+            ])])"#
+        );
+        let r = Recipe::deserialize_ron(&text).unwrap();
+        render(&r.sounds[0], 0).unwrap()
+    }
+
+    #[test]
+    fn a_tail_ends_where_nobody_hears_it() {
+        let (short, long) = (burst("q.fire", ""), burst("q.fire", "whole: true,"));
+        assert!(short.len() * 10 < long.len() * 8, "{} of {}", short.len(), long.len());
+        // What is left is the same sound, but for the last tenth of a second.
+        let same = short.len() - samples(0.1);
+        assert_eq!(short.l[..same], long.l[..same]);
+        assert!(short.l.last().unwrap().abs() < 1e-4, "it ends in silence");
+        let lost = &long.l[same..];
+        let quiet = (lost.iter().map(|x| x * x).sum::<f32>() / lost.len() as f32).sqrt();
+        assert!(quiet < loudest(&long) * db(-26.0), "{quiet}");
+    }
+
+    fn loudest(b: &Buf) -> f32 {
+        b.l.chunks(samples(0.1))
+            .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn ultimates_and_a_matchs_moments_ring_out() {
+        let long = burst("q.fire", "whole: true,").len();
+        for event in ["r.fire", "r2.detonate", "match.victory", "structure.fall"] {
+            assert_eq!(burst(event, "").len(), long, "{event}");
+        }
+        assert!(burst("rampart.rise", "").len() < long);
+    }
 }
