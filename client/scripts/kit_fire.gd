@@ -7,6 +7,7 @@ extends Node3D
 ## An ultimate in somebody else's hands looks and sounds like its owner's: `whose` says by which
 ## champion's name a unit's R goes, and `borrow` and `event` give the body its own clip for it.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const FLIGHT_S := 0.38
 const WHITE := Color(1.0, 0.95, 0.80)
@@ -25,7 +26,7 @@ static var _faces := {}
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 ## Whose ultimate a unit casts: its own champion's, or whoever it stole one from.
