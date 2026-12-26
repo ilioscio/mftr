@@ -85,6 +85,32 @@ func _init() -> void:
 	check(ed.spec.kind == "aram", "a new map keeps the kind")
 	ed._set_kind("classic")
 	check(ed.spec.kind == "classic" and float(ed.spec.size) in Array(MftrMaps.sizes("classic")) and not ed.tool_buttons.camp.disabled and ed.tool_buttons.relic.disabled, "switching to Classic picks a Classic size and its tools")
+	# From nothing to a match: what's next is said, and Play it saves and plays.
+	ed.ask_start(false)
+	check(ed._start != null, "a new map begins with what to start from")
+	for b in ed._start.find_children("*", "Button", true, false):
+		if b.text == "An empty one-lane map":
+			b.pressed.emit()
+	check(ed._start == null and ed.spec.kind == "aram" and ed.spec.lane.is_empty() and "Press Lane" in ed.next_label.text and ed.play_button.disabled, "an empty one says to draw a lane")
+	var A: float = ed.spec.size
+	ed._set_tool("lane")
+	for f in [0.14, 0.3, 0.4]:
+		ed._press(Vector2(f, 1.0 - f) * A, false, false)
+	check("right-click" in ed.next_label.text, "and how to finish it")
+	ed._undo()
+	check(ed.drawing.size() == 2, "Undo takes the line's last point back")
+	ed._press(Vector2(0.5, 0.5) * A, false, false)
+	ed._finish_line()
+	ed._rebuild_now()
+	check(ed.problems.is_empty() and not ed.play_button.disabled and "Play it" in ed.next_label.text, "one line, and it can be played: %s" % " | ".join(ed.problems))
+	ed.dirty = false
+	ed._set_tool("select")
+	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	check(not ed.dirty, "picking something up changes nothing")
+	ed._drag_to(Vector2(0.3, 0.68) * A)
+	check(ed.dirty, "moving it does")
+	ed._undo()
+	check(ed.spec.lane[0].points[1].is_equal_approx(Vector2(0.3, 0.7) * A), "and is undone")
 	# Saving: with the player's maps, under a name of its own.
 	ed.open_map("bridge")
 	ed._save()

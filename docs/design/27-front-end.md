@@ -34,7 +34,7 @@ goes back the way you came. At home Esc does nothing. Closing an
 editor returns to the Workshop; leaving a server returns to Join.
 
 **Nothing made is lost.** Closing an editor, or opening something else in it, with unsaved changes
-asks first (`unsaved.gd`). *Save* puts a new map or champion with the player's others, where the play
+asks first (`unsaved.gd`), and so does the window's own close button. *Save* puts a new map or champion with the player's others, where the play
 page finds it, and never over one that's there.
 
 **The first start.** The menu opens at once. The champions are built behind it, on all
@@ -49,7 +49,9 @@ the ability bar, one line says how to move, and one how to find the champion aga
 out of sight for two seconds. Each goes for good once its key has been used (`hints.gd`).
 What a match is about is said the same way: three lines on the loading screen, and over the bar one
 at a time: walk with the minions, break the turrets in order, then the Gatehouse and the Base. Each
-goes once it has been done, and all of them after three matches; Horde has two lines of its own.
+goes once it has been done, and all of them after three matches; Horde has lines of its own.
+Mayhem, Hyper and Horde say what's different in them the first two times each is played, on the
+loading screen, under the augment choice, and in Horde over the bar between the first waves.
 Nobody's first PLAY is random: it picks Vesper and says why (`Solo.FIRST`), and after that match
 it's random until a champion is picked.
 

@@ -385,7 +385,30 @@ pub fn loose_under(model: &Model, inner: usize, outer: usize) -> Vec<Vec<[u32; 3
         .collect()
 }
 
-/// Put back those of the triangles `kept` (`loose_under`) that are gone since.
+/// Each primitive's triangles of the skin `body` one looks down on inside an open collar: a collar
+/// lies outside the neck, so the neck is "covered", but nothing lies over it, and the camera looks
+/// from above. From the height `neck` up (that joint's), beside no shoulder.
+pub fn seen_into(model: &Model, body: usize, items: &[usize], neck: f32) -> Vec<Vec<[u32; 3]>> {
+    let grid = Grid::new(triangles(model, items, false), 0.04);
+    model.meshes[body]
+        .iter()
+        .map(|p| {
+            let n = normals(p);
+            let open: Vec<bool> = (p.positions.iter().zip(&n))
+                .map(|(v, d)| {
+                    let up = norm([d[0] * 0.2, 1.0, d[2] * 0.2]);
+                    v[1] > neck && v[0].abs() < NECK_WIDE && !grid.hits(*v, up, ENCLOSED, None)
+                })
+                .collect();
+            p.indices.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| open[i as usize])).copied().collect()
+        })
+        .collect()
+}
+
+/// How far out from the middle a neck goes (m).
+const NECK_WIDE: f32 = 0.10;
+
+/// Put back those of the triangles `kept` (`loose_under`, `seen_into`) that are gone since.
 pub fn put_back(model: &mut Model, mesh: usize, kept: &[Vec<[u32; 3]>]) {
     for (p, kept) in model.meshes[mesh].iter_mut().zip(kept) {
         let have: std::collections::HashSet<[u32; 3]> = p.indices.as_chunks::<3>().0.iter().copied().collect();
@@ -1059,6 +1082,36 @@ mod tests {
         m.meshes.push(vec![quad(0.2, 0.5)]);
         hide_covered(&mut m, &[0], &[1]);
         assert_eq!(m.meshes[0][0].triangles, 2);
+    }
+
+    #[test]
+    fn a_neck_inside_an_open_collar_stays() {
+        // Skin facing out (+x) at a neck's height, a collar's wall 3 cm outside it: covered, but
+        // from above one looks down on it. With cloth over it too, or lower down, it goes.
+        let wall = |x: f32, y0: f32, y1: f32| Primitive {
+            positions: vec![[x, y0, 0.05], [x, y0, -0.05], [x, y1, -0.05], [x, y1, 0.05]],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            triangles: 2,
+            ..Primitive::default()
+        };
+        let lid = Primitive {
+            positions: vec![[-0.2, 1.7, 0.2], [0.2, 1.7, 0.2], [0.2, 1.7, -0.2], [-0.2, 1.7, -0.2]],
+            ..quad(0.0, 1.0)
+        };
+        let left = |cloth: Vec<Primitive>, neck: f32| {
+            let mut m = Model::default();
+            m.meshes.push(vec![wall(0.05, 1.5, 1.6)]);
+            m.meshes.push(cloth);
+            let seen = seen_into(&m, 0, &[1], neck);
+            hide_covered(&mut m, &[0], &[1]);
+            assert_eq!(m.meshes[0][0].triangles, 0, "covered");
+            put_back(&mut m, 0, &seen);
+            m.meshes[0][0].triangles
+        };
+        let collar = wall(0.08, 1.4, 1.61);
+        assert_eq!(left(vec![collar.clone()], 1.45), 2);
+        assert_eq!(left(vec![collar.clone(), lid], 1.45), 0);
+        assert_eq!(left(vec![collar], 1.7), 0);
     }
 
     fn tube(r: f32, z0: f32, z1: f32) -> Primitive {

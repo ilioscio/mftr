@@ -13,6 +13,8 @@ const Seasons = preload("res://scripts/seasons.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
 
 signal closed
+## Play the map that was just saved (its file, its kind).
+signal play(path: String, kind: String)
 
 const MAPS_DIR := "user://maps"
 const CONFIG := "user://map_editor.cfg"
@@ -57,6 +59,13 @@ const HANDLE_PX := 9.0
 var spec := {}
 var built := {}
 var problems := PackedStringArray()
+var season_choice := "map"               # the player's own setting (settings.gd `season`)
+var hemisphere := "north"
+var play_button: Button
+var undo_button: Button
+var next_label: Label
+var _start: Control                      # the question a new map begins with
+var _picked := false                    # something's held, but not moved yet
 var tool := "select"
 var widths := {}
 var camp_kind := "warden"
@@ -124,7 +133,7 @@ func _ready() -> void:
 		widths[k] = WIDTHS[k][0]
 	_build_ui()
 	_open_text(_default_map_text("crossroads"), "")
-	status_label.text = "This is Crossroads, the game's own map: change it as you like and Save keeps your copy. New starts from an empty one."
+	status_label.text = ""
 	_load_config()
 	await get_tree().process_frame
 	_fit_view()
@@ -221,6 +230,12 @@ func _build_ui() -> void:
 		_changed(false))
 	grid.add_child(season_pick)
 	lv.add_child(grid)
+	if season_choice != "map":
+		var worn := Label.new()
+		worn.text = "You'll play it in %s: your settings %s." % [Seasons.resolve(season_choice, "", Time.get_date_dict_from_system(), hemisphere), "follow the calendar" if season_choice == "calendar" else "say so on every map"]
+		worn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		worn.theme_type_variation = "HintLabel"
+		lv.add_child(worn)
 
 	lv.add_child(_header("TOOLS"))
 	var group := ButtonGroup.new()
@@ -327,7 +342,7 @@ func _build_ui() -> void:
 	lv.add_child(defaults)
 	var files := GridContainer.new()
 	files.columns = 2
-	for f in [["New", _leaving_it.bind(_new_map)], ["Open…", _leaving_it.bind(_open_dialog)], ["Save", _save], ["Save as…", _save_as], ["Export…", _export]]:
+	for f in [["New…", _leaving_it.bind(ask_start.bind(true))], ["Open…", _leaving_it.bind(_open_dialog)], ["Save as…", _save_as], ["Export…", _export]]:
 		var b := Button.new()
 		b.text = f[0]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -337,7 +352,32 @@ func _build_ui() -> void:
 	var close := Button.new()
 	close.text = "Close editor"
 	close.pressed.connect(_leaving_it.bind(_close))
-	left[2].add_child(close)               # below the scroll: in sight in a small window too
+	# Below the scroll: always in sight, however long a tool's help is.
+	var foot := VBoxContainer.new()
+	foot.add_theme_constant_override("separation", 6)
+	left[2].add_child(foot)
+	play_button = Button.new()
+	play_button.text = "Play it"
+	play_button.theme_type_variation = "PrimaryButton"
+	play_button.custom_minimum_size = Vector2(0, 42)
+	play_button.pressed.connect(_play)
+	foot.add_child(play_button)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 6)
+	foot.add_child(pair)
+	undo_button = Button.new()
+	undo_button.text = "Undo"
+	undo_button.tooltip_text = "Take back the last change (Ctrl+Z)"
+	undo_button.pressed.connect(_undo)
+	var save := Button.new()
+	save.text = "Save"
+	save.tooltip_text = "Ctrl+S"
+	save.pressed.connect(_save)
+	for b in [undo_button, save]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		pair.add_child(b)
+	foot.add_child(close)
 
 	canvas = Control.new()
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -352,6 +392,12 @@ func _build_ui() -> void:
 	var right := _side_panel(320)
 	row.add_child(right[0])
 	var rv: VBoxContainer = right[1]
+	rv.add_child(_header("WHAT'S NEXT"))
+	next_label = Label.new()
+	next_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	next_label.custom_minimum_size = Vector2(280, 0)
+	next_label.add_theme_font_size_override("font_size", 16)
+	rv.add_child(next_label)
 	rv.add_child(_header("PROBLEMS"))
 	problems_label = RichTextLabel.new()
 	problems_label.bbcode_enabled = true
@@ -539,6 +585,11 @@ func _snapshot() -> void:
 
 
 func _undo() -> void:
+	if drawing.size() > 0:
+		drawing.remove_at(drawing.size() - 1)   # the line under way: its last point
+		_say_next()
+		canvas.queue_redraw()
+		return
 	if history.is_empty():
 		return
 	spec = history.pop_back()
@@ -567,6 +618,10 @@ func _rebuild_now() -> void:
 		for p in problems:
 			t += "[color=#ff8a70]•[/color] %s\n" % p
 	problems_label.text = t
+	next_label.text = _next_step()
+	play_button.disabled = not problems.is_empty()
+	play_button.tooltip_text = "Save, then play it against bots (leave the match to come back here)." if problems.is_empty() else "Once the problems on the right are solved."
+	undo_button.disabled = history.is_empty() and drawing.is_empty()
 	title_label.text = "Map editor%s" % ("  •" if dirty else "")
 	view_stale = true
 	if view_box != null and view_box.visible:
@@ -676,7 +731,9 @@ func _draw_canvas() -> void:
 	c.draw_colored_polygon(PackedVector2Array([to_screen(Vector2.ZERO), to_screen(Vector2(s, 0)), to_screen(Vector2(s, s))]), Color(0.6, 0.1, 0.1, 0.12))
 	_dashed(to_screen(Vector2.ZERO), to_screen(Vector2(s, s)), Color(0.6, 0.8, 1.0, 0.6))
 	# The bases: blue's corner square (Classic), or the court at the lane's start (ARAM).
-	if built.has("base_court"):
+	if spec.get("kind", "classic") == "aram" and spec.lane.is_empty():
+		pass                                # its base stands where the lane begins
+	elif built.has("base_court"):
 		var court: Array = built.base_court
 		var cc: Vector2 = court[0]
 		c.draw_arc(to_screen(cc), float(court[1]) * k, 0, TAU, 48, Color(0.4, 0.6, 1.0, 0.7), 2.0)
@@ -752,7 +809,7 @@ func _draw_canvas() -> void:
 		d.append(d[0])
 		c.draw_polyline(d, Color.WHITE if sel else Color.BLACK, 2.0)
 	# Structures as the game places them; blue's turrets and Gatehouses can be dragged.
-	if built.get("ok", false):
+	if built.get("ok", false) and not spec.lane.is_empty():
 		for st in built.structures:
 			var p := to_screen(st.pos)
 			var blue: bool = st.team == "blue"
@@ -870,17 +927,25 @@ func _canvas_input(event: InputEvent) -> void:
 				_finish_line()
 			KEY_ESCAPE:
 				drawing = PackedVector2Array()
+				_say_next()
 				selected = {}
 				canvas.queue_redraw()
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected(ke.shift_pressed)
-			KEY_Z:
-				if ke.ctrl_pressed:
-					_undo()
-			KEY_S:
-				if ke.ctrl_pressed:
-					_save()
+			_:
+				return                       # (Ctrl+S and Ctrl+Z work wherever the focus is)
 		canvas.accept_event()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.ctrl_pressed and _start == null:
+		if event.keycode == KEY_S:
+			_save()
+		elif event.keycode == KEY_Z:
+			_undo()
+		else:
+			return
+		get_viewport().set_input_as_handled()
 
 
 func _press(p: Vector2, double: bool, shift: bool) -> void:
@@ -896,13 +961,12 @@ func _press(p: Vector2, double: bool, shift: bool) -> void:
 		"select":
 			selected = _pick(p)
 			dragging = not selected.is_empty()
-			if dragging:
-				_snapshot()
-				dirty = true
+			_picked = dragging
 			_sync_width_to_selection()
 		"lane", "river", "jungle", "grass":
 			if drawing.is_empty() or drawing[drawing.size() - 1].distance_to(p) > 1.0:
 				drawing.append(p)
+				_say_next()
 			if double:
 				_finish_line()
 		"clearing":
@@ -948,6 +1012,7 @@ func _finish_line() -> void:
 		spec[tool].append({"width": widths[tool], "points": pts})
 		_changed(false)
 	drawing = PackedVector2Array()
+	_say_next()
 	canvas.queue_redraw()
 
 
@@ -1047,6 +1112,9 @@ func _sync_width_to_selection() -> void:
 
 
 func _drag_to(p: Vector2) -> void:
+	if _picked and selected.get("what", "") != "overlay":
+		_snapshot()
+	_picked = false
 	p = p.clamp(Vector2.ZERO, Vector2(spec.size, spec.size))
 	match selected.get("what", ""):
 		"overlay":
@@ -1168,19 +1236,113 @@ func _delete_selected(whole: bool) -> void:
 
 # ---- files -----------------------------------------------------------------------------------
 
-func _new_map() -> void:
-	var kind: String = spec.get("kind", "classic") if not spec.is_empty() else "classic"
+## What a new map starts from. `cancel`: there's a map to go back to.
+func ask_start(cancel: bool) -> void:
+	if _start != null:
+		return
+	_start = ColorRect.new()
+	_start.color = Color(0.02, 0.025, 0.035, 0.75)
+	_start.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_start)
+	var mid := CenterContainer.new()
+	mid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_start.add_child(mid)
+	var box := PanelContainer.new()
+	mid.add_child(box)
+	var pad := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 24)
+	box.add_child(pad)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	pad.add_child(v)
+	var title := Label.new()
+	title.text = "What do you want to start from?"
+	title.theme_type_variation = "TitleLabel"
+	v.add_child(title)
+	var go := func(what: Callable) -> void:
+		_start.queue_free()
+		_start = null
+		what.call()
+	for way in [
+		["An empty one-lane map", "ARAM: draw one line and it can be played. The quickest way to a map of your own.", _new_map.bind("aram")],
+		["A copy of The Bridge", "The game's ARAM map: move things about and see what happens.", open_map.bind("bridge")],
+		["An empty map with a jungle", "Classic: lanes, a river, paths, camps and objectives. It takes a while.", _new_map.bind("classic")],
+		["A copy of Crossroads", "The game's three-lane map, whole.", open_map.bind("crossroads")],
+	]:
+		var b := Button.new()
+		b.text = way[0]
+		b.custom_minimum_size = Vector2(460, 42)
+		b.pressed.connect(func(): go.call(way[2]))
+		v.add_child(b)
+		var about := Label.new()
+		about.text = way[1]
+		about.theme_type_variation = "HintLabel"
+		v.add_child(about)
+	var back := Button.new()
+	back.text = "Cancel" if cancel else "Back to the Workshop"
+	back.pressed.connect(func(): go.call(_close if not cancel else func(): pass))
+	v.add_child(back)
+
+
+func _say_next() -> void:
+	next_label.text = _next_step()
+	undo_button.disabled = history.is_empty() and drawing.is_empty()
+
+
+## The one thing to do now, for somebody who's never made a map.
+func _next_step() -> String:
+	if drawing.size() == 1:
+		return "Click the line's next point. Ctrl+Z takes one back, Esc drops the line."
+	if drawing.size() > 1:
+		return ("Go on to the dashed line in the middle, then right-click to finish." if tool == "lane" else "Go on, or right-click to finish the line.") + " Ctrl+Z takes a point back, Esc drops the line."
+	var aram: bool = spec.get("kind", "classic") == "aram"
+	if spec.lane.is_empty():
+		return "Press Lane, then click on the dark half: first where your Base should stand, then point by point to the middle of the dashed line. The other half is made for you." if aram \
+			else "Press Lane, then click on the dark half: first inside the blue square, your base, then point by point to the dashed line. The other half is made for you."
+	if not aram:
+		if spec.river.is_empty():
+			return "Press River and draw it along the dashed line."
+		if spec.jungle.is_empty():
+			return "Press Jungle path and draw paths between the lanes, each touching a lane, the river or the base."
+		if spec.camps.size() < 3:
+			return "Press Camp and place at least three, with an Azure Warden and an Ember Brute among them."
+		if (spec.objectives as PackedVector2Array).is_empty():
+			return "Press Great objective and click by the river: its twin comes with it."
+	if not problems.is_empty():
+		return "Solve what's listed below, and it can be played."
+	if aram and (spec.relics as PackedVector2Array).is_empty():
+		return "It can be played: press Play it. Then give it health relics, rocks for cover and tall grass to hide in."
+	return "It can be played: press Play it. Actual view shows how it looks in the game."
+
+
+## Save it, then a match on it.
+func _play() -> void:
+	_rebuild_now()
+	if not problems.is_empty():
+		return
+	_save()
+	if dirty or file_path == "":
+		return
+	_save_config()
+	play.emit(file_path, str(spec.get("kind", "classic")))
+	queue_free()
+
+
+func _new_map(of := "") -> void:
+	var kind: String = of if of != "" else spec.get("kind", "classic") if not spec.is_empty() else "classic"
 	var sizes: PackedFloat32Array = MftrMaps.sizes(kind)
 	spec = _empty_spec(sizes[mini(size_pick.selected, sizes.size() - 1)] if size_pick.selected >= 0 else sizes[1], kind)
 	_sync_kind_ui()
 	file_path = ""
 	history.clear()
 	selected = {}
+	drawing = PackedVector2Array()
 	name_edit.text = spec.name
 	dirty = false
 	_rebuild_now()
 	_fit_view()
-	status_label.text = "A new ARAM map: draw its lane from where the base should be to the center, then relics, rocks and brush." if kind == "aram" else "A new map: draw lanes from the base to the river line, then the jungle."
+	status_label.text = ""
 
 
 func _maps_dir() -> String:
@@ -1270,7 +1432,7 @@ func _export() -> void:
 		return
 	_ask_file(FileDialog.FILE_MODE_SAVE_FILE, ["*.mftrmap ; MFTR maps"], func(path: String):
 		if _write(path):
-			status_label.text = "Exported %s: it can be played with  mftr-server --scenario classic --map %s" % [path.get_file(), path.get_file()])
+			status_label.text = "Exported %s. Send it to a friend: Open… reads it, and Save as… keeps it with their maps." % path.get_file())
 
 
 # ---- the Actual view -------------------------------------------------------------------------
@@ -1470,6 +1632,20 @@ func _place_view_camera() -> void:
 		view_cam.size = span
 		view_cam.position = Vector3(center.x, 120.0, center.y)
 		view_cam.rotation_degrees = Vector3(-90, 0, 0)
+
+
+## The window's own close button asks like Close does: nothing unsaved goes with it.
+func _enter_tree() -> void:
+	get_tree().auto_accept_quit = false
+
+
+func _exit_tree() -> void:
+	get_tree().auto_accept_quit = true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
