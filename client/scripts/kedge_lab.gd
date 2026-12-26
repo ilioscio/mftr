@@ -5,8 +5,12 @@ extends Node
 ##   fight    from FROM seconds on, puts her in the thick of a real fight, her anchor planted beside
 ##            her or in her hands, the tide round it running in, then out, for either side in turn
 ##   river    the same at rest in the river, with Bastion and Quill beside her
+##   hidden   the anchor behind three to five big bodies, drawn through them and not
+##   cost     what each piece costs the graphics card (ms), switched on and off in turn for SHOTS
+##            rounds within one run: two runs differ by more than any of them costs
 ##   outline  every pose at the game's height, black on white: told apart by shape alone?
 
+const SeenThrough := preload("res://scripts/seen_through.gd")
 const GAP := 0.45                       # between a fight's pictures (s)
 const TOWARD := 2                       # pictures while the water runs in, before it turns
 
@@ -15,6 +19,7 @@ var mode := "fight"
 var from := 60.0
 var left := 3
 var hue := 205.0
+var through := true
 var out := ""
 var _set: Node3D
 var _tide: ShaderMaterial
@@ -60,6 +65,10 @@ func _process(delta: float) -> void:
 		_age = 0.0
 		if mode == "river":
 			_river()
+		elif mode == "hidden":
+			_hidden()
+		elif mode == "cost":
+			_cost(left)
 		else:
 			_outline()
 
@@ -86,9 +95,13 @@ static func anchor() -> MeshInstance3D:
 		var tip := Vector3(s * 0.86, 0.98, 0)
 		var root := Vector3(s * 0.66, 0.36, 0)
 		var inward := Vector3(-s * 0.09, 0.03, 0)
+		var ridge := root.lerp(tip, 0.35) + inward * 1.6
 		for z in [-1.0, 1.0]:
-			_tri(st, tip, root + inward, root.lerp(tip, 0.35) + inward * 1.6 + Vector3(0, 0, z * 0.27), rust)
-			_tri(st, tip, root.lerp(tip, 0.35) + inward * 1.6 + Vector3(0, 0, z * 0.27), root, rust)
+			var wing := ridge + Vector3(0, 0, z * 0.27)
+			# Wound so both sides of either arm's fluke face out.
+			var turned: bool = z * s > 0.0
+			_tri(st, tip, wing if turned else root + inward, root + inward if turned else wing, rust)
+			_tri(st, tip, root if turned else wing, wing if turned else root, rust)
 	var c := Vector3(0, TALL - 0.06, 0)
 	var last := c + Vector3(0, 0, 0.17)
 	for k in range(1, 11):
@@ -98,7 +111,7 @@ static func anchor() -> MeshInstance3D:
 		last = p
 	st.generate_normals()
 	var node := MeshInstance3D.new()
-	node.mesh = st.commit()
+	node.mesh = _hulled(st.commit())
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
@@ -106,6 +119,25 @@ static func anchor() -> MeshInstance3D:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	node.material_override = mat
 	return node
+
+
+## The mesh with its normals smoothed over the creases in TANGENT, as `MftrModel` keeps them.
+static func _hulled(mesh: ArrayMesh) -> ArrayMesh:
+	var a := mesh.surface_get_arrays(0)
+	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var sum := {}
+	for i in at.size():
+		var k := Vector3i(at[i] * 500.0)
+		sum[k] = sum.get(k, Vector3.ZERO) + normals[i]
+	var t := PackedFloat32Array()
+	for i in at.size():
+		var n: Vector3 = sum[Vector3i(at[i] * 500.0)].normalized()
+		t.append_array([n.x, n.y, n.z, 1.0])
+	a[Mesh.ARRAY_TANGENT] = t
+	var out_mesh := ArrayMesh.new()
+	out_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return out_mesh
 
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color) -> void:
@@ -123,10 +155,10 @@ static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, 
 		var t := TAU * (k + 0.5) / 6.0
 		return p + (x * cos(t) + z * sin(t)) * r
 	for k in 6:
-		_tri(st, ring.call(a, ra, k), ring.call(b, rb, k), ring.call(b, rb, k + 1), col)
-		_tri(st, ring.call(a, ra, k), ring.call(b, rb, k + 1), ring.call(a, ra, k + 1), col)
-		_tri(st, b, ring.call(b, rb, k + 1), ring.call(b, rb, k), col)
-		_tri(st, a, ring.call(a, ra, k), ring.call(a, ra, k + 1), col)
+		_tri(st, ring.call(a, ra, k), ring.call(b, rb, k + 1), ring.call(b, rb, k), col)
+		_tri(st, ring.call(a, ra, k), ring.call(a, ra, k + 1), ring.call(b, rb, k + 1), col)
+		_tri(st, b, ring.call(b, rb, k), ring.call(b, rb, k + 1), col)
+		_tri(st, a, ring.call(a, ra, k + 1), ring.call(a, ra, k), col)
 
 
 ## Standing where it bit, as `how`: "sunk" upright to its flukes; "bitten", as anchors really hold,
@@ -145,10 +177,14 @@ func planted(at: Vector3, how := "bitten", yaw := 0.0, side = null) -> Node3D:
 	if side != null:
 		# Whose it is: a ring at its foot like a champion's, and a pennant from the ring at its top,
 		# over the heads of whoever is fighting round it.
+		if through:
+			SeenThrough.add(a, side)
 		var ring := MeshInstance3D.new()
 		var torus := TorusMesh.new()
 		torus.outer_radius = 0.75
 		torus.inner_radius = 0.69
+		torus.rings = 48                     # the default 64 by 32 costs 0.9 ms on integrated graphics
+		torus.ring_segments = 4
 		ring.mesh = torus
 		ring.position.y = 0.03
 		ring.material_override = main._unshaded(side)
@@ -163,6 +199,8 @@ func planted(at: Vector3, how := "bitten", yaw := 0.0, side = null) -> Node3D:
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		flag.material_override = mat
 		n.add_child(flag)
+		if through:
+			SeenThrough.add(flag, side, false)
 	n.position = Vector3(at.x, 0, at.z)
 	n.rotation.y = yaw
 	return n
@@ -356,6 +394,81 @@ func _river() -> void:
 			figure("Quill", c + Vector3(3.2, 0, -2.2), main.ALLY_COLOR)
 			await _snap("river-%s-%s" % ["ally" if ally else "enemy", "in" if way > 0.0 else "out"])
 	_finish()
+
+
+func _hidden() -> void:
+	var spot: Vector2 = main._shot_look
+	var c := Vector3(spot.x * 0.01, 0, spot.y * 0.01)
+	for ally in [false, true]:
+		var side: Color = main.ALLY_COLOR if ally else main.ENEMY_COLOR
+		for on in [false, true]:
+			_clear()
+			through = on
+			_set.add_child(tide(c, side, hue))
+			_set.add_child(planted(c, "bitten", 0.0, side))
+			figure("Rook", c + Vector3(-0.75, 0, 0.35), main.ALLY_COLOR)
+			figure("Bastion", c + Vector3(0.75, 0, 0.3), main.ENEMY_COLOR)
+			figure("Cairn", c + Vector3(0.0, 0, 1.0), main.ALLY_COLOR)
+			kedge(c + Vector3(-2.0, 0, 0.2), false, side)
+			figure("Quill", c + Vector3(1.9, 0, -0.2), main.ENEMY_COLOR)
+			await _snap("hidden-%s-%s" % ["ally" if ally else "enemy", "through" if on else "plain"])
+	_finish()
+
+
+func _cost(rounds: int) -> void:
+	var spot: Vector2 = main._shot_look
+	var c := Vector3(spot.x * 0.01, 0, spot.y * 0.01)
+	var rid: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	_clear()
+	through = false
+	var pieces := {"nothing": [], "tide": [tide(c, main.ENEMY_COLOR, hue)], "hold": [holding(c, main.ENEMY_COLOR)], "anchor": [planted(c, "bitten", 0.0, main.ENEMY_COLOR)]}
+	through = true
+	pieces["anchor through"] = [planted(c, "bitten", 0.0, main.ENEMY_COLOR)]
+	pieces["all"] = pieces["tide"] + pieces["hold"] + pieces["anchor through"]
+	for k in 3:
+		var part := planted(c, "bitten", 0.0, main.ENEMY_COLOR)
+		for i in 3:
+			part.get_child(i).visible = i == k
+		pieces[["iron", "ring", "pennant"][k]] = [part]
+	for how in ["no shadow", "coarse", "coarse, no shadow"]:
+		var part := planted(c, "bitten", 0.0, main.ENEMY_COLOR)
+		part.get_child(0).visible = false
+		part.get_child(2).visible = false
+		var ring: MeshInstance3D = part.get_child(1)
+		if how.contains("no shadow"):
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if how.contains("coarse"):
+			ring.mesh.rings = 48
+			ring.mesh.ring_segments = 4
+		pieces["ring, " + how] = [part]
+	for k in pieces:
+		for n in pieces[k]:
+			if n.get_parent() == null:
+				_set.add_child(n)
+	var each := {}
+	for k in pieces:
+		each[k] = PackedFloat32Array()
+	for r in rounds:
+		var of := []
+		for k in pieces:
+			for n in _set.get_children():
+				n.visible = n in pieces[k]
+			for f in 5:
+				await get_tree().process_frame       # the measure is a few frames late
+			var sum := 0.0
+			for f in 10:
+				await get_tree().process_frame
+				sum += RenderingServer.viewport_get_measured_render_time_gpu(rid) / 10.0
+			of.append(sum)
+		for i in of.size():
+			each[pieces.keys()[i]].append(of[i] - (0.0 if i == 0 else of[0]))
+	for k in each:
+		var v: PackedFloat32Array = each[k]
+		v.sort()
+		var n := v.size()
+		print("MFTR kedge lab cost %-23s %s%.2f ms (middle half %.2f to %.2f)" % [k, "" if k == "nothing" else "+", v[n / 2], v[n / 4], v[n * 3 / 4]])
+	main.get_tree().quit()
 
 
 ## Everybody in black on white, from the game's camera, one row a yaw.
