@@ -75,7 +75,7 @@ gold, experience and stats are everyone's.
 | Leads a moving target | no | half | mostly | fully |
 | Aim error (σ, across the shot) | 110 u | 70 u | 40 u | 25 u |
 | Tries to dodge what it sees (less mid-play and right after a dodge, §16) | 25% | 42% | 58% | 70% |
-| Last-hit timing error | ±250 ms | ±130 ms | ±60 ms | ±30 ms |
+| Last-hit timing error (judged once per minion, §19) | ±600 ms | ±130 ms | ±60 ms | ±30 ms |
 | Fight read (noise on §5) | ±30% | ±15% | ±7% | ±3% |
 | Tracks enemy cooldowns | – | ultimates | all | all + spells |
 | Ganks, rotations, objective trades | – | basic | full | full + counter-jungle |

@@ -188,7 +188,7 @@ pub fn last_hit<'w>(a: &mut Agent, c: &Ctx<'_, 'w>, within: f32) -> LastHit<'w> 
             continue;
         }
         let hits = incoming(c, m, 4.0, Some(me.id));
-        let ours = our_hit_in(me, m, now) + a.last_hit_skew();
+        let ours = our_hit_in(me, m, now) + a.last_hit_skew(m.id);
         let dmg = kit::attack_damage(me, m) * 0.98;
         let Some((open, close)) = window(m, &hits, dmg) else { continue };
         let gold = mftr_sim::lane::minion_reward(m.attack.map_or(0.0, |s| s.range)).0;
