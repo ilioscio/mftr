@@ -5,9 +5,11 @@ extends SceneTree
 ## leaving while a move is being forged is no trouble.
 ##   godot --headless --path client --script res://tests/creator_test.gd
 var fails := 0
+var checks := 0
 
 
 func check(ok: bool, what: String) -> void:
+	checks += 1
 	if not ok:
 		print("FAIL  " + what)
 		fails += 1
@@ -27,6 +29,7 @@ func _run() -> void:
 		await process_frame
 		if i < c.STEPS.size() - 1:
 			c._go(1)
+	_undo(c)
 	c._show_step("moves")
 	await _browse(c)
 	var played := await _point_at_all(c)
@@ -41,8 +44,27 @@ func _run() -> void:
 	await process_frame
 	c.queue_free()
 	await process_frame
-	print("creator: %d looks at moves, %s" % [played, "ok" if fails == 0 else "%d failed" % fails])
+	print("creator: %d checks, %d looks at moves, %s" % [checks, played, "ok" if fails == 0 else "%d failed" % fails])
 	quit(1 if fails > 0 else 0)
+
+
+## Undo takes back whatever was done, one thing at a time, and the champion is as it was.
+func _undo(c: Control) -> void:
+	var texts := [c.creator.text()]
+	for what in [c._randomize, func(): c.creator.set_kit("Shade"); c._changed(true), func(): c.creator.fill("body", 0, 20); c._changed(true),
+			func(): c.creator.set_build("beast"); c._changed(true), c._reset]:
+		what.call()
+		c._settle()
+		if c.creator.text() != texts[-1]:
+			texts.append(c.creator.text())
+	check(texts.size() >= 5, "%d changes were made" % (texts.size() - 1))
+	texts.pop_back()
+	var right := true
+	while not texts.is_empty():
+		c._undo()
+		right = right and c.creator.text() == texts.pop_back()
+	check(right, "each is taken back whole")
+	check(not c.dirty and c._undo_button.disabled, "and then there's nothing unsaved, and nothing to undo")
 
 
 func _browse(c: Control) -> void:

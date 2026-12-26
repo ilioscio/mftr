@@ -1008,7 +1008,7 @@ pub fn problems(spec: &MapSpec) -> Vec<String> {
         }
     }
     let grid = Grid::build(spec);
-    if grid.cut_off > 0 {
+    if grid.cut_off > 0 && !spec.lanes.is_empty() {
         out.push(format!("Some drawn ground ({} cells) doesn't connect to the lanes or the base.", grid.cut_off));
     }
     let half = (grid.n * grid.n / 2) as f32;

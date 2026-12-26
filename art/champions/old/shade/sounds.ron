@@ -90,7 +90,7 @@
             (at: 0.02, gain: -4, grains: (of: "ice", count: 26, size: (0.25, 0.9), over: 0.25, hard: 0.8, ring: 0.5)),
         ]),
 
-        (name: "step", events: ["unit.foot"], level: -43, pitch: 0.09, takes: 4, layers: [
+        (name: "step", events: ["unit.foot"], level: -43, pitch: 0.09, takes: 3, layers: [
             (strike: (of: "leather", size: 0.8, hard: 0.2)),
             (gain: -5, env: (0.01, 0.02, 0.06), noise: (band: [(0, 1300), (0.07, 600)], q: 0.6, color: "pink")),
         ]),

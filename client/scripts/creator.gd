@@ -88,6 +88,14 @@ const BUILD_INFO := {
 }
 var file_path := ""
 var dirty := false
+# Undo, for everything in the creator: the champion's text before each change, the text now, the
+# one that's saved, and how long until a change counts as made (a slider's drag is one).
+const PAST_MAX := 60
+var _past: PackedStringArray = []
+var _at := ""
+var _saved := ""
+var _settle_in := -1.0
+var _undo_button: Button
 var seed_n := 1
 
 var _viewport: SubViewport
@@ -174,6 +182,7 @@ func _ready() -> void:
 	_look = MoveLook.new()
 	_look.screen = self
 	add_child(_look)
+	_begin(true)
 	_show_step("build")
 	_rebuild()
 
@@ -389,6 +398,12 @@ func _build_overlay() -> Control:
 	how.add_theme_color_override("font_outline_color", Color(0.03, 0.035, 0.05, 0.85))
 	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(how)
+	_undo_button = Button.new()
+	_undo_button.text = "Undo"
+	_undo_button.tooltip_text = "Take back the last change, whatever it was (Ctrl+Z)"
+	_undo_button.disabled = true
+	_undo_button.pressed.connect(_undo)
+	top.add_child(_undo_button)
 	var tools := [["Randomize", _randomize, "Every slider and proportion at random"], ["Reset shape", _reset, "Every slider and proportion back to 0"]]
 	for item in tools:
 		var b := Button.new()
@@ -1385,12 +1400,53 @@ func _skin_picker() -> void:
 ## Something changed: rebuild the preview soon (sliders move many times a second).
 func _changed(shape: bool) -> void:
 	dirty = true
+	_settle_in = 0.4
+	_undo_button.disabled = false
 	if shape:
 		_rebuild_in = 0.06
 	_update_status()
 
 
+## The change under way is made: undo goes back to before it.
+func _settle() -> void:
+	_settle_in = -1.0
+	var now: String = creator.text()
+	if now != _at:
+		_past.append(_at)
+		if _past.size() > PAST_MAX:
+			_past.remove_at(0)
+		_at = now
+	_undo_button.disabled = _past.is_empty()
+
+
+## Another champion, or this one just saved: from here on.
+func _begin(fresh: bool) -> void:
+	_settle_in = -1.0
+	_at = creator.text()
+	_saved = _at
+	if fresh:
+		_past.clear()
+	_undo_button.disabled = _past.is_empty()
+
+
+func _undo() -> void:
+	_settle()
+	if _past.is_empty():
+		return
+	_at = _past[-1]
+	_past.remove_at(_past.size() - 1)
+	creator.set_text(_at)
+	dirty = _at != _saved
+	_undo_button.disabled = _past.is_empty()
+	_rebuild_in = 0.06
+	_show_step(step)
+
+
 func _process(delta: float) -> void:
+	if _settle_in >= 0.0 and not _painting and _face_drag == "":
+		_settle_in -= delta
+		if _settle_in < 0.0:
+			_settle()
 	if _rebuild_in >= 0.0:
 		_rebuild_in -= delta
 		if _rebuild_in < 0.0:
@@ -1478,12 +1534,6 @@ func _sculpt_tools() -> void:
 		mirror.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mirror.toggled.connect(func(on): _sculpt_mirror = on)
 		row.add_child(mirror)
-		var undo := Button.new()
-		undo.text = "Undo"
-		undo.tooltip_text = "Back one drag (Ctrl+Z)"
-		undo.disabled = not creator.call(_feat("can_undo"))
-		undo.pressed.connect(_face_undo)
-		row.add_child(undo)
 		var clear := Button.new()
 		clear.text = "Reset features" if step == "face" else "Reset drags"
 		clear.tooltip_text = "Every feature back where the sliders put it" if step == "face" else "Every part of the body back where the sliders put it"
@@ -1791,12 +1841,6 @@ func _set_active(region: int) -> void:
 		mat.set_shader_parameter("highlight", creator.signature_color().lightened(0.35) if region >= 0 else Color(1.0, 0.85, 0.55))
 
 
-func _face_undo() -> void:
-	if creator.call(_feat("undo")):
-		_changed(true)
-		_show_step(step)
-
-
 ## The stage camera in the preview's model space, for turning pixels into a feature's move.
 func _camera_frame() -> Dictionary:
 	var inv := _model_node.global_transform.affine_inverse()
@@ -1849,8 +1893,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_yaw += 0.3
 	elif event.keycode == KEY_S and event.ctrl_pressed:
 		_save()
-	elif event.keycode == KEY_Z and event.ctrl_pressed and _featuring():
-		_face_undo()
+	elif event.keycode == KEY_Z and event.ctrl_pressed:
+		_undo()
 	_pivot.rotation.y = _yaw
 
 
@@ -1977,6 +2021,7 @@ func _start_over() -> void:
 	creator.set_art(art_root)
 	file_path = ""
 	dirty = false
+	_begin(true)
 	_show_step("build")
 	_rebuild()
 
@@ -1999,8 +2044,11 @@ func _save() -> void:
 	if err != "":
 		_toast_show("Not saved: " + err, "error")
 		return
+	if _settle_in >= 0.0:
+		_settle()
 	file_path = path
 	dirty = false
+	_begin(false)
 	_update_header()
 	_toast_show("Saved. It's in the Workshop and on the play page.", "ok")
 	saved.emit(path)
@@ -2021,6 +2069,7 @@ func load_file(path: String) -> void:
 		return
 	file_path = path
 	dirty = false
+	_begin(true)
 	_show_step(step)
 	_rebuild()
 
@@ -2034,6 +2083,20 @@ func _load_dialog() -> void:
 	d.file_selected.connect(load_file)
 	add_child(d)
 	d.popup_centered(Vector2i(800, 520))
+
+
+## The window's own close button asks like Close does: nothing unsaved goes with it.
+func _enter_tree() -> void:
+	get_tree().auto_accept_quit = false
+
+
+func _exit_tree() -> void:
+	get_tree().auto_accept_quit = true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
