@@ -2839,20 +2839,7 @@ func _update_remotes(delta: float) -> void:
 		if body.has_meta("prop"):
 			p.y = 0.0
 			if not body.has_meta("faced"):
-				# Face down the lane, toward the enemy's side of the map.
-				var dir := Vector2(1, 0)
-				if _road_segments.size() > 1:
-					# Several lanes: along the nearest road, away from its own fountain.
-					dir = _road_direction(u.pos)
-					for f in _map_geo.fountains:
-						if f.ally == u.ally and dir.dot(u.pos - f.center) < 0.0:
-							dir = -dir
-				elif _lane_axis.size() == 2:
-					dir = _lane_axis[1]
-					var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
-					if (u.pos - _lane_axis[0]).dot(dir) > half:
-						dir = -dir
-				body.rotation.y = atan2(dir.x, dir.y)
+				_face_lane(body, u.pos, u.ally)
 				body.set_meta("faced", true)
 		elif u.minion:
 			p.y = 0.45
@@ -2893,6 +2880,11 @@ func _update_remotes(delta: float) -> void:
 	if settling and _bodies_left == 0 and (own_body != null or client.is_spectator()) and client.phase() == "playing":
 		_settled = true
 		_settled_s = 0.0
+		_ruins_in = 1.0
+	if _ruins_in > 0.0 and _settled:
+		_ruins_in -= get_process_delta_time()
+		if _ruins_in <= 0.0:
+			_old_ruins()
 	for id in remote_bodies.keys():
 		if not seen.has(id):
 			var gone: Node3D = remote_bodies[id]
@@ -3562,7 +3554,7 @@ func _stone_impact(at: Vector3, size: float) -> void:
 	vfx.play({"kit": "crack", "ramp": PackedColorArray([Color(0.3, 0.3, 0.32), Color(0.2, 0.2, 0.22), Color(0.14, 0.14, 0.15)]), "count": 5, "size": size, "lifetime": 1.5}, ground)
 
 
-func _leave_rubble(gone: Node3D) -> void:
+func _leave_rubble(gone: Node3D, dust := true) -> void:
 	_structure_stands(gone, false)
 	var kind: String = gone.get_meta("prop")
 	var pile := _prop_node("rubble", Color.WHITE)
@@ -3573,7 +3565,56 @@ func _leave_rubble(gone: Node3D) -> void:
 		add_child(pile)
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
-	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+	if dust:
+		_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+## Face a structure down its lane, toward the enemy's side of the map.
+func _face_lane(body: Node3D, at: Vector2, ally: bool) -> void:
+	var dir := Vector2(1, 0)
+	if _road_segments.size() > 1:
+		# Several lanes: along the nearest road, away from its own fountain.
+		dir = _road_direction(at)
+		for f in _map_geo.fountains:
+			if f.ally == ally and dir.dot(at - f.center) < 0.0:
+				dir = -dir
+	elif _lane_axis.size() == 2:
+		dir = _lane_axis[1]
+		var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
+		if (at - _lane_axis[0]).dot(dir) > half:
+			dir = -dir
+	body.rotation.y = atan2(dir.x, dir.y)
+
+
+## Structures that had fallen before we came (joining, coming back, watching): the map says where
+## they stood, and nobody stands there. They lie there as the others see them, without the fall.
+var _ruins_in := 0.0                      # seconds until we look: by then everyone standing is in
+
+func _old_ruins() -> void:
+	var there := remote_bodies.values().filter(func(b): return b.has_meta("prop")) + _fallen.values().filter(is_instance_valid)
+	for st in client.structures_at_first():
+		var at := _to_world(st.pos)
+		if there.is_empty() or there.any(func(b): return _same_spot(b.position, at)):
+			continue
+		var color: Color = ALLY_COLOR if st.ally else ENEMY_COLOR
+		var body := _make_gatehouse(color) if st.kind == "gatehouse" else (_make_base(color) if st.kind == "base" else _make_turret(color, 80.0))
+		if not body.has_meta("prop"):
+			body.free()                       # no models: nothing is left of one either
+			return
+		add_child(body)
+		body.position = at
+		_face_lane(body, st.pos, st.ally)
+		if body.has_node("Protected"):
+			body.get_node("Protected").visible = false
+		for lamp in body.find_children("Lamp_crystal*", "", true, false):
+			lamp.visible = false
+		var skel: Skeleton3D = body.get_node_or_null("Model/Skeleton")
+		if skel != null:
+			for b in skel.get_bone_count():
+				if skel.get_bone_name(b).begins_with("part_"):
+					skel.set_bone_pose_scale(b, Vector3.ZERO)
+		_fallen["ruin %s" % st.pos] = body
+		_leave_rubble(body, false)
 
 
 static func _same_spot(a: Vector3, b: Vector3) -> bool:
@@ -5034,6 +5075,9 @@ func _refresh_ability_kinds() -> void:
 		_ability_kinds[slot] = kind
 
 
+var _goal_now := ""                      # what the match is about, in somebody's first (hints.gd)
+
+
 ## Messages over the world: the hint line above the bar, the match banner, the death screen, the
 ## blind round's timer.
 func _draw_hud_messages(font: Font) -> void:
@@ -5051,6 +5095,8 @@ func _draw_hud_messages(font: Font) -> void:
 		if mod != "" and keys.all(func(t): return t.begins_with(mod) and t.length() == mod.length() + 1):
 			joined = mod + "/".join(keys.map(func(t): return t.right(1)))  # "Alt+Q/W/E/R"
 		hint = "%d ability point%s — %s or click ▲" % [own_status.points, "" if own_status.points == 1 else "s", joined]
+	elif _goal_now != "":
+		hint = _goal_now
 	elif own_status.get("ranked", false) and client.can_shop():
 		hint = "[%s] shop" % settings.primary_binding("toggle_shop")
 	if own_body != null and demo_of == null and not own_status.get("dead", false):
@@ -5058,6 +5104,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
+		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
@@ -5075,9 +5123,6 @@ func _draw_hud_messages(font: Font) -> void:
 		if draft_panel != null and draft_panel.visible and draft_panel.get_global_rect().intersects(r):
 			r.position.y = draft_panel.position.y - r.size.y - 12.0 * k
 		Hud.panel(overlay, r, k)
-var _goal_now := ""                      # what the match is about, in somebody's first (hints.gd)
-
-
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if match_banner != "":
@@ -5095,8 +5140,6 @@ var _goal_now := ""                      # what the match is about, in somebody'
 		var txt := "Blind round %d / %d   %d:%02d" % [client.blind_round() + 1, client.blind_rounds(), int(left) / 60, int(left) % 60]
 		overlay.draw_string(font, Vector2(16, 34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 
-	elif _goal_now != "":
-		hint = _goal_now
 
 ## The top-right corner: kills and deaths, the match clock, frame rate and ping.
 func _draw_horde_status(font: Font) -> void:
@@ -5104,8 +5147,6 @@ func _draw_horde_status(font: Font) -> void:
 		return
 	var k := _hud_k()
 	var h := horde_status
-	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
-		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	var boss: bool = h.has("boss_health")
 	var r := Rect2(overlay.size.x / 2.0 - 240.0 * k, 10.0 * k, 480.0 * k, (140.0 if boss else 102.0) * k)
 	Hud.panel(overlay, r, k)
@@ -7328,6 +7369,18 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_child(_loading_bar)
 	if not client.is_spectator():
 		v.add_child(hints.keys_row(settings))
+		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		if not goals.is_empty():
+			var says := VBoxContainer.new()
+			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			says.add_theme_constant_override("separation", 4)
+			for i in goals.size():
+				var one := Label.new()
+				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
+				one.add_theme_font_size_override("font_size", 17)
+				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+				says.add_child(one)
+			v.add_child(says)
 	overlay.get_parent().add_child(loading_panel)
 
 
@@ -7369,18 +7422,6 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	_face_in(face, slot.champion, "full")
 	v.add_child(face)
 	var champ := Label.new()
-		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
-		if not goals.is_empty():
-			var says := VBoxContainer.new()
-			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			says.add_theme_constant_override("separation", 4)
-			for i in goals.size():
-				var one := Label.new()
-				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
-				one.add_theme_font_size_override("font_size", 17)
-				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
-				says.add_child(one)
-			v.add_child(says)
 	champ.text = slot.champion
 	champ.add_theme_font_override("font", _bold_font())
 	champ.add_theme_font_size_override("font_size", 16)
@@ -7421,7 +7462,7 @@ func _update_loading(delta: float) -> void:
 	elif not left.is_empty():
 		_loading_tip.text = "Building %s…" % _and_list(left)
 	else:
-		_loading_tip.text = "Bringing everyone in…" if not _settled else "Ready"
+		_loading_tip.text = "Ready" if _settled and _loading_bar.value >= 1.0 else "Bringing everyone in…"
 	if done:
 		loading_panel.modulate.a -= delta / 0.4
 		if loading_panel.modulate.a <= 0.0:

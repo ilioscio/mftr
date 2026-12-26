@@ -1405,6 +1405,27 @@ impl MatchClient {
         out
     }
 
+    /// Where each structure stands at a match's start: `{pos, kind, ally}`. What's missing of them
+    /// in a match joined late has fallen.
+    #[func]
+    fn structures_at_first(&self) -> VarArray {
+        let layout = &self.session.map().layout;
+        let mut out = VarArray::new();
+        for p in layout.placements.iter().filter(|p| p.kind != UnitKind::Relic) {
+            let kind = match p.kind {
+                UnitKind::Gatehouse => "gatehouse",
+                UnitKind::Base => "base",
+                _ => "turret",
+            };
+            let mut s = VarDictionary::new();
+            s.set("pos", Vector2::new(p.pos.x, p.pos.y));
+            s.set("kind", kind);
+            s.set("ally", p.team == self.session.team());
+            out.push(&s.to_variant());
+        }
+        out
+    }
+
     /// The match map for drawing: `{ walls: [PackedVector2Array], brush: [PackedVector2Array],
     /// size: Vector2, fountains: [{ center, radius, ally }], roads: [PackedVector2Array],
     /// river: PackedVector2Array }` in game units. Roads run blue to red, one per lane: on a
