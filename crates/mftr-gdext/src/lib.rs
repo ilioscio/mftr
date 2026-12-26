@@ -299,6 +299,16 @@ impl MatchClient {
 
     /// What the server runs, for the server list: "ARAM", "Duel Sandbox", ... (empty until
     /// champion select or the welcome; champion select only exists in ARAM).
+    /// When an augment choice comes: the levels, or in Horde the waves it comes before.
+    #[func]
+    fn draft_points(&self, horde: bool) -> PackedInt32Array {
+        if horde {
+            mftr_sim::horde::DRAFT_WAVES.iter().map(|w| *w as i32).collect()
+        } else {
+            mftr_sim::augments::DRAFT_LEVELS.iter().map(|l| *l as i32).collect()
+        }
+    }
+
     #[func]
     fn game_type(&self) -> GString {
         if self.socket.is_none() {
