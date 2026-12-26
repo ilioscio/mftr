@@ -153,6 +153,8 @@ pub struct RemoteRender {
     pub stunned: bool,
     pub rooted: bool,
     pub dashing: bool,
+    /// Dashing by an ability of its own, not thrown, dragged or carried (`dash_casts`).
+    pub own_dash: bool,
     pub slowed: bool,
     /// Item effects (18): in stasis, under Wounds, burning.
     pub encased: bool,
@@ -504,6 +506,11 @@ pub struct ClientSession {
     /// Casts with no windup (supports, shields, blinks) since the last take: `(unit, slot)`.
     /// Their animation can only start on the confirmed event (A6).
     instant_casts: Vec<(UnitId, u8, u8)>,
+    /// When each unit last cast something with no windup, and when its last movement of the dash
+    /// kind began and ends. A dash cast and the movement it makes begin at the same instant; a pull,
+    /// a push or a ride begins at nobody's cast, and a step into a blow isn't told at all.
+    dash_casts: BTreeMap<UnitId, SimTime>,
+    dash_moves: BTreeMap<UnitId, (SimTime, SimTime)>,
     /// Whose ultimate each unit casts, or cast last, instead of its own (25, Stolen Fire): what
     /// it does and leaves in the world looks and sounds like theirs.
     lenders: BTreeMap<UnitId, ChampionId>,
@@ -599,6 +606,8 @@ impl ClientSession {
             horde: None,
             inspected: None,
             instant_casts: Vec::new(),
+            dash_casts: BTreeMap::new(),
+            dash_moves: BTreeMap::new(),
             lenders: BTreeMap::new(),
             item_uses: Vec::new(),
             veils: Vec::new(),
@@ -1515,6 +1524,7 @@ impl ClientSession {
                 SimEvent::CastStarted { unit, at, dir, fire_at, slot, variant, .. } => {
                     if fire_at <= at {
                         self.instant_casts.push((unit, slot, variant));
+                        self.dash_casts.insert(unit, at);
                     }
                     if unit != self.unit && fire_at > at {
                         self.remote_casts.insert(unit, (at, fire_at, dir, slot, variant));
@@ -1540,6 +1550,9 @@ impl ClientSession {
                     if let Some(o) = self.fixtures.iter_mut().find(|o| o.f.id == id) {
                         o.f.until = at;
                     }
+                }
+                SimEvent::Dashed { unit, at, end_at, .. } => {
+                    self.dash_moves.insert(unit, (at, end_at));
                 }
                 SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
@@ -1971,6 +1984,7 @@ impl ClientSession {
                     stunned: l.stunned,
                     rooted: l.rooted,
                     dashing: l.dashing,
+                    own_dash: l.dashing && self.own_move(l.id, None),
                     slowed: l.slowed,
                     encased: l.encased,
                     wounded: l.wounded,
@@ -2249,6 +2263,28 @@ impl ClientSession {
 
     pub fn dodge_stats(&self) -> &DodgeStats {
         &self.book.stats
+    }
+
+    /// Whether what moves `unit` now is a dash it cast. `ends`: when that movement ends, if known
+    /// (our own); for others it's the last one told, unless that one is over.
+    fn own_move(&self, unit: UnitId, ends: Option<SimTime>) -> bool {
+        let Some(&(at, end_at)) = self.dash_moves.get(&unit) else { return false };
+        let current = match ends {
+            Some(e) => e == end_at,
+            None => self.last_snapshot_tick.is_some_and(|t| SimTime::at(t, mftr_sim::SubTick::START) <= end_at),
+        };
+        current && self.dash_casts.get(&unit) == Some(&at)
+    }
+
+    /// Whether our champion is dashing by an ability of its own ([`RemoteRender::own_dash`]).
+    pub fn own_dash(&self) -> bool {
+        let Some(s) = self.own_state_now() else { return false };
+        let Some(d) = s.dash else { return false };
+        if self.dash_moves.get(&self.unit).is_some_and(|m| m.1 == d.end_at) {
+            return self.own_move(self.unit, Some(d.end_at));
+        }
+        // Foreseen, not told yet: ours, unless it's the step into a blow being wound up.
+        s.cast.is_none()
     }
 
     /// Own state on the input timeline (cooldowns, cast, stun) for HUD display.
