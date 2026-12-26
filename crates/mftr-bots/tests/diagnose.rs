@@ -515,6 +515,8 @@ fn swings_and_casts() {
     let classic = std::env::var("CLASSIC").is_ok();
     let tier = std::env::var("TIER").ok().and_then(|t| Tier::by_name(&t)).unwrap_or(Tier::Veteran);
     let mut rows: BTreeMap<String, Row> = BTreeMap::new();
+    // Spells that broke a swing off, that came right after one, and the rest: cast, hit.
+    let mut by = [(0.0f64, 0.0f64); 3];
     for seed in from..from + games {
         let mut all = ChampionId::ALL.to_vec();
         let mut rng = mftr_sim::rng::Pcg32::new(seed ^ 0x51, 1);
@@ -535,7 +537,8 @@ fn swings_and_casts() {
         let champion = |w: &World, id: UnitId| w.unit(id).is_some_and(|u| u.kind == UnitKind::Champion);
         let mut swing: Vec<Option<(UnitId, SimTime)>> = vec![None; ids.len()];
         // Spells on their way: who, which, when, whether it holds.
-        let mut flying: Vec<(usize, u8, SimTime, bool)> = Vec::new();
+        let mut flying: Vec<(usize, u8, SimTime, bool, usize)> = Vec::new();
+        let mut landed_at = vec![SimTime(0); ids.len()];
         for _ in 0..(14 * 60 * 30) {
             // As they stood when the casts were ordered.
             let before: Vec<_> = ids.iter().map(|id| w.unit(*id).unwrap().clone()).collect();
@@ -544,9 +547,9 @@ fn swings_and_casts() {
             let now = SimTime::end_of(w.tick());
             let name = |i: usize| format!("{:?}", all[i]);
             for (i, me) in before.iter().enumerate() {
-                let near = before.iter().any(|e| {
-                    e.team != me.team && e.state.alive() && e.state.pos.distance(me.state.pos) < 900.0
-                });
+                let near = before
+                    .iter()
+                    .any(|e| e.team != me.team && e.state.alive() && e.state.pos.distance(me.state.pos) < 900.0);
                 rows.entry(name(i)).or_default().near += (near && me.state.alive()) as u8 as f64;
             }
             let mut threw = vec![false; ids.len()];
@@ -568,13 +571,21 @@ fn swings_and_casts() {
                             row.beats_kept += on as u8 as f64;
                         }
                         let reach = kit::reach(&ab) + 100.0;
-                        let close = before.iter().any(|e| {
-                            e.team != me.team && e.targetable() && e.state.pos.distance(me.state.pos) < reach
-                        });
+                        let close = before
+                            .iter()
+                            .any(|e| e.team != me.team && e.targetable() && e.state.pos.distance(me.state.pos) < reach);
                         if u.damage && slot < 4 && close {
                             row.spells += 1.0;
                             row.cc += u.hard_cc as u8 as f64;
-                            flying.push((i, slot, at, u.hard_cc));
+                            let how = if swing[i].is_some_and(|s| s.1 > at) {
+                                0
+                            } else if at.0 >= landed_at[i].0 && at.0 < landed_at[i].0 + 400 {
+                                1
+                            } else {
+                                2
+                            };
+                            by[how].0 += 1.0;
+                            flying.push((i, slot, at, u.hard_cc, how));
                         }
                         let Some((target, fire_at)) = swing[i] else { continue };
                         if fire_at <= at || w.unit(ids[i]).unwrap().state.attack.is_some_and(|a| a.fire_at == fire_at) {
@@ -605,11 +616,13 @@ fn swings_and_casts() {
                             DamageOrigin::Attack => row.by_attack += amount as f64,
                             DamageOrigin::Ability(s) => {
                                 row.by_spell += amount as f64;
-                                if let Some(k) =
-                                    flying.iter().position(|f| f.0 == i && f.1 == s && f.2 <= at && at.secs_since(f.2) < 3.0)
+                                if let Some(k) = flying
+                                    .iter()
+                                    .position(|f| f.0 == i && f.1 == s && f.2 <= at && at.secs_since(f.2) < 3.0)
                                 {
                                     row.spells_hit += 1.0;
                                     row.cc_hit += flying[k].3 as u8 as f64;
+                                    by[flying[k].4].1 += 1.0;
                                     flying.remove(k);
                                 }
                             }
@@ -635,6 +648,7 @@ fn swings_and_casts() {
                     let row = rows.entry(name(i)).or_default();
                     if fire_at <= now && me.state.alive() && !threw[i] {
                         row.landed += 1.0;
+                        landed_at[i] = fire_at;
                     } else if !threw[i] && matches!(me.state.order, mftr_sim::Order::MoveTo(_)) {
                         row.walked += 1.0;
                     }
@@ -646,6 +660,9 @@ fn swings_and_casts() {
                 swing[i] = is;
             }
         }
+    }
+    for (what, (cast, hit)) in ["broke a swing off", "right after a swing", "others"].iter().zip(by) {
+        println!("spells: {what:20} {cast:6.0}, hit {:.1}%", 100.0 * hit / cast);
     }
     let mut total = Row::default();
     for r in rows.values() {

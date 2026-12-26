@@ -479,7 +479,7 @@ pub fn can_wait(c: &Ctx, slot: u8, at: Vec2, until: mftr_sim::SimTime) -> bool {
         return false;
     }
     // A follow-up: before its beat is over, or its window, with a moment to think it over again.
-    let late = until.plus(mftr_sim::SimDuration::from_millis(100));
+    let late = until.plus(mftr_sim::SimDuration::from_millis(200));
     let k = &me.state.kit;
     if k.stage_at(slot, now) > 0 {
         let i = slot as usize;
@@ -500,22 +500,19 @@ pub fn can_wait(c: &Ctx, slot: u8, at: Vec2, until: mftr_sim::SimTime) -> bool {
     if u.hard_cc && casting {
         return false;
     }
-    let rank = kit::rank(me, slot, true);
-    let (kind, raw) = kit::raw_damage(&ab, me, rank);
+    let (kind, raw) = kit::raw_damage(&ab, me, kit::rank(me, slot, true));
     let finished = me.state.attack.is_some_and(|w| w.target == t.id) && kit::attack_damage(me, t) >= t.state.health;
     if kit::mitigated(kind, raw, t) >= t.state.health && !finished {
         return false;
     }
-    // Rooted by its own swing, a cast or a stun, it's a surer hit now than once that's over: worth
-    // ours, if that's how much of the spell waiting would lose.
-    let surer = kit::hit_chance(&ab, me, t, now, false) - kit::hit_chance(&ab, me, t, until, false);
-    let swing = me.state.attack.and_then(|w| c.b.world.unit(w.target)).map_or(0.0, |x| kit::attack_damage(me, x));
-    if surer * kit::value_on(&ab, me, t, rank, team_dps(c, me.state.pos)) > swing {
+    // A good moment isn't let pass for a hit: rooted by its own swing, a cast or a stun, or close
+    // by, they're surer to be found now than when ours has landed.
+    let mut then = t.clone();
+    then.state.pos = t.state.pos + crate::memory::velocity(t, now) * until.secs_since(now);
+    if then.state.pos.distance(me.state.pos) > kit::reach(&ab) + t.gameplay_radius * 0.5 {
         return false;
     }
-    let left = until.secs_since(now);
-    let then = (t.state.pos + crate::memory::velocity(t, now) * left).distance(me.state.pos);
-    then <= kit::reach(&ab) + t.gameplay_radius * 0.5
+    kit::hit_chance(&ab, me, t, now, false) - kit::hit_chance(&ab, me, &then, until, false) <= 0.04
 }
 
 /// Attack `t`, kiting when the tier does and it pays (a ranged champion against a shorter
