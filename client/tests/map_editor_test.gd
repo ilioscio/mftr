@@ -133,7 +133,18 @@ func _init() -> void:
 	ed.open_map("bridge")
 	ed._save()
 	check(ed.file_path != first and FileAccess.file_exists(ed.file_path), "a second one doesn't replace the first")
+	check(ed.spec.name == "My Bridge 2", "and has a name of its own (%s)" % ed.spec.name)
+	ed._new_map("aram")
+	var plain: String = ed.spec.name
+	ed._save()
+	var third: String = ed.file_path
+	ed._new_map("aram")
+	check(ed.spec.name != plain and ed.spec.name.begins_with("Untitled"), "a new map isn't called what another is (%s, %s)" % [plain, ed.spec.name])
+	DirAccess.remove_absolute(third)
+	ed.open_map("bridge")
+	ed._save()
 	DirAccess.remove_absolute(first)
+	DirAccess.remove_absolute(first.replace("my_bridge", "my_bridge_2"))
 	DirAccess.remove_absolute(ed.file_path)
 	# Leaving with something unsaved asks, and goes on only when told to.
 	var went := [0]

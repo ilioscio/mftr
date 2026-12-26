@@ -9,6 +9,7 @@ extends Node
 signal ready_to_join(address: String)
 signal lost(why: String)
 
+const Names := preload("res://scripts/names.gd")
 const PATH := "user://play.cfg"
 static var saved := PATH                # tests have their own
 ## The first match is played with somebody easy, unless another is picked; after that it's random.
@@ -130,7 +131,7 @@ func map_name() -> String:
 static func champion_label(what: String) -> String:
 	if what == "":
 		return "Random champion"
-	return what.get_file().trim_suffix(".champion.ron").replace("_", " ").capitalize() if is_file(what) else what
+	return Names.of(what) if is_file(what) else what
 
 
 ## What Play starts, in a line.

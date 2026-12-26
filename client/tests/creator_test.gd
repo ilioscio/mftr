@@ -86,6 +86,21 @@ func _duel(c: Control) -> Control:
 	check(d.creator.name() == "Duel Test" and d.dirty, "undo goes on from before the duel")
 	d._undo()
 	check(not d.dirty and d.creator.text() == on_disk, "back to what's saved")
+	# New ones have names of their own, and a renamed one is listed by its name.
+	d._start_over()
+	var first: String = d.creator.name()
+	d._save()
+	var other: String = d.file_path
+	d._start_over()
+	check(first.begins_with("New Champion") and d.creator.name() != first and d.creator.name().begins_with("New Champion"), "a new one isn't called what another is (%s, %s)" % [first, d.creator.name()])
+	d.load_file(other)
+	d.creator.set_name("Back\\slash Két")
+	d._save()
+	check(load("res://scripts/solo.gd").champion_label(other) == "Back\\slash Két", "renamed, it's listed by the new name")
+	d.creator.set_name("Bob")
+	d._save()
+	check(load("res://scripts/solo.gd").champion_label(other) == "Bob", "and again")
+	DirAccess.remove_absolute(other)
 	DirAccess.remove_absolute(file)
 	DirAccess.remove_absolute(tried[0][0])
 	return d

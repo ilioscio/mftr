@@ -12,6 +12,7 @@ extends Control
 const Seasons = preload("res://scripts/seasons.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
 const Recovery := preload("res://scripts/recovery.gd")
+const Names := preload("res://scripts/names.gd")
 
 signal closed
 ## Play the map that was just saved (its file, its kind).
@@ -1365,6 +1366,7 @@ func _new_map(of := "") -> void:
 	var kind: String = of if of != "" else spec.get("kind", "classic") if not spec.is_empty() else "classic"
 	var sizes: PackedFloat32Array = MftrMaps.sizes(kind)
 	spec = _empty_spec(sizes[mini(size_pick.selected, sizes.size() - 1)] if size_pick.selected >= 0 else sizes[1], kind)
+	spec.name = Names.unused(spec.name, MAPS_DIR, ".mftrmap")
 	_sync_kind_ui()
 	file_path = ""
 	history.clear()
@@ -1420,7 +1422,7 @@ func _save() -> void:
 	if file_path == "":
 		var named := name_edit.text.strip_edges()
 		if named == "" or DEFAULT_MAPS.any(func(d): return d[1].to_lower() == named.to_lower()):
-			named = "My %s" % (named.trim_prefix("The ") if named != "" else "map")
+			named = Names.unused("My %s" % (named.trim_prefix("The ") if named != "" else "map"), MAPS_DIR, ".mftrmap")
 			spec.name = named
 			name_edit.text = named
 		file_path = _free_path(named)

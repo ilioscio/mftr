@@ -19,6 +19,7 @@ const DIR := "user://champions"
 const UI := preload("res://scripts/ui_theme.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
 const Recovery := preload("res://scripts/recovery.gd")
+const Names := preload("res://scripts/names.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const Springs := preload("res://scripts/springs.gd")
 const MoveBrowser := preload("res://scripts/move_browser.gd")
@@ -187,6 +188,7 @@ func _ready() -> void:
 	_look = MoveLook.new()
 	_look.screen = self
 	add_child(_look)
+	_christen()
 	_begin(true)
 	_show_step("build")
 	_rebuild()
@@ -2062,9 +2064,15 @@ func _leaving_it(go: Callable) -> void:
 		return not dirty, go)
 
 
+## A new champion's name: one that none of the player's has.
+func _christen() -> void:
+	creator.set_name(Names.unused(creator.name(), DIR, ".champion.ron"))
+
+
 func _start_over() -> void:
 	creator = MftrCreator.create()
 	creator.set_art(art_root)
+	_christen()
 	file_path = ""
 	dirty = false
 	_begin(true)

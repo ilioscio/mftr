@@ -88,6 +88,7 @@ func _champion() -> void:
 	c._changed(false)
 	await _kept()
 	var was: String = c.creator.draft()
+	left = Recovery.left(CHAMPIONS)
 	_crash(c)
 
 	c = _creator()
