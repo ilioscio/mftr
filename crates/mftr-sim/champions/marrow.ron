@@ -33,9 +33,9 @@ Champion(
         (
             name: "Raise",
             cooldown_ms: 6500,
-            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 48, ap_ratio: 0.4)),
+            effect: Area(windup_ms: 250, range: 800, radius: 160, delay_ms: 850, damage: (kind: Magic, base: 34, ap_ratio: 0.28)),
             reaction: Burst,
-            per_rank: (damage: 25, cooldown_ms: 450),
+            per_rank: (damage: 17, cooldown_ms: 450),
             transforms: [Echo, Wide],
             riders: [Wake(duration_ms: 8000, share_pct: 10)],
             blurb: "Bones break out of the ground, and any remains among them get up and fight for you.",

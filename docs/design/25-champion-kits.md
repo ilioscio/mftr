@@ -480,7 +480,7 @@ player may find them too strong there. Playtests decide.
 
 Classic wasn't tuned. Over 90 games on the last numbers (noise about 10 points): Marrow 64%, Vesper
 54%, Ember and Shade 52%, Cairn 49%, Quill and Lumen 48%, Wren 47%, Bastion 46%, Rook 40%. Marrow won 71%
-of 90 the batch before, so she is too strong there; that is open.
+of 90 the batch before, so she is too strong there ([§7.3](#73-marrows-raise-2026-12-26)).
 
 ### 7.2 The games that never ended (2026-12-25)
 
@@ -506,6 +506,12 @@ goes on growing** *(start)*: +25% at 20:00, as before, to +100% at 35:00. Classi
 With all of it, 6 of 360 fresh games were unfinished (1.7%), and the average is 25.2 minutes.
 Tried and dropped: bots marching on a structure whenever most of the enemy team is dead. It made no
 difference over 360 pairs of games.
+
+### 7.3 Marrow's Raise (2026-12-26)
+
+Marrow went on winning too much in Classic: 63% of 360 Veteran games, the most of the ten. By the owner's decision
+Raise deals **30% less**: 34 (+17 a rank, +28% ability power), from 48 (+25, +40%). Its cooldown, its
+size and the puppets it raises are as they were.
 
 ## 8. Aim previews
 
