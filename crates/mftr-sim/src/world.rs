@@ -5613,7 +5613,7 @@ fn apply_cc(
     let (tenacity, slow_resist) = (u.stats.tenacity, u.stats.slow_resist);
     let champion = u.kind == UnitKind::Champion;
     let radius = u.collision_radius;
-    if let (Cc::Pull(_) | Cc::Push { .. }, Some(holder)) = (cc, u.held_by) {
+    if let (Cc::Pull { .. } | Cc::Push { .. }, Some(holder)) = (cc, u.held_by) {
         // Nothing moves it: the blow lands, and that's all.
         u.state.recall_until = SimTime(0);
         events.push(SimEvent::Held { unit: u.id, by: holder, at, own: false });
@@ -5651,12 +5651,20 @@ fn apply_cc(
             let pct = (pct as f32 * (1.0 - slow_resist)).round() as u8;
             st.apply_slow(pct, at.plus(tenacious(duration, tenacity)), at)
         }
-        Cc::Pull(stop) => {
-            // Dragged (a forced dash, ignoring units) to `stop` units from the puller.
+        Cc::Pull { to: stop, hold } => {
+            // Dragged (a forced dash, ignoring units) to `stop` units from the puller, and held there.
+            let hold = tenacious(hold, tenacity);
             let away = st.pos - from;
             let len = away.length();
-            if len <= stop as f32 || u.kind.is_structure() {
+            if u.kind.is_structure() {
                 return false;
+            }
+            if len <= stop as f32 {
+                // Near enough already: only held.
+                if hold.0 > 0 {
+                    hard_stop(st, at.plus(hold));
+                }
+                return champion && hold.0 > 0;
             }
             let dir = away * (1.0 / len);
             let to = from + dir * stop as f32;
@@ -5665,11 +5673,11 @@ fn apply_cc(
             let mode = DashMode::over(map, st.pos, radius);
             st.dash = Some(DashMove { mode, ..DashMove::to(-dir, to, PULL_SPEED, end_at) });
             st.detour = None;
-            hard_stop(st, end_at);
+            hard_stop(st, end_at.plus(hold));
             st.fx.airborne_until = st.fx.airborne_until.max(end_at);
             events.push(SimEvent::Dashed { unit: u.id, from: st.pos, to, at, end_at });
         }
-        Cc::Push { distance, wall, through } => {
+        Cc::Push { distance, wall, hold, through } => {
             if u.kind.is_structure() {
                 return false;
             }
@@ -5677,7 +5685,8 @@ fn apply_cc(
             let end_at = dash.end_at;
             st.dash = Some(dash);
             st.detour = None;
-            hard_stop(st, if slammed { end_at.plus(tenacious(wall, tenacity)) } else { end_at });
+            let still = if slammed { SimDuration(wall.0.max(hold.0)) } else { hold };
+            hard_stop(st, end_at.plus(tenacious(still, tenacity)));
             st.fx.airborne_until = st.fx.airborne_until.max(end_at);
             events.push(SimEvent::Dashed { unit: u.id, from: st.pos, to: dash.to, at, end_at });
             if slammed {

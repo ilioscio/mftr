@@ -56,7 +56,7 @@ Ideas come from the whole genre; names, looks and the way they fit together are 
   damage.
 - **Q Rolling Stone.** A boulder rolls out along the aim, slowly at first and gathering speed,
   until it hits an enemy or a wall and bursts: magic damage and a 40% slow to all around. Against
-  a **wall** the burst throws them up for 0.75 s instead.
+  a **wall** the burst throws them up for 1 s instead.
 - **W Standing Stone.** A slab 420 u long rises half a second later across the aim, for 4 s.
   Nobody walks or sees through it, and it stops enemies' skillshots. Whoever stands where it
   rises is moved aside.
@@ -76,14 +76,14 @@ and any minion stops it; his tunnel is yours too; walk around the end of a stone
 
 - **Shatter** (passive). An enemy champion he drives into a wall takes 40 (+9 a level) more magic
   damage and freezes a shield onto him for 1.3 times that.
-- **Q Chainhook.** His chain flies 900 u. It drags the first **enemy** it meets to his fists. If
+- **Q Chainhook.** His chain flies 900 u. It drags the first **enemy** it meets to his fists and holds them 0.4 s. If
   it meets a **wall** first, it drags *him* to the wall.
 - **W Rimeguard.** For 2 s he braces: 40% less damage, and he stores what hits him. Recast, or
   the end, bursts it out around him: base damage and 80% of what he stored, and a slow.
-- **E Haymaker.** A heavy punch in front of him that knocks enemies back 325 u. Whoever hits a
-  wall is stunned for 0.9 s.
+- **E Haymaker.** A heavy punch in front of him that knocks enemies back 325 u and
+  stuns them 0.25 s where they stop, or 1.2 s against a wall.
 - **R Breakthrough.** A long wind-up, then a punch that carries the first champion it lands on
-  800 u, **through** any wall, with him behind them. The blow sheds his outer stone: for 8 s
+  800 u, **through** any wall, and stuns them 0.4 s there, with him behind them. The blow sheds his outer stone: for 8 s
   he's **Unbound**, faster and hitting harder, with a third less armor and magic resistance.
 
 *Decision:* Breakthrough takes one enemy away from their team, and him from his. *Skill:* standing
@@ -180,7 +180,7 @@ double walks where he was going and fights badly; the one that dodges well is hi
   4 s, and the maul swings at its own pace: a blow struck **on the beat**, 0.55 to 0.95 s after
   the last one, hits 30% harder, and hits on champions bring Follow the Weight back sooner.
 - **W Counter-Toll.** For 0.9 s he holds the maul up. The next enemy ability that would touch him
-  does nothing, and the bell answers: everyone within 325 u is stunned for a second.
+  does nothing, and the bell answers: everyone within 325 u is stunned for 1.25 s.
 - **E Follow the Weight.** He throws the maul's weight at an enemy and goes with it.
 - **R The Great Bell.** For 10 s the maul is as big as he is and rings like a bell tower: 75 u more reach, wider tolls, and a
   quarter of all he deals to champions rings on inside it. Recast, **Knell**: all of it leaves in
@@ -282,7 +282,7 @@ that a wall rises under is moved to the nearest open spot.
   if that's near enough, else before the wall), or **skims**: on touching a wall it follows its
   contour, corners included, for a longer distance;
 - a **push** sends its target away from the blow until a wall stops it, with a stun if it does, or
-  through the wall;
+  through the wall; a push or a pull may also **hold** its target a while where it ends;
 - a **flying** unit ignores walls and units, and settles on the nearest open spot at the end.
 
 ### 4.2 Flight (`flight.rs`)
@@ -513,6 +513,22 @@ Marrow went on winning too much in Classic: 61% of 360 Veteran games (noise 2.6 
 Raise deals **30% less**: 34 (+17 a rank, +28% ability power), from 48 (+25, +40%). Its cooldown, its
 size and the puppets it raises are as they were. Not measured since. In ARAM she won 55% before, so she may
 need a one-lane factor.
+
+**Tanks hold longer** (after 0.26.0). Their holds averaged 0.47 s against everybody else's 0.88 s,
+and a dash or a flash undid them. Bastion's hook and shoves now hold on after the way, Rook's
+third toll and stun and Cairn's two throws last longer; Bastion's Q and E deal 20 and 15 less, and
+crowd control costs a quarter less of the budget, a decision and not a fit. One-lane factors:
+Bastion 1.29/0.77 and Rook 1.13/0.90 (both less than before), Marrow 1.09/0.92 and Kedge 1.10/0.91
+(new). 360 Classic and 240 ARAM Veteran matches each, the same seeds (one champion ±2.9 and ±3.6):
+
+| | Classic before | after | ARAM before | after |
+|---|---|---|---|---|
+| Bastion | 42.9% | 44.6% | 47.6% | 43.2% |
+| Rook | 45.2% | 46.2% | 57.1% | 47.7% |
+| Cairn | 53.7% | 57.3% | 47.2% | 55.2% |
+| The team with more tanks | 44.8% | 49.1% | 50.3% | 47.7% |
+| Marrow | 54.4% | 56.4% | 43.5% | 49.2% |
+| Kedge | 46.5% | 44.8% | 33.0% | 34.5% |
 
 ## 8. Aim previews
 

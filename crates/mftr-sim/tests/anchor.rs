@@ -1,6 +1,6 @@
 //! An anchor and the ground it holds (`mftr_sim::anchor`), in play, with the kit they're made for.
 
-use mftr_sim::ability::variant;
+use mftr_sim::ability::{Cc, Effect, variant};
 use mftr_sim::balance::{BUDGET, over, price};
 use mftr_sim::map::{Map, MapId};
 use mftr_sim::terrain::FixtureKind;
@@ -481,4 +481,79 @@ fn her_client_predicts_all_of_it() {
     let held = |e: &[SimEvent]| e.iter().filter(|e| matches!(e, SimEvent::Held { .. })).count();
     assert!(held(&told) >= 1, "refused on the spot");
     assert_eq!(held(&told), held(&q.events));
+}
+
+/// Troth's haul moves nobody off held ground, friend or foe; and with one end standing there the
+/// other has to come all the way for the two to meet.
+#[test]
+fn threads_dont_draw_anybody_off_held_ground() {
+    let troth = || mftr_sim::limits::load_champion_file(include_str!("troth.ron")).unwrap();
+    let stunned = |q: &Quay, id| q.w.unit(id).unwrap().state.stunned_until > SimTime::end_of(q.w.tick());
+    // A friend's thread.
+    let friend = |hold: bool| {
+        let mut q = Quay::new(ChampionId::Quill, v(4000.0, 4000.0));
+        let t = PlayerId(4);
+        let her = q.w.spawn_champion(t, Team::Blue, troth(), v(2000.0, 2450.0));
+        q.w.unit_mut(her).unwrap().state.progress.ranks = [1; 4];
+        q.grown();
+        if hold {
+            q.hold();
+        }
+        q.cast(t, 1, HOME);
+        q.cast(t, 2, HOME);
+        q.wait(0.9);
+        q.pos(q.me)
+    };
+    assert!(friend(false).distance(HOME) > 50.0, "it does draw her");
+    assert_eq!(friend(true), HOME);
+    // An enemy's thread between her and her friend.
+    let foes = |hold: bool| {
+        let mut q = Quay::new(troth(), v(2500.0, 2000.0));
+        let pal = q.pal;
+        q.w.unit_mut(pal).unwrap().state.pos = v(2000.0, 2430.0);
+        q.grown();
+        if hold {
+            q.hold();
+        }
+        q.cast(FOE, 0, HOME);
+        q.wait(0.9);
+        q.cast(FOE, 0, q.pos(pal));
+        q.wait(0.8);
+        assert!(q.w.ties().iter().any(|t| t.has(q.me) && t.has(pal)), "{:?}", q.w.ties());
+        q.cast(FOE, 2, HOME);
+        q.wait(0.85);
+        (q.pos(q.me), stunned(&q, q.me), stunned(&q, pal))
+    };
+    let (free, held) = (foes(false), foes(true));
+    assert!(free.0.distance(HOME) > 50.0 && free.1 && free.2, "they meet: {free:?}");
+    assert_eq!(held, (HOME, false, false), "she stays, and they don't meet");
+}
+
+/// Bastion holds whom he hooked or knocked back a while longer than the way takes.
+#[test]
+fn a_hook_and_a_punch_hold_on_after_the_way() {
+    for (slot, at) in [(Q, 2700.0), (E, 2230.0)] {
+        let mut q = Quay::new(ChampionId::Bastion, v(at, 2000.0));
+        q.grown();
+        q.cast(FOE, slot, HOME);
+        let mut after = 0;
+        for _ in 0..60 {
+            let st = &q.w.unit(q.me).unwrap().state;
+            if st.dash.is_none() && st.stunned_until > SimTime::end_of(q.w.tick()) {
+                after += 1;
+            }
+            q.step(&[]);
+        }
+        let (Cc::Pull { hold, .. } | Cc::Push { hold, .. }) = cc_of(ChampionId::Bastion, slot) else { panic!() };
+        let want = hold.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32 * 30.0;
+        assert!((after as f32 - want).abs() <= 1.5, "{slot}: {after} ticks, not {want}");
+    }
+}
+
+fn cc_of(c: ChampionId, slot: u8) -> Cc {
+    match c.def().abilities[slot as usize].effect {
+        Effect::Line(l) => l.cc,
+        Effect::Strike(s) => s.cc,
+        _ => Cc::None,
+    }
 }

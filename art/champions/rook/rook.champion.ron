@@ -58,7 +58,7 @@ Champion(
                 beat: (from_ms: 550, to_ms: 950, amp: 1.3),
                 steps: [
                     Strike(windup_ms: 250, shape: Rect(to: 380, half_width: 70), damage: (kind: Physical, base: 30, ad_ratio: 0.45), step: 60),
-                    Strike(windup_ms: 600, shape: Circle(ahead: 190, radius: 110), damage: (kind: Physical, base: 40, ad_ratio: 0.55), cc: Knockup(ms: 750), step: 80),
+                    Strike(windup_ms: 600, shape: Circle(ahead: 190, radius: 110), damage: (kind: Physical, base: 40, ad_ratio: 0.55), cc: Knockup(ms: 1000), step: 80),
                 ],
             ),
             riders: [Refund(slot: 2, ms: 1000)],
@@ -67,7 +67,7 @@ Champion(
         (
             name: "Counter-Toll",
             cooldown_ms: 19000,
-            effect: Guard(duration_ms: 900, radius: 325, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Stun(ms: 1000)),
+            effect: Guard(duration_ms: 900, radius: 325, damage: (kind: Physical, base: 40, ad_ratio: 0.4), cc: Stun(ms: 1250)),
             reaction: None,
             per_rank: (damage: 25, cooldown_ms: 1500),
             blurb: "Stops the next enemy ability that would hit you, and stuns everyone close by.",

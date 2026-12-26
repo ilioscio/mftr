@@ -38,7 +38,7 @@ Champion(
         (
             name: "Chainhook",
             cooldown_ms: 15000,
-            effect: Line(windup_ms: 350, speed: 1500, radius: 60, range: 900, damage: (kind: Magic, base: 90, ap_ratio: 0.5), cc: Pull(to: 150), flight: (walls: Stop, grapple: true)),
+            effect: Line(windup_ms: 350, speed: 1500, radius: 60, range: 900, damage: (kind: Magic, base: 70, ap_ratio: 0.5), cc: Pull(to: 150, hold_ms: 400), flight: (walls: Stop, grapple: true)),
             reaction: HardCc,
             per_rank: (damage: 50, cooldown_ms: 1200),
             transforms: [Wide],
@@ -56,7 +56,7 @@ Champion(
         (
             name: "Haymaker",
             cooldown_ms: 11000,
-            effect: Strike(windup_ms: 460, shape: Rect(to: 280, half_width: 65), damage: (kind: Magic, base: 85, ap_ratio: 0.4), cc: Push(distance: 325, wall_ms: 900), step: 60),
+            effect: Strike(windup_ms: 460, shape: Rect(to: 280, half_width: 65), damage: (kind: Magic, base: 70, ap_ratio: 0.4), cc: Push(distance: 325, wall_ms: 1200, hold_ms: 250), step: 60),
             reaction: HardCc,
             per_rank: (damage: 45, cooldown_ms: 700),
             blurb: "A heavy punch that knocks enemies back. Whoever hits a wall is stunned.",
@@ -64,7 +64,7 @@ Champion(
         (
             name: "Breakthrough",
             cooldown_ms: 90000,
-            effect: Strike(windup_ms: 650, shape: Rect(to: 380, half_width: 90), damage: (kind: Magic, base: 130, ap_ratio: 0.6), cc: Push(distance: 800, through: true), step: 100, first: true, follow: true),
+            effect: Strike(windup_ms: 650, shape: Rect(to: 380, half_width: 90), damage: (kind: Magic, base: 130, ap_ratio: 0.6), cc: Push(distance: 800, hold_ms: 400, through: true), step: 100, first: true, follow: true),
             reaction: HardCc,
             per_rank: (damage: 90, cooldown_ms: 15000),
             riders: [Form(duration_ms: 8000, attack_damage_pct: 25, attack_speed_pct: 30, speed_pct: 15, frail_pct: 33)],

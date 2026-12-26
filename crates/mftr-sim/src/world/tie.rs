@@ -369,6 +369,8 @@ pub(super) fn pull(
             let body = |e: TieEnd| {
                 e.unit().and_then(|id| units.iter().find(|u| u.id == id)).map_or(0.0, |u| u.collision_radius)
             };
+            // Whoever stands on held ground stays: the other comes all the way, or they don't meet.
+            let stays = |e: TieEnd| e.unit().is_some_and(|id| units.iter().any(|u| u.id == id && u.held_by.is_some()));
             let (a, b) = (t.a.unit(), t.b.unit());
             let (gap, ends) = match (t.kind, t.b) {
                 (TieKind::Spoke, _) => (KNOT_GAP, 1.0),
@@ -376,7 +378,8 @@ pub(super) fn pull(
                 (_, TieEnd::Loose) => (100.0, 1.0),
                 _ => (body(t.a) + body(t.b) + 10.0, 2.0),
             };
-            let far = ((apart - gap).max(0.0) / ends).min(spec.distance);
+            let ends = ends - (stays(t.a) as u8 + stays(t.b) as u8) as f32;
+            let far = ((apart - gap).max(0.0) / ends.max(1.0)).min(spec.distance);
             // A loose end is only drawn to her hand: there's nobody and nothing to meet.
             let meets = t.b != TieEnd::Loose && apart - gap <= spec.distance * ends;
             ways.extend(a.map(|id| (id, pb, far, meets)));
@@ -397,7 +400,7 @@ pub(super) fn pull(
             let goal = u.state.pos + (toward - u.state.pos).normalize_or_zero() * far;
             let mut hard = false;
             if far > 1.0 {
-                hard |= apply_cc(u, Cc::Pull(0), owner, at, goal, s1, map, events);
+                hard |= apply_cc(u, Cc::Pull { to: 0, hold: SimDuration(0) }, owner, at, goal, s1, map, events);
             }
             if meets && spec.stun.0 > 0 {
                 let way = SimDuration((far / PULL_SPEED * SUBTICKS_PER_SECOND as f32) as u64);
@@ -437,6 +440,11 @@ fn draw(
     events: &mut Vec<SimEvent>,
 ) {
     let Some(u) = units.iter_mut().find(|u| u.id == id && u.targetable()) else { return };
+    if let Some(by) = u.held_by {
+        // On held ground nobody is moved, by friends either.
+        events.push(SimEvent::Held { unit: id, by, at, own: false });
+        return;
+    }
     let way = to - u.state.pos;
     let far = far.min(way.length() - 100.0);
     if far <= 1.0 || u.state.dash.is_some() {

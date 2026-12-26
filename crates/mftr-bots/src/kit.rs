@@ -325,8 +325,8 @@ pub fn cc_seconds(a: &Ability) -> f32 {
     let s = |d: mftr_sim::SimDuration| d.0 as f32 / mftr_sim::time::SUBTICKS_PER_SECOND as f32;
     match cc {
         Cc::Stun(d) | Cc::Root(d) | Cc::Knockup(d) => s(d),
-        Cc::Pull(_) => 0.5,
-        Cc::Push { distance, .. } => distance as f32 / 1500.0,
+        Cc::Pull { hold, .. } => 0.5 + s(hold),
+        Cc::Push { distance, hold, .. } => distance as f32 / 1500.0 + s(hold),
         _ => 0.0,
     }
 }

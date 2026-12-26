@@ -580,7 +580,7 @@ pub(crate) fn cc(v: Value, at: &str) -> Result<Cc, DataError> {
         "Knockup" => Cc::Knockup(f.ms("ms")?),
         "Pull" => {
             let (v, a) = f.req("to")?;
-            Cc::Pull(int(v, &a, u16::MAX as u64)? as u16)
+            Cc::Pull { to: int(v, &a, u16::MAX as u64)? as u16, hold: f.ms_or("hold_ms")? }
         }
         "Slow" => {
             let (v, a) = f.req("pct")?;
@@ -1153,11 +1153,14 @@ pub(crate) fn write_cc(c: Cc) -> String {
         Cc::Stun(d) => Line::new().put("ms", ms_of(d)).wrap("Stun"),
         Cc::Root(d) => Line::new().put("ms", ms_of(d)).wrap("Root"),
         Cc::Knockup(d) => Line::new().put("ms", ms_of(d)).wrap("Knockup"),
-        Cc::Pull(to) => Line::new().put("to", to).wrap("Pull"),
+        Cc::Pull { to, hold } => Line::new().put("to", to).opt_ms("hold_ms", hold).wrap("Pull"),
         Cc::Slow { pct, duration } => Line::new().put("pct", pct).put("ms", ms_of(duration)).wrap("Slow"),
-        Cc::Push { distance, wall, through } => {
-            Line::new().put("distance", distance).opt_ms("wall_ms", wall).yes("through", through).wrap("Push")
-        }
+        Cc::Push { distance, wall, hold, through } => Line::new()
+            .put("distance", distance)
+            .opt_ms("wall_ms", wall)
+            .opt_ms("hold_ms", hold)
+            .yes("through", through)
+            .wrap("Push"),
     }
 }
 

@@ -852,19 +852,21 @@ fn write_cc(w: &mut BitWriter, cc: Cc) {
             w.write(3, 3);
             write_duration(w, d);
         }
-        Cc::Pull(stop) => {
+        Cc::Pull { to, hold } => {
             w.write(4, 3);
-            w.write_u16(stop);
+            w.write_u16(to);
+            write_duration(w, hold);
         }
         Cc::Slow { pct, duration } => {
             w.write(5, 3);
             w.write(pct as u64, 7);
             write_duration(w, duration);
         }
-        Cc::Push { distance, wall, through } => {
+        Cc::Push { distance, wall, hold, through } => {
             w.write(6, 3);
             w.write_u16(distance);
             write_duration(w, wall);
+            write_duration(w, hold);
             w.write_bool(through);
         }
     }
@@ -876,9 +878,14 @@ fn read_cc(r: &mut BitReader) -> Result<Cc, DecodeError> {
         1 => Cc::Stun(read_duration(r)?),
         2 => Cc::Root(read_duration(r)?),
         3 => Cc::Knockup(read_duration(r)?),
-        4 => Cc::Pull(r.read_u16()?),
+        4 => Cc::Pull { to: r.read_u16()?, hold: read_duration(r)? },
         5 => Cc::Slow { pct: r.read(7)? as u8, duration: read_duration(r)? },
-        6 => Cc::Push { distance: r.read_u16()?, wall: read_duration(r)?, through: r.read_bool()? },
+        6 => Cc::Push {
+            distance: r.read_u16()?,
+            wall: read_duration(r)?,
+            hold: read_duration(r)?,
+            through: r.read_bool()?,
+        },
         _ => return Err(DecodeError::Invalid("cc kind")),
     })
 }
@@ -3994,7 +4001,11 @@ mod tests {
     #[test]
     fn every_kit_spec_and_cc_round_trips() {
         use mftr_sim::ability::Effect;
-        let mut ccs = vec![Cc::None, Cc::Pull(150), Cc::Slow { pct: 100, duration: SimDuration::from_millis(1) }];
+        let mut ccs = vec![
+            Cc::None,
+            Cc::Pull { to: 150, hold: SimDuration::from_millis(400) },
+            Cc::Slow { pct: 100, duration: SimDuration::from_millis(1) },
+        ];
         let mut w = BitWriter::new();
         let mut specs = Vec::new();
         for c in ChampionId::ALL {

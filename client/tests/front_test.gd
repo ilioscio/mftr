@@ -65,7 +65,7 @@ func _catalog(main: Node, front: Control) -> void:
 		check(page._named(5) != "", "%s's ultimate has a name" % who)
 		page._show(0)
 		var heads: Array = page._body.get_children().filter(func(c): return c is Label).map(func(c): return c.text)
-		check(heads.has("IN ARAM, HYPER AND MAYHEM") == (who in ["Bastion", "Shade", "Rook", "Cairn"]), "%s's page tells what one lane changes, if anything" % who)
+		check(heads.has("IN ARAM, HYPER AND MAYHEM") == (who in ["Bastion", "Shade", "Rook", "Cairn", "Marrow", "Kedge"]), "%s's page tells what one lane changes, if anything" % who)
 	page._show(0)
 	_key(KEY_W)
 	await _frames(2)

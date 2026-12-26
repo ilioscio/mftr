@@ -332,6 +332,7 @@ fn lineup(cfg: &BotmatchConfig, seed: u64) -> Vec<ChampionId> {
     for i in (1..all.len()).rev() {
         all.swap(i, rng.next_u32() as usize % (i + 1));
     }
+    all.truncate(10); // two teams of five
     all
 }
 

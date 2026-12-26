@@ -20,7 +20,7 @@ fn secs(d: SimDuration) -> f32 {
 /// through one it takes `t` away from its team, and in the open it may just save it.
 pub fn throw_worth(c: &Ctx, ab: &Ability, t: &Unit, team_dps: f32) -> f32 {
     let Effect::Strike(s) = ab.effect else { return 0.0 };
-    let Cc::Push { distance, wall, through } = s.cc else { return 0.0 };
+    let Cc::Push { distance, wall, through, .. } = s.cc else { return 0.0 };
     let me = c.me.state.pos;
     let dir = (t.state.pos - me).normalize_or_zero();
     let map = c.b.world.map();

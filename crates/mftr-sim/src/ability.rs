@@ -43,25 +43,31 @@ pub enum Cc {
     Root(SimDuration),
     /// Airborne: like a stun (tenacity will not shorten it, 02 §9).
     Knockup(SimDuration),
-    /// Pulled toward the caster until `0` units from it (center to center), stunned on the way.
-    Pull(u16),
+    /// Pulled toward the caster until `to` units from it (center to center), stunned on the way and
+    /// for `hold` after it.
+    Pull {
+        to: u16,
+        hold: SimDuration,
+    },
     /// Slower movement by `pct` percent (the strongest slow applies, 02 §9). Not hard CC.
     Slow {
         pct: u8,
         duration: SimDuration,
     },
     /// Knocked `distance` units away from the blow, airborne on the way. Stopped by a wall it's
-    /// stunned `wall` longer; with `through` it goes through walls instead (25 §4.1).
+    /// stunned `wall` longer, and `hold` longer anywhere else; with `through` it goes through walls
+    /// instead (25 §4.1).
     Push {
         distance: u16,
         wall: SimDuration,
+        hold: SimDuration,
         through: bool,
     },
 }
 
 impl Cc {
     pub fn is_hard(self) -> bool {
-        matches!(self, Cc::Stun(_) | Cc::Root(_) | Cc::Knockup(_) | Cc::Pull(_) | Cc::Push { .. })
+        matches!(self, Cc::Stun(_) | Cc::Root(_) | Cc::Knockup(_) | Cc::Pull { .. } | Cc::Push { .. })
     }
 }
 

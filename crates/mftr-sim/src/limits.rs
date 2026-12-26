@@ -51,14 +51,18 @@ impl Check<'_> {
         match c {
             Cc::None => {}
             Cc::Stun(d) | Cc::Root(d) | Cc::Knockup(d) => self.time("cc", d, 250.0, 2500.0),
-            Cc::Pull(to) => self.range("cc pull distance", to as f32, 100.0, 400.0),
+            Cc::Pull { to, hold } => {
+                self.range("cc pull distance", to as f32, 100.0, 400.0);
+                self.time("cc held after a pull", hold, 0.0, 1500.0);
+            }
             Cc::Slow { pct, duration } => {
                 self.range("cc slow %", pct as f32, 5.0, 80.0);
                 self.time("cc slow", duration, 250.0, 4000.0);
             }
-            Cc::Push { distance, wall, .. } => {
+            Cc::Push { distance, wall, hold, .. } => {
                 self.range("cc push distance", distance as f32, 50.0, 1000.0);
                 self.time("cc push into a wall", wall, 0.0, 1500.0);
+                self.time("cc held after a push", hold, 0.0, 1500.0);
             }
         }
     }

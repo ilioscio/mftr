@@ -220,10 +220,11 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             Cc::Stun(t) => ("stun", secs(t), 0),
             Cc::Root(t) => ("root", secs(t), 0),
             Cc::Knockup(t) => ("knockup", secs(t), 0),
-            Cc::Pull(_) => ("pull", 0.0, 0),
+            Cc::Pull { hold, .. } => ("pull", secs(hold), 0),
             Cc::Slow { pct, duration } => ("slow", secs(duration), pct),
-            // `seconds`: the stun for whoever meets a wall.
-            Cc::Push { distance, wall, through } => {
+            // `seconds`: the stun for whoever meets a wall; `hold`: for anybody else.
+            Cc::Push { distance, wall, hold, through } => {
+                m.set("hold", secs(hold));
                 m.set("distance", distance as i64);
                 m.set("through", through);
                 ("push", secs(wall), 0)
@@ -602,7 +603,7 @@ mod tests {
     fn the_modes_factors_are_said_for_those_who_have_them() {
         assert_eq!(
             one_lane(ChampionId::Bastion),
-            "Your attacks and abilities deal 35% more damage, except to minions, and you take 28% less from champions."
+            "Your attacks and abilities deal 29% more damage, except to minions, and you take 23% less from champions."
         );
         for c in ChampionId::ALL {
             assert_eq!(one_lane(c).is_empty(), mftr_sim::champion::one_lane(c) == (1.0, 1.0), "{}", c.def().name);

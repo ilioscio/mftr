@@ -77,11 +77,13 @@ pub struct Features {
 /// the first random leagues (08 CR7) found both signs in each run.
 /// Then two rounds of logistic regression on fair, logged leagues (tools/league_fit.py), each
 /// re-anchored so the official ten average the budget (08 CR7: the spread from 17 to 13 points).
+/// Control then down a quarter by decision, not by a fit: tanks are meant to hold people longer
+/// (25 §7), and at the old price Bastion's longer holds went over the cap. Refit it with the next league.
 const W_EHP: f32 = 0.01853;
 const W_DPS: f32 = 0.1613;
 const W_SPEED: f32 = 0.3584;
 const W_DAMAGE: f32 = 0.292;
-const W_CONTROL: f32 = 122.2;
+const W_CONTROL: f32 = 91.65;
 const W_MOBILITY: f32 = 0.05946;
 const W_PROTECTION: f32 = 0.4059;
 
@@ -140,11 +142,11 @@ fn cc_value(c: Cc) -> f32 {
         Cc::None => 0.0,
         Cc::Stun(d) | Cc::Knockup(d) => s(d) * 1.0,
         Cc::Root(d) => s(d) * 0.7,
-        Cc::Pull(_) => 0.9,
+        Cc::Pull { hold, .. } => 0.9 + s(hold),
         Cc::Slow { pct, duration } => s(duration) * pct as f32 / 100.0 * 0.5,
         // A wall is there to be pushed into about a third of the time.
-        Cc::Push { distance, wall, through } => {
-            distance as f32 / 1200.0 + s(wall) * 0.35 + if through { 0.5 } else { 0.0 }
+        Cc::Push { distance, wall, hold, through } => {
+            distance as f32 / 1200.0 + s(wall) * 0.35 + s(hold) * 0.65 + if through { 0.5 } else { 0.0 }
         }
     }
 }

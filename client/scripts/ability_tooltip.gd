@@ -322,10 +322,14 @@ func _cc_short(cc: Dictionary) -> void:
 			t.append_text(" [color=#%s]slowed %d%%[/color] for %s s" % [C_SLOW, cc.pct, secs])
 		"pull":
 			t.append_text(" [color=#%s]pulled[/color] to you" % C_CC)
+			if cc.seconds > 0.0:
+				t.append_text(", stunned %s s" % secs)
 		"push":
 			t.append_text(" [color=#%s]knocked back[/color] %d" % [C_CC, cc.distance])
+			if cc.hold > 0.0:
+				t.append_text(", stunned %s s" % _num(cc.hold, 2))
 			if cc.seconds > 0.0:
-				t.append_text(", stunned %s s against a wall" % secs)
+				t.append_text(", %s s against a wall" % secs if cc.hold > 0.0 else ", stunned %s s against a wall" % secs)
 		_:
 			t.append_text(" [color=#%s]%s[/color] for %s s" % [C_CC, {"stun": "stunned", "root": "rooted", "knockup": "knocked up"}.get(cc.kind, cc.kind), secs])
 
@@ -742,11 +746,15 @@ func _cc(info: Dictionary, obj: String, after_damage: bool) -> void:
 			t.append_text(" [color=#%s]knocking %s up[/color] for %s s" % [C_CC, obj, secs])
 		"pull":
 			t.append_text(" [color=#%s]pulling %s[/color] to you" % [C_CC, obj])
+			if cc.seconds > 0.0:
+				t.append_text(" and [color=#%s]stunning[/color] for %s s" % [C_CC, secs])
 		"push":
 			t.append_text(" [color=#%s]knocking %s back[/color] %d" % [C_CC, obj, cc.distance])
 			if cc.through:
 				t.append_text(", through any wall")
-			elif cc.seconds > 0.0:
+			if cc.hold > 0.0:
+				t.append_text(", and [color=#%s]stunning[/color] for %s s" % [C_CC, _num(cc.hold, 2)])
+			if cc.seconds > 0.0 and not cc.through:
 				t.append_text(". Meeting a wall [color=#%s]stuns[/color] for %s s" % [C_CC, secs])
 		"slow":
 			t.append_text(" [color=#%s]slowing[/color] %s by [color=#%s]%d%%[/color] for %s s" % [C_SLOW, obj, C_SLOW, cc.pct, secs])

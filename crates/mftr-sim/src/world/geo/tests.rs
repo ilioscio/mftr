@@ -170,7 +170,7 @@ fn haymaker_into_a_wall_stuns_and_shatters() {
     };
     let (st, hits, slams, shield, now) = hit(vec![]);
     assert!((st.pos.x - 2525.0).abs() < 5.0, "{:?}", st.pos);
-    assert!(hits == 1 && slams == 0 && shield == 0.0 && st.stunned_until <= now);
+    assert!(hits == 1 && slams == 0 && shield == 0.0 && st.stunned_until <= now, "held only a moment in the open");
     let (st, hits, slams, shield, now) = hit(vec![block(2400.0, 1500.0, 2500.0, 2500.0)]);
     assert!(st.pos.x < 2370.0 && st.stunned_until > now);
     assert!(hits == 2 && slams == 1 && shield > 0.0, "{hits} {slams} {shield}");

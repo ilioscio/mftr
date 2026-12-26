@@ -346,11 +346,12 @@ pub(crate) fn write_effect(e: &Effect) -> Option<String> {
     })
 }
 
-/// `Push(distance, wall_ms, through)`.
+/// `Push(distance, wall_ms, hold_ms, through)`.
 pub(crate) fn push(f: &mut Fields) -> Result<crate::ability::Cc, DataError> {
     let (v, a) = f.req("distance")?;
     let distance = num(v, &a)?.round().min(2000.0) as u16;
-    Ok(crate::ability::Cc::Push { distance, wall: f.ms_or("wall_ms")?, through: flag(f, "through")? })
+    let (wall, hold) = (f.ms_or("wall_ms")?, f.ms_or("hold_ms")?);
+    Ok(crate::ability::Cc::Push { distance, wall, hold, through: flag(f, "through")? })
 }
 
 pub(crate) fn dash_extras(f: &mut Fields, d: &mut crate::ability::Dash) -> Result<(), DataError> {

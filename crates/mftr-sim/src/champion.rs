@@ -371,10 +371,12 @@ pub struct ChampionDef {
 /// Not part of a kit, so it costs no budget and no player-made champion can ask for it.
 pub fn one_lane(c: ChampionId) -> (f32, f32) {
     match c {
-        ChampionId::Bastion => (1.35, 0.72),
+        ChampionId::Bastion => (1.29, 0.77),
         ChampionId::Shade => (1.28, 0.74),
-        ChampionId::Rook => (1.23, 0.82),
+        ChampionId::Rook => (1.13, 0.9),
         ChampionId::Cairn => (1.12, 0.92),
+        ChampionId::Marrow => (1.09, 0.92),
+        ChampionId::Kedge => (1.1, 0.91),
         _ => (1.0, 1.0),
     }
 }
