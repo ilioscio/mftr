@@ -824,5 +824,27 @@ the others. Two moved: Vesper 53% to 42% and Wren 45% to 55%. ARAM leaned the sa
 matches (47% to 44%, 44% to 53%), too few to be sure of there. Veterans beat Recruits in 30 matches
 of 30; Elites beat Veterans in 31 of 60, so those two tiers can't be told apart by results.
 
-**Not done:** a spell cast in the middle of a swing throws the hit away too, for 12% of swings at
-champions and nearly 40% of Rook's. Some of Rook's may be his recasts, which keep their own time.
+**Spells wait too (2026-12-26).** A spell cast in the middle of a swing threw the hit away as well: 12% of
+swings at champions, 32% of Rook's, half of those his own follow-ups. Only one in ten of them had a reason.
+A spell that would break the swing off now waits for it to land (`micro::can_wait`), except:
+
+- to interrupt a cast, or to kill, when the swing won't;
+- when the target would be out of its reach by then, or is surer to be hit now (it's held, or rooted by its
+  own swing or cast);
+- when a follow-up's beat or window would be over;
+- a dodge, a shield, an escape, a retreat: they never wait. Neither does what doesn't break a swing off.
+
+ARAM, Veterans, 160 matches each way (`swings_and_casts` in `tests/diagnose.rs`;
+`MFTR_BOTS_OFF=swing_casts` is the way before):
+
+| | Before | After |
+|---|---|---|
+| Swings at champions a spell threw away | 12.3% | 3.9% |
+| Rook's | 31.6% | 10.5% |
+| Swings landed a minute near champions | 18.3 | 19.3 |
+| Damage a minute: attacks, spells | 997, 2021 | 1070, 1992 |
+| Spells that hit | 71.7% | 71.2% (± 0.2) |
+| Rook's follow-ups on the beat | 77% | 75% |
+
+The spells that waited hit as often as those cast beside a swing did before (77%); the half point is that
+fewer are cast there, and what still breaks a swing off is the hard throws. Rook gains most, 7% more damage.
