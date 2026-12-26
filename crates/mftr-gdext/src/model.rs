@@ -955,6 +955,12 @@ impl MftrAnimator {
         lib.clip(&name.to_string()).map_or(-1.0, |c| lib.clips[c].length)
     }
 
+    /// Whether an attack or cast is being shown, its follow-through included.
+    #[func]
+    fn acting(&self) -> bool {
+        self.animator.action_time().is_some()
+    }
+
     /// When marker `marker` of clip `name` is, in seconds (-1 without one).
     #[func]
     fn clip_marker(&self, name: GString, marker: GString) -> f32 {

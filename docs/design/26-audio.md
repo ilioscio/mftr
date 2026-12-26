@@ -199,7 +199,9 @@ Champion events are `<action>.<phase>`: actions `attack q w e r d f passive`, an
 - `ready recast empower expire beat`: charges, recasts, empowered states, stacks reaching full; `beat` is also each
   tick of ground that goes on hurting;
 - `rise enter exit wall slam bounce split`: walls and tunnels, shots meeting terrain;
-- `swap hatch`: doubles and puppets.
+- `swap hatch`: doubles and puppets;
+- `settle`: the second half of a basic attack, for those who need one (`settling.gd`). It starts with the hit, its own
+  silence before it included, gives way to anything, and stops when they walk off or wind up the next blow.
 
 The client plays them with their effects through `_vfx_play`. Everything else is decided in
 `client/scripts/sounds.gd`, which watches the same facts the picture is drawn from:

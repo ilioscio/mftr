@@ -393,7 +393,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
         assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
     }
     // Not `fire`: an animation passes that marker as something else already sounds.
-    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+    // Nor for `settle`: most blows end in silence.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| !["fire", "settle"].contains(p)) {
         assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
     }
     for ping in mftr_pack::sfx::PING_EVENTS {

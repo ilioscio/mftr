@@ -58,7 +58,8 @@ pub const ACTIONS: &[&str] = &["attack", "q", "w", "e", "r", "d", "f", "passive"
 /// What can happen in an ability (26 §6). The first seven every shape has; the rest belong to the
 /// mechanics of the redesigned kits (25 §4).
 pub const PHASES: &[&str] = &[
-    "cast", "release", "impact", "detonate", "start", "land", "fire", // every ability
+    "cast", "release", "impact", "detonate", "start", "land", "fire",   // every ability
+    "settle", // the second half of a basic attack, once it has hit: only for those who have one
     "ready", "recast", "empower", "expire", "beat", // charges, recasts, empowered states
     "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
     "swap", "hatch", // doubles and puppets

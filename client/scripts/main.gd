@@ -83,6 +83,7 @@ var kit_hud := KitHud.new()               # recasts, beats and forms on the abil
 var aim_preview                           # what a held ability would do (aim_preview.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
+var settling := preload("res://scripts/settling.gd").new()   # the quiet second half of a blow
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
 var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
@@ -173,6 +174,7 @@ func _ready() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -1515,6 +1517,7 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
@@ -2021,10 +2024,13 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		elif e.begins_with("fire:"):
 			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
+			settling.struck(body, champ, e.substr(5))
 			vfx.side.a = 0.0
 		else:
 			body.set_meta("wound_" + e, MatchClock.ms())
+			settling.stop(body)
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
+	settling.tick(body, rig.animator.acting())
 	info["dashing"] = dashing
 	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
 	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
