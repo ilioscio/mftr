@@ -2013,6 +2013,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	if carried:
 		info["dashing"] = false
 	info["unseen"] = not _in_view(p)
+	info["bare"] = terrain_fx.kedge.bare(body)
 	KitFire.borrow(body, info)
 	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var act := KitFire.event(body, info, played)
@@ -2118,6 +2119,8 @@ func _action_keys(action: String, phase: String) -> Array:
 	var keys := [action + "." + phase]
 	if action.length() == 2 and action[1] in "234":
 		keys.append(action[0] + "." + phase)
+	elif action == "attack4":        # a blow with empty hands: without its own, the armed one's
+		keys.append("attack." + phase)
 	keys.append("*." + phase)
 	return keys
 

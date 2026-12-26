@@ -431,7 +431,7 @@ func _stand(who: String) -> void:
 		"life": life if life.setup(skeleton) else null, "shadow": shadow, "tall": mesh.mesh.get_aabb().end.y, "face": _face_of(skeleton), "wide": mesh.mesh.get_aabb().size.x}
 	_place_body()
 	for i in 12:
-		_rig.animator.drive(skeleton, {}, 0.0, 0.1)
+		_rig.animator.drive(skeleton, {"bare": true}, 0.0, 0.1)
 	for v in _fits.keys():
 		fit(v, _fits[v][0], _fits[v][1], _fits[v][3])
 	shown_champion.emit(who)
@@ -629,7 +629,7 @@ func _process(delta: float) -> void:
 	_due = maxf(_due + 1.0 / FPS, 0.0) if _glide >= 1.0 else 0.0
 	_place_camera()
 	if not _rig.is_empty():
-		_rig.animator.drive(_rig.skeleton, {}, 0.0, _elapsed)
+		_rig.animator.drive(_rig.skeleton, {"bare": true}, 0.0, _elapsed)
 		if _rig.life != null:
 			_rig.life.tick(_rig.skeleton, _elapsed)
 	if _air != null:

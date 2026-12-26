@@ -52,6 +52,7 @@ fn committed_exports_are_clean() {
     let mut files: Vec<String> = [
         "rigs/export/biped_v1.glb",
         "library/biped/export/biped_library.glb",
+        "library/docker/export/docker.glb",
         "champions/old/vesper/export/vesper.glb",
         "champions/old/rook/export/rook.glb",
         "champions/old/ember/export/ember.glb",

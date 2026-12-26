@@ -47,13 +47,17 @@ const LEAN_TIME: f32 = 0.06;
 const CC_OUT: f32 = 0.1;
 /// After an action, the combat-ready idle shows this long (10 §5.1).
 const READY_FOR: f32 = 3.0;
+/// What a stance's clips for empty hands end in (`Drive::bare`): `idle_bare`, `attack_1_bare`.
+pub const BARE: &str = "_bare";
+/// An attack's variant with empty hands, beside the counter's bits.
+pub const BARE_BLOW: u8 = 0x80;
 /// Standing still this long plays an idle fidget (10 §5.1: 6–10 s *(start)*).
 const FIDGET_AFTER: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionKind {
     /// Basic attacks started (the sim's counter): picks `attack_1` … `attack_4`, or alternates
-    /// `attack_1` / `attack_2` for a pack with only those.
+    /// `attack_1` / `attack_2` for a pack with only those; with `BARE_BLOW`, their `_bare` ones.
     Attack { variant: u8 },
     /// Ability slot 0–5, cast as `variant` (`ability::variant`: a recast's stages, the empowered
     /// one), whose clip is `q2`, `q3` or `q4`; without one it plays the slot's.
@@ -110,6 +114,9 @@ pub struct Drive {
     pub ready: bool,
     /// In the air over walls and units (25).
     pub flying: bool,
+    /// Empty hands: what the stance carries is somewhere else. Its `_bare` clips play, where it has
+    /// them.
+    pub bare: bool,
     pub action: Option<Action>,
 }
 
@@ -137,16 +144,24 @@ enum Flourish {
     Fidget,
 }
 
-#[derive(Clone, Debug)]
-pub struct Animator {
+/// The clips a unit stands and goes with.
+#[derive(Clone, Debug, Default)]
+struct Gait {
     idle: Option<usize>,
     idle_ready: Option<usize>,
     fidgets: Vec<usize>,
     walk: Option<usize>,
-    /// Held in the air, moving or not (25: a form that flies); a pack without it runs on air.
-    fly: Option<usize>,
     run: Option<usize>,
     run_fast: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Animator {
+    /// With what it carries, and with empty hands (the same, for a pack without `_bare` clips).
+    gaits: [Gait; 2],
+    bare: usize,
+    /// Held in the air, moving or not (25: a form that flies); a pack without it runs on air.
+    fly: Option<usize>,
     /// The kit's dash clips per slot: `(slot, <slot>_start, <slot>_travel, <slot>_land)`.
     dashes: Vec<(u8, Option<usize>, usize, Option<usize>)>,
     /// The dash playing (chosen when it starts, so its landing matches).
@@ -214,14 +229,23 @@ impl Animator {
             })
             .collect();
         let dash = dashes.first().map(|&(_, s, t, l)| (s, t, l));
+        let gait = |end: &str| {
+            let clip = |n: &str| lib.clip(&format!("{n}{end}"));
+            Gait {
+                idle: clip("idle"),
+                idle_ready: clip("idle_ready"),
+                fidgets: ["idle_fidget_1", "idle_fidget_2"].iter().filter_map(|n| clip(n)).collect(),
+                walk: clip("walk"),
+                run: clip("run"),
+                run_fast: clip("run_fast"),
+            }
+        };
+        let (held, bare) = (gait(""), gait(BARE));
+        let bare = if bare.idle.is_some() && bare.run.is_some() { bare } else { held.clone() };
         Animator {
-            idle: lib.clip("idle"),
-            idle_ready: lib.clip("idle_ready"),
-            fidgets: ["idle_fidget_1", "idle_fidget_2"].iter().filter_map(|n| lib.clip(n)).collect(),
-            walk: lib.clip("walk"),
+            gaits: [held, bare],
+            bare: 0,
             fly: lib.clip("fly"),
-            run: lib.clip("run"),
-            run_fast: lib.clip("run_fast"),
             dashes,
             dash,
             stunned: lib.clip("cc_stunned"),
@@ -261,6 +285,13 @@ impl Animator {
     pub fn action_clip(lib: &Library, kind: ActionKind) -> Option<usize> {
         match kind {
             ActionKind::Attack { variant } => {
+                if variant & BARE_BLOW != 0 {
+                    let own = ["attack_4", "attack_1", "attack_2", "attack_3"][variant as usize % 4];
+                    if let Some(c) = lib.clip(&format!("{own}{BARE}")) {
+                        return Some(c);
+                    }
+                }
+                let variant = variant & !BARE_BLOW;
                 let chain = lib.clip("attack_3").is_some() && lib.clip("attack_4").is_some();
                 let own = match variant % if chain { 4 } else { 2 } {
                     1 => "attack_1",
@@ -315,6 +346,7 @@ impl Animator {
         self.events.clear();
         self.events.append(&mut self.pending);
         self.idle_time += dt;
+        self.bare = usize::from(d.bare);
 
         // Where every layer stands.
         let (tops, before) = (self.tops(), self.action.map(|a| a.time));
@@ -485,20 +517,22 @@ impl Animator {
             self.loco = (Some(c), Some(c));
             return (Some(c), Some((c, self.loco_phase * lib.clips[c].length)));
         }
+        let Gait { idle, idle_ready, walk, run, run_fast, .. } = &self.gaits[self.bare];
+        let (idle, idle_ready, walk, run, run_fast) = (*idle, *idle_ready, *walk, *run, *run_fast);
         let moving = d.dashing || d.speed >= MOVING;
         self.move_w = approach(self.move_w, if moving { 1.0 } else { 0.0 }, dt / LOCO_BLEND);
         // run_fast above the midpoint between the two cycles' stride speeds (haste, 10 §5.1).
         let stride = |c: Option<usize>| c.and_then(|c| lib.clips[c].stride_speed);
-        let fast = match (stride(self.run), stride(self.run_fast)) {
-            (Some(a), Some(b)) if d.speed >= (a + b) / 2.0 && !d.dashing => self.run_fast,
+        let fast = match (stride(run), stride(run_fast)) {
+            (Some(a), Some(b)) if d.speed >= (a + b) / 2.0 && !d.dashing => run_fast,
             _ => None,
         };
         let cycle = if fast.is_some() {
             fast
         } else if d.dashing || d.speed >= RUN_FROM {
-            self.run.or(self.walk)
+            run.or(walk)
         } else {
-            self.walk.or(self.run)
+            walk.or(run)
         };
         if let Some(c) = cycle {
             let clip = &lib.clips[c];
@@ -524,7 +558,7 @@ impl Animator {
         } else {
             self.ready_left = (self.ready_left - dt).max(0.0);
         }
-        let idle = if self.ready_left > 0.0 { self.idle_ready.or(self.idle) } else { self.idle };
+        let idle = if self.ready_left > 0.0 { idle_ready.or(idle) } else { idle };
         self.loco = (idle, cycle);
         (idle, cycle.map(|c| (c, self.loco_phase * lib.clips[c].length)))
     }
@@ -538,6 +572,14 @@ impl Animator {
                 Some(p) if !p.leaving => p.kind.map(|kind| Action { kind, ..a }),
                 _ => None,
             };
+        }
+        // A blow begun with full hands ends so, though they're empty by then (and the other way round).
+        if let (Some(a), Some(p)) = (&mut want, self.action.filter(|p| !p.leaving))
+            && let (ActionKind::Attack { variant: v }, Some(ActionKind::Attack { variant: was })) = (a.kind, p.kind)
+            && v ^ was == BARE_BLOW
+            && (a.phase == Phase::FollowThrough || !p.fired)
+        {
+            a.kind = ActionKind::Attack { variant: was };
         }
         if want.is_none_or(|a| a.phase == Phase::Windup || Some(a.kind) != self.followed) {
             self.followed = None;
@@ -692,8 +734,9 @@ impl Animator {
             self.still = 0.0;
         } else if self.flourish.is_none() {
             self.still += dt;
-            if self.still >= FIDGET_AFTER && !self.fidgets.is_empty() {
-                let clip = self.fidgets[self.next_fidget % self.fidgets.len()];
+            let fidgets = &self.gaits[self.bare].fidgets;
+            if self.still >= FIDGET_AFTER && !fidgets.is_empty() {
+                let clip = fidgets[self.next_fidget % fidgets.len()];
                 self.next_fidget += 1;
                 self.still = 0.0;
                 self.flourish = Some((Flourish::Fidget, play(clip)));

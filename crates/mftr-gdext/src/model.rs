@@ -16,7 +16,7 @@ use godot::classes::{
     ArrayMesh, AudioStreamWav, Image, ImageTexture, MeshInstance3D, Node3D, RefCounted, Skeleton3D, Skin,
 };
 use godot::prelude::*;
-use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, Drive, Phase};
+use mftr_pack::animator::{Action, ActionKind, AnimEvent, Animator, BARE_BLOW, Drive, Phase};
 use mftr_pack::pose::Trs;
 use mftr_sim::ability::variant;
 
@@ -975,7 +975,7 @@ impl MftrAnimator {
     /// `speed` is the displayed ground speed in u/s. Returns what happened, for sounds (A4c):
     /// `"foot"` for a footstep, `"attack"` or a slot's action (`"q"` … `"f"`) for a windup's start,
     /// `"fire:<action>"` when that action passes its `fire` marker, and `"beat:<action>"` with it
-    /// when it was cast on the beat (25).
+    /// when it was cast on the beat (25). A blow with empty hands (`bare`) is `"attack4"`.
     #[func]
     fn drive(&mut self, mut skeleton: Gd<Skeleton3D>, unit: VarDictionary, speed: f32, dt: f32) -> PackedStringArray {
         let flag = |k: &str| unit.get(k).and_then(|v| v.try_to::<bool>().ok()).unwrap_or(false);
@@ -983,7 +983,10 @@ impl MftrAnimator {
         let text =
             |k: &str| unit.get(k).and_then(|v| v.try_to::<GString>().ok()).map(|s| s.to_string()).unwrap_or_default();
         let kind = match text("anim_action").as_str() {
-            "attack" => Some(ActionKind::Attack { variant: int("anim_variant") as u8 }),
+            "attack" => {
+                let bare = if flag("bare") { BARE_BLOW } else { 0 };
+                Some(ActionKind::Attack { variant: int("anim_variant") as u8 | bare })
+            }
             "cast" => Some(ActionKind::Cast { slot: int("anim_slot") as u8, variant: int("anim_stage") as u8 }),
             "continue" => Some(ActionKind::Continue),
             _ => None,
@@ -1001,6 +1004,7 @@ impl MftrAnimator {
             dead: flag("dead"),
             hit: flag("hit"),
             ready: flag("formed"),
+            bare: flag("bare"),
             flying: unit
                 .get("flying")
                 .is_some_and(|v| v.try_to::<bool>().unwrap_or_else(|_| v.try_to::<f64>().is_ok_and(|left| left > 0.0))),
@@ -1033,6 +1037,7 @@ impl MftrAnimator {
             last.extend(pose.iter().map(|p| (p.t, p.s)));
         }
         let action = |k: &ActionKind| match k {
+            ActionKind::Attack { variant } if variant & BARE_BLOW != 0 => Some("attack4"),
             ActionKind::Attack { .. } => Some("attack"),
             ActionKind::Cast { slot, variant } => Some(variant::action(*slot, *variant)).filter(|a| !a.is_empty()),
             ActionKind::Continue => None,
