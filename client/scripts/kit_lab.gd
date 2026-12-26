@@ -4,7 +4,8 @@ extends Node
 ## `TIME:WHAT[:X,Y]`: TIME in seconds of the server's clock (two clients of one duel share it, so
 ## one can show what the other's enemy sees), WHAT one of `q w e r d f` (cast), `go`, `hit` (attack
 ## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `aim:SLOT,X,Y` (show what slot q w e r d f would do there; `aim` alone puts it away), `shot` (save a picture) or `film:N,EVERY` (N
-## pictures EVERY seconds apart). X,Y are game units on the map, or from our champion with a `~`
+## pictures EVERY seconds apart). `down:KEY`, `up:KEY` and `click:left|right` go through the game's own
+## input as a player's would, at the cursor; `say` prints what is being aimed and the cooldowns. X,Y are game units on the map, or from our champion with a `~`
 ## before them.
 ##
 ##     godot --path client -- 127.0.0.1:45001 --champion Shade --zoom 1.6 \
@@ -80,6 +81,22 @@ func _do(s: Dictionary) -> void:
 		"tip":
 			main._shot_hover = int(String(s.arg).get_slice(",", 0)) if s.arg != "" else -1
 			main.ability_tip.full_shown = String(s.arg).ends_with(",1")
+		"down", "up":
+			var e := InputEventKey.new()
+			e.keycode = OS.find_keycode_from_string(s.arg)
+			e.physical_keycode = e.keycode
+			e.pressed = s.what == "down"
+			Input.parse_input_event(e)
+		"click":
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT if s.arg == "left" else MOUSE_BUTTON_RIGHT
+				e.pressed = down
+				e.position = main.get_viewport().get_mouse_position()
+				Input.parse_input_event(e)
+		"say":
+			print("MFTR: kit lab %.2f aiming %d, %d shapes, cooldowns %s" % [main.client.match_seconds(), main.aim_preview.held,
+				main.aim_preview._shapes.filter(func(m): return m.visible).size(), main.own_status.get("cooldowns", [])])
 		"shot":
 			_save()
 		"film":

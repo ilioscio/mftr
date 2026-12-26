@@ -2,6 +2,7 @@
 //! sim's data, so tooltips can't drift from the game.
 
 use godot::prelude::*;
+use mftr_sim::ChampionId;
 use mftr_sim::ability::{Ability, Cc, DamageKind, Effect, FormSpec, Rider};
 use mftr_sim::flight::WallRule;
 use mftr_sim::strike::Shape;
@@ -140,6 +141,31 @@ pub fn info(a: &Ability, who: &Caster) -> VarDictionary {
         d.set("riders", &riders);
     }
     d
+}
+
+/// What one-lane modes make of a champion (25 §7), in a sentence for its player; "" for one they
+/// leave alone.
+pub fn one_lane(c: ChampionId) -> String {
+    let (dealt, taken) = mftr_sim::champion::one_lane(c);
+    let pct = |v: f32| ((v - 1.0).abs() * 100.0).round() as i32;
+    let more = |v: f32| if v > 1.0 { "more" } else { "less" };
+    let mut parts = Vec::new();
+    if dealt != 1.0 {
+        parts.push(format!("deal {}% {} damage, except to minions", pct(dealt), more(dealt)));
+    }
+    if taken != 1.0 {
+        parts.push(format!("take {}% {} from champions", pct(taken), more(taken)));
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    format!("Your attacks and abilities {}.", parts.join(", and you "))
+}
+
+/// What a champion is called while in the form ability `name` gives, for the HUD: the word its
+/// description uses, else the ability's own name.
+pub fn form_name(name: &'static str) -> &'static str {
+    if name == "Breakthrough" { "Unbound" } else { name }
 }
 
 /// A form's facts: an ability's own, or one taken along with it.
@@ -530,5 +556,28 @@ fn effect(d: &mut VarDictionary, a: &Ability, effect: Effect, who: &Caster) {
             d.set("range", t.range);
         }
         Effect::Release => d.set("kind", "release"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_modes_factors_are_said_for_those_who_have_them() {
+        assert_eq!(
+            one_lane(ChampionId::Bastion),
+            "Your attacks and abilities deal 35% more damage, except to minions, and you take 28% less from champions."
+        );
+        for c in ChampionId::ALL {
+            assert_eq!(one_lane(c).is_empty(), mftr_sim::champion::one_lane(c) == (1.0, 1.0), "{}", c.def().name);
+        }
+    }
+
+    /// The HUD's word for a form is one its ability's text uses.
+    #[test]
+    fn bastions_form_has_the_name_his_text_gives_it() {
+        let r = ChampionId::Bastion.ability(3).unwrap();
+        assert!(r.blurb.contains(form_name(r.name)), "{}", r.blurb);
     }
 }

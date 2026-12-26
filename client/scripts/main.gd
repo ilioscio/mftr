@@ -5093,7 +5093,7 @@ func _draw_horde_status(font: Font) -> void:
 		elif shown % 10 == 0:
 			detail = ("Boss wave · " if shown % 20 == 0 else "Miniboss wave · ") + detail
 	if h.get("ended", false):
-		detail = "Base destroyed · A new match starts shortly"
+		detail = "Base destroyed · " + ("The result in a moment" if Solo.active() else "A new match starts shortly")
 	Hud.text(overlay, font, r.position + Vector2(0, 45.0 * k), detail, roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var bar := Rect2(r.position + Vector2(12.0, 80.0) * k, Vector2(r.size.x - 24.0 * k, 12.0 * k))
 	Hud.bar(overlay, bar, h.get("base_health", 0), h.get("base_max_health", 1), OWN_COLOR)
