@@ -7326,14 +7326,15 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 
 
 func _update_loading(delta: float) -> void:
-	if client.phase() == "playing" and not _map_built and (loading_panel == null or _loading_late):
+	if client.phase() == "playing" and (not _map_built if loading_panel == null else _loading_late):
 		_load_late()
 	# The HUD waits behind the loading screen, and comes up as it fades.
 	overlay.modulate.a = 1.0 if loading_panel == null else 1.0 - loading_panel.modulate.a
 	if loading_panel == null:
 		return
 	_loading_age += delta
-	var least := 0.0 if _loading_late else LOADING_MIN_S
+	# (A player coming back is let in at once; a watcher has the time to see who's in it.)
+	var least := 0.0 if _loading_late and not client.is_spectator() else LOADING_MIN_S
 	var done := _loading_done(delta) and _loading_age >= least
 	# (The bar isn't full while the screen still has a moment to stay.)
 	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / maxf(least, 0.1)), delta * 2.0)
