@@ -462,12 +462,12 @@ pub fn max_rank(slot: u8, level: u8) -> u8 {
 mod tests {
     use super::*;
 
-    /// Ten archetypes (M2's six, M3's four), each with a distinct kit.
+    /// Each with a kit of its own.
     #[test]
-    fn ten_champions_with_unique_names() {
+    fn champions_have_unique_names() {
         let names: std::collections::BTreeSet<&str> =
             ChampionId::ALL.iter().flat_map(|c| c.def().abilities.map(|a| a.name)).collect();
-        assert_eq!(names.len(), 40);
+        assert_eq!(names.len(), ChampionId::ALL.len() * 4);
         for (i, c) in ChampionId::ALL.into_iter().enumerate() {
             assert_eq!(ChampionId::from_u8(i as u8), Some(c));
             assert_eq!(ChampionId::by_name(c.def().name), Some(c));
@@ -497,13 +497,13 @@ mod registry_tests {
     }
 
     #[test]
-    fn the_official_ten_hold_ids_0_to_9() {
+    fn the_official_ones_hold_the_first_ids() {
         for (i, c) in ChampionId::ALL.into_iter().enumerate() {
             assert_eq!(c.index() as usize, i);
             assert!(c.is_official());
             assert_eq!(format!("{c:?}"), c.def().name);
         }
-        assert_eq!(ChampionId::from_u8(10), None);
+        assert_eq!(ChampionId::from_u8(ChampionId::ALL.len() as u8), None);
     }
 
     #[test]

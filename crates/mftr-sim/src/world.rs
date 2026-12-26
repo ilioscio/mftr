@@ -7447,6 +7447,9 @@ mod tests {
                     let st = &mut predicted.unit_mut(me).unwrap().state;
                     (st.fx, st.health) = (given.fx, given.health);
                 }
+                // So is whether her spindle caught anybody, and the thread she then has to pull.
+                let strung = full.unit(me).unwrap().state.kit.strung_until;
+                predicted.unit_mut(me).unwrap().state.kit.strung_until = strung;
                 assert!(
                     predicted.unit(me).unwrap().state.bits_eq(&full.unit(me).unwrap().state),
                     "{champ:?} tick {k}\n{:?}\n{:?}",

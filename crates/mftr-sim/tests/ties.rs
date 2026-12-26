@@ -509,7 +509,7 @@ fn a_spindle_flies_past_minions() {
     f.until(1.5, |f| !f.w.ties().is_empty());
     assert_eq!((f.tie().a, f.health(m)), (TieEnd::Unit(f.a), whole));
     f.wait(0.4);
-    f.cast(ME, 0, v(2400.0, 3000.0));
+    f.cast(ME, 0, v(2700.0, 2900.0));
     f.until(1.5, |f| f.tie().nail().is_some());
 }
 
