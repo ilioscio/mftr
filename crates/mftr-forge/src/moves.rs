@@ -602,7 +602,7 @@ mod tests {
         assert!(!fits("ember.q", "r"));
         assert!(fits("rook.r", "r"));
         assert!(!fits("rook.attack", "q"));
-        assert_eq!(library().len(), 50 + crate::libmoves::all().len());
+        assert_eq!(library().len(), ChampionId::ALL.len() * 5 + crate::libmoves::all().len());
         assert!(fits("lib.whirlwind", "q") && !fits("lib.whirlwind", "r") && !fits("lib.whirlwind", "attack"));
         assert!(fits("lib.meteor_call", "r") && !fits("lib.meteor_call", "w"));
         assert_eq!(rename("q.release", "q", "w").as_deref(), Some("w.release"));
