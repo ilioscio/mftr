@@ -130,7 +130,9 @@ fn is_extra_bone(name: &str) -> bool {
 pub const EXTRA_BONES_MAX: usize = 32;
 /// A creator base carries every catalog part's spring-bone chains (22 §4.5, BW6); the forge keeps
 /// the worn parts' only, within `EXTRA_BONES_MAX`. They don't count toward `BONES_MAX` there.
-pub const BASE_EXTRA_BONES_MAX: usize = 160;
+/// With the body's own that's 256 joints, all that a byte tells apart in the files: before another
+/// part with a chain, joints have to be written wider or a chain shortened.
+pub const BASE_EXTRA_BONES_MAX: usize = 162;
 
 /// 10 §5: every champion ships these; abilities add `kit_clips`.
 pub const REQUIRED_CHAMPION: &[&str] = &[
