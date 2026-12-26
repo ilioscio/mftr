@@ -1633,7 +1633,7 @@ mod tests {
                     }
                 }
                 if once(2, 1.0) {
-                    let far = if cycle as u32 % 2 == 0 { 300.0 } else { 8.0 };
+                    let far = if (cycle as u32).is_multiple_of(2) { 300.0 } else { 8.0 };
                     sessions[1].cast(2, spots[1] + Vec2::new(0.0, far), t);
                 }
                 if once(3, 8.0) {
