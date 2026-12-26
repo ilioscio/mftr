@@ -13,6 +13,8 @@
     chains: 4,
     chain_turn: 45,
     swing: 0.18,
+    // Below the knee it rides on the shins, not on the feet.
+    rides_shins: true,
     // Belt and buttons lie on the cloth.
     on_cloth: true,
 )

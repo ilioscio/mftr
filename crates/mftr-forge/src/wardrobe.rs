@@ -336,6 +336,64 @@ pub fn layer(model: &mut Model, inner: &[usize], outer: &[usize], reach: f32, ap
     }
 }
 
+/// Hide what of `inner` a robe goes all the way round: a boot's shaft on its inner side faces the
+/// other leg, not the cloth, so it isn't "covered", and came out through the back at full stride.
+/// (Three sides of four: a ray can slip out by a seam.)
+pub fn hide_within(model: &mut Model, inner: usize, outer: usize) {
+    let grid = Grid::new(triangles(model, &[outer], false), 0.04);
+    let round = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    for p in &mut model.meshes[inner] {
+        let within: Vec<bool> = p
+            .positions
+            .iter()
+            .map(|v| round.iter().filter(|d| grid.hits(*v, **d, ROBE_WIDTH, None)).count() >= 3)
+            .collect();
+        let kept: Vec<u32> =
+            p.indices.chunks(3).filter(|t| !t.iter().all(|&i| within[i as usize])).flatten().copied().collect();
+        p.triangles = kept.len() / 3;
+        p.indices = kept;
+    }
+}
+
+/// How far across a robe `hide_within` looks for its sides (m).
+const ROBE_WIDTH: f32 = 0.6;
+
+/// How alike a garment and what's under it must move for the one to stand for the other (0..1, the
+/// bones they share).
+const TOGETHER: f32 = 0.3;
+
+/// How much of a vertex's weights are on bones a garment there hangs on too (0..1).
+fn shared(there: &Bones, j: &[u32; 4], w: &[f32; 4]) -> f32 {
+    (0..4).map(|k| there.iter().find(|(b, _)| *b == j[k]).map_or(0.0, |(_, x)| x.min(w[k]))).sum()
+}
+
+/// Each primitive's triangles of `inner` that `outer` doesn't move with, near as it may lie at
+/// rest: a trouser leg behind a coat's tail.
+pub fn loose_under(model: &Model, inner: usize, outer: usize) -> Vec<Vec<[u32; 3]>> {
+    let cloth = Cloth::new(model, &[outer]);
+    let loose = |p: &Primitive, i: usize| -> bool {
+        let (Some(j), Some(w)) = (p.joints.get(i), p.weights.get(i)) else { return false };
+        let Some((_, there)) = cloth.at(p.positions[i], REACH) else { return true };
+        shared(&there, j, w) < TOGETHER
+    };
+    model.meshes[inner]
+        .iter()
+        .map(|p| {
+            let free: Vec<bool> = (0..p.positions.len()).map(|i| loose(p, i)).collect();
+            p.indices.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| free[i as usize])).copied().collect()
+        })
+        .collect()
+}
+
+/// Put back those of the triangles `kept` (`loose_under`) that are gone since.
+pub fn put_back(model: &mut Model, mesh: usize, kept: &[Vec<[u32; 3]>]) {
+    for (p, kept) in model.meshes[mesh].iter_mut().zip(kept) {
+        let have: std::collections::HashSet<[u32; 3]> = p.indices.as_chunks::<3>().0.iter().copied().collect();
+        p.indices.extend(kept.iter().filter(|t| !have.contains(*t)).flatten());
+        p.triangles = p.indices.len() / 3;
+    }
+}
+
 /// Hide what still comes through an outer garment a little: the skin's or the inner's triangles with all three
 /// corners under it or less than `FLECK` out through it.
 pub fn hide_flecks(model: &mut Model, inner: &[usize], outer: &[usize]) {
@@ -434,80 +492,110 @@ pub fn hide_enclosed(model: &mut Model, body: &[usize], items: &[usize]) {
 const FOLLOW: f32 = 0.035;
 const FOLLOW_REACH: f32 = 0.09;
 
-/// A garment lying close under one that swings (`outer`, on the chains `swings` marks among the
-/// joints) swings with it there: it takes that one's weights at the nearest point. On its own
-/// weights a jacket's skirt would follow the thighs while the tabard over it hangs, and come
-/// through it at the first step.
-pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[bool]) {
-    type Bones = Vec<(u32, f32)>;
-    let mut tris: Vec<[V3; 3]> = Vec::new();
-    let mut weights: Vec<[Bones; 3]> = Vec::new();
-    for &mi in outer {
-        for p in &model.meshes[mi] {
-            for t in p.indices.as_chunks::<3>().0 {
-                let of = |i: u32| -> Option<(V3, Bones)> {
-                    let (at, j, w) =
-                        (p.positions.get(i as usize)?, p.joints.get(i as usize)?, p.weights.get(i as usize)?);
-                    Some((*at, (0..4).filter(|&k| w[k] > 0.0).map(|k| (j[k], w[k])).collect()))
-                };
-                if let [Some(a), Some(b), Some(c)] = t.map(of) {
-                    tris.push([a.0, b.0, c.0]);
-                    weights.push([a.1, b.1, c.1]);
+type Bones = Vec<(u32, f32)>;
+
+/// A garment's faces and what they hang on, to ask what the one near a point moves with.
+struct Cloth {
+    grid: Grid,
+    weights: Vec<[Bones; 3]>,
+}
+
+impl Cloth {
+    fn new(model: &Model, outer: &[usize]) -> Self {
+        let mut tris: Vec<[V3; 3]> = Vec::new();
+        let mut weights: Vec<[Bones; 3]> = Vec::new();
+        for &mi in outer {
+            for p in &model.meshes[mi] {
+                for t in p.indices.as_chunks::<3>().0 {
+                    let of = |i: u32| -> Option<(V3, Bones)> {
+                        let (at, j, w) =
+                            (p.positions.get(i as usize)?, p.joints.get(i as usize)?, p.weights.get(i as usize)?);
+                        Some((*at, (0..4).filter(|&k| w[k] > 0.0).map(|k| (j[k], w[k])).collect()))
+                    };
+                    if let [Some(a), Some(b), Some(c)] = t.map(of) {
+                        tris.push([a.0, b.0, c.0]);
+                        weights.push([a.1, b.1, c.1]);
+                    }
                 }
             }
         }
+        Self { grid: Grid::new(tris, 0.04), weights }
     }
-    let swing = |bones: &Bones| -> f32 {
-        bones.iter().filter(|(j, _)| swings.get(*j as usize) == Some(&true)).map(|(_, w)| w).sum()
-    };
-    if !weights.iter().flatten().any(|b| swing(b) > 0.0) {
-        return;
-    }
-    let grid = Grid::new(tris, 0.04);
-    let span = (FOLLOW_REACH / grid.cell).ceil() as i32;
-    for &mi in inner {
-        for p in model.meshes[mi].iter_mut() {
-            for (v, at) in p.positions.iter().enumerate() {
-                let c = at.map(|x| (x / grid.cell).floor() as i32);
-                let mut best: Option<(f32, u32, V3)> = None;
-                for x in -span..=span {
-                    for y in -span..=span {
-                        for z in -span..=span {
-                            for &t in grid.cells.get(&(c[0] + x, c[1] + y, c[2] + z)).map_or(&[][..], Vec::as_slice) {
-                                let q = closest(*at, &grid.tris[t as usize]);
-                                let d = dot(sub(*at, q), sub(*at, q));
-                                if best.is_none_or(|b| (d, t) < (b.0, b.1)) {
-                                    best = Some((d, t, q));
-                                }
-                            }
+
+    /// How far the garment is from a point, and its bones there; none beyond `reach`.
+    fn at(&self, at: V3, reach: f32) -> Option<(f32, Bones)> {
+        let span = (reach / self.grid.cell).ceil() as i32;
+        let c = at.map(|x| (x / self.grid.cell).floor() as i32);
+        let mut best: Option<(f32, u32, V3)> = None;
+        for x in -span..=span {
+            for y in -span..=span {
+                for z in -span..=span {
+                    for &t in self.grid.cells.get(&(c[0] + x, c[1] + y, c[2] + z)).map_or(&[][..], Vec::as_slice) {
+                        let q = closest(at, &self.grid.tris[t as usize]);
+                        let d = dot(sub(at, q), sub(at, q));
+                        if best.is_none_or(|b| (d, t) < (b.0, b.1)) {
+                            best = Some((d, t, q));
                         }
                     }
                 }
-                let Some((d, t, q)) = best else { continue };
-                let d = d.sqrt();
-                if d >= FOLLOW_REACH || v >= p.joints.len() || v >= p.weights.len() {
+            }
+        }
+        let (d, t, q) = best?;
+        let d = d.sqrt();
+        if d >= reach {
+            return None;
+        }
+        // The outer's weights there, from its triangle's corners.
+        let [a, b, c] = self.grid.tris[t as usize];
+        let area = |a: V3, b: V3, c: V3| {
+            let n = cross(sub(b, a), sub(c, a));
+            dot(n, n).sqrt()
+        };
+        let share = [area(q, b, c), area(q, c, a), area(q, a, b)];
+        let all: f32 = share.iter().sum::<f32>().max(1e-12);
+        let mut there: Bones = Vec::new();
+        let mut put = |j: u32, w: f32| match there.iter_mut().find(|(k, _)| *k == j) {
+            Some((_, have)) => *have += w,
+            None => there.push((j, w)),
+        };
+        for (corner, s) in self.weights[t as usize].iter().zip(share) {
+            for &(j, w) in corner {
+                put(j, w * s / all);
+            }
+        }
+        Some((d, there))
+    }
+}
+
+/// A garment lying close under one that swings (`outer`, on the chains `swings` marks among the
+/// joints) swings with it there: it takes that one's weights at the nearest point. On its own
+/// weights a jacket's skirt would follow the thighs while the tabard over it hangs, and come
+/// through it at the first step. `wraps`: the inner one goes round a limb, and follows only as far
+/// as the two share its bones: a tabard over a thigh, but never a cape behind the leg,
+/// which drew boots and trousers out after it like a web.
+pub fn follow(model: &mut Model, inner: &[usize], outer: &[usize], swings: &[bool], wraps: bool) {
+    let cloth = Cloth::new(model, outer);
+    let swing = |bones: &Bones| -> f32 {
+        bones.iter().filter(|(j, _)| swings.get(*j as usize) == Some(&true)).map(|(_, w)| w).sum()
+    };
+    if !cloth.weights.iter().flatten().any(|b| swing(b) > 0.0) {
+        return;
+    }
+    for &mi in inner {
+        for p in model.meshes[mi].iter_mut() {
+            for (v, at) in p.positions.iter().enumerate() {
+                if v >= p.joints.len() || v >= p.weights.len() {
                     continue;
                 }
-                // The outer's weights there, from its triangle's corners.
-                let [a, b, c] = grid.tris[t as usize];
-                let area = |a: V3, b: V3, c: V3| {
-                    let n = cross(sub(b, a), sub(c, a));
-                    dot(n, n).sqrt()
-                };
-                let share = [area(q, b, c), area(q, c, a), area(q, a, b)];
-                let all: f32 = share.iter().sum::<f32>().max(1e-12);
-                let mut there: Bones = Vec::new();
-                let mut put = |j: u32, w: f32| match there.iter_mut().find(|(k, _)| *k == j) {
-                    Some((_, have)) => *have += w,
-                    None => there.push((j, w)),
-                };
-                for (corner, s) in weights[t as usize].iter().zip(share) {
-                    for &(j, w) in corner {
-                        put(j, w * s / all);
-                    }
-                }
+                let Some((d, there)) = cloth.at(*at, FOLLOW_REACH) else { continue };
                 let near = 1.0 - ((d - FOLLOW) / (FOLLOW_REACH - FOLLOW)).clamp(0.0, 1.0);
                 let k = near * near * (3.0 - 2.0 * near) * (swing(&there) * 8.0).min(1.0);
+                let k = if wraps {
+                    let alike = shared(&there, &p.joints[v], &p.weights[v]);
+                    k * ((alike - 0.5) / 0.25).clamp(0.0, 1.0)
+                } else {
+                    k
+                };
                 if k <= 0.0 {
                     continue;
                 }

@@ -9,6 +9,4 @@
     layer: "armor",
     accent: false,
     rigid: true,
-    // The red lining lies on the petals.
-    on_cloth: true,
 )
