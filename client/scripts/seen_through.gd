@@ -12,7 +12,8 @@ const FILL := 0.15
 const LINE := 0.045                     # m
 
 
-static func add(mesh: MeshInstance3D, side: Color, smooth_in_tangent := true) -> void:
+## `mesh` carries its smooth normals in TANGENT, as `MftrModel` makes them.
+static func add(mesh: MeshInstance3D, side: Color) -> void:
 	var mark := ShaderMaterial.new()
 	mark.shader = preload("res://shaders/seen_through_mark.gdshader")
 	var fill := ShaderMaterial.new()
@@ -24,7 +25,6 @@ static func add(mesh: MeshInstance3D, side: Color, smooth_in_tangent := true) ->
 	var order := 1
 	for m in [mark, fill, line]:
 		m.set_shader_parameter("color", side)
-		m.set_shader_parameter("smooth_in_tangent", smooth_in_tangent)
 		m.render_priority = order
 		order += 1
 	mark.next_pass = fill

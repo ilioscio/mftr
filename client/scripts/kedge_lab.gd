@@ -194,14 +194,15 @@ func planted(at: Vector3, how := "bitten", yaw := 0.0, side = null) -> Node3D:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var top := a.transform * Vector3(0, TALL + 0.1, 0)
 		_tri(st, top, top + Vector3(0.02, -0.42, 0.1), top + Vector3(1.0, -0.12, 0.05), side)
+		st.generate_normals()
 		var flag := MeshInstance3D.new()
-		flag.mesh = st.commit()
+		flag.mesh = _hulled(st.commit())
 		var mat: StandardMaterial3D = main._unshaded(side)
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		flag.material_override = mat
 		n.add_child(flag)
 		if through:
-			SeenThrough.add(flag, side, false)
+			SeenThrough.add(flag, side)
 	n.position = Vector3(at.x, 0, at.z)
 	n.rotation.y = yaw
 	return n

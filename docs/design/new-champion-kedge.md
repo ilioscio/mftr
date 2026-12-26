@@ -119,6 +119,24 @@ the river). What it changed:
 - *The two states pass by outline alone,* from three sides, standing and running, next to Rook and Bastion. The yoke carry
   is the clearest, so idle and run both use it; the anchor held in front is only for blows.
 
+**The anchor through bodies** (`seen_through.gd`). Where somebody hides it, its shape is drawn over them faintly in its
+side's color, with a stronger line round it; in the open nothing changes, and health bars stay on top. It's Troth's rule for
+threads (full in the open, faint over bodies), but a thread is flat and can be drawn twice, while a solid thing would tint its
+own front. So this is drawn only where something is in front (inverted depth test), each pixel once (stencil). The line is
+0.75 where a thread is 0.38: a thread brings its own black and chalk, one plain color that faint is lost on Bastion's stone.
+
+**What it costs** at Low on integrated graphics (AMD Radeon, 1440 x 810 for a 1080p window), each piece switched on and off
+in random order within one run (`--kedge-lab cost`), a frame of 9.2 ms in summer and 8.5 in winter:
+
+| | summer | winter |
+|---|---|---|
+| Tide Race | +0.69 ms (was 1.07) | +0.67 ms |
+| Holding Ground | +0.14 | +0.13 |
+| the anchor, seen through bodies | +0.03 | +0.04 |
+| all three at once | +0.77 | +0.82 |
+
+The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`), and its torn foam only where there is foam.
+
 ## Built: the engine's half
 
 `mftr_sim::anchor` has the effects and rules, `world::mooring` plays them; her numbers are a test's file,
