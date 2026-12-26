@@ -107,6 +107,7 @@ The measures catch what is wrong. They don't say that something is good.
 - **Champion packs** hold only their own (caps as in [11 §3.2](11-content-packs-and-mods.md#32-sound-files)). Any
   event a champion doesn't bind falls back to its `*.<phase>`, then to the bank's (except `fire`, a
   marker most moves pass while something else already sounds).
+  A champion forged from moves gets only what is bound to each move's own slot: write `q.snap`, `w.snap`, never `*.snap`.
 - **The creator's library moves** ([20 §8.2](20-champion-creator.md)) have a bank too, `art/audio/moves`, with events
   `<move>.<phase>` that the forge renames for the slot a move is put on. They sound of what a move does (steel,
   frost, thunder, smoke), never of a champion. Every library move has its own; one without would borrow an
