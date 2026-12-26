@@ -148,6 +148,7 @@ var _was_dead := false
 
 
 func _ready() -> void:
+	match_pause.host = self
 	if demo_of != null:
 		_ready_demo()
 		return
@@ -2337,7 +2338,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			client.swap_items(_item_drag, to)
 		_item_drag = -1
 		return
-	if menu_panel != null or (pause_panel != null and pause_panel.visible):
+	if menu_panel != null or (pause_panel != null and pause_panel.visible) or match_pause.on:
 		return
 	if own_body == null and client.phase() == "playing" and not client.is_spectator():
 		return  # behind the loading screen, with nobody there yet to command
@@ -2526,6 +2527,7 @@ func _process(delta: float) -> void:
 		print("MFTR phase: %s -> %s (unit %d, server key %s)" % [_last_phase, phase, client.own_unit_id(), client.server_fingerprint()])
 		_last_phase = phase
 	var playing := phase == "playing"
+	match_pause.update(_match_menu_open())
 	if perf_report != null and perf_report.update(delta, get_viewport(), playing, settings):
 		get_tree().quit()
 	horde_status = client.horde_status() if playing else {}
@@ -3130,6 +3132,7 @@ var _season_check := 0.0
 
 
 func _exit_tree() -> void:
+	match_pause.end()
 	if _pace != null:
 		_pace.drop()  # left while the map was going up
 	if _spots_job >= 0:
@@ -7451,6 +7454,9 @@ var _menu_champion := ""                # "" = the server picks
 var _remembered := false                # this connection's server is saved in the list
 var _last_phase_seen := ""
 var pause_panel: PanelContainer
+var _pause_says: Label
+var _back_to_pause := false             # the settings were opened from it, in a match that pauses
+var match_pause := preload("res://scripts/match_pause.gd").new()
 var connecting_panel: PanelContainer
 var connecting_label: Label
 var connecting_trust: Button
@@ -8094,9 +8100,19 @@ func _update_queues(phase: String) -> void:
 		_place_left(queues_panel)
 
 
+func _match_menu_open() -> bool:
+	return (pause_panel != null and pause_panel.visible) or (_back_to_pause and settings_panel != null and settings_panel.visible)
+
+
+func _say_paused() -> void:
+	_pause_says.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
+		+ ("\nThe match waits while this is open." if match_pause.can() else "\nThe match goes on while this is open.") + (" Leaving ends it." if Solo.active() else "")
+
+
 func _toggle_pause_menu() -> void:
 	if pause_panel != null:
 		pause_panel.visible = not pause_panel.visible
+		_say_paused()
 		_center(pause_panel)
 		return
 	var made := _panel(400 if Solo.is_hosting() else 320)
@@ -8107,7 +8123,8 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open." + (" Leaving ends it." if Solo.active() else "")
+	_pause_says = where
+	_say_paused()
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
@@ -8118,7 +8135,7 @@ func _toggle_pause_menu() -> void:
 	v.add_child(resume)
 	var open_settings := Button.new()
 	open_settings.text = "Settings"
-	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings())
+	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings(); _back_to_pause = Solo.active())
 	v.add_child(open_settings)
 	var leave := Button.new()
 	leave.text = "Leave match" if Solo.active() else "Leave server"
@@ -8153,6 +8170,11 @@ func _open_settings() -> void:
 		overlay.get_parent().add_child(shade)
 		overlay.get_parent().add_child(settings_panel)
 		settings_panel.visibility_changed.connect(func(): shade.visible = settings_panel.visible and menu_panel != null)
+		settings_panel.visibility_changed.connect(func():
+			if _back_to_pause and not settings_panel.visible and settings_panel.is_inside_tree():
+				_back_to_pause = false
+				if pause_panel != null and client.phase() == "playing":
+					pause_panel.visible = true)  # the match still waits
 		settings_panel.visible = false       # so that opening it is a change
 		Windows.make_movable(settings_panel, "settings", settings)
 	settings_panel.open()
@@ -8313,6 +8335,7 @@ func _leave() -> void:
 ## Back to the menu, which then says `notice`.
 func _leave_with(notice: String) -> void:
 	_menu_notice = notice
+	match_pause.end()
 	Lifeline.again = {}
 	client.disconnect_from_server()
 	solo.stop()

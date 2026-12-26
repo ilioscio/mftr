@@ -203,6 +203,14 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
   be picked in the all-random modes. If the server refuses the choice (a champion file with a
   problem), champion select opens and says why.
+- **The match's menu pauses it**, and the settings opened from there. The client writes `pause` and
+  `resume` on that same standard input, so nobody can over the network, and no protocol changed. The
+  server answers `paused` only for a player alone in a running match on a `--local` server, never on
+  one for friends (§10), and the client goes on if there's no answer in 1.5 s. Both sides stop the
+  match's time (`clock::Stopwatch`), so timeouts, prediction and interpolation don't see a pause,
+  however long. The connection has its own time, and a packet a second keeps it up. Nothing is won by
+  it: the client takes no orders, the server drops what comes anyway, the camera stays and the
+  view is dimmed.
 - **When the match ends**, the client shows how it went on a page of its own, with Play again, and
   the server stops. For Horde that's the wave reached, minions killed and damage to the waves. It isn't remembered as a server, and has no seat to come back to.
 
