@@ -1489,7 +1489,7 @@ impl MatchClient {
     /// `recast: { window, gap, beat_from?, beat_to?, beat_amp? }`, `riders: [{ kind, … }]`, and
     /// for the new kinds `guard`, `form`, `effigy`, `trade` their own numbers. `total`s use the
     /// champion's current attack damage and ability power at its current rank (rank 1 if
-    /// unlearned).
+    /// unlearned). `one_lane`: what this mode makes of the champion's damage, said, if anything.
     #[func]
     fn ability_info(&self, slot: i64) -> VarDictionary {
         let d = VarDictionary::new();
@@ -1511,7 +1511,7 @@ impl MatchClient {
         // Ability haste (items, augments, Hyper) shortens Q W E R as the sim does when casting.
         let hyper = if slot < 3 && st.progress.hyper { mftr_sim::world::HYPER_HASTE } else { 0.0 };
         let haste = if slot < 4 { stats.ability_haste + hyper } else { 0.0 };
-        abilityinfo::info(
+        let mut d = abilityinfo::info(
             &a,
             &abilityinfo::Caster {
                 rank,
@@ -1522,13 +1522,19 @@ impl MatchClient {
                 haste,
                 camps: st.progress.camps,
             },
-        )
+        );
+        let one_lane = self.session.map().layout.lanes.len() == 1 && !self.session.rules().horde;
+        if slot < 4 && one_lane {
+            d.set("one_lane", abilityinfo::one_lane(champ).as_str());
+        }
+        d
     }
 
     /// A champion's catalog entry, by name, with no match running (25): `{ name, class, hook,
     /// difficulty, playing: [tips], against: [tips], passive: { name, text }, abilities: [Q W E
     /// R as `ability_info` gives them, at rank 1 with level 1 stats] }`; empty for an unknown
-    /// name. `hook` is "" until it's written.
+    /// name. `hook` is "" until it's written. `one_lane`: what ARAM and its kin make of this
+    /// champion's damage, "" for nothing.
     #[func]
     fn champion_about(&self, champion: GString) -> VarDictionary {
         let mut d = VarDictionary::new();
@@ -1541,6 +1547,7 @@ impl MatchClient {
         let tips = |t: &[&'static str]| -> PackedStringArray {
             t.iter().filter(|t| !t.is_empty()).map(|t| GString::from(*t)).collect()
         };
+        d.set("one_lane", abilityinfo::one_lane(c).as_str());
         d.set("playing", &tips(&def.about.playing));
         d.set("against", &tips(&def.about.against));
         let mut p = VarDictionary::new();
@@ -2810,7 +2817,7 @@ impl MatchClient {
                 matches!(a.effect, mftr_sim::ability::Effect::Form(_))
                     || a.riders.iter().any(|r| matches!(r, mftr_sim::ability::Rider::Form(_)))
             })
-            .map(|a| a.name)
+            .map(|a| abilityinfo::form_name(a.name))
             .next();
         d.set("form_name", form.unwrap_or("Form"));
         d.set("formed", k.formed(t));

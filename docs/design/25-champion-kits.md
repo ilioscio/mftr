@@ -402,7 +402,8 @@ one-lane games. `champion::one_lane` holds factors on the
 damage champions' attacks and abilities deal, for the one who deals it and the one who takes it,
 in one-lane modes (ARAM, Hyper, Mayhem; not Horde and not Classic). The damage dealt to minions is
 left alone: a champion who clears waves alone holds every push up (§7.2). Item and passive damage keeps
-its numbers. Whoever inspects the champion reads the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
+its numbers. The champion's own ability tooltips (in those modes), its page in the
+catalog and whoever inspects it say the factors, and bots reckon with them. It isn't part of a kit: it costs no budget, and no player-made champion can have one.
 Use it only after the kit's own numbers have been tried inside the budget.
 
 **Bastion deals 35% more and takes 28% less** *(start)*. As he was, he won 19% of 180 Veteran ARAM
