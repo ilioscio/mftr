@@ -3,7 +3,7 @@ extends Node
 ## in the match it joined and quits after the last. Steps are separated by spaces, each
 ## `TIME:WHAT[:X,Y]`: TIME in seconds of the server's clock (two clients of one duel share it, so
 ## one can show what the other's enemy sees), WHAT one of `q w e r d f` (cast), `go`, `hit` (attack
-## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `aim:SLOT,X,Y` (show what slot q w e r d f would do there; `aim` alone puts it away), `shot` (save a picture) or `film:N,EVERY` (N
+## the nearest enemy champion), `kite:N` (N times: attack it, and walk off the moment the blow is out), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `aim:SLOT,X,Y` (show what slot q w e r d f would do there; `aim` alone puts it away), `shot` (save a picture) or `film:N,EVERY` (N
 ## pictures EVERY seconds apart). `down:KEY`, `up:KEY` and `click:left|right` go through the game's own
 ## input as a player's would, at the cursor; `say` prints where we stand, what is being aimed and the cooldowns. X,Y are game units on the map, or from our champion with a `~`
 ## before them; `!` is where the nearest enemy champion stands. `learn` spends what ability points we have.
@@ -14,6 +14,9 @@ extends Node
 var main
 var steps := []
 var out := ""
+var _kites := 0                         # walks out of a blow still to do
+var _walked := 0.0
+var _swung := false
 var _film := []                          # [pictures left, every, next]
 var _pictures: Array[Image] = []       # written at the end: saving one takes longer than a frame
 
@@ -38,6 +41,17 @@ func _process(_delta: float) -> void:
 	if not _film.is_empty() and t >= _film[2]:
 		_save()
 		_film = [_film[0] - 1, _film[1], _film[2] + _film[1]] if _film[0] > 1 else []
+	if _kites > 0:
+		var own: Dictionary = main.own_status
+		if _walked > 0.0 and t >= _walked + 0.45:
+			_walked = 0.0
+			_do({"what": "hit", "arg": ""})
+		elif _walked == 0.0 and own.get("landed", false) and not own.get("attacking", false) and _swung:
+			_kites -= 1
+			_walked = t
+			_swung = false
+			_do({"what": "go", "arg": "~-250,%d" % (250 if _kites % 2 == 0 else -250)})
+		_swung = _swung or own.get("attacking", false)
 	if steps.is_empty() and _film.is_empty():
 		set_process(false)
 		for i in _pictures.size():
@@ -86,6 +100,9 @@ func _do(s: Dictionary) -> void:
 			var best := _nearest()
 			if best >= 0:
 				main.client.attack_unit(best)
+		"kite":
+			_kites = int(s.arg)
+			_do({"what": "hit", "arg": ""})
 		"aim":
 			var a := String(s.arg).split(",", false, 1)
 			main.aim_preview.show_at("qwerdf".find(a[0]) if a.size() > 1 else -1, _point(a[1]) if a.size() > 1 else Vector2.ZERO)
