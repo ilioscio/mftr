@@ -1,6 +1,6 @@
 # New Champion: Kedge, the Harborwoman
 
-*Design on `claude/new-champion-1`; the engine's half is built (see [Built](#built-the-engines-half)), nothing is modelled. Numbers are* (start) *values at rank 1,
+*Design on `claude/new-champion-1`; the engine's half is built (see [Built](#built-the-engines-half)), she and her anchor are modelled, her moves are borrowed. Numbers are* (start) *values at rank 1,
 set by eye against the ten: not priced, not simulated.*
 
 **The hook: she sets her anchor down, and every ability comes from where it stands.**
@@ -153,9 +153,9 @@ in random order within one run (`--kedge-lab cost`), a frame of 9.2 ms in summer
 
 The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`), and its torn foam only where there is foam.
 
-## Built: playable, before the model
+## Built: playable, with her body and anchor
 
-She can be played in a match with a blockout body and borrowed moves
+She can be played in a match with her own body, clothes and anchor but borrowed moves
 (`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
 
     .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','..\art\champions\examples\kedge.champion.ron','--champion','Kedge'
@@ -189,7 +189,18 @@ only once somebody on our team has seen it.
 
 The mark costs +0.02 ms at Low on integrated graphics, which is within the noise.
 
-**Not there yet.** Bare hands and anchor in hand use the same idle, run and attack.
+**Her body and clothes.** A recipe on the heavy feminine base (`looks` in her champion file) in seven new
+wardrobe parts, which fit all four humanoid bodies and are in the creator for everybody: `head.knit_cap`,
+`hair.plait`, `shoulders.oilskin`, `torso.dock_jersey`, `arms.docker_wraps`, `waist.rope_belt`, `feet.sea_boots`.
+Ochre over navy with pale cuffs is hers alone among the eleven, and it's what the eye finds from the game's camera.
+
+**Her anchor** is a prop of its own (`art/props/kedge_anchor`), the same one in her hands, in the air and in
+the ground: rust climbing the iron, broad flukes with worn edges, a wooden crossbeam in iron bands, a ring
+served in rope with a frayed end, barnacles at the crown. She has 12,503 triangles and it 1,404: 13,907
+together, under a champion's cap of 14,000. Planted it costs +0.04 ms at Low on integrated graphics.
+
+**Not there yet.** Her own moves: she stands and runs as somebody with empty hands does. The rope round her forearms
+stands a little off them, and in the deepest crouch the jersey nicks through the cape at an armpit. Bare hands and anchor in hand use the same idle, run and attack.
 
 ## Built: the engine's half
 

@@ -5,9 +5,11 @@ extends SceneTree
 ## leaving while a move is being forged is no trouble.
 ##   godot --headless --path client --script res://tests/creator_test.gd
 var fails := 0
+var checks := 0
 
 
 func check(ok: bool, what: String) -> void:
+	checks += 1
 	if not ok:
 		print("FAIL  " + what)
 		fails += 1
@@ -41,7 +43,7 @@ func _run() -> void:
 	await process_frame
 	c.queue_free()
 	await process_frame
-	print("creator: %d looks at moves, %s" % [played, "ok" if fails == 0 else "%d failed" % fails])
+	print("creator: %d checks, %d looks at moves, %s" % [checks, played, "ok" if fails == 0 else "%d failed" % fails])
 	quit(1 if fails > 0 else 0)
 
 

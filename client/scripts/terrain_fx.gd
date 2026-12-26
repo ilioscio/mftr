@@ -8,6 +8,7 @@ extends Node3D
 
 const SHOT_FLIES := 1.5                  # how long after it was sent a hit is still that shot's (s)
 const U := 0.01
+const MatchClock := preload("res://scripts/match_clock.gd")
 const STRIKE := preload("res://shaders/strike.gdshader")
 const KedgeFx := preload("res://scripts/kedge_fx.gd")
 const Erupt := preload("res://scripts/erupt.gd")
@@ -40,7 +41,7 @@ func _ready() -> void:
 
 
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return MatchClock.ms() / 1000.0
 
 
 func _ground(p: Vector2, y := 0.0) -> Vector3:

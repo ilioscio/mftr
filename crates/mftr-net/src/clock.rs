@@ -11,6 +11,38 @@ const WINDOW_SECONDS: f64 = 2.0;
 const MAX_DILATION: f64 = 0.03;
 const HARD_RESYNC: f64 = 0.25;
 
+/// A clock that can be stopped (a paused solo match, 13 §9): the player's game and its own server
+/// each stop theirs, so a pause takes no time in the match, on either side, however long it is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stopwatch {
+    /// Since when it stands still.
+    since: Option<f64>,
+    /// How long it has stood still before, in all.
+    lost: f64,
+}
+
+impl Stopwatch {
+    /// The match's time at `wall`, a clock that never stops.
+    pub fn at(&self, wall: f64) -> f64 {
+        self.since.unwrap_or(wall) - self.lost
+    }
+
+    pub fn hold(&mut self, on: bool, wall: f64) {
+        match self.since {
+            None if on => self.since = Some(wall),
+            Some(since) if !on => {
+                self.lost += wall - since;
+                self.since = None;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn held(&self) -> bool {
+        self.since.is_some()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ClockSync {
     samples: VecDeque<Sample>,

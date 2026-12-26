@@ -50,12 +50,18 @@ var _look := Vector3.ZERO
 var _recent := {}                 # event key -> [the last two variants, when, where]
 var _rng := RandomNumberGenerator.new()
 var _clock := 0.0
+const BANK_MS := 2.0              # of a frame, for taking in the banks' sounds
+var _taken := 0
 var _bank := {}                   # event -> [sound], the game's own
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
 var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
                                   # bus by itself (FILE.own.wav…), saved as the game closes
 var _tape: AudioStreamPlayer      # silence, for how far a recording is: the log counts in its time
+var _held := []                   # the match is paused: these wait to go on
+var _still := false
+var _after: Array[Callable] = []   # what began in the moment it was paused, for when it goes on
+var _real := 0
 var started := 0
 var refused := 0
 var stolen := 0
@@ -163,19 +169,48 @@ func bank(event: String) -> Array:
 	return _bank.get(event, [])
 
 
+## The match is paused, or goes on. What's under way waits where it is, loops too, and nothing of
+## the match begins until then; the menus' own sounds (`ui.`) play all the while.
+func hold(on: bool) -> void:
+	if on == _still:
+		return
+	_still = on
+	_real = Time.get_ticks_msec()
+	if on:
+		for p in _voices + _flat + _beds.values():
+			if p.playing and not String(p.get_meta("key", "")).begins_with("ui."):
+				p.stream_paused = true
+				_held.append(p)
+	else:
+		for p in _held:
+			if is_instance_valid(p):
+				p.stream_paused = false
+		_held.clear()
+		for begin in _after:
+			begin.call()
+		_after.clear()
+
+
+## A few of the banks' sounds, now that they're decoded: all at once would hold up a frame.
+func _take_banks() -> void:
+	for s in MftrModel.bank_take(BANK_MS):
+		_taken += 1
+		for event in s.events:
+			if not _bank.has(event):
+				_bank[event] = []
+			_bank[event].append(s)
+	if MftrModel.bank_done():
+		_waiting = false
+		if logging:
+			print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), _taken])
+
+
 func _process(delta: float) -> void:
-	_clock += delta
+	# (Paused, `delta` is 0, and the menus' sounds still have to be told apart.)
+	_clock += delta if not _still else (Time.get_ticks_msec() - _real) / 1000.0
+	_real = Time.get_ticks_msec()
 	if _waiting:
-		var got: Array = MftrModel.bank_take()
-		if not got.is_empty():
-			_waiting = false
-			for s in got:
-				for event in s.events:
-					if not _bank.has(event):
-						_bank[event] = []
-					_bank[event].append(s)
-			if logging:
-				print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), got.size()])
+		_take_banks()
 	for v in _voices:
 		if v.playing:
 			_place(v)
@@ -249,6 +284,10 @@ func lately(what: String, seconds: float, pos: Vector3, within: float) -> bool:
 func play(key: String, variants: Array, pos: Vector3, how := {}) -> AudioStreamPlayer3D:
 	if variants.is_empty():
 		return null
+	if _still:
+		if _after.size() < VOICES:
+			_after.append(play.bind(key, variants, pos, how))
+		return null
 	var reach: float = how.get("reach", 1.0)
 	var at := heard_from(pos, reach)
 	if float(at[0]) <= -60.0:
@@ -288,12 +327,22 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 	var variants := bank(event)
 	if variants.is_empty():
 		return
+	if _still and not event.begins_with("ui."):
+		if _after.size() < VOICES:
+			_after.append(play_flat.bind(event, bus, gain))
+		return
 	if _recent.has(event) and _clock - float(_recent[event][1]) < SAME_GAP:
 		return
 	var pick := _pick(event, variants)
 	_note(event, pick.name, Vector3.INF)
-	var v := _flat[0]
-	for p in _flat:
+	var free := _flat.filter(func(p): return p not in _held)
+	if free.is_empty():
+		var one := AudioStreamPlayer.new()
+		add_child(one)
+		_flat.append(one)
+		free = [one]
+	var v: AudioStreamPlayer = free[0]
+	for p in free:
 		if not p.playing:
 			v = p
 			break
@@ -304,6 +353,7 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 	v.pitch_scale = 1.0 + _rng.randf_range(-spread, spread)
 	v.volume_db = linear_to_db(maxf(float(pick.volume), 0.001)) + gain
 	v.bus = bus
+	v.set_meta("key", event)
 	v.play()
 	started += 1
 	if logging:
@@ -313,6 +363,8 @@ func play_flat(event: String, bus := INTERFACE_BUS, gain := 0.0) -> void:
 ## A looping bed at `want` of its level (0 off, 1 full), getting there over a few seconds. Ask
 ## every frame.
 func bed(event: String, want: float) -> void:
+	if _still:
+		return
 	if want <= 0.001:
 		if _beds.has(event):
 			_beds[event].set_meta("want", 0.0)

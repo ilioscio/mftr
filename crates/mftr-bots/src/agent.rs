@@ -103,7 +103,6 @@ pub struct Agent {
     focus: Option<(UnitId, SimTime)>,
     /// This think's read of the local fight (17 §5), for laning's spacing.
     pub local: f32,
-    skew: f32,
     wake: Option<SimTime>,
     pub stats: AgentStats,
     /// The kind of player it plays as (17 §13), rolled once it knows its champion.
@@ -142,7 +141,6 @@ impl Agent {
             decided: Vec::new(),
             focus: None,
             local: 0.0,
-            skew: 0.0,
             wake: None,
             stats: AgentStats::default(),
             persona: None,
@@ -188,9 +186,11 @@ impl Agent {
         self.wake = Some(self.wake.map_or(t, |w| w.min(t)));
     }
 
-    /// The tier's last-hit timing error for the next decision (s).
-    pub fn last_hit_skew(&self) -> f32 {
-        self.skew
+    /// How far off the tier judges the moment to hit `minion` (s): once per minion. Judged anew at
+    /// every thought, the errors would cancel out, and a beginner would farm like a veteran.
+    pub fn last_hit_skew(&self, minion: UnitId) -> f32 {
+        let roll = Pcg32::new(minion.0 as u64, self.player.0 as u64).next_f32();
+        (roll * 2.0 - 1.0) * self.p.last_hit_error_ms / 1000.0
     }
 
     pub fn count_last_hit_try(&mut self) {
@@ -252,8 +252,6 @@ impl Agent {
         let dt = (k.0.saturating_sub(self.tokens_at)) as f32 / mftr_sim::TICK_HZ as f32;
         self.tokens = (self.tokens + dt * self.p.orders_per_second).min(2.0);
         self.tokens_at = k.0;
-        // A fresh last-hit timing error each think.
-        self.skew = (self.rng.next_f32() * 2.0 - 1.0) * self.p.last_hit_error_ms / 1000.0;
 
         if c.now >= self.misread.1 {
             let v = (self.rng.next_f32() * 2.0 - 1.0) * self.p.read_noise;
@@ -394,7 +392,19 @@ impl Agent {
         if let Some(cmd) = self.emergency(c) {
             return Some(cmd);
         }
-        self.decide(c)
+        let cmd = self.decide(c);
+        self.finish_swing(c, cmd)
+    }
+
+    /// An attack winding up is let go before walking on, whoever it's at: a step now cancels it, and
+    /// the hit with it (02 §7). Not when getting out; a dodge never comes this far.
+    fn finish_swing(&mut self, c: &Ctx, cmd: Option<CommandKind>) -> Option<CommandKind> {
+        let Some(w) = c.me.state.attack.filter(|w| w.fire_at > c.now) else { return cmd };
+        if !matches!(cmd, Some(CommandKind::MoveTo(_))) || matches!(self.mode, Mode::Retreat | Mode::Recall) {
+            return cmd;
+        }
+        self.wake_at(w.fire_at.plus(SimDuration::from_millis(1)));
+        None
     }
 
     /// Step out of what's about to hit us, after the tier's reaction time, if it chose to try.

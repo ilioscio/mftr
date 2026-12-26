@@ -42,9 +42,11 @@ pub fn ground_image(map: &Map) -> Gd<godot::classes::Image> {
 
 /// The cliffs (15 §4): `groups`, triangles per group of wall pieces (PackedVector3Array, meters,
 /// three vertices a triangle), and `outcrops`, the indices of the walls that are boulders in the
-/// field instead (drawn with rock props).
+/// field instead (drawn with rock props); `bays`, the ground past the map's edge.
 pub fn cliffs(map: &Map, height_m: f32) -> VarDictionary {
-    cliffs_dict(mftr_client::cliffs::build(map, height_m))
+    let mut d = cliffs_dict(mftr_client::cliffs::build(map, height_m));
+    d.set("bays", &polygons(&mftr_client::cliffs::bays(map)));
+    d
 }
 
 /// The pieces the cliffs are built from (the walls, then the frame past the map's edges), for

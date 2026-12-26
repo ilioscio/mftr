@@ -55,6 +55,13 @@ build works out the volume, so sounds are balanced on paper and stay balanced wh
 | Attacks, hits | −23 to −29 | Footsteps | −35 to −43 |
 | Pings | −20 to −24 | Wind, rain | −33 to −42 |
 
+**Tails.** A sound ends once its tail is under -56 LUFS in the game, more than 12 dB under the softest wind, and at least
+26 dB under its own height. Ultimates, a match's own moments, the weather, loops and everything that `sings` keep theirs
+to the last, and so does a sound with `whole: true` (the library's ultimates).
+
+**Mono or stereo.** Stereo costs about half as much again. It's for ultimates and for what surrounds somebody; a
+blow or a burst at one spot is mono.
+
 **Pitch.** What is tuned is in D minor and low, so cues that land together agree.
 
 ### Why files and not synthesis at load
@@ -64,7 +71,7 @@ Recipes are rendered **at build time** to Ogg Vorbis at 44.1 kHz.
 | | Rendered to Ogg | Synthesized at load |
 |---|---|---|
 | Download | About 6 MB for ten champions and the shared sounds (§5) | Almost nothing |
-| Load | 170 sounds decode on a thread in 0.4 s (3 s in a debug build) | Many times that, on every machine |
+| Load | 184 sounds decode on a thread in 0.4 s (3 s in a debug build), then go to the engine about 2 ms a frame: 450 ms in one frame before (debug) | Many times that, on every machine |
 | Quality | Reverb and oversampling cost nothing at runtime | Limited by the slowest machine |
 | The same everywhere | The bytes are committed | Floating point differs by platform and compiler |
 | Recorded samples later | Same format and loader: drop in a file | A second path |
@@ -115,8 +122,8 @@ The measures catch what is wrong. They don't say that something is good.
   whoever left it. A guard's answer binds `detonate` (its burst), a lunge's hit `land`.
 - `looped` sounds have their end faded into their beginning by the build.
 
-**Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.7 and
-8.2 MB: a champion is 0.3 to 0.55, the game's bank 1.5, the library moves' 1.4 and the ambience 1.0.
+**Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.3 and
+7.8 MB: a champion is 0.3 to 0.5, the game's bank 1.4, the library moves' 1.4 and the ambience 1.0.
 
 The two differ because every Ogg Vorbis file opens with the same 3 to 4 KB of decoder tables, a third of all the
 bytes in sounds as short as ours. In the repository every sound is an ordinary `.ogg` that any program opens.
