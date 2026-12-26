@@ -2023,6 +2023,7 @@ impl MatchClient {
             d.set("casting", s.cast.is_some());
             d.set("attacking", s.attack.is_some());
             d.set("dashing", s.dash.is_some());
+            d.set("own_dash", self.session.own_dash());
             // A2 (10 §3–4): facing (radians), attack animation variant, follow-through, buffer.
             d.set("facing", s.facing.y.atan2(s.facing.x));
             d.set("attack_variant", (s.attacks & 3) as i64);
@@ -2179,6 +2180,7 @@ impl MatchClient {
             d.set("facing", u.facing);
             d.set("rooted", u.rooted);
             d.set("dashing", u.dashing);
+            d.set("own_dash", u.own_dash);
             d.set("slowed", u.slowed);
             d.set("stunned", u.stunned);
             d.set("encased", u.encased);
