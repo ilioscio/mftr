@@ -58,6 +58,7 @@ states it above the clips.
 | Lumen | **The tide** | Nothing starts or stops: the lantern makes one long circle and the light is let go where it points |
 | Cairn | **The mountain** | The foot comes down, the hips settle, and only then the staff arrives, with the ground behind it. Long stillness after |
 | Marrow | **The puppeteer** | Folded and still, then a string is pulled and one part of her is elsewhere. The free hand does the work |
+| Troth | **The maypole** | The distaff stands and she turns about it. Her feet hardly move; the spindle never stops, is thrown like a rope dart, and every blow ends with the cord drawn tight across her |
 
 A creator champion gets a style with its attack: the stance's idles, runs and whole attack chain
 come from the pack its attack is taken from ([20 §8](20-champion-creator.md)).

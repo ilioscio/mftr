@@ -5007,7 +5007,9 @@ fn resolve_effects(
             .iter()
             .filter(|&&(id, team, ..)| team != m.team && id != m.owner)
             .filter(|&&(id, ..)| match thread {
-                Some(tie::Passes::One(held)) => id != held,
+                Some(tie::Passes::LesserAnd(held)) => {
+                    id != held && units.iter().any(|u| u.id == id && u.seeming() == UnitKind::Champion)
+                }
                 Some(tie::Passes::Lesser) => units.iter().any(|u| u.id == id && u.seeming() == UnitKind::Champion),
                 _ => true,
             })

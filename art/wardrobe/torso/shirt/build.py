@@ -67,5 +67,5 @@ for side in ("r", "l"):
     seams.append(((f"sleeve_{side}_f", "pit", "cuff_under"), (f"sleeve_{side}_b", "pit", "cuff_under")))
     seams.append(((f"sleeve_{side}_f", "top", "pit"), ("front", f"shoulder_{side}", f"under_{side}")))
     seams.append(((f"sleeve_{side}_b", "top", "pit"), ("back", f"shoulder_{side}", f"under_{side}")))
-garment = sewing.Garment(panels, seams, budget=1500, cloth=(0.70, 0.66, 0.58), trim_color=(0.30, 0.22, 0.14))
-sewing.build(garment, os.path.join(HERE, "item.blend"))
+garment = sewing.Garment(panels, seams, budget=sewing.WHOLE, spacing=0.040, trim=0.022, lining=0.03, cloth=(0.70, 0.66, 0.58), trim_color=(0.30, 0.22, 0.14))
+sewing.build_ironed(garment, os.path.join(HERE, "item.blend"), 620)

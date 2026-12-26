@@ -100,7 +100,8 @@ pub fn hit_chance(a: &Ability) -> f32 {
             let at = (0.7 * s.range).min(1000.0);
             let p = skillshot(secs(s.windup) + crate::flight::time_to(s.speed.max(1.0), f.accel, at), s.radius);
             // Second chances: past the first unit, from the sides, off a wall, at the next enemy.
-            let more = if f.pierce { 0.1 } else { 0.0 }
+            let past = a.has(|r| matches!(r, Rider::Thread { .. } | Rider::Knot { .. }));
+            let more = if f.pierce || past { 0.1 } else { 0.0 }
                 + if f.split.range > 0.0 { 0.12 } else { 0.0 }
                 + if matches!(f.walls, WallRule::Bank { .. }) { 0.06 } else { 0.0 }
                 + if f.chain.count > 0 { 0.1 } else { 0.0 }

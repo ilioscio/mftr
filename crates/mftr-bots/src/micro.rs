@@ -420,6 +420,7 @@ pub fn best_cast(a: &mut Agent, c: &Ctx, target: &Unit, aggressive: bool) -> Opt
                 }
                 let aim_at = aim::aim(&ab, me.state.pos, target, now, a.p.lead, a.p.aim_error, a.rng());
                 let blocked = u.blocked_by_units
+                    && !ab.has(|r| matches!(r, mftr_sim::ability::Rider::Thread { .. }))
                     && kit::line_blocked(me.state.pos, target.state.pos, kit::width(&ab), blockers.iter().copied());
                 let chance = kit::hit_chance(&ab, me, target, now, blocked);
                 // A channel locks us: only from safety, or for a kill.

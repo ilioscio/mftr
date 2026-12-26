@@ -48,15 +48,10 @@ pub fn play(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
     second(a, c).or_else(|| haul(c)).or_else(|| knot(a, c))
 }
 
-/// Whether a line thrown from here to `to` gets there: nobody but `past` in its way.
+/// Whether a line thrown from here to `to` gets there: no champion but those in its way.
 fn clear(c: &Ctx, l: &LineSkillshot, to: Vec2, but: &[UnitId]) -> bool {
     let bodies =
-        c.b.enemy_minions
-            .iter()
-            .chain(c.b.monsters.iter())
-            .chain(c.b.enemies.iter())
-            .filter(|u| u.targetable() && !but.contains(&u.id))
-            .map(|u| (u.state.pos, u.gameplay_radius));
+        c.b.enemies.iter().filter(|u| u.targetable() && !but.contains(&u.id)).map(|u| (u.state.pos, u.gameplay_radius));
     !kit::line_blocked(c.me.state.pos, to, l.radius, bodies) && open_until(c, to) > 0.97
 }
 
@@ -83,17 +78,13 @@ fn second(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
         (TieEnd::Unit(held), TieEnd::Loose) => {
             let u = c.b.world.unit(held)?;
             let near = |x: &&Unit| x.id != held && reach(x) && x.state.pos.distance(u.state.pos) < t.len * 0.85;
-            let people = u.seeming() == UnitKind::Champion;
-            // To another champion; a champion to the wall behind them; to whatever stands by them.
+            // To another champion, or to the wall behind them.
             let other = champions(c)
                 .filter(near)
                 .filter(|x| clear(c, &l, x.state.pos, &[held, x.id]))
                 .min_by(|x, y| x.state.pos.distance(u.state.pos).total_cmp(&y.state.pos.distance(u.state.pos)));
             if let Some(x) = other {
                 return Some(cast(slot, at(a, x)));
-            }
-            if !people {
-                return None;
             }
             let way = (u.state.pos - from).normalize_or_zero();
             let wall = [0.0f32, 0.2, -0.2, 0.45, -0.45].into_iter().find_map(|turn| {
@@ -103,21 +94,7 @@ fn second(a: &mut Agent, c: &Ctx) -> Option<CommandKind> {
                 let close = hit.distance(end) > 1.0 && hit.distance(u.state.pos) < 380.0;
                 (close && clear(c, &l, from.lerp(hit, 0.93), &[held])).then_some(end)
             });
-            if let Some(end) = wall {
-                return Some(cast(slot, end));
-            }
-            if a.p.strategy == 0 {
-                return None;
-            }
-            // (Its own soldier: beat that and it's beaten too.)
-            let soldier =
-                c.b.enemy_minions
-                    .iter()
-                    .copied()
-                    .filter(near)
-                    .filter(|m| share(m) > 0.5 && clear(c, &l, m.state.pos, &[held, m.id]))
-                    .min_by(|x, y| x.state.pos.distance(from).total_cmp(&y.state.pos.distance(from)));
-            soldier.map(|m| cast(slot, m.state.pos))
+            wall.map(|end| cast(slot, end))
         }
         (TieEnd::Loose, TieEnd::At(_)) => {
             let x = champions(c)

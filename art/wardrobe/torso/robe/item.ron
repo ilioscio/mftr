@@ -1,0 +1,18 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "torso.robe",
+    slot: "torso",
+    name: "Robe",
+    layer: "over",
+    accent: true,
+    rigid: false,
+    // It has sleeves: fitted to the arms too.
+    sleeves: true,
+    // Spring-bone chains round the hips (22 §4.5): a sway only. The rest follows the
+    // legs, or a running knee comes through the front.
+    chains: 4,
+    chain_turn: 45,
+    swing: 0.18,
+    // Belt and buttons lie on the cloth.
+    on_cloth: true,
+)

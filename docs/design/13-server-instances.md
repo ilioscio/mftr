@@ -129,6 +129,9 @@ grounds as servers of their own (hosting.md).
 `mftr-tools loadtest` runs many full matches in one hub, in process: ten simulated players per
 match click around the whole map (moves and stops, 3–8 clicks a second in bursts) while server
 bots fight in the other seats. It times only the server's work (no sockets or encryption).
+With `--watch` the ten seats are bots and the players only watch, so every tick is a real fight; `--runs N`
+repeats the same match and keeps each tick's least time, which tells our own slow ticks from the
+machine's; `--champion-file` brings champions along.
 Measured on a 16-thread desktop (release build, Windows), 20 s per run, with jump-point
 search (D58):
 

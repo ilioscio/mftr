@@ -1,0 +1,13 @@
+// Plain clothes for the creator (22 §4), made by `art/wardrobe/basics.py`.
+(
+    id: "torso.tunic",
+    slot: "torso",
+    name: "Tunic",
+    layer: "over",
+    accent: true,
+    rigid: false,
+    // It has sleeves: fitted to the arms too.
+    sleeves: true,
+    // Belt and buttons lie on the cloth.
+    on_cloth: true,
+)
