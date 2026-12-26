@@ -599,9 +599,16 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     if !covering.is_empty() {
         let body: Vec<usize> =
             model.nodes.iter().filter(|n| !n.name.starts_with("part.")).filter_map(|n| n.mesh).collect();
+        let neck = model.node_by_name("neck").map(|n| world(model)[n].0[1]);
+        let seen: Vec<_> = (body.iter().zip(neck.into_iter().cycle()))
+            .map(|(&m, y)| (m, wardrobe::seen_into(model, m, &covering, y)))
+            .collect();
         wardrobe::hide_covered(model, &body, &covering);
         wardrobe::hide_flecks(model, &body, &covering);
         wardrobe::hide_enclosed(model, &body, &covering);
+        for (m, kept) in &seen {
+            wardrobe::put_back(model, *m, kept);
+        }
     }
     // Hair and beards hide under headwear and masks (22 §7 item 5).
     let meshes_in = |model: &Model, slot: &str| -> Vec<usize> {
