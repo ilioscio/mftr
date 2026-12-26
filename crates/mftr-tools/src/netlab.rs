@@ -1983,6 +1983,131 @@ mod tests {
         }
     }
 
+    /// Whether a basic attack came to the blow is known to the one who swings and to the one who
+    /// watches, over a jittery link: also when it's stopped, or walked out of, just before.
+    #[test]
+    fn a_blow_that_landed_is_told_from_a_swing_that_was_stopped() {
+        use mftr_sim::{ChampionId, Vec2};
+        // A melee champion's blow, and a shot being let go.
+        for (who, away) in [(ChampionId::Rook, 150.0), (ChampionId::Wren, 450.0)] {
+            let cfg = ServerConfig { seed: 5, scenario: Scenario::Duel, ..Default::default() };
+            let mut server = ServerCore::new(cfg, 0.0);
+            // [who swings, who watches]
+            let mut sessions = [ClientSession::new(), ClientSession::new()];
+            sessions[0].set_champion_request(Some(who));
+            sessions[1].set_champion_request(Some(ChampionId::Bastion));
+            let mut up = [41, 42].map(|s| SimLink::new(LinkProfile::MID, s));
+            let mut down = [43, 44].map(|s| SimLink::new(LinkProfile::MID, s));
+            let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
+            // By round: the blow truly struck, and then for each of the two: it saw a swing, it was
+            // told it landed.
+            let mut rounds: Vec<(bool, [(bool, bool); 2])> = Vec::new();
+            let (mut step, mut asked) = (0, false);
+            while t < 75.0 {
+                for (i, up) in up.iter_mut().enumerate() {
+                    while let Some(p) = up.recv(t) {
+                        for (to, bytes) in server.handle_packet(i as u64 + 1, &p, t) {
+                            down[to as usize - 1].send(bytes, t);
+                        }
+                    }
+                }
+                if t >= server.next_tick_due() {
+                    for (to, bytes) in server.step(t) {
+                        down[to as usize - 1].send(bytes, t);
+                    }
+                }
+                for i in 0..2 {
+                    while let Some(p) = down[i].recv(t) {
+                        sessions[i].handle_packet(&p, t);
+                    }
+                    sessions[i].update(t);
+                }
+                if sessions.iter().any(|s| s.phase() == Phase::Connecting) && t >= next_hello {
+                    for i in 0..2 {
+                        if sessions[i].phase() == Phase::Connecting {
+                            up[i].send(sessions[i].hello_packet(t), t);
+                        }
+                    }
+                    next_hello = t + 0.25;
+                }
+                if sessions.iter().all(|s| s.phase() == Phase::Playing) {
+                    let t0 = *start.get_or_insert(t + 1.0);
+                    let round = ((t - t0) / 3.0).floor();
+                    let at = t - t0 - round * 3.0;
+                    let ids = [sessions[0].unit(), sessions[1].unit()];
+                    let mid = Vec2::new(500.0, 2000.0);
+                    if t >= t0 && rounds.len() as f64 <= round {
+                        for (unit, x) in ids.iter().zip([0.0, away]) {
+                            let st = &mut server.world_mut().unit_mut(*unit).unwrap().state;
+                            st.pos = mid + Vec2::new(x, 0.0);
+                            st.health = 5000.0;
+                            st.order = mftr_sim::Order::Idle;
+                        }
+                        rounds.push((false, [(false, false); 2]));
+                        (step, asked) = (0, false);
+                    }
+                    if let Some(now) = rounds.last_mut() {
+                        if step == 0 && at > 1.0 {
+                            sessions[0].attack(ids[1], t);
+                            step = 1;
+                        }
+                        let own = sessions[0].own_state_now().unwrap();
+                        if step == 1
+                            && let (Some(w), Some(now)) = (own.attack, sessions[0].input_sim_time(t))
+                        {
+                            // Let it land, stop, or walk on, with less than a tenth of it to go.
+                            let left = w.fire_at.secs_since(now);
+                            match round as u32 % 3 {
+                                1 if left < 0.03 => sessions[0].stop(t),
+                                2 if left < 0.03 => sessions[0].move_to(mid - Vec2::new(300.0, 0.0), t),
+                                _ => None,
+                            }
+                            .inspect(|_| step = 2);
+                        } else if step == 1 && now.1[0].1 {
+                            sessions[0].stop(t);
+                            step = 2;
+                        }
+                        now.0 |= server.world().unit(ids[1]).unwrap().state.health < 4990.0;
+                        let watched = sessions[1].remote_render_units(t).into_iter().find(|u| u.id == ids[0]);
+                        // One's own is asked the moment the swing is over, and never again.
+                        let clock = sessions[0].input_sim_time(t).unwrap();
+                        let ahead = sessions[0].own_blow().filter(|(at, _)| *at > clock);
+                        let own_swings = own.attack.is_some() || ahead.is_some();
+                        if own_swings && at > 1.0 {
+                            now.1[0].0 = true;
+                        } else if now.1[0].0 && !asked {
+                            asked = true;
+                            now.1[0].1 = sessions[0].own_blow().is_some_and(|(_, there)| there);
+                        }
+                        // Another's is listened for a while longer.
+                        if let Some(u) = watched {
+                            now.1[1].0 |= u.attacking && at > 1.0;
+                            now.1[1].1 |= u.landed && !u.attacking && now.1[1].0;
+                        }
+                    }
+                    for i in 0..2 {
+                        if sessions[i].should_send(t) {
+                            up[i].send(sessions[i].input_packet(t), t);
+                        }
+                    }
+                }
+                t += 0.002;
+            }
+            rounds.pop();
+            let struck = rounds.iter().filter(|r| r.0).count();
+            assert!(struck >= 6 && rounds.len() - struck >= 12, "{who:?}: {rounds:?}");
+            let mut late = 0;
+            for (i, (struck, [own, watched])) in rounds.iter().enumerate() {
+                assert_eq!(*watched, (true, *struck), "{who:?}, round {i} (of {rounds:?})");
+                assert!(own.0 && (*struck || !own.1), "{who:?} saw a blow that never was in round {i} ({rounds:?})");
+                late += (*struck && !own.1) as u32;
+            }
+            // A stop that reached the server too late: the blow falls all the same, and nobody could
+            // know when it had to be drawn.
+            assert!(late <= 1, "{who:?}: {rounds:?}");
+        }
+    }
+
     /// Asking for a champion the server doesn't offer (`--champion` with a file only the client
     /// has): the server picks one, and the client can say which one was refused. One the server
     /// offers in a file of its own is found by name.

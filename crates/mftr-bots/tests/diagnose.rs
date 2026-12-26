@@ -481,3 +481,232 @@ fn time_in_a_fight() {
         );
     }
 }
+
+/// What becomes of the swings bots begin at champions (17 §19), and how their spells land:
+/// `GAMES=20 [MFTR_BOTS_OFF=swing_casts] cargo test --release -p mftr-bots --test diagnose swings_and_casts -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn swings_and_casts() {
+    use mftr_bots::kit;
+    use mftr_sim::SimTime;
+    use mftr_sim::world::DamageOrigin;
+    use std::collections::BTreeMap;
+    const WHY: [&str; 6] = ["getting out", "interrupts", "kills", "recast", "support", "nothing"];
+    #[derive(Default, Clone)]
+    struct Row {
+        near: f64,
+        swings: f64,
+        landed: f64,
+        walked: f64,
+        cast: [f64; 6],
+        spells: f64,
+        spells_hit: f64,
+        cc: f64,
+        cc_hit: f64,
+        beats: f64,
+        beats_kept: f64,
+        by_attack: f64,
+        by_spell: f64,
+        kills: f64,
+        deaths: f64,
+    }
+    let games: u64 = std::env::var("GAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    let from: u64 = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let classic = std::env::var("CLASSIC").is_ok();
+    let tier = std::env::var("TIER").ok().and_then(|t| Tier::by_name(&t)).unwrap_or(Tier::Veteran);
+    let mut rows: BTreeMap<String, Row> = BTreeMap::new();
+    // Spells that broke a swing off, that came right after one, and the rest: cast, hit.
+    let mut by = [(0.0f64, 0.0f64); 3];
+    for seed in from..from + games {
+        let mut all = ChampionId::ALL.to_vec();
+        let mut rng = mftr_sim::rng::Pcg32::new(seed ^ 0x51, 1);
+        for i in (1..all.len()).rev() {
+            all.swap(i, rng.next_u32() as usize % (i + 1));
+        }
+        let mut w = World::new(seed);
+        w.set_map(if classic { MapId::Crossroads } else { MapId::Bridge }.shared());
+        w.set_rules(if classic { Rules::CLASSIC } else { Rules::ARAM });
+        w.start_match();
+        let mut bots = Bots::new(seed);
+        let mut ids = Vec::new();
+        for (i, c) in all.iter().take(10).enumerate() {
+            let team = if i % 2 == 0 { Team::Blue } else { Team::Red };
+            ids.push(w.spawn_champion(PlayerId(i as u8), team, *c, w.map().layout.champion_spawn[team as usize]));
+            bots.add(PlayerId(i as u8), tier);
+        }
+        let champion = |w: &World, id: UnitId| w.unit(id).is_some_and(|u| u.kind == UnitKind::Champion);
+        let mut swing: Vec<Option<(UnitId, SimTime)>> = vec![None; ids.len()];
+        // Spells on their way: who, which, when, whether it holds.
+        let mut flying: Vec<(usize, u8, SimTime, bool, usize)> = Vec::new();
+        let mut landed_at = vec![SimTime(0); ids.len()];
+        for _ in 0..(14 * 60 * 30) {
+            // As they stood when the casts were ordered.
+            let before: Vec<_> = ids.iter().map(|id| w.unit(*id).unwrap().clone()).collect();
+            let modes: Vec<_> = (0..ids.len()).map(|i| bots.describe(PlayerId(i as u8)).unwrap_or_default()).collect();
+            let events = step(&mut w, &mut bots);
+            let now = SimTime::end_of(w.tick());
+            let name = |i: usize| format!("{:?}", all[i]);
+            for (i, me) in before.iter().enumerate() {
+                let near = before
+                    .iter()
+                    .any(|e| e.team != me.team && e.state.alive() && e.state.pos.distance(me.state.pos) < 900.0);
+                rows.entry(name(i)).or_default().near += (near && me.state.alive()) as u8 as f64;
+            }
+            let mut threw = vec![false; ids.len()];
+            for e in &events {
+                match *e {
+                    SimEvent::CastStarted { unit, slot, at, variant, .. } => {
+                        let Some(i) = ids.iter().position(|id| *id == unit) else { continue };
+                        let me = &before[i];
+                        let Some(ab) = me.ability_at(slot, variant) else { continue };
+                        let u = kit::use_of(&ab);
+                        let row = rows.entry(name(i)).or_default();
+                        let k = &me.state.kit;
+                        if let Some(r) = me.ability(slot).map(|a| a.recast).filter(|r| r.has_beat())
+                            && k.stage_at(slot, at) > 0
+                        {
+                            let last = k.stage_from[slot as usize].0 - r.gap.0;
+                            row.beats += 1.0;
+                            let on = last + r.beat_from.0 <= at.0 && at.0 <= last + r.beat_to.0;
+                            row.beats_kept += on as u8 as f64;
+                        }
+                        let reach = kit::reach(&ab) + 100.0;
+                        let close = before
+                            .iter()
+                            .any(|e| e.team != me.team && e.targetable() && e.state.pos.distance(me.state.pos) < reach);
+                        if u.damage && slot < 4 && close {
+                            row.spells += 1.0;
+                            row.cc += u.hard_cc as u8 as f64;
+                            let how = if swing[i].is_some_and(|s| s.1 > at) {
+                                0
+                            } else if at.0 >= landed_at[i].0 && at.0 < landed_at[i].0 + 400 {
+                                1
+                            } else {
+                                2
+                            };
+                            by[how].0 += 1.0;
+                            flying.push((i, slot, at, u.hard_cc, how));
+                        }
+                        let Some((target, fire_at)) = swing[i] else { continue };
+                        if fire_at <= at || w.unit(ids[i]).unwrap().state.attack.is_some_and(|a| a.fire_at == fire_at) {
+                            continue;
+                        }
+                        threw[i] = true;
+                        let t = w.unit(target);
+                        let (kind, raw) = kit::raw_damage(&ab, me, kit::rank(me, slot, true));
+                        let why = if modes[i].contains("Retreat") {
+                            0
+                        } else if u.hard_cc && t.is_some_and(|t| t.state.cast.is_some()) {
+                            1
+                        } else if t.is_some_and(|t| u.damage && kit::mitigated(kind, raw, t) >= t.state.health) {
+                            2
+                        } else if me.state.kit.stage_at(slot, at) > 0 {
+                            3
+                        } else if !u.damage {
+                            4
+                        } else {
+                            5
+                        };
+                        row.cast[why] += 1.0;
+                    }
+                    SimEvent::Damage { source, target, origin, amount, at, .. } if champion(&w, target) => {
+                        let Some(i) = ids.iter().position(|id| *id == source) else { continue };
+                        let row = rows.entry(name(i)).or_default();
+                        match origin {
+                            DamageOrigin::Attack => row.by_attack += amount as f64,
+                            DamageOrigin::Ability(s) => {
+                                row.by_spell += amount as f64;
+                                if let Some(k) = flying
+                                    .iter()
+                                    .position(|f| f.0 == i && f.1 == s && f.2 <= at && at.secs_since(f.2) < 3.0)
+                                {
+                                    row.spells_hit += 1.0;
+                                    row.cc_hit += flying[k].3 as u8 as f64;
+                                    by[flying[k].4].1 += 1.0;
+                                    flying.remove(k);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    SimEvent::Died { unit, killer, .. } => {
+                        if let Some(i) = ids.iter().position(|id| *id == unit) {
+                            rows.entry(name(i)).or_default().deaths += 1.0;
+                            if let Some(k) = ids.iter().position(|id| *id == killer) {
+                                rows.entry(name(k)).or_default().kills += 1.0;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            flying.retain(|f| now.secs_since(f.2) < 3.0);
+            for (i, id) in ids.iter().enumerate() {
+                let me = w.unit(*id).unwrap();
+                let is = me.state.attack.filter(|a| champion(&w, a.target)).map(|a| (a.target, a.fire_at));
+                if let Some((_, fire_at)) = swing[i].filter(|s| is.is_none_or(|x| x.1 != s.1)) {
+                    let row = rows.entry(name(i)).or_default();
+                    if fire_at <= now && me.state.alive() && !threw[i] {
+                        row.landed += 1.0;
+                        landed_at[i] = fire_at;
+                    } else if !threw[i] && matches!(me.state.order, mftr_sim::Order::MoveTo(_)) {
+                        row.walked += 1.0;
+                    }
+                }
+                if let Some(s) = is.filter(|s| swing[i].is_none_or(|x| x.1 != s.1)) {
+                    rows.entry(name(i)).or_default().swings += 1.0;
+                    let _ = s;
+                }
+                swing[i] = is;
+            }
+        }
+    }
+    for (what, (cast, hit)) in ["broke a swing off", "right after a swing", "others"].iter().zip(by) {
+        println!("spells: {what:20} {cast:6.0}, hit {:.1}%", 100.0 * hit / cast);
+    }
+    let mut total = Row::default();
+    for r in rows.values() {
+        total.near += r.near;
+        total.swings += r.swings;
+        total.landed += r.landed;
+        total.walked += r.walked;
+        total.cast.iter_mut().zip(r.cast).for_each(|(t, x)| *t += x);
+        total.spells += r.spells;
+        total.spells_hit += r.spells_hit;
+        total.cc += r.cc;
+        total.cc_hit += r.cc_hit;
+        total.beats += r.beats;
+        total.beats_kept += r.beats_kept;
+        total.by_attack += r.by_attack;
+        total.by_spell += r.by_spell;
+        total.kills += r.kills;
+        total.deaths += r.deaths;
+    }
+    rows.insert("~all".into(), total);
+    println!("shares of the swings begun at champions; then casts with one in reach; then a minute near champions");
+    for (c, r) in &rows {
+        let m = r.near / 1800.0;
+        let p = |x: f64| 100.0 * x / r.swings;
+        let why: Vec<_> = WHY.iter().zip(r.cast).map(|(w, x)| format!("{w} {:.1}", p(x))).collect();
+        println!(
+            "{c:8} {:6.0} swings: landed {:4.1}%  walked {:4.1}%  thrown away by a cast {:4.1}% ({}) | {:6.0} spells: hit {:4.1}%, hard cc {:4.1}% of {:.0}, on the beat {:.0}% of {:.0} | swings {:4.1}  spells {:4.1}  deals {:5.0} + {:5.0} | {:.0}/{:.0}",
+            r.swings,
+            p(r.landed),
+            p(r.walked),
+            p(r.cast.iter().sum()),
+            why.join(", "),
+            r.spells,
+            100.0 * r.spells_hit / r.spells,
+            100.0 * r.cc_hit / r.cc.max(1.0),
+            r.cc,
+            100.0 * r.beats_kept / r.beats.max(1.0),
+            r.beats,
+            r.landed / m,
+            r.spells / m,
+            r.by_attack / m,
+            r.by_spell / m,
+            r.kills,
+            r.deaths,
+        );
+    }
+}
