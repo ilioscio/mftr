@@ -142,3 +142,18 @@ error in brackets. Lumen in that seat wins 46–48% (4.6).
 - Bots followed four first throws in ten with a second (counted before the last two changes). A person who does better will win more than they do.
 - **The price** is 99.9, but not only by trimming: a second throw and the giving away of her own end
   used to be priced as if they always came off, and are now priced as often as bots manage them.
+
+## Her model's weight
+
+The forged Troth is **13,864 triangles**: the heaviest of the eleven (Lumen 13,445, Rook 13,257), under the
+forge's cap of 14,000 and over the 10,000 a champion should aim for. Her nine parts are 10,279 of them:
+apron 2,352, braided crown 1,452, cord coil 1,296, robe 1,254, leggings 1,144, distaff 888, boots 836,
+spindle 652, hair 405. The rest is her body. To get under 10,000, about 3,900 have to go. An estimate, not built:
+
+- a simpler apron, fewer pleats: 1,250
+- crown and coil as smooth ropes with the braid painted on: 1,450
+- no leggings under the apron, only the shins that show: 800
+- a coarser distaff: 400
+
+She keeps her outline, but the braids would be flat up close. Every humanoid champion is over 10,000, so it's
+a pass over the whole cast's bodies and wardrobe rather than over her alone.
