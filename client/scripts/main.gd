@@ -1507,7 +1507,6 @@ func _ready_demo() -> void:
 	minion_models = demo_of.minion_models
 	_build_world()
 	_build_effects()
-	vfx.warm()
 	sfx.share(demo_of.sfx)
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -1520,11 +1519,11 @@ func _ready_demo() -> void:
 
 ## The arena on a summer's day whatever the season and the weather, so that everything reads, with
 ## a lane map's ground in place of the test arena's grid.
-func _dress_for_demo(geo: Dictionary) -> void:
+func _dress_for_demo(geo: Dictionary, pace: Pace) -> void:
 	_season = "summer"
 	geo["season"] = _season
 	var snow := MapView.snow
-	_dress_map(geo)
+	await _dress_map(geo, pace)
 	MapView.snow = snow
 	var gm: ShaderMaterial = ground.material_override
 	gm.set_shader_parameter("control", ImageTexture.create_from_image(geo.ground))
@@ -1537,6 +1536,8 @@ func _process_demo(delta: float) -> void:
 	var playing := client.phase() == "playing"
 	if playing and not _map_started:
 		_build_map()
+	elif _pace != null:
+		_pace.step()
 	if not _map_built:
 		return
 	_place_camera(_to_world(_shot_look if _shot_look != null else _map_geo.size / 2.0))
@@ -2562,7 +2563,7 @@ func _process(delta: float) -> void:
 		if _season_check <= 0.0:
 			_season_check = 0.5
 			var want := _wanted_season()
-			if want != _season:
+			if want != _season and _pace == null:
 				_redress_season(want)
 			elif settings.weather != weather.current:
 				_reweather()
@@ -2779,7 +2780,7 @@ var remote_info := {}                   # unit_id -> latest dictionary (for bars
 func _update_remotes(delta: float) -> void:
 	var seen := {}
 	remote_info.clear()
-	var settling := not _settled and demo_of == null
+	var settling := not _settled
 	var began := Time.get_ticks_usec()
 	var made := 1 if _made_own == Engine.get_process_frames() else 0
 	_bodies_left = 0
@@ -2787,22 +2788,14 @@ func _update_remotes(delta: float) -> void:
 		var id: int = u.id
 		seen[id] = true
 		if settling and not remote_bodies.has(id):
-			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > (BUILD_MS if _made_own != Engine.get_process_frames() else 0.0):
+			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > ((BUILD_MS if demo_of == null else IN_USE_MS) if _made_own != Engine.get_process_frames() else 0.0):
 				_bodies_left += 1
 				continue
 			made += 1
 		remote_info[id] = u
 		if not remote_bodies.has(id):
-			# A Gatehouse rises again where it fell: its ruin goes.
-			if _fallen.has(id):
-				var ruin: Node3D = _fallen[id]
-				_fallen.erase(id)
-				if is_instance_valid(ruin):
-					_structure_stands(ruin, true)
-					var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
-					if pile != null and is_instance_valid(pile):
-						pile.queue_free()
-					ruin.queue_free()
+			if u.turret or u.kind in ["gatehouse", "base"]:
+				_clear_ruins(_to_world(u.pos))
 			var b: Node3D
 			var team_color := ALLY_COLOR if u.ally else ENEMY_COLOR
 			if u.kind == "gatehouse":
@@ -2904,6 +2897,9 @@ func _update_remotes(delta: float) -> void:
 			# Structures are always visible: one that's gone fell. It collapses (15 §5): the
 			# plinth and the stump stay, under rubble.
 			if gone.has_meta("prop"):
+				if remote_bodies.values().any(func(b): return b.has_meta("prop") and _same_spot(b.position, gone.position)):
+					gone.queue_free()    # the next match's stands there already
+					continue
 				_fallen[id] = gone
 				_collapse(gone)
 				continue
@@ -3107,6 +3103,7 @@ var _map_built := false
 var _spots_job := -1                      # …and its search for the shops' places, on a thread
 var _pace: Pace                           # the building under way, null without one
 const BUILD_MS := 16.0                    # of each frame, for the building
+const IN_USE_MS := 4.0                    # …when what's on screen is in use meanwhile
 ## Then everybody who is on it, a few a frame too: `_settled` once they've all been given bodies.
 var _settled := false
 var _settled_s := 0.0                     # for how long, up to the loading screen's end
@@ -3146,24 +3143,23 @@ func _wanted_season() -> String:
 
 func _build_map() -> void:
 	_map_started = true
-	var pace: Pace = null
-	if demo_of == null:
-		pace = Pace.new()
-		pace.driven = true
-		pace.budget_ms = BUILD_MS
-		_pace = pace
+	var pace := Pace.new()
+	pace.driven = true
+	pace.budget_ms = BUILD_MS if demo_of == null else IN_USE_MS
+	_pace = pace
 	var geo: Dictionary = client.map_geometry()
-	if pace != null: await pace.rest("geometry")
+	await pace.rest("geometry")
 	geo["ground"] = client.map_ground()
-	if pace != null: await pace.rest("ground")
+	await pace.rest("ground")
 	geo["cliffs"] = client.map_cliffs()
-	if pace != null: await pace.rest("cliffs")
+	await pace.rest("cliffs")
 	_map_geo = geo
 	# The shops' spots first: their alcoves are cut out of the cliffs (19 §4). Outcrops stay as
 	# the uncut map has them (an alcove never reaches a boulder in the field).
 	var shops_script := preload("res://scripts/shopkeepers.gd")
-	if pace == null:
-		geo["shop_spots"] = shops_script.spots(geo)
+	if demo_of != null:
+		geo["shop_spots"] = []
+		await _read_match(pace)
 	else:
 		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
 		var found := []
@@ -3176,9 +3172,9 @@ func _build_map() -> void:
 		geo["shop_spots"] = found[0]
 	if geo.shop_spots.any(func(s): return s.get("notch", false)):
 		var cut: Array = shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots)
-		if pace != null: await pace.rest("alcoves")
+		await pace.rest("alcoves")
 		geo.cliffs["groups"] = client.map_cliffs_from(cut).groups
-		if pace != null: await pace.rest("cut cliffs")
+		await pace.rest("cut cliffs")
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
@@ -3187,8 +3183,9 @@ func _build_map() -> void:
 	if demo_of == null:
 		_build_minimap(geo)
 	if demo_of != null:
-		_dress_for_demo(geo)
+		await _dress_for_demo(geo, pace)
 		_map_built = true
+		_pace = null
 		return
 	await pace.rest("minimap")
 	await _dress_map(geo, pace)
@@ -3242,10 +3239,21 @@ var _drawn_with: Array[Shader] = []
 ## The season's look: the light, the motes in the air, and the world (ground, cliffs, scenery,
 ## life, fountains), shared with the map editor's Actual view.
 func _dress_map(geo: Dictionary, pace: Pace = null) -> void:
+	var old := get_node_or_null("MapView")
 	var view: Node3D = MapView.new()
-	view.name = "MapView"
+	view.name = "MapView" if old == null else "NextMapView"
+	view.visible = old == null
+	view.set_process(old == null)
 	add_child(view)
 	await view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR, pace)
+	if old != null:
+		view.take_over(old)
+		remove_child(old)
+		old.queue_free()
+		_life = null
+		view.name = "MapView"
+		view.visible = true
+		view.set_process(true)
 	_road_segments = view.road_segments
 	sounds.ambience.dress(geo)
 	_dress_sky(geo)
@@ -3275,20 +3283,21 @@ func _reweather() -> void:
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 
 
-## The season changed (the settings, or the calendar turned): redress the map at once, mid-match
-## too. Structures and shops keep their nodes and take the new snow; the scenery and life are
-## rebuilt, since a season swaps their props.
+## The season changed (the settings, or the calendar turned): redress the map, mid-match too, a
+## little each frame beside the old one, which stays until the new one is whole. Structures and
+## shops keep their nodes and take the new snow; the scenery and life are rebuilt, since a season
+## swaps their props.
 func _redress_season(name: String) -> void:
 	_season = name
 	MapView.set_snow(Seasons.get_season(name).get("snow", 0.0))
-	var old := get_node_or_null("MapView")
-	if old != null:
-		remove_child(old)
-		old.queue_free()
-	_life = null
 	var geo := _map_geo.duplicate()
 	geo["season"] = name
-	_dress_map(geo)
+	_pace = Pace.new()
+	_pace.driven = true
+	_pace.budget_ms = IN_USE_MS
+	await _dress_map(geo, _pace)
+	print("MFTR: %s over %d frames, %d ms at most at a time (%s)" % [name, _pace.frames, _pace.worst_ms, _pace.worst_at])
+	_pace = null
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 	if shopkeepers != null:
 		shopkeepers.set_season(name)
@@ -3561,6 +3570,26 @@ func _leave_rubble(gone: Node3D) -> void:
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
 	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+static func _same_spot(a: Vector3, b: Vector3) -> bool:
+	return Vector2(a.x - b.x, a.z - b.z).length() < 1.0
+
+
+## A structure stands at `at` again (a Gatehouse that rose, or the next match's): what was left of
+## the one that fell there goes.
+func _clear_ruins(at: Vector3) -> void:
+	for id in _fallen.keys():
+		var ruin = _fallen[id]
+		if not is_instance_valid(ruin):
+			_fallen.erase(id)
+		elif _same_spot(ruin.position, at):
+			_fallen.erase(id)
+			_structure_stands(ruin, true)
+			var pile = ruin.get_meta("rubble") if ruin.has_meta("rubble") else null
+			if pile != null and is_instance_valid(pile):
+				pile.queue_free()
+			ruin.queue_free()
 
 
 ## The map's baked shade follows what stands (29 W2).
@@ -4495,6 +4524,8 @@ func _update_combat_text(delta: float) -> void:
 			if shopkeepers != null:
 				shopkeepers.match_ended(n.won)
 			match_banner = "VICTORY" if n.won else "DEFEAT"
+			if client.is_spectator():
+				match_banner = "BLUE WINS" if n.won else "RED WINS"
 			match_banner_subtitle = "A new match starts shortly"
 			if not horde_status.is_empty():
 				if horde_status.get("won", false):
@@ -5023,7 +5054,7 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
-	if hint != "" and _bar_rect.size.x > 0.0:
+	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
 		var half := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x / 2.0
@@ -5043,7 +5074,7 @@ func _draw_hud_messages(font: Font) -> void:
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if match_banner != "":
-		var won := match_banner == "VICTORY"
+		var won := match_banner in ["VICTORY", "BLUE WINS"]
 		var c := Color(0.5, 0.82, 1.0) if won else Color(1.0, 0.42, 0.36)
 		var band := Rect2(0, overlay.size.y * 0.26, overlay.size.x, 132.0 * k)
 		overlay.draw_rect(band, Color(0.02, 0.03, 0.05, 0.72))
@@ -5088,11 +5119,14 @@ func _draw_horde_status(font: Font) -> void:
 	Hud.text(overlay, font, r.position + Vector2(0, 45.0 * k), detail, roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var bar := Rect2(r.position + Vector2(12.0, 80.0) * k, Vector2(r.size.x - 24.0 * k, 12.0 * k))
 	Hud.bar(overlay, bar, h.get("base_health", 0), h.get("base_max_health", 1), OWN_COLOR)
-	Hud.text(overlay, _bold_font(), bar.position - Vector2(0, 9.0 * k), "Defend your Base · %d / %d" % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(17.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
+	Hud.text(overlay, _bold_font(), bar.position - Vector2(0, 9.0 * k), ("Your Base · %d / %d" if h.get("ended", false) else "Defend your Base · %d / %d") % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(17.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
 	if boss:
 		Hud.text(overlay, font, r.position + Vector2(0, 113.0 * k), "%s · %d / %d" % [h.get("boss_name", "Boss"), h.boss_health, h.boss_max_health], roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.bar(overlay, Rect2(r.position + Vector2(12.0, 121.0) * k, Vector2(r.size.x - 24.0 * k, 10.0 * k)), h.boss_health, h.boss_max_health, ENEMY_COLOR)
 
+
+var _watched_kills := [0, 0]
+var _watched_due := 0.0
 
 func _draw_top_right(font: Font) -> void:
 	if client.phase() != "playing":
@@ -5105,8 +5139,21 @@ func _draw_top_right(font: Font) -> void:
 	Hud.panel(overlay, r, k)
 	var y := r.position.y + 23.0 * k
 	var kd := "%d / %d" % [stats.kills, stats.deaths]
-	Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
-	Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
+	if client.is_spectator():
+		# Nobody's own kills: both teams'.
+		_watched_due -= _hud_dt
+		if _watched_due <= 0.0:
+			_watched_due = 0.5
+			_watched_kills = [0, 0]
+			for row in client.scoreboard():
+				_watched_kills[0 if row.ally else 1] += int(row.kills)
+		var x := r.position.x + 12.0 * k
+		for part in [[str(_watched_kills[0]), ALLY_COLOR], [":", Hud.DIM], [str(_watched_kills[1]), ENEMY_COLOR]]:
+			Hud.text(overlay, bold, Vector2(x, y), part[0], roundi(15.0 * k), part[1])
+			x += bold.get_string_size(part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x + 6.0 * k
+	else:
+		Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
+		Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
 	Hud.text(overlay, bold, Vector2(r.position.x, y), "%d:%02d" % [int(t) / 60, int(t) % 60], roundi(16.0 * k), Color(1.0, 0.92, 0.7), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var perf := "%d fps  %d ms" % [Engine.get_frames_per_second(), roundi(stats.rtt_ms)]
 	Hud.text(overlay, font, Vector2(r.position.x, y), perf, roundi(12.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12.0 * k)
@@ -6049,6 +6096,36 @@ func _update_recap(playing: bool) -> void:
 	Windows.place(recap_panel, "recap", settings, default, overlay.size)
 
 
+## The recap's sources with a wave's minions told as one, where the biggest of them stood: a dozen
+## of "Minion, 21" would push what mattered out of sight.
+static func _minions_as_one(sources: Array) -> Array:
+	var out := []
+	var wave := {}
+	var many := 0
+	for src in sources:
+		if src.name != "Minion":
+			out.append(src)
+			continue
+		many += 1
+		if wave.is_empty():
+			wave = src.duplicate(true)
+			out.append(wave)
+			continue
+		wave.total += src.total
+		wave.killer = wave.killer or src.killer
+		for line in src.lines:
+			var same: Array = wave.lines.filter(func(l): return l.what == line.what and l.kind == line.kind)
+			if same.is_empty():
+				wave.lines.append(line.duplicate())
+			else:
+				same[0].total += line.total
+				same[0].hits += line.hits
+	if many > 1:
+		wave.name = "%d minions" % many
+	out.sort_custom(func(a, b): return a.total > b.total)
+	return out
+
+
 func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	for c in box.get_children():
 		c.queue_free()
@@ -6056,6 +6133,14 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	title.text = "Killed by %s" % r.killer
 	title.theme_type_variation = "TitleLabel"
 	box.add_child(title)
+	if r.killer == "Turret":
+		# The first thing that kills a newcomer, and nothing on the map says why.
+		var why := Label.new()
+		why.text = "A turret shoots minions first: go in behind yours, and don't hit an enemy champion next to it."
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		why.custom_minimum_size = Vector2(400, 0)
+		why.theme_type_variation = "HintLabel"
+		box.add_child(why)
 	var sum := RichTextLabel.new()
 	sum.bbcode_enabled = true
 	sum.fit_content = true
@@ -6102,10 +6187,11 @@ func _fill_recap(box: VBoxContainer, r: Dictionary) -> void:
 	scroll.add_child(list)
 	box.add_child(scroll)
 	var rows := 0
-	for src in r.sources:
+	var sources := _minions_as_one(r.sources)
+	for src in sources:
 		rows += 1 + src.lines.size()
 	scroll.custom_minimum_size = Vector2(410, minf(rows * 30.0 + 8.0, overlay.size.y * 0.45))
-	for src in r.sources:
+	for src in sources:
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 8)
 		var face := TextureRect.new()
@@ -7189,6 +7275,7 @@ func _show_loading(l: Dictionary) -> void:
 	_loading_age = 0.0
 	_loading_names = _match_champions(l)
 	_ready_held = false
+	_loading_late = false
 	loading_panel = Control.new()
 	loading_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loading_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -7198,7 +7285,7 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_theme_constant_override("separation", 18)
 	loading_panel.add_child(v)
 	var title := Label.new()
-	title.text = "%s  ·  %s" % [String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()]
+	title.text = "  ·  ".join([String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()].filter(func(t): return t != ""))
 	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
@@ -7228,8 +7315,26 @@ func _show_loading(l: Dictionary) -> void:
 		sb.set_corner_radius_all(3)
 		_loading_bar.add_theme_stylebox_override(look[0], sb)
 	v.add_child(_loading_bar)
-	v.add_child(hints.keys_row(settings))
+	if not client.is_spectator():
+		v.add_child(hints.keys_row(settings))
 	overlay.get_parent().add_child(loading_panel)
+
+
+## A match that's joined as it runs (coming back to one, watching one, a practice duel) had no
+## champion select before it: the screen shows who's in it once the server has said so.
+var _loading_late := false
+
+func _load_late() -> void:
+	var rows: Array = client.scoreboard()
+	if loading_panel != null and (rows.is_empty() or not _loading_names.is_empty()):
+		return
+	var slots := []
+	for r in rows:
+		slots.append({"champion": r.champion, "ally": r.ally, "you": r.you and not client.is_spectator(), "bot": r.bot, "player": slots.size() + 1})
+	var age := _loading_age if loading_panel != null else 0.0
+	_show_loading({"mode": client.game_type(), "slots": slots})
+	_loading_age = age
+	_loading_late = true
 
 
 func _loading_card(slot: Dictionary, team: Color) -> Control:
@@ -7269,14 +7374,18 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 
 
 func _update_loading(delta: float) -> void:
+	if client.phase() == "playing" and (not _map_built if loading_panel == null else _loading_late):
+		_load_late()
 	# The HUD waits behind the loading screen, and comes up as it fades.
 	overlay.modulate.a = 1.0 if loading_panel == null else 1.0 - loading_panel.modulate.a
 	if loading_panel == null:
 		return
 	_loading_age += delta
-	var done := _loading_done(delta) and _loading_age >= LOADING_MIN_S
+	# (A player coming back is let in at once; a watcher has the time to see who's in it.)
+	var least := 0.0 if _loading_late and not client.is_spectator() else LOADING_MIN_S
+	var done := _loading_done(delta) and _loading_age >= least
 	# (The bar isn't full while the screen still has a moment to stay.)
-	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / LOADING_MIN_S), delta * 2.0)
+	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / maxf(least, 0.1)), delta * 2.0)
 	# The champions not built yet are waited for, ours the longest; the rest are stand-ins until
 	# they are (`_swap_stand_ins`).
 	var left := _unbuilt(_loading_names) if loading_panel.modulate.a >= 1.0 else PackedStringArray()
@@ -7998,7 +8107,7 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open."
+	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open." + (" Leaving ends it." if Solo.active() else "")
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)

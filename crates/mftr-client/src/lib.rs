@@ -1730,6 +1730,9 @@ impl ClientSession {
             }
         }
 
+        if let Some(b) = s.scoreboard {
+            self.scoreboard = Some(*b);
+        }
         if self.spectator {
             // Watching: nothing to predict; just keep the (empty) world on the clock.
             if self.phase == Phase::Joining {
@@ -1740,9 +1743,6 @@ impl ClientSession {
             }
             self.update(now);
             return;
-        }
-        if let Some(b) = s.scoreboard {
-            self.scoreboard = Some(*b);
         }
         let Some((id, server_state)) = s.own else { return };
         if id != self.unit {
