@@ -475,7 +475,7 @@ func _match_page(for_friends: bool) -> void:
 	_summary = play.get_meta("sub")
 	_refresh = func():
 		_summary.text = "%s  ·  %s" % [Solo.mode_info(solo.mode).name, Solo.TIERS[solo.tier]]
-		_hook.text = "A different one every match" if solo.champion == "" else _hook_of(solo.champion)
+		_hook.text = "A different one every match" if solo.champion == "" else (Solo.FIRST_WHY if solo.suggested and solo.champion == Solo.FIRST else _hook_of(solo.champion))
 
 
 func _start() -> void:
@@ -559,6 +559,7 @@ func _faces_row(width: float) -> Control:
 func _face(id: String, w: float) -> Button:
 	var b := _choice("champion", "", solo.champion == id, func():
 		solo.champion = id
+		solo.suggested = false
 		if id == "":
 			_random_in = 0.0
 		_show_on_stage(id))
@@ -1093,7 +1094,7 @@ func _name_plate(with_choice: bool) -> void:
 	v.add_child(_coming)
 	v.add_child(_caption)
 	if with_choice:
-		var l := _label("Your champion" if solo.champion != "" else "Random: a different one every match")
+		var l := _label(Solo.FIRST_WHY if solo.suggested and solo.champion == Solo.FIRST else ("Your champion" if solo.champion != "" else "Random: a different one every match"))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		l.add_theme_font_size_override("font_size", 14)
 		_outline(l)

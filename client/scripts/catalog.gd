@@ -209,6 +209,7 @@ func _ready() -> void:
 	foot.add_child(_everyone(size_.x - 80.0 - 270.0 - 18.0, strip_h))
 	var play: Button = front._hero("PLAY", " ", func():
 		front.solo.champion = file if file != "" else shown
+		front.solo.suggested = false
 		front._start())
 	play.custom_minimum_size = Vector2(270, 0)
 	play.tooltip_text = "A match against bots, now"

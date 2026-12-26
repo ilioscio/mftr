@@ -56,13 +56,13 @@
             (gain: 0, env: (0.25, 0.12, 0.12), noise: (band: [(0, 70), (0.45, 130)], q: 0.8, color: "brown", gust: (0.6, 20))),
             (at: 0.12, gain: -8, grains: (of: "stone", ring: 0.55, count: 20, size: (0.1, 0.5), over: 0.35, shape: "rise")),
         ]),
-        (name: "slab_stands", events: ["w.rise"], level: -18, takes: 2, stereo: true, room: (of: "field", wet: -11), layers: [
+        (name: "slab_stands", events: ["w.rise"], level: -18, takes: 2, room: (of: "field", wet: -11), layers: [
             (scrape: (of: "stone", size: 6.5, rate: [(0, 170), (0.2, 60)], over: 0.22, rough: 1.0, grit: 0.7)),
             (at: 0.17, gain: 4, strike: (of: "stone", size: 7.5, hard: 0.5, rough: 0.5)),
             (at: 0.17, gain: 3, thump: (from: 95, to: 36, fall: 0.07, t60: 0.45)),
             (at: 0.2, gain: -5, grains: (of: "stone", ring: 0.55, count: 36, size: (0.12, 0.9), over: 0.8, bounce: 0.4, wide: 0.9)),
         ]),
-        (name: "slab_sinks", events: ["w.expire"], level: -27, takes: 1, stereo: true, room: (of: "field", wet: -14), layers: [
+        (name: "slab_sinks", events: ["w.expire"], level: -27, takes: 1, room: (of: "field", wet: -14), layers: [
             (swell: [(0, 0), (0.7, -9)], scrape: (of: "stone", size: 5, rate: [(0, 110), (0.7, 24)], over: 0.75, rough: 1.0, grit: 0.7)),
             (gain: -4, grains: (of: "slate", ring: 0.55, count: 44, size: (0.12, 0.9), over: 0.9, bounce: 0.3, wide: 0.8)),
         ]),

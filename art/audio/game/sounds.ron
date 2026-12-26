@@ -8,7 +8,7 @@
         // ==== What a blow lands on ==============================================================
         // Played under the weapon's own impact, at the target: N weapons and M materials without
         // N × M files.
-        (name: "hit_cloth", events: ["hit.cloth"], level: -29, pitch: 0.06, takes: 4, layers: [
+        (name: "hit_cloth", events: ["hit.cloth"], level: -29, pitch: 0.06, takes: 3, layers: [
             (strike: (of: "leather", size: 1.2, hard: 0.6, rough: 0.6)),
             (gain: -6, strike: (of: "flesh", size: 1.2, hard: 0.3)),
             (at: 0.006, gain: -9, env: (0.008, 0.01, 0.09), noise: (band: [(0, 1500), (0.08, 700)], q: 0.6, color: "pink")),
@@ -57,7 +57,7 @@
             (gain: -4, thump: (from: 190, to: 80, fall: 0.02, t60: 0.12)),
             (gain: -9, env: (0.001, 0.0, 0.05), noise: (band: [(0, 3200), (0.05, 1500)], q: 0.6)),
         ]),
-        (name: "impact", events: ["*.impact"], level: -24, pitch: 0.07, takes: 4, room: (of: "field", wet: -17), layers: [
+        (name: "impact", events: ["*.impact"], level: -24, pitch: 0.07, takes: 3, room: (of: "field", wet: -17), layers: [
             (boom: (size: 0.3, crack: 0.5, sub: 0.9, rumble: 0.1, bright: 0.45)),
             (gain: -5, strike: (of: "leather", size: 2, hard: 0.5, rough: 0.6)),
         ]),
@@ -139,7 +139,7 @@
         ]),
 
         // ==== Bodies ============================================================================
-        (name: "step", events: ["unit.foot"], level: -41, pitch: 0.09, takes: 4, layers: [
+        (name: "step", events: ["unit.foot"], level: -41, pitch: 0.09, takes: 3, layers: [
             (strike: (of: "earth", size: 0.85, hard: 0.3, rough: 0.8)),
             (at: 0.012, gain: -6, env: (0.008, 0.012, 0.09), noise: (band: [(0, 1500), (0.08, 600)], q: 0.5, color: "pink", gust: (0.9, 90))),
         ]),

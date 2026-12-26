@@ -21,6 +21,7 @@ var main                                       # main.gd
 var _known := {}                               # unit id -> {kind, champion, pos}
 var _makers := {}                              # unit id -> its champion, once seen
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const KitFire := preload("res://scripts/kit_fire.gd")
 
 static var _meshes := {}
@@ -111,7 +112,7 @@ func _puppet(root: Node3D, team: Color, r: float) -> void:
 	ring.position.y = 0.03
 	ring.material_override = main._unshaded(team)
 	root.add_child(ring)
-	root.set_meta("born", Time.get_ticks_msec() / 1000.0)
+	root.set_meta("born", MatchClock.ms() / 1000.0)
 
 
 ## A drop of light to pick up: a little cut star, turning, in a small glow, over a ring in the
@@ -154,7 +155,7 @@ func _piece(parent: Node3D, mesh: String, at: Vector3) -> Node3D:
 # --- Every frame ------------------------------------------------------------------------------
 
 func tick(delta: float) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	var seen := {}
 	for id in main.remote_info:
 		var u: Dictionary = main.remote_info[id]

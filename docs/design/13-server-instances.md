@@ -44,7 +44,8 @@ A spectator picks a queue too and watches its busiest instance.
 ## 3. Champions
 
 - **ARAM modes** stay all-random: champion select deals each player a random champion their
-  team doesn't have, with rerolls and the team bench (06 §2).
+  team doesn't have, with rerolls and the team bench (06 §2). At most two champions are on both
+  teams, in every mode: bots take others to keep it so (`Lobby::spread`), as long as any are free.
 - **Classic** becomes a pick: any champion the team doesn't have yet (the opposing team may
   have it too). A player who doesn't pick before the countdown ends keeps the one dealt to
   them at the start.
@@ -208,6 +209,15 @@ mftr-server --local --modes mayhem-coop [--map FILE.mftrmap] --bot-tier recruit 
   and says ready, and the match starts at once (`ready_seconds` is 0). `--pick` lets a champion
   be picked in the all-random modes. If the server refuses the choice (a champion file with a
   problem), champion select opens and says why.
+- **The match's menu pauses it**, and the settings opened from there. The client writes `pause` and
+  `resume` on that same standard input, so nobody can over the network, and no protocol changed. The
+  server answers `paused` only for a player alone in a running match on a `--local` server, never on
+  one for friends (§10), and the client goes on if there's no answer in 1.5 s. Both sides stop the
+  match's time (`clock::Stopwatch`), so timeouts, prediction and interpolation don't see a pause,
+  however long. The connection has its own time, and a packet a second keeps it up. Nothing is won by
+  it: the client takes no orders, the server drops what comes anyway, the camera stays and the
+  view is dimmed. The match goes quiet, loops too, and sounds under way go on after;
+  what's timed by a clock asks `match_clock.gd`, and `delta` is 0 meanwhile.
 - **When the match ends**, the client shows how it went on a page of its own, with Play again, and
   the server stops. For Horde that's the wave reached, minions killed and damage to the waves. It isn't remembered as a server, and has no seat to come back to.
 

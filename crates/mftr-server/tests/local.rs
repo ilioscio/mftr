@@ -1,6 +1,8 @@
 //! The game's own server (13 §9), started and ended as the client does it.
 
 use mftr_client::localserver::{LocalServer, Status};
+use mftr_client::{ClientSession, Phase};
+use mftr_net::clock::Stopwatch;
 use mftr_net::lan;
 use mftr_net::msg::{self, ClientMessage, RejectReason, ServerMessage};
 use mftr_net::packet::PacketHeader;
@@ -202,5 +204,178 @@ fn a_match_for_friends_waits_for_the_host_and_says_goodbye() {
     for name in ["home", "home2"] {
         let _ = std::fs::remove_file(log(name));
     }
+    let _ = std::fs::remove_file(key);
+}
+
+/// The whole client side of a match, as the game runs it.
+struct Game {
+    socket: UdpSocket,
+    secure: SecureClient,
+    session: ClientSession,
+    clock: Instant,
+    pause: Stopwatch,
+    next: f64,
+    /// Packets from the server so far.
+    heard: usize,
+}
+
+impl Game {
+    fn join(at: &str) -> Game {
+        let Player { socket, secure } = Player::join(at);
+        socket.set_nonblocking(true).unwrap();
+        let (session, clock) = (ClientSession::new(), Instant::now());
+        Game { socket, secure, session, clock, pause: Stopwatch::default(), next: 0.0, heard: 0 }
+    }
+
+    fn now(&self) -> f64 {
+        self.pause.at(self.clock.elapsed().as_secs_f64())
+    }
+
+    fn hold(&mut self, on: bool) {
+        self.pause.hold(on, self.clock.elapsed().as_secs_f64());
+        self.session.hold(on);
+    }
+
+    fn send(&mut self, bytes: Vec<u8>) {
+        for d in self.secure.seal(&bytes) {
+            let _ = self.socket.send(&d);
+        }
+    }
+
+    /// One frame.
+    fn frame(&mut self) {
+        let now = self.now();
+        let mut buf = [0u8; 2048];
+        while let Ok(n) = self.socket.recv(&mut buf) {
+            if let Some(p) = self.secure.receive(&buf[..n]) {
+                self.heard += 1;
+                self.session.handle_packet(&p, now);
+            }
+            for d in self.secure.take_outgoing() {
+                let _ = self.socket.send(&d);
+            }
+        }
+        self.session.update(now);
+        let wall = self.clock.elapsed().as_secs_f64();
+        let packet = match self.session.phase() {
+            Phase::Playing if self.pause.held() => (wall >= self.next).then(|| self.session.input_packet(now)),
+            Phase::Playing => self.session.should_send(now).then(|| self.session.input_packet(now)),
+            Phase::Lobby if wall >= self.next => Some(self.session.lobby_packet(msg::LobbyAction::Ready(true))),
+            _ if wall >= self.next => Some(self.session.hello_packet(now)),
+            _ => None,
+        };
+        if let Some(p) = packet {
+            if wall >= self.next {
+                self.next = wall + 0.25;
+            }
+            self.send(p);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+
+    fn run(&mut self, seconds: f64) {
+        let end = Instant::now() + Duration::from_secs_f64(seconds);
+        while Instant::now() < end {
+            self.frame();
+        }
+    }
+}
+
+fn paused(s: &mut LocalServer, wanted: bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while s.paused() != wanted {
+        assert!(Instant::now() < end, "the server never said so");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// A paused match (13 §9) stands still however long, takes no order, drops nobody, and goes on
+/// from where it was.
+#[test]
+fn a_solo_match_pauses() {
+    use mftr_sim::Vec2;
+    let mut s = start("pause", &["--modes", "aram-coop", "--pick", "--workers", "1"]);
+    let mut g = Game::join(&address(&mut s));
+    let end = Instant::now() + Duration::from_secs(60);
+    while g.session.phase() != Phase::Playing {
+        assert!(Instant::now() < end, "never played: {:?}", g.session.phase());
+        // In champion select there's nothing to pause.
+        g.frame();
+    }
+    g.run(3.0);
+    // On the move when it stops.
+    let home = g.session.own_state_now().unwrap().pos;
+    let to = Vec2::new(home.x + 2500.0, home.y + 2500.0);
+    let now = g.now();
+    g.session.move_to(to, now).expect("an order");
+    g.run(0.5);
+    let resets = g.session.stats.hard_resets;
+    assert!(s.hold(true));
+    g.hold(true);
+    paused(&mut s, true);
+    g.run(0.5);
+    let (at, clock, heard) = (g.session.own_render_position(g.now()).unwrap(), g.now(), g.heard);
+    assert!(at.distance(home) > 20.0, "it was walking: {at:?} from {home:?}");
+    // Longer than a silent player keeps their place (10 s).
+    g.run(11.5);
+    let now = g.now();
+    assert_eq!(now, clock);
+    assert_eq!(g.heard, heard, "nothing happened to tell of");
+    assert_eq!(g.session.own_render_position(now).unwrap(), at);
+    assert!(g.session.move_to(home, now).is_none(), "no orders while paused");
+    // Nor would the server take one, from a game that sent it anyway.
+    g.session.hold(false);
+    let sneaked = g.session.stats.commands_issued;
+    assert!(g.session.move_to(home, now).is_some() && g.session.stats.commands_issued == sneaked + 1);
+    let p = g.session.input_packet(now);
+    g.send(p);
+    g.run(0.3);
+    assert_eq!(g.heard, heard);
+
+    g.hold(false);
+    assert!(s.hold(false));
+    paused(&mut s, false);
+    let now = g.now();
+    g.session.move_to(to, now).expect("orders again");
+    g.run(2.0);
+    assert_eq!(g.session.phase(), Phase::Playing);
+    assert!(g.heard > heard + 20, "the match goes on: {} packets", g.heard - heard);
+    assert_eq!(g.session.stats.hard_resets, resets, "and we with it");
+    let after = g.session.own_render_position(g.now()).unwrap();
+    let walked = after.distance(at);
+    assert!((200.0..1000.0).contains(&walked), "from where it stood: {walked} u in 2 s");
+
+    // Somebody else in it: no more pauses.
+    let mut other = Player::join(&address(&mut s));
+    other.until(&hello(), |_| Some(()));
+    s.hold(true);
+    g.run(0.5);
+    assert!(!s.paused());
+    let more = g.heard;
+    g.run(0.5);
+    assert!(g.heard > more);
+    drop(s);
+    let _ = std::fs::remove_file(log("pause"));
+}
+
+/// A match for friends never stands still.
+#[test]
+fn a_match_for_friends_does_not_pause() {
+    let key = std::env::temp_dir().join(format!("mftr-nopause-{}.key", std::process::id()));
+    let args = ["--home", "--bind", "127.0.0.1:0", "--key", key.to_str().unwrap(), "--modes", "aram-coop", "--pick"];
+    let mut s = start("nopause", &args);
+    let mut g = Game::join(&address(&mut s));
+    let end = Instant::now() + Duration::from_secs(60);
+    while g.session.phase() != Phase::Playing {
+        assert!(Instant::now() < end, "never played: {:?}", g.session.phase());
+        g.frame();
+    }
+    s.hold(true);
+    g.run(0.5);
+    let heard = g.heard;
+    g.run(1.0);
+    assert!(!s.paused() && g.heard > heard + 10);
+    drop(s);
+    let _ = std::fs::remove_file(log("nopause"));
     let _ = std::fs::remove_file(key);
 }

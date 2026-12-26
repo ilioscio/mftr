@@ -13,6 +13,7 @@ use godot::prelude::*;
 use mftr_bots::{guide, shop::physical_share};
 use mftr_client::blind::{BlindPlan, BlindRating, BlindRecord, RoundStats, TSV_HEADER};
 use mftr_client::{ClientSession, Notice, OwnMissileDisplay, Phase, Side};
+use mftr_net::clock::Stopwatch;
 use mftr_net::conditioner::{LinkProfile, SimLink};
 use mftr_net::secure::{Fingerprint, Identity, KnownServers, SecureClient, SecureError, parse_address};
 use mftr_sim::ability::{DamageKind, SLOTS, variant};
@@ -67,6 +68,9 @@ pub struct MatchClient {
     /// The pinned key and the key the server showed instead, when they differ.
     key_conflict: Option<(Fingerprint, Fingerprint)>,
     clock: Instant,
+    /// Stops the match's time while it's paused, and when we last told the server we're here.
+    pause: Stopwatch,
+    nudged: f64,
     next_hello: f64,
     /// Seconds without a packet from the server, and when `pump` last looked.
     silent: f64,
@@ -161,6 +165,8 @@ impl INode for MatchClient {
             trusted: false,
             key_conflict: None,
             clock: Instant::now(),
+            pause: Stopwatch::default(),
+            nudged: 0.0,
             next_hello: 0.0,
             silent: 0.0,
             pumped: 0.0,
@@ -186,6 +192,19 @@ impl INode for MatchClient {
 
 #[godot_api]
 impl MatchClient {
+    /// Pause our side of a match on our own server (`MftrLocal.hold`), or go on: the match's time
+    /// stands still and no order is taken.
+    #[func]
+    fn hold(&mut self, on: bool) {
+        self.pause.hold(on, self.clock.elapsed().as_secs_f64());
+        self.session.hold(on);
+    }
+
+    #[func]
+    fn is_held(&self) -> bool {
+        self.pause.held()
+    }
+
     /// Send and receive everything as over a connection like this one (03 §14: `typical`, `mid`,
     /// `rough`…, or a round trip in ms), for trying what the network does to a match. False if
     /// there's none by that name.
@@ -1435,6 +1454,27 @@ impl MatchClient {
         out
     }
 
+    /// Where each structure stands at a match's start: `{pos, kind, ally}`. What's missing of them
+    /// in a match joined late has fallen.
+    #[func]
+    fn structures_at_first(&self) -> VarArray {
+        let layout = &self.session.map().layout;
+        let mut out = VarArray::new();
+        for p in layout.placements.iter().filter(|p| p.kind != UnitKind::Relic) {
+            let kind = match p.kind {
+                UnitKind::Gatehouse => "gatehouse",
+                UnitKind::Base => "base",
+                _ => "turret",
+            };
+            let mut s = VarDictionary::new();
+            s.set("pos", Vector2::new(p.pos.x, p.pos.y));
+            s.set("kind", kind);
+            s.set("ally", p.team == self.session.team());
+            out.push(&s.to_variant());
+        }
+        out
+    }
+
     /// The match map for drawing: `{ walls: [PackedVector2Array], brush: [PackedVector2Array],
     /// size: Vector2, fountains: [{ center, radius, ally }], roads: [PackedVector2Array],
     /// river: PackedVector2Array }` in game units. Roads run blue to red, one per lane: on a
@@ -2502,7 +2542,7 @@ fn append_line(path: &str, line: &str) -> std::io::Result<()> {
 
 impl MatchClient {
     fn now(&self) -> f64 {
-        self.clock.elapsed().as_secs_f64()
+        self.pause.at(self.clock.elapsed().as_secs_f64())
     }
 
     /// Apply the current blind round's hidden condition (or clear it when the session is over).
@@ -2723,6 +2763,14 @@ impl MatchClient {
                     self.transmit(p, now);
                 }
                 self.next_hello = now + 0.033;
+            }
+            // Paused: the connection is kept up. (What's in these packets the server lets lie.)
+            Phase::Playing if self.pause.held() => {
+                let wall = self.clock.elapsed().as_secs_f64();
+                if wall - self.nudged >= 1.0 {
+                    self.nudged = wall;
+                    self.send_input(now);
+                }
             }
             Phase::Playing if self.session.should_send(now) => self.send_input(now),
             _ => {}

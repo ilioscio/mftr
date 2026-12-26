@@ -47,8 +47,9 @@ coming. Hurt the friend she's tied to and she's hurt too. Stand clear of the lin
 
 ## How a bot plays her
 
-Q at whoever has a friend or a wall within reach behind them; second throw at the nearest
-valid end, hurt champions first. Haul when the two would meet, a nailed one would reach the wall, or a
+Q at whoever has a friend or a wall within reach behind them; second throw at once, at
+whoever near the first it's surest to find (held, busy with a swing or cast, close by), else at a wall behind
+the first; from a planted spindle, at the weakest by that chance. Haul when the two would meet, a nailed one would reach the wall, or a
 tied friend is in trouble; else let the thread run while her team hits either end. Handfast on
 whoever is about to be hit, never when she's below 35% health. The Banns at two or more within 500 u.
 **Against her**, bots need one new habit: a tied one steps away from the other end, and dashes when
@@ -139,7 +140,16 @@ error in brackets. Lumen in that seat wins 46–48% (4.6).
   Handfast, 16%. Minions ate the throws, and a tied enemy gave her side nothing at once.
 - More health, more damage, longer sharing, a stronger heal or a shorter cooldown moved nothing measurable. Telling
   bots to strike whoever is tied didn't either (32.0%), so they don't.
-- Bots followed four first throws in ten with a second (counted before the last two changes). A person who does better will win more than they do.
+- **The second throw, counted** (240 matches of Veterans; `second_throws` in `mftr-bots/tests/threads.rs`). Of the
+  first throws that catch somebody, 73% are followed by a second, 19% have nobody near enough to tie, and 46% end
+  in a tie, to a person or a wall. (An older note here said four in ten were followed; that was before the last
+  two changes.) A second throw at a person finds one 59% of the time.
+- **Waiting for a better moment loses.** Bots that held the second throw until the target was rooted by a swing
+  or a cast hit more (67–71%) and tied a third fewer people, 13–15 pairs a match for 20: they walk out of reach first.
+  Preferring a wall to a poor chance only swaps pairs for nails.
+- **Choosing the surest target**, not the nearest to the first, is what Nightmares gain by: 51% to 55% of throws at a
+  person hit, 14.8 to 17.1 pairs a match (40 matches). It changes nothing for Veterans, who aim too loosely for it to
+  matter, and no win rate. A person who does better will win more than bots do.
 - **The price** is 99.9, but not only by trimming: a second throw and the giving away of her own end
   used to be priced as if they always came off, and are now priced as often as bots manage them.
 

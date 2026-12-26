@@ -37,6 +37,67 @@ func _init() -> void:
 	_run.call_deferred()
 
 
+func _say(ok: bool, what: String) -> void:
+	fails += 0 if ok else 1
+	print("%s  %s" % ["PASS" if ok else "FAIL", what])
+
+
+func _rest(ms: int) -> void:
+	var t := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t < ms:
+		await process_frame
+
+
+## Everything that makes a sound now: [player, bus, where it is].
+func _sounding() -> Array:
+	var out := []
+	for p in sfx.find_children("*", "AudioStreamPlayer", true, false) + sfx.find_children("*", "AudioStreamPlayer3D", true, false):
+		if p.playing and not p.stream_paused:
+			out.append(p)
+	return out
+
+
+## A paused match is silent, bed and all, and goes on where it was; the menus still click.
+func _pausing() -> void:
+	for p in sfx._voices + sfx._flat:
+		p.stop()
+	for p in sfx._beds.values():
+		p.queue_free()
+	sfx._beds.clear()
+	sfx.bed("air.day", 1.0)
+	var long: Array = sfx.bank("structure.fall")
+	sfx.listen(Vector3.ZERO, Basis())
+	var voice = sfx.play("fall", long, Vector3.ZERO, {"bus": "World"})
+	sfx.play_flat("match.begin")
+	await _rest(200)
+	var under_way := _sounding()
+	_say(under_way.size() == 3, "a voice, a bed and one of the announcer's under way (%s)" % [under_way.map(func(p): return p.get_meta("key", "bed"))])
+	Engine.time_scale = 0.0
+	sfx.hold(true)
+	await _rest(50)
+	var at := under_way.map(func(p): return p.get_playback_position())
+	_say(_sounding().is_empty(), "paused, nothing sounds")
+	sfx._recent.clear()
+	for i in 3:
+		sfx.play_flat("ui.click")
+		await _rest(80)
+		var now := _sounding()
+		_say(not now.is_empty() and now.all(func(p): return p.bus == Sfx.INTERFACE_BUS and p.get_meta("key") == "ui.click"), "click %d of the menu, alone" % (i + 1))
+	sfx.play_flat("death.own", "Warning")
+	var started: int = sfx.started
+	await _rest(300)
+	_say(started == sfx.started, "what happens as it stops waits")
+	var held := under_way.map(func(p): return p.get_playback_position())
+	_say(range(at.size()).all(func(i): return absf(held[i] - at[i]) < 0.05), "all where it was (%s, then %s)" % [at, held])
+	Engine.time_scale = 1.0
+	sfx.hold(false)
+	_say(sfx.started == started + 1, "and is heard after")
+	await _rest(200)
+	var after := under_way.map(func(p): return p.get_playback_position())
+	var on := range(3).all(func(i): return under_way[i].playing and not under_way[i].stream_paused and after[i] != at[i])
+	_say(on, "everything goes on (%s, then %s)" % [at, after])
+
+
 ## Whether just `event` is noted when `what` happens.
 func check(event: String, what: Callable) -> void:
 	sfx._recent.clear()
@@ -65,7 +126,7 @@ func _run() -> void:
 	root.add_child(sfx)
 	sfx.load_banks(ProjectSettings.globalize_path("res://").path_join("../art"))
 	for i in 1200:
-		if not sfx.bank("structure.fall").is_empty():
+		if not sfx._waiting:   # all of them: they come in a few a frame
 			break
 		await process_frame
 	sounds = Sounds.new()
@@ -164,6 +225,7 @@ func _run() -> void:
 			p.stop()
 	for i in 30:
 		await process_frame
+	await _pausing()
 	quit(1 if fails > 0 else 0)
 
 

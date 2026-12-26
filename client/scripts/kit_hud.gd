@@ -3,6 +3,7 @@ extends RefCounted
 ## to strike on, empowered abilities, and what's running (unseen, a guard, a form) as pills above
 ## the bar's left half. `main.gd` calls `box` for every ability it draws and `pills` once.
 
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Hud := preload("res://scripts/hud.gd")
 const KitIcons := preload("res://scripts/kit_icons.gd")
 const READY := Color(1.0, 0.86, 0.42)
@@ -47,7 +48,7 @@ func box(ci: CanvasItem, status: Dictionary, slot: int, rect: Rect2, k: float) -
 	if stage(status, slot) == 0:
 		_windows[slot] = 0.0
 		if slot < 3 and status.get("hot", false):
-			var glow := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0)
+			var glow := 0.6 + 0.4 * sin(MatchClock.ms() / 90.0)
 			ci.draw_rect(rect.grow(2.0 * k), Color(1.0, 0.75, 0.35, glow), false, 3.0 * k)
 		return
 	var left := float(status.stage_left[slot])
