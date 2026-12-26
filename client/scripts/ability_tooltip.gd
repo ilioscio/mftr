@@ -615,7 +615,14 @@ func _stages(info: Dictionary, now: int) -> void:
 			t.append_text(" Pressed on the beat, [color=#%s]%s[/color] to [color=#%s]%s s[/color] after the last, it deals [color=#%s]%d%%[/color] damage." % [C_NUM, _num(r.beat_from, 2), C_NUM, _num(r.beat_to, 2), C_NUM, roundi(r.beat_amp * 100.0)])
 	if info.has("hot"):
 		t.append_text("\n\n[color=#%s]%s:[/color] " % [C_CC, "Planted" if info.hot_name == "Planted" else "Empowered"])
-		_describe(info.hot, now)
+		if info.hot_name == "Planted" and info.hot.kind in ["hold", "tide"]:
+			t.append_text("The same, around the anchor.")
+		elif info.hot_name == "Planted" and info.hot.kind == "strike":
+			t.append_text("The anchor swings round once where it stands, dealing ")
+			_damage(info.hot.damage, now)
+			t.append_text(" to everyone round it.")
+		else:
+			_describe(info.hot, now)
 
 
 ## What comes along with a cast; `last`: what the press that ends it does.

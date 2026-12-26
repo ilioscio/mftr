@@ -2017,10 +2017,10 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		if e == "foot":
 			_sfx_play(champ, ["unit.foot"], p)
 		elif e.begins_with("beat:"):
-			_fire_effects(champ, e.substr(5), p, rig.yaw, "beat")
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw, "beat")
 		elif e.begins_with("fire:"):
 			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
-			_fire_effects(champ, e.substr(5), p, rig.yaw)
+			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw)
 			vfx.side.a = 0.0
 		else:
 			body.set_meta("wound_" + e, Time.get_ticks_msec())

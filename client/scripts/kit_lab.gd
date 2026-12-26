@@ -6,7 +6,7 @@ extends Node
 ## the nearest enemy champion), `amove`, `stop`, `tip:N` (hold slot N's tooltip open; `tip:N,1` the full one), `aim:SLOT,X,Y` (show what slot q w e r d f would do there; `aim` alone puts it away), `shot` (save a picture) or `film:N,EVERY` (N
 ## pictures EVERY seconds apart). `down:KEY`, `up:KEY` and `click:left|right` go through the game's own
 ## input as a player's would, at the cursor; `say` prints where we stand, what is being aimed and the cooldowns. X,Y are game units on the map, or from our champion with a `~`
-## before them.
+## before them; `!` is where the nearest enemy champion stands. `learn` spends what ability points we have.
 ##
 ##     godot --path client -- 127.0.0.1:45001 --champion Shade --zoom 1.6 \
 ##         --kit-lab "20:go:~0,600 20.5:w:~0,300 21:shot 21.2:film:8,0.1" --shot OUT_DIR
@@ -46,7 +46,22 @@ func _process(_delta: float) -> void:
 		get_tree().quit()
 
 
+func _nearest() -> int:
+	var best := -1
+	var near := INF
+	for id in main.remote_info:
+		var u: Dictionary = main.remote_info[id]
+		var d: float = main.client.own_position().distance_to(u.pos)
+		if u.champion != "" and not u.ally and d < near:
+			best = id
+			near = d
+	return best
+
+
 func _point(arg: String) -> Vector2:
+	if arg == "!":
+		var who := _nearest()
+		return main.remote_info[who].pos if who >= 0 else main.client.own_position()
 	var from: Vector2 = main.client.own_position() if arg.begins_with("~") else Vector2.ZERO
 	var p := arg.trim_prefix("~").split(",")
 	return from + (Vector2(float(p[0]), float(p[1])) if p.size() > 1 else Vector2.ZERO)
@@ -62,17 +77,13 @@ func _do(s: Dictionary) -> void:
 			main.client.move_to(_point(s.arg))
 		"amove":
 			main.client.attack_move(_point(s.arg))
+		"learn":
+			for ability in [3, 0, 1, 2]:
+				main.client.level_up(ability)
 		"stop":
 			main.client.stop()
 		"hit":
-			var best := -1
-			var near := INF
-			for id in main.remote_info:
-				var u: Dictionary = main.remote_info[id]
-				var d: float = main.client.own_position().distance_to(u.pos)
-				if u.champion != "" and not u.ally and d < near:
-					best = id
-					near = d
+			var best := _nearest()
 			if best >= 0:
 				main.client.attack_unit(best)
 		"aim":

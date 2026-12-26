@@ -423,6 +423,15 @@ func _haul() -> void:
 		_hauls.visible = hauling
 
 
+## Where what `body` does as `action` goes off: at its planted anchor, if that's where it comes from.
+func origin(body: Node3D, action: String, at: Vector3) -> Vector3:
+	if not _anchors.is_empty() and action.left(1) in ["q", "e", "r"]:
+		for id in _anchors:
+			if _anchors[id].stands and main._body_of(id) == body:
+				return _anchors[id].spot
+	return at
+
+
 ## Held ground kept somebody where they stand: a dash that didn't start, or a push that didn't move
 ## them. True if `n` was that.
 func notice(n: Dictionary) -> bool:

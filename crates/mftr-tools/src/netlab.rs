@@ -1618,7 +1618,7 @@ mod tests {
         let mut home = mftr_sim::Vec2::ZERO;
         let (mut done, mut told, mut seen) = (0, Vec::new(), std::collections::BTreeSet::new());
         let mut drawn_in_hand = None;
-        let (mut hauled, mut dashed) = (0, 0);
+        let (mut hauled, mut dashed, mut lost) = (0, 0, 0);
         while t < 40.0 {
             while let Some(p) = up.recv(t) {
                 for (_, bytes) in server.handle_packet(1, &p, t) {
@@ -1630,8 +1630,12 @@ mod tests {
                     down.send(bytes, t);
                 }
             }
+            // Nothing comes down for a while after the second throw: the anchor stays where it stands.
+            let cut = start.is_some_and(|s: f64| (18.1..19.7).contains(&(t - s)));
             while let Some(p) = down.recv(t) {
-                session.handle_packet(&p, t);
+                if !cut {
+                    session.handle_packet(&p, t);
+                }
             }
             session.update(t);
             for n in session.take_notices() {
@@ -1641,6 +1645,9 @@ mod tests {
             }
             hauled += session.hauling() as u32;
             dashed += session.own_dash() as u32;
+            let planted = session.own_state_now().is_some_and(|s| s.kit.planted().is_some());
+            let drawn = session.fixtures_render(t).iter().any(|f| f.own && f.fixture.kind == FixtureKind::Anchor);
+            lost += (planted && !drawn) as u32;
             for f in session.fixtures_render(t) {
                 seen.insert(match f.fixture.kind {
                     FixtureKind::Anchor => "anchor",
@@ -1708,6 +1715,7 @@ mod tests {
         assert!(me.state.cooldowns[4].0 > 0, "the blink was still there");
         assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["anchor", "hold", "in", "out", "slack"]);
         assert_eq!(drawn_in_hand, Some(true));
+        assert_eq!(lost, 0, "frames with the anchor planted and drawn nowhere");
         assert!(hauled > 100 && dashed == 0, "hauled {hauled} frames, told as a dash for {dashed}");
         assert!(me.state.kit.planted().is_none());
         assert_eq!(session.stats.hard_resets, 0);

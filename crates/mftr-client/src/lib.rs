@@ -1125,11 +1125,14 @@ impl ClientSession {
             book.prune_predicted(SimTime(u64::MAX), stale);
         }
         self.book = book;
-        // Fixtures: gone ones, and predicted ones the server never confirmed.
+        // Fixtures: gone ones, and predicted ones the server never confirmed. Our anchor stays for as
+        // long as we have it planted: a late confirmation must not put it back in our hands.
         let (now_tick, old) = (self.world.tick(), self.fixtures.len());
+        let planted = self.own_state_now().and_then(|s| s.kit.planted());
         self.fixtures.retain(|o| {
+            let ours = o.f.kind == FixtureKind::Anchor && planted.is_some_and(|(at, _)| at.distance(o.f.a) <= 1.0);
             o.f.until.0 + 60 * SUBTICKS as u64 > SimTime::end_of(now_tick).0
-                && o.predicted.is_none_or(|k| now_tick.0 < k.0 + 30)
+                && o.predicted.is_none_or(|k| ours || now_tick.0 < k.0 + 30)
         });
         let standing = self.fixtures.iter().filter(|o| o.f.active(SimTime::end_of(now_tick))).count();
         if self.fixtures.len() != old || standing != self.standing {
