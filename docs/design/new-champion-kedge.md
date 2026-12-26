@@ -142,7 +142,9 @@ The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`),
 She can be played in a match with a blockout body and borrowed moves
 (`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
 
-    .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','art\champions\examples\kedge.champion.ron','--champion','Kedge'
+    .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','..\art\champions\examples\kedge.champion.ron','--champion','Kedge'
+
+(The client starts in `client`, so its path goes up one.)
 
 **What a match shows** (`kedge_fx.gd`). The anchor hangs from her hand until she throws it, flies over
 everybody's heads and stands where it lands; her planted Slew swings it round once there. A rope is laid
@@ -165,6 +167,8 @@ Looked at as a stranger would, full-size pictures of ten-bot fights in summer, w
 | Open lane | enemy | the red disc, with the pennant | |
 | The densest, golden area and numbers | ally | the golden area | the disc |
 | Mid-size | enemy | the red disc | |
+
+The mark costs +0.02 ms at Low on integrated graphics, which is within the noise.
 
 **Not there yet.** Bots play her but only throw and strike: no haul, held ground or tide. An anchor off
 screen isn't shown on the minimap. Bare hands and anchor in hand use the same idle, run and attack.

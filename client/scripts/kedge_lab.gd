@@ -287,6 +287,7 @@ func _cost(rounds: int) -> void:
 	var pieces := {"nothing": [], "tide": [tide(c, main.ENEMY_COLOR, hue)], "hold": [holding(c, main.ENEMY_COLOR)], "anchor": [planted(c, "bitten", 0.0, main.ENEMY_COLOR)]}
 	through = true
 	pieces["anchor through"] = [planted(c, "bitten", 0.0, main.ENEMY_COLOR)]
+	pieces["mark"] = []                              # over everybody's heads, on the overlay
 	pieces["all"] = pieces["tide"] + pieces["hold"] + pieces["anchor through"]
 	for k in pieces:
 		for n in pieces[k]:
@@ -302,6 +303,9 @@ func _cost(rounds: int) -> void:
 		for k in order:
 			for n in _set.get_children():
 				n.visible = n in pieces[k]
+			main.terrain_fx.kedge._anchors.erase(-1)
+			if k in ["mark", "all"]:
+				main.terrain_fx.kedge._anchors[-1] = {"stands": true, "spot": c, "side": main.ENEMY_COLOR, "y": 0.0, "age": 1.0, "hauled": false}
 			for f in 5:
 				await get_tree().process_frame       # the measure is a few frames late
 			var sum := 0.0
