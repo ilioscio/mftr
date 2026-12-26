@@ -73,7 +73,7 @@ all four humanoid bases (slim and heavy, masculine and feminine) when the bases 
 
 Then rebuild the bases (`art/creator/humanoid_*/build.py --export`), or only what you changed
 (`-- --export --only torso.robe,feet.boots`: seconds instead of minutes; the other parts stay as
-they are, and a part's own chains come with it). `mftr_blender.wardrobe`
+they are, a new part joins them, and a part's own chains come with it). `mftr_blender.wardrobe`
 fits every item to every base:
 
 1. carried onto the female body (same topology as the male) for the feminine bases;
