@@ -1966,7 +1966,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	dashing = dashing and not body.get_meta("stepping", false)
 	info["dashing"] = dashing
 	var mover: String = info.get("champion", "")
-	for told in DashTold.turns(body, dashing, info.get("own_dash", true), client.dash_action.bind(mover), terrain_fx.kick_of.bind(body)):
+	for told in DashTold.turns(body, dashing, info.get("own_dash", true), int(info.get("dash_ends", 0)), client.dash_action.bind(mover), terrain_fx.kick_of.bind(body)):
 		if told[1] != "kicked":
 			_vfx_play(mover, told[0], told[1], body.global_position)
 		if told[1] != "land":
@@ -2648,6 +2648,7 @@ func _process_world(delta: float) -> void:
 			caster.get_meta("rig").animator.pulse(3, 3)
 		elif not _note_dash(caster, who, int(c.slot), int(c.variant) & 3):
 			caster.get_meta("rig").animator.pulse(int(c.slot), int(c.variant))
+		DashTold.cast(caster, int(c.dash_ends))
 	_update_remotes(delta)
 	kit_fx.tick(delta)
 	kit_units.tick(delta)

@@ -69,6 +69,8 @@ struct RemoteTrack {
     samples: VecDeque<(Tick, Vec2)>,
     latest: RemoteUnit,
     latest_tick: Tick,
+    /// Something moved it when it came into view, and still does.
+    came_moving: bool,
 }
 
 impl RemoteTrack {
@@ -153,8 +155,9 @@ pub struct RemoteRender {
     pub stunned: bool,
     pub rooted: bool,
     pub dashing: bool,
-    /// Dashing by an ability of its own, not thrown, dragged or carried (`dash_casts`).
-    pub own_dash: bool,
+    /// Dashing by an ability of its own, not thrown, dragged or carried (`dash_moves`): when that
+    /// dash ends, which also tells one from the next (0: it began out of our sight).
+    pub own_dash: Option<SimTime>,
     pub slowed: bool,
     /// Item effects (18): in stasis, under Wounds, burning.
     pub encased: bool,
@@ -505,12 +508,12 @@ pub struct ClientSession {
     inspected: Option<msg::UnitInfo>,
     /// Casts with no windup (supports, shields, blinks) since the last take: `(unit, slot)`.
     /// Their animation can only start on the confirmed event (A6).
-    instant_casts: Vec<(UnitId, u8, u8)>,
-    /// When each unit last cast something with no windup, and when its last movement of the dash
-    /// kind began and ends. A dash cast and the movement it makes begin at the same instant; a pull,
-    /// a push or a ride begins at nobody's cast, and a step into a blow isn't told at all.
-    dash_casts: BTreeMap<UnitId, SimTime>,
-    dash_moves: BTreeMap<UnitId, (SimTime, SimTime)>,
+    /// The last of each: when the dash it is ends, if it is one.
+    instant_casts: Vec<(UnitId, u8, u8, Option<SimTime>)>,
+    /// Each unit's last movement of the dash kind: when it began and ends, and whether it's a dash
+    /// the unit cast. A dash and its cast begin at the same instant (the cast is told second); a
+    /// pull, a push or a ride begins at nobody's cast, and a step into a blow isn't told at all.
+    dash_moves: BTreeMap<UnitId, (SimTime, SimTime, bool)>,
     /// Whose ultimate each unit casts, or cast last, instead of its own (25, Stolen Fire): what
     /// it does and leaves in the world looks and sounds like theirs.
     lenders: BTreeMap<UnitId, ChampionId>,
@@ -606,7 +609,6 @@ impl ClientSession {
             horde: None,
             inspected: None,
             instant_casts: Vec::new(),
-            dash_casts: BTreeMap::new(),
             dash_moves: BTreeMap::new(),
             lenders: BTreeMap::new(),
             item_uses: Vec::new(),
@@ -1523,8 +1525,11 @@ impl ClientSession {
             match *e {
                 SimEvent::CastStarted { unit, at, dir, fire_at, slot, variant, .. } => {
                     if fire_at <= at {
-                        self.instant_casts.push((unit, slot, variant));
-                        self.dash_casts.insert(unit, at);
+                        let dash = self.dash_moves.get_mut(&unit).filter(|m| m.0 == at).map(|m| {
+                            m.2 = true;
+                            m.1
+                        });
+                        self.instant_casts.push((unit, slot, variant, dash));
                     }
                     if unit != self.unit && fire_at > at {
                         self.remote_casts.insert(unit, (at, fire_at, dir, slot, variant));
@@ -1552,7 +1557,7 @@ impl ClientSession {
                     }
                 }
                 SimEvent::Dashed { unit, at, end_at, .. } => {
-                    self.dash_moves.insert(unit, (at, end_at));
+                    self.dash_moves.insert(unit, (at, end_at, false));
                 }
                 SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
@@ -1675,7 +1680,9 @@ impl ClientSession {
                 samples: VecDeque::new(),
                 latest: *o,
                 latest_tick: s.tick,
+                came_moving: true,
             });
+            track.came_moving &= o.dashing;
             track.samples.push_back((s.tick, o.pos.to_vec2()));
             while track.samples.len() > 32 {
                 track.samples.pop_front();
@@ -1984,7 +1991,7 @@ impl ClientSession {
                     stunned: l.stunned,
                     rooted: l.rooted,
                     dashing: l.dashing,
-                    own_dash: l.dashing && self.own_move(l.id, None),
+                    own_dash: self.track_dash(track),
                     slowed: l.slowed,
                     encased: l.encased,
                     wounded: l.wounded,
@@ -2103,7 +2110,8 @@ impl ClientSession {
     }
 
     /// Instant casts since the last call (see `instant_casts`).
-    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8)> {
+    /// A dash too short to be seen in any snapshot is known only from this.
+    pub fn take_instant_casts(&mut self) -> Vec<(UnitId, u8, u8, Option<SimTime>)> {
         std::mem::take(&mut self.instant_casts)
     }
 
@@ -2265,26 +2273,35 @@ impl ClientSession {
         &self.book.stats
     }
 
-    /// Whether what moves `unit` now is a dash it cast. `ends`: when that movement ends, if known
-    /// (our own); for others it's the last one told, unless that one is over.
-    fn own_move(&self, unit: UnitId, ends: Option<SimTime>) -> bool {
-        let Some(&(at, end_at)) = self.dash_moves.get(&unit) else { return false };
-        let current = match ends {
-            Some(e) => e == end_at,
-            None => self.last_snapshot_tick.is_some_and(|t| SimTime::at(t, mftr_sim::SubTick::START) <= end_at),
-        };
-        current && self.dash_casts.get(&unit) == Some(&at)
+    /// When the last movement told of `unit` ends, if it's a dash it cast.
+    fn told_dash(&self, unit: UnitId) -> Option<SimTime> {
+        self.dash_moves.get(&unit).filter(|m| m.2).map(|m| m.1)
     }
 
-    /// Whether our champion is dashing by an ability of its own ([`RemoteRender::own_dash`]).
-    pub fn own_dash(&self) -> bool {
-        let Some(s) = self.own_state_now() else { return false };
-        let Some(d) = s.dash else { return false };
+    /// The end of the dash `track`'s unit cast and is in now ([`RemoteRender::own_dash`]).
+    fn track_dash(&self, track: &RemoteTrack) -> Option<SimTime> {
+        let l = &track.latest;
+        if !l.dashing {
+            return None;
+        }
+        let since = SimTime::at(track.latest_tick, mftr_sim::SubTick::START);
+        if self.dash_moves.get(&l.id).is_some_and(|m| m.1 >= since) {
+            return self.told_dash(l.id);
+        }
+        // Nobody told us of it. A step into a blow never is. One that comes out of the fog already
+        // moving is most likely dashing, unless it's stunned (a hook's catch).
+        (track.came_moving && !l.stunned).then_some(SimTime(0))
+    }
+
+    /// When the dash our champion cast and is in now ends ([`RemoteRender::own_dash`]).
+    pub fn own_dash(&self) -> Option<SimTime> {
+        let s = self.own_state_now()?;
+        let d = s.dash?;
         if self.dash_moves.get(&self.unit).is_some_and(|m| m.1 == d.end_at) {
-            return self.own_move(self.unit, Some(d.end_at));
+            return self.told_dash(self.unit);
         }
         // Foreseen, not told yet: ours, unless it's the step into a blow being wound up.
-        s.cast.is_none()
+        s.cast.is_none().then_some(d.end_at)
     }
 
     /// Own state on the input timeline (cooldowns, cast, stun) for HUD display.
