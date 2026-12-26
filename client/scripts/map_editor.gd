@@ -21,16 +21,17 @@ signal play(path: String, kind: String)
 const MAPS_DIR := "user://maps"
 const CONFIG := "user://map_editor.cfg"
 const TOOLS := [
-	["select", "Select / move", "Drag points, camps, objectives, clearings and turrets (along their lane). Delete removes; Ctrl+Z undoes."],
-	["lane", "Lane", "From inside the base out to the river line (the dashed diagonal). Click points; double-click, Enter or right-click to finish. 1–5 lanes; turrets place themselves. The top and bottom lanes pair up (each runs on into the other's turned half), so their ends snap to matching spots; a middle lane ends at the center. ARAM: one lane, from where the base should be (its first point is the back of the base) to the center."],
-	["river", "River", "Along the river line. Its turned copy makes the other bank."],
-	["jungle", "Jungle path", "Paths must join a lane, the river or the base."],
-	["grass", "Tall grass", "Brush: hides what's inside from outside."],
-	["clearing", "Clearing", "Open ground: click to place (radius from the slider)."],
-	["camp", "Camp", "Click to place the chosen camp (it carves its own clearing). Each side needs 3, with both buff camps. Red's copy is turned: blue's top-side camps are red's bottom side."],
-	["objective", "Great objective", "Click to place one and its twin across the center. Shift-click for a single one (1-lane maps only)."],
-	["rock", "Rock", "A small wall in the open, for cover: click to place (radius from the slider)."],
-	["relic", "Health relic", "ARAM: click to place a health relic (red's is its turned copy)."],
+	["select", "Select / move", "Click something, then drag it, or press Delete. Turrets slide along their lane."],
+	["lane", "Lane", {"aram": "From the back of your base to the middle of the dashed line. Click point by point, right-click to finish.",
+		"classic": "From your base to the dashed line. Click point by point, right-click to finish. One to five lanes; the top and bottom ones meet, a middle one ends at the center."}],
+	["river", "River", "Along the dashed line. Click point by point, right-click to finish."],
+	["jungle", "Jungle path", {"aram": "A side path. It must touch the lane.", "classic": "It must touch a lane, the river or the base."}],
+	["grass", "Tall grass", "Hides whoever stands in it from those outside."],
+	["clearing", "Clearing", "Open ground. Click to place it."],
+	["camp", "Camp", "Click to place it, with its clearing. Each side needs three, both buff camps among them."],
+	["objective", "Great objective", "Click to place it; its twin comes with it. On a map with one lane, Shift-click places one alone."],
+	["rock", "Rock", "Cover in the open. Click to place it."],
+	["relic", "Health relic", "Heals whoever walks over it. Click to place it."],
 ]
 ## The built-in maps the editor opens from "Load default map": id, name. Add a map here and to
 ## `_default_map_text`.
@@ -256,7 +257,6 @@ func _build_ui() -> void:
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.tooltip_text = t[2]
 		var id: String = t[0]
 		b.pressed.connect(func(): _set_tool(id))
 		tools.add_child(b)
@@ -458,14 +458,20 @@ func _header(text: String) -> Label:
 	return l
 
 
+## What a tool does, on this kind of map.
+func _help(id: String) -> String:
+	for t in TOOLS:
+		if t[0] == id:
+			return t[2] if t[2] is String else t[2][spec.get("kind", "classic")]
+	return ""
+
+
 func _set_tool(id: String) -> void:
 	if drawing.size() > 0:
 		_finish_line()
 	tool = id
 	(tool_buttons[id] as Button).button_pressed = true
-	for t in TOOLS:
-		if t[0] == id:
-			help_label.text = t[2]
+	help_label.text = _help(id)
 	camp_row.visible = id == "camp"
 	var sized := WIDTHS.has(id)
 	width_row.visible = sized
@@ -515,6 +521,8 @@ func _sync_kind_ui() -> void:
 	var off: Array = KIND_TOOLS_OFF.get(kind, [])
 	for id in tool_buttons:
 		(tool_buttons[id] as Button).disabled = id in off
+		(tool_buttons[id] as Button).tooltip_text = _help(id) if not id in off else "Not for this kind of map."
+	help_label.text = _help(tool)
 	if tool in off:
 		_set_tool("select")
 

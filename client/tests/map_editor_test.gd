@@ -153,6 +153,12 @@ func _init() -> void:
 	ed._finish_line()
 	ed._rebuild_now()
 	check(ed.built.cut_off.is_empty() and ed.problems.is_empty(), "a path to it, and it's fine: %s" % " | ".join(ed.problems))
+	# A tool's help is for this kind of map.
+	ed._set_tool("lane")
+	var for_aram: String = ed.help_label.text
+	ed._set_kind("classic")
+	check(for_aram.length() < 120 and ed.help_label.text != for_aram and "five lanes" in ed.help_label.text and not "five lanes" in for_aram, "the Lane tool's help is for the map's kind")
+	ed._set_kind("aram")
 	# Saving: with the player's maps, under a name of its own.
 	ed.open_map("bridge")
 	ed._save()
