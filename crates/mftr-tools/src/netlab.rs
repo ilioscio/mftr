@@ -1587,8 +1587,8 @@ mod tests {
         let mut seen: [Vec<(bool, u32, u32)>; 2] = Default::default();
         let mut was = [false; 2];
         while t < 90.0 {
-            for i in 0..2 {
-                while let Some(p) = up[i].recv(t) {
+            for (i, up) in up.iter_mut().enumerate() {
+                while let Some(p) = up.recv(t) {
                     for (to, bytes) in server.handle_packet(i as u64 + 1, &p, t) {
                         down[to as usize - 1].send(bytes, t);
                     }
