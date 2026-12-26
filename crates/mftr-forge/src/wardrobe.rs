@@ -540,7 +540,7 @@ impl Cloth {
                 }
             }
         }
-        let Some((d, t, q)) = best else { return None };
+        let (d, t, q) = best?;
         let d = d.sqrt();
         if d >= reach {
             return None;
