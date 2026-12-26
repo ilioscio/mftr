@@ -1099,7 +1099,7 @@ The feature bones now peak at 0.35–0.6, the eyes at 1.0. At +1 a preset moves 
 - Shift-drag or the wheel sizes it (Alt: only across).
 - With Symmetry on, the other side follows, mirrored, and lights too. On the middle line a change stays centred.
 - A drag off the face turns the model; the wheel off it zooms.
-- Undo (Ctrl+Z) steps back one drag, and Reset features clears them.
+- Undo (Ctrl+Z; Ctrl+Y puts it back) takes back the last change of any kind, in every step: the creator keeps the champion's text before each (60 of them). Reset features clears the drags.
 - The sliders stay below, summed with the drags (`face::compose`).
 
 **Where it departs from §2.4–§4:**

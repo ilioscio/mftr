@@ -71,7 +71,7 @@ Recipes are rendered **at build time** to Ogg Vorbis at 44.1 kHz.
 | | Rendered to Ogg | Synthesized at load |
 |---|---|---|
 | Download | About 6 MB for ten champions and the shared sounds (§5) | Almost nothing |
-| Load | 184 sounds decode on a thread in 0.4 s (3 s in a debug build), then go to the engine about 2 ms a frame: 450 ms in one frame before (debug) | Many times that, on every machine |
+| Load | 184 sounds decode on a thread, in 1 to 2 s on two processors, and each goes to the engine as it's done, about 2 ms a frame (§4) | Many times that, on every machine |
 | Quality | Reverb and oversampling cost nothing at runtime | Limited by the slowest machine |
 | The same everywhere | The bytes are committed | Floating point differs by platform and compiler |
 | Recorded samples later | Same format and loader: drop in a file | A second path |
@@ -120,6 +120,9 @@ The measures catch what is wrong. They don't say that something is good.
   official one's (`sounds_like`). An official champion's move brings that champion's sounds.
   Moves share takes where the same thing happens: a step is a step, and a double bursts and fades the same way
   whoever left it. A guard's answer binds `detonate` (its burst), a lunge's hit `land`.
+- **What's heard first is decoded first** (`heard_first`): the menu's clicks and a match's opening, the wind and the
+  places, the game's own, then the weather and the leaves. The first are there with the menu's first frame. Once in, the
+  banks are kept, so the next match or menu has them at once.
 - `looped` sounds have their end faded into their beginning by the build.
 
 **Size:** what is shipped may take 8 MB, and the repository's files 9 MB (a test holds both). Now they are 5.3 and
@@ -205,7 +208,9 @@ Champion events are `<action>.<phase>`: actions `attack q w e r d f passive`, an
   tick of ground that goes on hurting;
 - `rise enter exit wall slam bounce split`: walls and tunnels, shots meeting terrain;
 - `swap hatch`: doubles and puppets;
-- `held slack turn`: a dash or push that held ground refuses; a tide going slack, and turning.
+- `held slack turn`: a dash or push that held ground refuses; a tide going slack, and turning;
+- `settle`: the second half of a basic attack, for those who need one (`settling.gd`). It starts with the hit, its own
+  silence before it included, gives way to anything, and stops when they walk off or wind up the next blow.
 
 The client plays them with their effects through `_vfx_play`. Everything else is decided in
 `client/scripts/sounds.gd`, which watches the same facts the picture is drawn from:
@@ -242,7 +247,9 @@ Master (limiter) ─┬─ Effects ─┬─ World       minions, steps, structu
                   └─ Ambience                                             ducks under Own
 ```
 
-- **Ducking** is a sidechained compressor on each bus: 4 to 6 dB, back in a quarter of a second.
+- **Ducking** is a sidechained compressor on each bus: 4 to 6 dB as a rule, 10 (our own) to 13 under the loudest warning,
+  back in a quarter of a second. Godot's compressor turns down 2.08 times what its ratio says, so `ensure_buses`
+  converts; before that a warning took up to 40 dB off everything else, and our own blows were gone for a second.
 - **What's aimed at you** is heard like your own. An enemy's ability moves to the Own bus, with the highest rank, when
   what it's drawn as (a missile's path, an area, a wound-up blow, a beam) reaches you with a step to spare, or when it
   lands on you (`sounds.gd aimed`). It reads only what's on the screen, so it gives nothing away.

@@ -173,6 +173,8 @@ pub const SHARED_LIBRARY: &[&str] = &[
     "cc_sleep",
     "cc_forced_move",
 ];
+/// 24 §3: a stance of its own in the shared library, with what it adds for empty hands (`_bare`).
+pub const REQUIRED_STANCE: &[&str] = &["idle", "idle_ready", "walk", "run", "run_fast", "attack_1", "attack_2"];
 /// A5: every lane minion pack (`art/minions/<kind>`) ships these.
 pub const REQUIRED_MINION: &[&str] = &["idle", "run", "attack_1", "death", "flinch"];
 pub const MINION_IDS: &[&str] = &["melee", "caster", "siege", "super"];

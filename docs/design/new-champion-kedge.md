@@ -97,9 +97,11 @@ once, long and far off, so its place is heard even off screen. Holding Ground is
 low end until it lets go. The tide is filtered noise that rises while it runs in and falls while it runs out, so its direction
 can be heard. She hums while she hauls.
 
-**Made** (`art/champions/old/kedge/sounds.ron`, 21 sounds, 0.20 MB; [26 §5](26-audio.md#5-identities)): everything the
+**Made** (`art/champions/old/kedge/sounds.ron`, 33 sounds, 0.27 MB; [26 §5](26-audio.md#5-identities)): everything the
 anchor, the ground and the tide do. While the ground holds nothing sounds; the rest of the match isn't quieted for it.
-Her attacks, bare hands, steps, voice and death wait for her clips. Until she has a model `kedge_sounds.gd` lays these
+An armed blow is iron, oak and weight, then, quieter, the anchor hauled back onto her shoulders (`attack.settle`, 1.1 s
+after the hit, cut if she walks off); with bare hands a wet sleeve and a forearm, no iron. Her steps, voice and death are
+still borrowed. Until she has a model `kedge_sounds.gd` lays these
 over the sounds of the moves she borrows.
 
 ## What it would take
@@ -155,8 +157,8 @@ The tide's soft parts are worked out at the corners of its disc (`kedge_fx.gd`),
 
 ## Built: playable, with her body and anchor
 
-She can be played in a match with her own body, clothes and anchor but borrowed moves
-(`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
+She can be played in a match with her own body, clothes, anchor and stance, but borrowed moves
+for her abilities (`art/champions/examples/kedge.champion.ron`), her own sounds and all her own effects:
 
     .\scripts\play-local.ps1 -Join -ServerArgs '--scenario','aram','--bots','9','--champion-file','art\champions\examples\kedge.champion.ron' -ClientArgs '--champion-file','..\art\champions\examples\kedge.champion.ron','--champion','Kedge'
 
@@ -199,8 +201,16 @@ the ground: rust climbing the iron, broad flukes with worn edges, a wooden cross
 served in rope with a frayed end, barnacles at the crown. She has 12,503 triangles and it 1,404: 13,907
 together, under a champion's cap of 14,000. Planted it costs +0.04 ms at Low on integrated graphics.
 
-**Not there yet.** Her own moves: she stands and runs as somebody with empty hands does. The rope round her forearms
-stands a little off them, and in the deepest crouch the jersey nicks through the cape at an armpit. Bare hands and anchor in hand use the same idle, run and attack.
+**How she moves** (24 §3, "the docker"; `art/library/docker`). The anchor lies across her shoulders and she turns under it:
+its ends come round last and carry on after her. Four blows in turn: the crossbeam, the flukes the other way and further,
+a drop off the shoulder with her weight behind it, a shove crown first. Each ends with the work of getting it back up. Thrown, she's
+another woman: fists on her hips, long springy steps, short clubbing forearms, an open slap. Both sets have their own idle, ready
+stance, walk, run, fast run and four attacks; which one plays follows what the player sees in her hands, and a blow ends with
+the hands it began with. In menus and portraits, which show no anchor, she stands with empty hands.
+
+**Not there yet.** Her abilities' own moves: they are borrowed until she's approved, and the anchor lies in them wherever the
+lender's weapon did. From behind, with an arm drawn back, a sliver of jersey still shows through the cape at the armpit. The left fist
+leaves the shank by up to a hand's breadth for some frames of a lift overhead.
 
 ## Built: the engine's half
 

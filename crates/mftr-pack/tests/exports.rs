@@ -52,6 +52,7 @@ fn committed_exports_are_clean() {
     let mut files: Vec<String> = [
         "rigs/export/biped_v1.glb",
         "library/biped/export/biped_library.glb",
+        "library/docker/export/docker.glb",
         "champions/old/vesper/export/vesper.glb",
         "champions/old/rook/export/rook.glb",
         "champions/old/ember/export/ember.glb",
@@ -393,7 +394,8 @@ fn committed_sounds_decode_and_cover_the_kit() {
         assert!(lib.iter().any(|e| e == event), "the banks lack {event}");
     }
     // Not `fire`: an animation passes that marker as something else already sounds.
-    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| **p != "fire") {
+    // Nor for `settle`: most blows end in silence.
+    for phase in mftr_pack::sfx::PHASES.iter().filter(|p| !["fire", "settle"].contains(p)) {
         assert!(lib.contains(&format!("*.{phase}")), "no fallback for {phase}");
     }
     for ping in mftr_pack::sfx::PING_EVENTS {
@@ -449,6 +451,11 @@ fn kedges_sounds_are_ready_for_her_model() {
         "r.slack",
         "r.turn",
         "r.expire",
+        "attack.cast",
+        "attack.fire",
+        "attack.settle",
+        "attack4.cast",
+        "attack4.fire",
     ] {
         assert!(events.iter().any(|e| *e == event), "kedge lacks {event}");
     }
@@ -585,4 +592,32 @@ fn every_sound_shortens_and_comes_back_the_same() {
     assert_eq!(left.len(), plain.len() - 1);
     assert!(problems.iter().any(|p| p.contains(&format!("{name}.oggshort: shortened with"))), "{problems:?}");
     assert!(problems.iter().any(|p| p.contains(&format!("{twice}.ogg is there twice"))), "{problems:?}");
+}
+
+/// The banks one sound at a time, as the client takes them in: the same sounds, whoever is wanted
+/// first in front whichever bank they're in, and it stops when nobody takes them.
+#[test]
+fn banks_come_one_sound_at_a_time_the_first_heard_in_front() {
+    let ids = ["game".to_string(), "ambience".to_string()];
+    let first = |s: &mftr_pack::sfx::SoundSpec| u8::from(!s.events.iter().any(|e| e.starts_with("place.")));
+    let mut got = Vec::new();
+    let problems = mftr_pack::sfx::stream_banks(&art("audio"), &ids, first, |s| {
+        got.push(s);
+        true
+    });
+    assert!(problems.is_empty(), "{problems:?}");
+    let places = got.iter().take_while(|s| first(&s.spec) == 0).count();
+    assert!(places > 0 && got[places..].iter().all(|s| first(&s.spec) == 1));
+    let whole: Vec<_> =
+        ids.iter().flat_map(|id| mftr_pack::sfx::load_bank(&art(&format!("audio/{id}/export")), id).0).collect();
+    assert_eq!(got.len(), whole.len());
+    for s in &whole {
+        assert!(got.iter().any(|g| g.spec.name == s.spec.name && g.pcm == s.pcm), "{}", s.spec.name);
+    }
+    let mut n = 0;
+    mftr_pack::sfx::stream_banks(&art("audio"), &ids, first, |_| {
+        n += 1;
+        n < 3
+    });
+    assert_eq!(n, 3);
 }

@@ -396,11 +396,17 @@ impl Agent {
         self.finish_swing(c, cmd)
     }
 
-    /// An attack winding up is let go before walking on, whoever it's at: a step now cancels it, and
-    /// the hit with it (02 §7). Not when getting out; a dodge never comes this far.
+    /// An attack winding up is let go before walking on or casting, whoever it's at: a step or a
+    /// spell now cancels it, and the hit with it (02 §7). Not when getting out, nor for a spell that
+    /// can't wait; a dodge and what saves a life never come this far.
     fn finish_swing(&mut self, c: &Ctx, cmd: Option<CommandKind>) -> Option<CommandKind> {
         let Some(w) = c.me.state.attack.filter(|w| w.fire_at > c.now) else { return cmd };
-        if !matches!(cmd, Some(CommandKind::MoveTo(_))) || matches!(self.mode, Mode::Retreat | Mode::Recall) {
+        let waits = match cmd {
+            Some(CommandKind::MoveTo(_)) => true,
+            Some(CommandKind::Cast { slot, target }) => micro::can_wait(c, slot, target.to_vec2(), w.fire_at),
+            _ => false,
+        };
+        if !waits || matches!(self.mode, Mode::Retreat | Mode::Recall) {
             return cmd;
         }
         self.wake_at(w.fire_at.plus(SimDuration::from_millis(1)));

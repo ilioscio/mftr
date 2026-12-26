@@ -169,7 +169,7 @@ func _render(champion: String) -> void:
 	if not prop:
 		var animator = source.new_animator()
 		for i in 12:
-			animator.drive(skeleton, {}, 0.0, 0.1)
+			animator.drive(skeleton, {"bare": true}, 0.0, 0.1)
 	await get_tree().process_frame
 	var head_i := skeleton.find_bone("head")
 	var head := Vector3(0, 1.55, 0)

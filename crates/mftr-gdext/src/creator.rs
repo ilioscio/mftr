@@ -1292,6 +1292,33 @@ impl MftrCreator {
         GString::from(self.recipe.to_text().as_str())
     }
 
+    /// The champion as it is now, half-made or not, to come back to (`set_draft`): its name on a
+    /// line of its own (a champion file can't be without one, or have one too long), then the
+    /// champion file.
+    #[func]
+    fn draft(&self) -> GString {
+        let mut r = self.recipe.clone();
+        r.name = "Draft".into();
+        GString::from(format!("{}\n{}", self.recipe.name.replace(['\r', '\n'], " "), r.to_text()).as_str())
+    }
+
+    /// Back to a `draft`: "" or the reason it can't be read.
+    #[func]
+    fn set_draft(&mut self, draft: GString) -> GString {
+        let draft = draft.to_string();
+        let (name, text) = draft.split_once('\n').unwrap_or(("", &draft));
+        match Recipe::from_text(text) {
+            Ok(mut r) => {
+                r.name = name.into();
+                self.recipe = r;
+                let key = self.recipe.looks.base_key();
+                self.refit(&key);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
     /// Save to `path` and register it here (so it can be played and tested): "" or the reason
     /// it wasn't.
     #[func]

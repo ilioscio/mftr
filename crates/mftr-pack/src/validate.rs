@@ -188,10 +188,10 @@ fn check_prop(r: &mut Report, m: &Model) {
 fn check_header(r: &mut Report, side: &Sidecar) {
     if !matches!(
         side.kind.as_str(),
-        "champion" | "library" | "minion" | "monster" | "shopkeeper" | "rig" | "prop" | "base"
+        "champion" | "library" | "stance" | "minion" | "monster" | "shopkeeper" | "rig" | "prop" | "base"
     ) {
         r.err(format!(
-            "sidecar kind `{}` must be champion, library, minion, monster, shopkeeper, rig, prop or base",
+            "sidecar kind `{}` must be champion, library, stance, minion, monster, shopkeeper, rig, prop or base",
             side.kind
         ));
     }
@@ -255,7 +255,7 @@ fn check_mesh(r: &mut Report, m: &Model, bytes: usize, kind: &str) {
         "shopkeeper" => rules::SHOPKEEPER_TRIANGLES_TARGET,
         "prop" => rules::PROP_TRIANGLES_TARGET,
         // The shared library's and the rig's mannequins only preview clips: no lower bound.
-        "library" | "rig" => (0, rules::TRIANGLES_TARGET.1),
+        "library" | "stance" | "rig" => (0, rules::TRIANGLES_TARGET.1),
         _ => rules::TRIANGLES_TARGET,
     };
     let max = match kind {
@@ -464,6 +464,13 @@ fn check_clips(r: &mut Report, m: &Model, side: &Sidecar, joints: &[usize]) {
         "library" => {
             required.extend(rules::SHARED_LIBRARY.iter().chain(rules::LIBRARY_FALLBACKS).map(|s| s.to_string()))
         }
+        // A set for empty hands is whole or not there at all: half of one would swap mid-step.
+        "stance" => {
+            let sets = [true, names.iter().any(|n| n.ends_with(crate::animator::BARE))];
+            for (end, _) in ["", crate::animator::BARE].iter().zip(sets).filter(|s| s.1) {
+                required.extend(rules::REQUIRED_STANCE.iter().map(|s| format!("{s}{end}")));
+            }
+        }
         "minion" => required.extend(rules::REQUIRED_MINION.iter().map(|s| s.to_string())),
         "monster" => required.extend(rules::REQUIRED_MONSTER.iter().map(|s| s.to_string())),
         "shopkeeper" => required.extend(rules::REQUIRED_SHOPKEEPER.iter().map(|s| s.to_string())),
@@ -549,7 +556,9 @@ fn check_clips(r: &mut Report, m: &Model, side: &Sidecar, joints: &[usize]) {
         if !hits.is_empty() && (1..=hits.len() as u32).any(|n| !hits.contains(&n)) {
             r.err(ctx("`hit_<n>` markers must be numbered 1, 2, 3… without gaps".into()));
         }
-        if rules::LOCOMOTION.contains(&clip.name.as_str()) && clip.stride_speed.is_none_or(|s| s <= 0.0) {
+        if rules::LOCOMOTION.contains(&clip.name.trim_end_matches(crate::animator::BARE))
+            && clip.stride_speed.is_none_or(|s| s <= 0.0)
+        {
             r.err(ctx("locomotion needs a positive stride_speed".into()));
         }
 

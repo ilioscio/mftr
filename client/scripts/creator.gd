@@ -12,9 +12,14 @@ signal saved(path: String)
 ## Test: play the saved champion (its file, its name) in a practice room (20 §10).
 signal test(path: String, champion: String)
 
+## What the practice duel plays: a copy, so trying something never changes the champion's own file.
+const TRIAL := "user://practice/trial.champion.ron"
+
 const DIR := "user://champions"
 const UI := preload("res://scripts/ui_theme.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
+const Recovery := preload("res://scripts/recovery.gd")
+const Names := preload("res://scripts/names.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const Springs := preload("res://scripts/springs.gd")
 const MoveBrowser := preload("res://scripts/move_browser.gd")
@@ -88,6 +93,17 @@ const BUILD_INFO := {
 }
 var file_path := ""
 var dirty := false
+var _kept := Recovery.new(DIR)         # what's unsaved, in case the game stops
+# Undo, for everything in the creator: the champion's draft before each change, the text now, the
+# one that's saved, and how long until a change counts as made (a slider's drag is one).
+const PAST_MAX := 60
+var _past: PackedStringArray = []
+var _next: PackedStringArray = []        # what was undone, for redo
+var _at := ""
+var _saved := ""
+var _settle_in := -1.0
+var _undo_button: Button
+var _redo_button: Button
 var seed_n := 1
 
 var _viewport: SubViewport
@@ -174,6 +190,8 @@ func _ready() -> void:
 	_look = MoveLook.new()
 	_look.screen = self
 	add_child(_look)
+	_christen()
+	_begin(true)
 	_show_step("build")
 	_rebuild()
 
@@ -237,7 +255,7 @@ func _build_steps() -> Control:
 	test_button.text = "Test in a practice duel"
 	test_button.theme_type_variation = "PrimaryButton"
 	test_button.custom_minimum_size = Vector2(0, 44)
-	test_button.tooltip_text = "Save, then play it in a practice duel against a bot (leave the match to come back here)."
+	test_button.tooltip_text = "Play it as it is now in a practice duel against a bot. It isn't saved by that; leave the match to come back here."
 	test_button.pressed.connect(_test)
 	v.add_child(test_button)
 	var gap2 := Control.new()
@@ -389,6 +407,18 @@ func _build_overlay() -> Control:
 	how.add_theme_color_override("font_outline_color", Color(0.03, 0.035, 0.05, 0.85))
 	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(how)
+	_undo_button = Button.new()
+	_undo_button.text = "Undo"
+	_undo_button.tooltip_text = "Take back the last change, whatever it was (Ctrl+Z)"
+	_undo_button.disabled = true
+	_undo_button.pressed.connect(_undo)
+	top.add_child(_undo_button)
+	_redo_button = Button.new()
+	_redo_button.text = "Redo"
+	_redo_button.tooltip_text = "Put back what was undone (Ctrl+Y)"
+	_redo_button.disabled = true
+	_redo_button.pressed.connect(_redo)
+	top.add_child(_redo_button)
 	var tools := [["Randomize", _randomize, "Every slider and proportion at random"], ["Reset shape", _reset, "Every slider and proportion back to 0"]]
 	for item in tools:
 		var b := Button.new()
@@ -1385,12 +1415,115 @@ func _skin_picker() -> void:
 ## Something changed: rebuild the preview soon (sliders move many times a second).
 func _changed(shape: bool) -> void:
 	dirty = true
+	_settle_in = 0.4
+	_undo_button.disabled = false
+	_redo_button.disabled = true
 	if shape:
 		_rebuild_in = 0.06
 	_update_status()
 
 
+## The change under way is made: undo goes back to before it.
+func _settle() -> void:
+	_settle_in = -1.0
+	var now: String = creator.draft()
+	if now != _at:
+		_next.clear()
+		_past.append(_at)
+		if _past.size() > PAST_MAX:
+			_past.remove_at(0)
+		_at = now
+	_say_undo()
+	_keep_soon()
+
+
+## What's unsaved is kept in a while; nothing unsaved, nothing kept.
+func _keep_soon() -> void:
+	if dirty:
+		_kept.soon()
+	else:
+		_kept.drop()
+
+
+func _keep() -> void:
+	_kept.keep(file_path, creator.name(), creator.draft())
+
+
+## Opened by the player: what an earlier time left unsaved is offered, all of it for a new
+## champion, for one of theirs (`file`) only its own.
+func offer(file := "") -> void:
+	Recovery.ask(self, Recovery.left(DIR).filter(func(r): return file == "" or r.of == file), take)
+
+
+## Go on with what was left (`Recovery.left`).
+func take(it: Dictionary) -> void:
+	var err: String = creator.set_draft(it.text)
+	if err != "":
+		_toast_show("Couldn't read it: " + err, "error")
+		return
+	_kept.path = it.path
+	file_path = it.of if FileAccess.file_exists(it.of) else ""
+	_past.clear()
+	_next.clear()
+	_at = creator.draft()
+	_saved = ""                          # it isn't what's in the file
+	dirty = true
+	_say_undo()
+	_show_step(step)
+	_rebuild()
+
+
+## Another champion, or this one just saved: from here on.
+func _begin(fresh: bool) -> void:
+	_settle_in = -1.0
+	_at = creator.draft()
+	_saved = _at
+	_kept.drop()
+	if fresh:
+		_past.clear()
+		_next.clear()
+	_say_undo()
+
+
+func _undo() -> void:
+	_settle()
+	if not _past.is_empty():
+		_next.append(_at)
+		_go_to(_past)
+
+
+func _redo() -> void:
+	_settle()
+	if not _next.is_empty():
+		_past.append(_at)
+		_go_to(_next)
+
+
+## The champion as it was at the end of `from`, which loses it.
+func _go_to(from: PackedStringArray) -> void:
+	var text := from[-1]
+	from.remove_at(from.size() - 1)
+	creator.set_draft(text)
+	dirty = text != _saved
+	_at = creator.draft()                # (as it's written now, so that isn't taken for a change)
+	_say_undo()
+	_keep_soon()
+	_rebuild_in = 0.06
+	_show_step(step)
+
+
+func _say_undo() -> void:
+	_undo_button.disabled = _past.is_empty()
+	_redo_button.disabled = _next.is_empty()
+
+
 func _process(delta: float) -> void:
+	if _kept.tick(delta):
+		_keep()
+	if _settle_in >= 0.0 and not _painting and _face_drag == "":
+		_settle_in -= delta
+		if _settle_in < 0.0:
+			_settle()
 	if _rebuild_in >= 0.0:
 		_rebuild_in -= delta
 		if _rebuild_in < 0.0:
@@ -1478,12 +1611,6 @@ func _sculpt_tools() -> void:
 		mirror.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mirror.toggled.connect(func(on): _sculpt_mirror = on)
 		row.add_child(mirror)
-		var undo := Button.new()
-		undo.text = "Undo"
-		undo.tooltip_text = "Back one drag (Ctrl+Z)"
-		undo.disabled = not creator.call(_feat("can_undo"))
-		undo.pressed.connect(_face_undo)
-		row.add_child(undo)
 		var clear := Button.new()
 		clear.text = "Reset features" if step == "face" else "Reset drags"
 		clear.tooltip_text = "Every feature back where the sliders put it" if step == "face" else "Every part of the body back where the sliders put it"
@@ -1791,12 +1918,6 @@ func _set_active(region: int) -> void:
 		mat.set_shader_parameter("highlight", creator.signature_color().lightened(0.35) if region >= 0 else Color(1.0, 0.85, 0.55))
 
 
-func _face_undo() -> void:
-	if creator.call(_feat("undo")):
-		_changed(true)
-		_show_step(step)
-
-
 ## The stage camera in the preview's model space, for turning pixels into a feature's move.
 func _camera_frame() -> Dictionary:
 	var inv := _model_node.global_transform.affine_inverse()
@@ -1840,6 +1961,11 @@ func feature_at_fraction(mode: String, from: Vector2, to: Vector2, steps := 8, h
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed):
 		return
+	if event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()   # (or the menu we close to takes it too)
+		if not event.echo:
+			_leaving_it(_close)
+		return
 	if step == "moves" and _browser != null and not event.ctrl_pressed and event.keycode in [KEY_Q, KEY_W, KEY_E, KEY_R]:
 		_browser.show_slot(OS.get_keycode_string(event.keycode).to_lower())
 		return
@@ -1849,8 +1975,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_yaw += 0.3
 	elif event.keycode == KEY_S and event.ctrl_pressed:
 		_save()
-	elif event.keycode == KEY_Z and event.ctrl_pressed and _featuring():
-		_face_undo()
+	elif event.ctrl_pressed and (event.keycode == KEY_Y or (event.keycode == KEY_Z and event.shift_pressed)):
+		_redo()
+	elif event.keycode == KEY_Z and event.ctrl_pressed:
+		_undo()
 	_pivot.rotation.y = _yaw
 
 
@@ -1972,11 +2100,18 @@ func _leaving_it(go: Callable) -> void:
 		return not dirty, go)
 
 
+## A new champion's name: one that none of the player's has.
+func _christen() -> void:
+	creator.set_name(Names.unused(creator.name(), DIR, ".champion.ron"))
+
+
 func _start_over() -> void:
 	creator = MftrCreator.create()
 	creator.set_art(art_root)
+	_christen()
 	file_path = ""
 	dirty = false
+	_begin(true)
 	_show_step("build")
 	_rebuild()
 
@@ -1999,19 +2134,51 @@ func _save() -> void:
 	if err != "":
 		_toast_show("Not saved: " + err, "error")
 		return
+	if _settle_in >= 0.0:
+		_settle()
 	file_path = path
 	dirty = false
+	_begin(false)
 	_update_header()
 	_toast_show("Saved. It's in the Workshop and on the play page.", "ok")
 	saved.emit(path)
 
 
+## A duel with the champion as it is now: from a copy, whatever its file says.
 func _test() -> void:
-	_save()
-	if file_path == "" or dirty:
+	_settle()
+	var path := ProjectSettings.globalize_path(TRIAL)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var err: String = creator.save(path)
+	if err != "":
+		_toast_show("Can't be tried yet: " + err, "error")
 		return
-	test.emit(file_path, creator.name())
+	if dirty:
+		_keep()
+	test.emit(path, creator.name())
 	queue_free()
+
+
+## The creator as it stands, to go on from after the duel (`go_on`): the champion, its undo, and
+## which file is its own.
+func bench() -> Dictionary:
+	return {"at": _at, "past": _past.duplicate(), "next": _next.duplicate(), "saved": _saved, "file": file_path, "step": step, "kept": _kept.path}
+
+
+func go_on(from: Dictionary) -> void:
+	creator.set_draft(from.at)
+	_at = from.at
+	_past = from.past
+	_next = from.next
+	_saved = from.saved
+	file_path = from.file
+	_kept.path = from.kept
+	dirty = _at != _saved
+	_say_undo()
+	if file_path != "":
+		MftrModel.load_champion_file(file_path)   # everywhere else it's as it was saved, not as it was tried
+	_show_step(from.step)
+	_rebuild()
 
 
 func load_file(path: String) -> void:
@@ -2021,6 +2188,7 @@ func load_file(path: String) -> void:
 		return
 	file_path = path
 	dirty = false
+	_begin(true)
 	_show_step(step)
 	_rebuild()
 
@@ -2036,6 +2204,21 @@ func _load_dialog() -> void:
 	d.popup_centered(Vector2i(800, 520))
 
 
+## The window's own close button asks like Close does: nothing unsaved goes with it.
+func _enter_tree() -> void:
+	get_tree().auto_accept_quit = false
+
+
+func _exit_tree() -> void:
+	get_tree().auto_accept_quit = true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_leaving_it.call_deferred(func(): _kept.drop(); get_tree().quit())   # (nothing can be added while this is told)
+
+
 func _close() -> void:
+	_kept.drop()
 	closed.emit()
 	queue_free()

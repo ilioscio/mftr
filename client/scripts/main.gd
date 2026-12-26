@@ -83,6 +83,7 @@ var kit_hud := KitHud.new()               # recasts, beats and forms on the abil
 var aim_preview                           # what a held ability would do (aim_preview.gd)
 var terrain_fx                            # strikes, raised stone, tunnels, flight (terrain_fx.gd)
 const KitFire := preload("res://scripts/kit_fire.gd")
+var settling := preload("res://scripts/settling.gd").new()   # the quiet second half of a blow
 const KitUnits := preload("res://scripts/kit_units.gd")
 var kit_units                             # bones, puppets, souls and motes (kit_units.gd)
 var kit_fire                              # white-hot hands, stolen ultimates (kit_fire.gd)
@@ -173,6 +174,7 @@ func _ready() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -1009,7 +1011,8 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 # the match reloads the scene, and the menu then reopens the creator on the file.
 static var practice: MftrPractice = null
 static var _practice_file := ""
-static var _practice_step := ""         # the creator's step it was started from
+static var _drawn := ""                 # the map being played out of the map editor
+static var _practice_bench := {}         # the creator as it was left (`creator.bench`): {} without one
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -1519,6 +1522,7 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	settling.host = self
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)
@@ -2013,6 +2017,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 	if carried:
 		info["dashing"] = false
 	info["unseen"] = not _in_view(p)
+	info["bare"] = terrain_fx.kedge.bare(body)
 	KitFire.borrow(body, info)
 	for played in rig.animator.drive(rig.skeleton, info, 0.0 if carried else rig.speed, delta):
 		var act := KitFire.event(body, info, played)
@@ -2025,10 +2030,13 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		elif e.begins_with("fire:"):
 			vfx.side = _side_color("own" if body == own_body else "ally" if info.get("ally", false) else "enemy")
 			_fire_effects(champ, e.substr(5), terrain_fx.kedge.origin(body, e.substr(5), p), rig.yaw)
+			settling.struck(body, champ, e.substr(5))
 			vfx.side.a = 0.0
 		else:
 			body.set_meta("wound_" + e, MatchClock.ms())
+			settling.stop(body)
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
+	settling.tick(body, rig.animator.acting())
 	info["dashing"] = dashing
 	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
 	if rig.get("life") != null and not info.get("dead", false) and camera.global_position.distance_to(p) < FACES_M:
@@ -2080,7 +2088,7 @@ func _fire_effects(champion: String, action: String, at: Vector3, yaw: float, ph
 		return
 	var key := champion + "/" + action
 	if not _action_info.has(key):
-		_action_info[key] = client.action_info(champion, action)
+		_action_info[key] = client.action_info(champion, "attack" if action == "attack4" else action)
 	var info: Dictionary = _action_info[key]
 	var ground := Vector3(at.x, 0.0, at.z)
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw)) if not is_nan(yaw) else Vector3.ZERO
@@ -2118,6 +2126,8 @@ func _action_keys(action: String, phase: String) -> Array:
 	var keys := [action + "." + phase]
 	if action.length() == 2 and action[1] in "234":
 		keys.append(action[0] + "." + phase)
+	elif action == "attack4":        # a blow with empty hands: without its own, the armed one's
+		keys.append("attack." + phase)
 	keys.append("*." + phase)
 	return keys
 
@@ -5118,8 +5128,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
-	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
-		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() \
+		else hints.horde_line(horde_status) if not horde_status.is_empty() else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
@@ -7384,13 +7394,18 @@ func _show_loading(l: Dictionary) -> void:
 	if not client.is_spectator():
 		v.add_child(hints.keys_row(settings))
 		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		var modes: PackedStringArray = hints.mode_lines(l.get("mode", ""), client.draft_points("Horde" in l.get("mode", "")))
+		if not goals.is_empty() and not modes.is_empty():
+			goals = ["Walk with your minions, break the turrets in order, then the Base. When it falls, you win."]
+		var steps := goals.size() if modes.is_empty() else 0
+		goals.append_array(modes)
 		if not goals.is_empty():
 			var says := VBoxContainer.new()
 			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			says.add_theme_constant_override("separation", 4)
 			for i in goals.size():
 				var one := Label.new()
-				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
+				one.text = "%d.  %s" % [i + 1, goals[i]] if i < steps else goals[i]
 				one.add_theme_font_size_override("font_size", 17)
 				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
 				says.add_child(one)
@@ -7626,11 +7641,18 @@ func _show_menu(error: String, page := "") -> void:
 	# Back from the creator's Test: stop the practice server and reopen the creator on it.
 	if practice != null and practice.running():
 		practice.stop()
-		_creator_load = _practice_file
-		_creator_step = _practice_step
+		if _practice_bench.is_empty():
+			_creator_load = _practice_file
 		_open_creator.call_deferred()
 		return
 	solo.stop()
+	var drawn := _drawn
+	_drawn = ""
+	if drawn != "" and page == "" and error == "":
+		# Back from playing a map out of the map editor: to it again.
+		_editor_map = drawn
+		_open_map_editor.call_deferred()
+		return
 	print("MFTR: start menu")
 	if menu_panel != null:
 		menu_panel.queue_free()
@@ -7754,7 +7776,7 @@ func _release_to_get() -> String:
 
 ## The champion creator (20, CR3), over everything; closing it brings the menu back. A champion
 ## it saves is registered here, so it can be picked and its model forged.
-func _open_creator(file := "") -> void:
+func _open_creator(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _creator_load
 	_creator_load = ""                       # once: the next new champion starts from nothing
@@ -7769,6 +7791,11 @@ func _open_creator(file := "") -> void:
 	overlay.get_parent().add_child(screen)
 	if file != "":
 		screen.call_deferred("load_file", file)
+	if by_hand:
+		screen.call_deferred("offer", file)
+	if not _practice_bench.is_empty() and file == "":
+		screen.call_deferred("go_on", _practice_bench)
+	_practice_bench = {}
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
 	_creator_step = ""
@@ -7807,7 +7834,7 @@ func _open_creator(file := "") -> void:
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
 	screen.test.connect(func(path: String, champion: String):
-		_practice_step = screen.step
+		_practice_bench = screen.bench()
 		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
@@ -7823,7 +7850,8 @@ func _start_practice(path: String, champion: String) -> void:
 		practice = MftrPractice.create()
 	var address: String = practice.start(path)
 	if address == "":
-		_creator_load = path
+		if _practice_bench.is_empty():
+			_creator_load = path
 		_open_creator()
 		return
 	_practice_file = path
@@ -7945,21 +7973,32 @@ func _on_solo_lost(why: String) -> void:
 
 
 ## The map editor (12), over everything; closing it brings the menu back.
-func _open_map_editor(file := "") -> void:
+func _open_map_editor(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _editor_map
 	_editor_map = ""
 	_close_menu()
 	var editor: Control = preload("res://scripts/map_editor.gd").new()
 	editor.add_to_group("editors")
+	editor.season_choice = settings.season
+	editor.hemisphere = settings.hemisphere
 	overlay.get_parent().add_child(editor)
 	if _dev_overlay != "":
 		editor.call_deferred("set_overlay_file", _dev_overlay)
-	if file != "":
-		editor.call_deferred("open_map", file)
 	if _editor_actual:
 		editor.call_deferred("show_actual_view", _editor_angle)
+	if file != "":
+		editor.call_deferred("open_map", file)
+	if by_hand:
+		editor.call_deferred("offer", file)
 	editor.closed.connect(func(): _show_menu("", "workshop"))
+	editor.play.connect(func(path: String, kind: String):
+		if solo.map != path:
+			if Solo.mode_info(solo.mode).kind != kind:
+				solo.mode = kind
+			solo.map = path
+		_drawn = path
+		_start_solo())
 
 
 func _menu_join(address: String) -> void:
@@ -8180,8 +8219,12 @@ func _match_menu_open() -> bool:
 
 
 func _say_paused() -> void:
-	_pause_says.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
+	_pause_says.text = (solo.summary() if Solo.active() else "A practice duel for %s" % _menu_champion if _practicing() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
 		+ ("\nThe match waits while this is open." if match_pause.can() else "\nThe match goes on while this is open.") + (" Leaving ends it." if Solo.active() else "")
+
+
+func _practicing() -> bool:
+	return practice != null and practice.running()
 
 
 func _toggle_pause_menu() -> void:
@@ -8213,7 +8256,7 @@ func _toggle_pause_menu() -> void:
 	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings(); _back_to_pause = Solo.active())
 	v.add_child(open_settings)
 	var leave := Button.new()
-	leave.text = "Leave match" if Solo.active() else "Leave server"
+	leave.text = "Back to the creator" if _practicing() else "Back to the map editor" if _drawn != "" else "Leave match" if Solo.active() else "Leave server"
 	leave.pressed.connect(_leave)
 	leave.visible = not Solo.is_hosting()    # the card below has Stop hosting
 	v.add_child(leave)
@@ -8506,8 +8549,13 @@ func _update_draft(playing: bool) -> void:
 			col.add_child(reroll)
 			row.add_child(col)
 		var hint := Label.new()
-		hint.text = "Drag this window anywhere: your abilities' tooltips stay in reach."
-		hint.theme_type_variation = "HintLabel"
+		var horde := not horde_status.is_empty()
+		hint.text = hints.draft_line(own_status.get("augments", []).size(), client.draft_points(horde), horde, golden >= 0)
+		if hints.mode_is_new():
+			hint.add_theme_font_size_override("font_size", 14)
+			hint.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+		else:
+			hint.theme_type_variation = "HintLabel"
 		draft_box.add_child(hint)
 	# Its texts ask for more height while they're still narrow, and a container never shrinks by
 	# itself. The shop covers the middle of the screen: the draft waits behind it.

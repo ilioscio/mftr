@@ -255,6 +255,28 @@ def _push_out(obj, body, offset, reach=0.05, arms=True):
     return moved
 
 
+# What's bound round bare skin stands this far off it at the least (m): under a flat between two of its
+# corners the arm still bulges.
+BOUND = 0.005
+
+
+def _bind(obj, body, rest, pieces):
+    """What lay on the reference body's bare skin (rope round a forearm: a piece nowhere `BOUND` + 3 mm
+    off it) goes back on this body's: its layer's distance is for what's worn over clothes."""
+    from . import cc0_body
+    ref = cc0_body.load("male")
+    skin = BVHTree.FromPolygons([v.co.copy() for v in ref.data.vertices], [tuple(p.vertices) for p in ref.data.polygons])
+    bpy.data.objects.remove(ref)
+    off = [skin.find_nearest(r)[3] for r in rest]
+    loose = {k for k, d in zip(pieces, off) if d > BOUND + 0.003}
+    keep = _body_keep(body, True)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in body.data.vertices], _tris(body.data, keep))
+    for v, k, d in zip(obj.data.vertices, pieces, off):
+        if k not in loose:
+            q, n, _i, _d = tree.find_nearest(v.co)
+            v.co = q + n * (BOUND + d)
+
+
 # The most `_clear_peaks` moves any item vertex (m).
 PEAK_CAP = 0.05
 
@@ -1031,6 +1053,8 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             # What the averaging still leaves in the skin (a cuff round a thin wrist), each on its own.
             _push_out(obj, body, offset * 0.6, arms=arms)
             _clear_peaks(obj, body, offset * 0.6, rounds=6 if sleeve else 4, arms=arms, above=0.16 if info["slot"] == "feet" else None)
+            if info.get("binds"):
+                _bind(obj, body, rest, pieces)
             if info["slot"] in ("torso", "shoulders", "back"):
                 _clear_neck(obj, body, rest)
             if skirt:
