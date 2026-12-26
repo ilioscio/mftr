@@ -6,7 +6,6 @@
 //! animator computes into the skeleton every frame. Sounds arrive the same way: `mftr-pack`
 //! decodes the pack's Ogg files and Godot only ever sees the PCM (A4c).
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 
 use godot::classes::audio_stream_wav::{Format, LoopMode};
@@ -30,14 +29,27 @@ pub struct MftrModel {
     regions: bool,
 }
 
-/// The game's sound banks being decoded, with what was wrong with them.
-type Banks = std::thread::JoinHandle<(Vec<mftr_pack::sfx::Sound>, Vec<String>)>;
+/// The game's sound banks being decoded: each sound as it's done, and in the end what was wrong.
+struct Banks {
+    sounds: std::sync::mpsc::Receiver<mftr_pack::sfx::Sound>,
+    worker: std::thread::JoinHandle<Vec<String>>,
+}
 static BANKS: std::sync::Mutex<Option<Banks>> = std::sync::Mutex::new(None);
 /// Banks still being decoded for a scene that's gone, kept so that `stop_banks` can wait for them.
-static LEFT_BANKS: std::sync::Mutex<Vec<Banks>> = std::sync::Mutex::new(Vec::new());
+static LEFT_BANKS: std::sync::Mutex<Vec<std::thread::JoinHandle<Vec<String>>>> = std::sync::Mutex::new(Vec::new());
 
-/// Decoded and not taken yet: `bank_take` hands out a few a frame.
-static DECODED: std::sync::Mutex<VecDeque<mftr_pack::sfx::Sound>> = std::sync::Mutex::new(VecDeque::new());
+/// What of the banks is decoded first: what's heard first. The menu's clicks and a match's opening,
+/// then the wind and the places (long, and slow to swell), then the rest, and last what the
+/// weather and the leaves do now and then.
+fn heard_first(s: &mftr_pack::sfx::SoundSpec) -> u8 {
+    let any = |starts: &[&str]| s.events.iter().any(|e| starts.iter().any(|p| e.starts_with(p)));
+    match () {
+        () if any(&["ui.", "match.begin"]) => 0,
+        () if any(&["air.", "place."]) => 1,
+        () if any(&["weather.", "detail."]) => 3,
+        () => 2,
+    }
+}
 
 /// Decoded sounds as `{name, events, volume, pitch, stream, loops}`.
 fn sounds_for_godot(sounds: &[mftr_pack::sfx::Sound]) -> VarArray {
@@ -253,7 +265,7 @@ pub(crate) fn stop_forges() {
 pub(crate) fn stop_banks() {
     let last = BANKS.lock().unwrap_or_else(|e| e.into_inner()).take();
     let left = std::mem::take(&mut *LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner()));
-    for worker in left.into_iter().chain(last) {
+    for worker in left.into_iter().chain(last.map(|b| b.worker)) {
         let _ = worker.join();
     }
 }
@@ -817,52 +829,48 @@ impl MftrModel {
     fn bank_start(art: GString, ids: PackedStringArray) {
         let art = std::path::PathBuf::from(art.to_string());
         let ids: Vec<String> = ids.as_slice().iter().map(|s| s.to_string()).collect();
+        let (done, sounds) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
-            let (mut sounds, mut problems) = (Vec::new(), Vec::new());
-            for id in &ids {
-                let (s, _, p) = mftr_pack::sfx::load_bank(&art.join("audio").join(id).join("export"), id);
-                sounds.extend(s);
-                problems.extend(p);
-            }
-            (sounds, problems)
+            // Nobody left to take them: it stops.
+            mftr_pack::sfx::stream_banks(&art.join("audio"), &ids, heard_first, |s| done.send(s).is_ok())
         });
         // One a scene started and left before taking it: never dropped while it runs, or it could
         // still be running as the library is unloaded.
-        let before = BANKS.lock().unwrap_or_else(|e| e.into_inner()).replace(worker);
-        // What a scene that's gone hadn't taken yet isn't this one's.
-        DECODED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let before = BANKS.lock().unwrap_or_else(|e| e.into_inner()).replace(Banks { sounds, worker });
         let mut left = LEFT_BANKS.lock().unwrap_or_else(|e| e.into_inner());
         for done in left.extract_if(.., |w| w.is_finished()) {
             let _ = done.join();
         }
-        left.extend(before);
+        left.extend(before.map(|b| b.worker));
     }
 
-    /// The banks' sounds, as `sounds()` gives a champion's, once they're decoded: as many as fit
-    /// in `ms` of this frame (one at least). Call it every frame until `bank_done`.
+    /// The banks' sounds decoded since, as `sounds()` gives a champion's: as many as fit in `ms`
+    /// of this frame. Call it every frame until `bank_done`.
     #[func]
     fn bank_take(ms: f64) -> VarArray {
         let began = std::time::Instant::now();
+        let mut out = VarArray::new();
         let mut banks = BANKS.lock().unwrap_or_else(|e| e.into_inner());
-        let mut decoded = DECODED.lock().unwrap_or_else(|e| e.into_inner());
-        if banks.as_ref().is_some_and(|w| w.is_finished()) {
-            match banks.take().map(|w| w.join()) {
-                Some(Ok((sounds, problems))) => {
-                    for p in problems {
-                        godot_error!("MFTR sound bank: {p}");
-                    }
-                    *decoded = sounds.into();
-                }
-                _ => {
-                    godot_error!("MFTR: the sound banks couldn't be read");
-                }
+        let Some(b) = banks.as_ref() else { return out };
+        loop {
+            match b.sounds.try_recv() {
+                Ok(s) => out.extend_array(&sounds_for_godot(&[s])),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return out,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            }
+            if began.elapsed().as_secs_f64() * 1000.0 >= ms {
+                return out;
             }
         }
-        let mut out = VarArray::new();
-        while let Some(s) = decoded.pop_front() {
-            out.extend_array(&sounds_for_godot(&[s]));
-            if began.elapsed().as_secs_f64() * 1000.0 >= ms {
-                break;
+        // All of them are taken.
+        match banks.take().map(|b| b.worker.join()) {
+            Some(Ok(problems)) => {
+                for p in problems {
+                    godot_error!("MFTR sound bank: {p}");
+                }
+            }
+            _ => {
+                godot_error!("MFTR: the sound banks couldn't be read");
             }
         }
         out
@@ -872,7 +880,6 @@ impl MftrModel {
     #[func]
     fn bank_done() -> bool {
         BANKS.lock().unwrap_or_else(|e| e.into_inner()).is_none()
-            && DECODED.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
     /// A new animator for one instance of this model.
@@ -961,6 +968,12 @@ impl MftrAnimator {
     fn clip_length(&self, name: GString) -> f32 {
         let lib = &self.pack.library;
         lib.clip(&name.to_string()).map_or(-1.0, |c| lib.clips[c].length)
+    }
+
+    /// Whether an attack or cast is being shown, its follow-through included.
+    #[func]
+    fn acting(&self) -> bool {
+        self.animator.action_time().is_some()
     }
 
     /// When marker `marker` of clip `name` is, in seconds (-1 without one).

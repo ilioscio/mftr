@@ -8,9 +8,11 @@ const Solo := preload("res://scripts/solo.gd")
 const Shop := preload("res://scripts/shop.gd")
 
 var fails := 0
+var checks := 0
 
 
 func check(ok: bool, what: String) -> void:
+	checks += 1
 	fails += 0 if ok else 1
 	print("%s  %s" % ["PASS" if ok else "FAIL", what])
 
@@ -23,6 +25,7 @@ func _init() -> void:
 	_goals()
 	_call_home()
 	_clean()
+	print("newcomer: %d checks, %s" % [checks, "ok" if fails == 0 else "%d failed" % fails])
 	quit(1 if fails > 0 else 0)
 
 
@@ -95,7 +98,17 @@ func _goals() -> void:
 	check(h.goal_lines("Classic").is_empty() and _play(h, turrets, 1.0)[0] == "", "match %d doesn't" % (Hints.GOAL_MATCHES + 1))
 	_clean()
 	h = Hints.new()
-	check("Waves" in h.goal_lines("Horde")[0], "Horde is about something else")
+	check(h.goal_lines("Mayhem: Horde").is_empty(), "Horde isn't about turrets")
+	var at: PackedInt32Array = [1, 7, 11, 15]
+	for i in Hints.MODE_MATCHES:
+		check("Waves" in h.mode_lines("Mayhem: Horde", at)[0], "but about waves (%d)" % (i + 1))
+	check("wait for them" in h.horde_line({"preparing": true, "cleared": 0}) and "go home" in h.horde_line({"preparing": true, "cleared": 1}), "and what to do between them")
+	h = Hints.new()
+	check(h.mode_lines("Mayhem: Horde", at).is_empty() and h.horde_line({"preparing": true}) == "", "then that's known")
+	check("the start and at levels 7, 11 and 15" in h.mode_lines("ARAM: Mayhem", at)[0], "Mayhem says when augments come")
+	check("level 7" in h.draft_line(0, at, false) and "whole match" in h.draft_line(0, at, false), "and a choice says what it is")
+	check(not "level" in h.draft_line(3, at, false), "the last one names no next")
+	check(h.mode_lines("ARAM", at).is_empty(), "ARAM needs none of it")
 	check(_play(h, [], 1.0)[0] == "", "nothing where nothing stands")
 	_clean()
 

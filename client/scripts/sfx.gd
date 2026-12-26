@@ -20,12 +20,15 @@ const DUCKS := [
 	["Attacks", "Abilities", -28.0, 2.5],
 	["Abilities", "Own", -26.0, 1.8],
 	[AMBIENCE_BUS, "Own", -34.0, 2.5],
-	# A stun on us or our life running out: everything else steps back for it, our own blows too.
-	["Own", "Warning", -32.0, 3.0],
-	["Abilities", "Warning", -32.0, 3.0],
-	["Attacks", "Warning", -32.0, 3.0],
-	["World", "Warning", -32.0, 3.0],
+	# A stun on us or our life running out: everything else steps back for it, our own blows too,
+	# but by 10 dB at most: we still hear what we do and what hits us.
+	["Own", "Warning", -32.0, 1.55],
+	["Abilities", "Warning", -32.0, 1.8],
+	["Attacks", "Warning", -32.0, 1.8],
+	["World", "Warning", -32.0, 1.8],
 ]
+## Godot's compressor turns down this many times what its ratio says (measured, and in its source).
+const TWICE := 2.08136898
 ## Decibels each bus is trimmed by.
 const TRIM := {"World": -1.5, "Attacks": -1.0, "Own": 1.0, "Warning": 1.5}
 
@@ -53,6 +56,7 @@ var _clock := 0.0
 const BANK_MS := 2.0              # of a frame, for taking in the banks' sounds
 var _taken := 0
 var _bank := {}                   # event -> [sound], the game's own
+static var _kept := {}            # the same, whole, for the scenes after this one
 var _waiting := false             # for the banks to decode
 var logging := "--sound-log" in OS.get_cmdline_user_args()   # what plays, and why
 var _records := {}                # `--sound-record FILE.wav`: bus -> AudioEffectRecord, the mix and each
@@ -87,7 +91,7 @@ static func ensure_buses() -> void:
 		var c := AudioEffectCompressor.new()
 		c.sidechain = d[1]
 		c.threshold = d[2]
-		c.ratio = d[3]
+		c.ratio = 1.0 / (1.0 - (1.0 - 1.0 / d[3]) / TWICE)
 		c.attack_us = 2000.0
 		c.release_ms = 260.0
 		AudioServer.add_bus_effect(AudioServer.get_bus_index(d[0]), c)
@@ -138,8 +142,12 @@ func _ready() -> void:
 		_flat.append(p)
 
 
-## Starts decoding the game's own banks on a thread; until they're in, those sounds are silent.
+## Starts decoding the game's own banks on a thread, what's heard first in front; each is silent
+## until it's in. Once in they're kept: the next match or menu has them at once.
 func load_banks(art: String) -> void:
+	if not _kept.is_empty():
+		_bank = _kept
+		return
 	_waiting = true
 	MftrModel.bank_start(art, PackedStringArray(["game", "ambience"]))
 
@@ -201,6 +209,7 @@ func _take_banks() -> void:
 			_bank[event].append(s)
 	if MftrModel.bank_done():
 		_waiting = false
+		_kept = _bank
 		if logging:
 			print("MFTR sound: banks in after %d ms, %d sounds" % [Time.get_ticks_msec(), _taken])
 
