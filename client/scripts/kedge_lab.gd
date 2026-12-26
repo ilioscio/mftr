@@ -10,6 +10,7 @@ extends Node
 ##            rounds within one run: two runs differ by more than any of them costs
 ##   outline  every pose at the game's height, black on white: told apart by shape alone?
 
+const KedgeFx := preload("res://scripts/kedge_fx.gd")
 const SeenThrough := preload("res://scripts/seen_through.gd")
 const GAP := 0.45                       # between a fight's pictures (s)
 const TOWARD := 2                       # pictures while the water runs in, before it turns
@@ -208,9 +209,8 @@ func planted(at: Vector3, how := "bitten", yaw := 0.0, side = null) -> Node3D:
 
 func tide(at: Vector3, side: Color, hue_deg: float) -> MeshInstance3D:
 	var q := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(16, 16)
-	q.mesh = plane
+	q.mesh = KedgeFx.disc()
+	q.scale = Vector3(8, 1, 8)
 	_tide = ShaderMaterial.new()
 	_tide.shader = preload("res://shaders/tide.gdshader")
 	_tide.set_shader_parameter("deep", Color.from_hsv((hue_deg - 10.0) / 360.0, 1.0, 0.40))
@@ -426,22 +426,6 @@ func _cost(rounds: int) -> void:
 	through = true
 	pieces["anchor through"] = [planted(c, "bitten", 0.0, main.ENEMY_COLOR)]
 	pieces["all"] = pieces["tide"] + pieces["hold"] + pieces["anchor through"]
-	for k in 3:
-		var part := planted(c, "bitten", 0.0, main.ENEMY_COLOR)
-		for i in 3:
-			part.get_child(i).visible = i == k
-		pieces[["iron", "ring", "pennant"][k]] = [part]
-	for how in ["no shadow", "coarse", "coarse, no shadow"]:
-		var part := planted(c, "bitten", 0.0, main.ENEMY_COLOR)
-		part.get_child(0).visible = false
-		part.get_child(2).visible = false
-		var ring: MeshInstance3D = part.get_child(1)
-		if how.contains("no shadow"):
-			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if how.contains("coarse"):
-			ring.mesh.rings = 48
-			ring.mesh.ring_segments = 4
-		pieces["ring, " + how] = [part]
 	for k in pieces:
 		for n in pieces[k]:
 			if n.get_parent() == null:
@@ -450,8 +434,10 @@ func _cost(rounds: int) -> void:
 	for k in pieces:
 		each[k] = PackedFloat32Array()
 	for r in rounds:
-		var of := []
-		for k in pieces:
+		var of := {}
+		var order := pieces.keys()
+		order.shuffle()                              # in one order, what comes first looks dearer
+		for k in order:
 			for n in _set.get_children():
 				n.visible = n in pieces[k]
 			for f in 5:
@@ -460,9 +446,9 @@ func _cost(rounds: int) -> void:
 			for f in 10:
 				await get_tree().process_frame
 				sum += RenderingServer.viewport_get_measured_render_time_gpu(rid) / 10.0
-			of.append(sum)
-		for i in of.size():
-			each[pieces.keys()[i]].append(of[i] - (0.0 if i == 0 else of[0]))
+			of[k] = sum
+		for k in of:
+			each[k].append(of[k] - (0.0 if k == "nothing" else of["nothing"]))
 	for k in each:
 		var v: PackedFloat32Array = each[k]
 		v.sort()
