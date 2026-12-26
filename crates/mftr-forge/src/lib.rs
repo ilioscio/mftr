@@ -1278,6 +1278,10 @@ mod tests {
         assert!(quill.vfx.is_some() && quill.sounds.is_empty());
         assert!(cat.packs.get(C::Rook).is_none());
         for c in C::ALL.into_iter().filter(|c| ![C::Ember, C::Quill, C::Rook].contains(c)) {
+            if !moves::has_own(c) {
+                assert!(cat.packs.get(c).is_none(), "{} has a pack now", c.def().name);
+                continue;
+            }
             let p = cat.packs.get(c).unwrap();
             assert!(p.vfx.is_some() && !p.sounds.is_empty(), "{}", c.def().name);
         }

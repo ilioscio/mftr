@@ -1177,16 +1177,17 @@ mod tests {
                 assert!(b.rows.iter().any(|r| r.kills > 0 || r.cs > 0), "something happened: {:?}", b.rows);
                 before = Some(b.started_at);
                 won_at = Some(t);
-                // Only the enemy Base is left, about to fall.
+                // Only the enemy Base is left, about to fall (the draw may seat the player on either side).
+                let foe = mftr_sim::wards::enemy_of(server.team_of(1).expect("the player is seated"));
                 let w = server.world_mut();
                 let (base, at) = w
                     .units()
                     .iter()
-                    .find(|u| u.kind == UnitKind::Base && u.team == Team::Red)
+                    .find(|u| u.kind == UnitKind::Base && u.team == foe)
                     .map(|u| (u.id, u.state.pos))
                     .unwrap();
-                let red = |u: &mftr_sim::Unit| u.team == Team::Red && u.kind.is_structure() && u.id != base;
-                let guards: Vec<UnitId> = w.units().iter().filter(|u| red(u)).map(|u| u.id).collect();
+                let guard = |u: &mftr_sim::Unit| u.team == foe && u.kind.is_structure() && u.id != base;
+                let guards: Vec<UnitId> = w.units().iter().filter(|u| guard(u)).map(|u| u.id).collect();
                 for id in guards {
                     w.despawn(id);
                 }
@@ -1750,13 +1751,11 @@ mod tests {
         let _turn = ROSTER.lock().unwrap_or_else(|e| e.into_inner());
         use mftr_client::Notice;
         use mftr_sim::terrain::FixtureKind;
-        let file = include_str!("../../mftr-sim/tests/kedge.ron").to_string();
-        let customs = mftr_server::customs::Customs::load(vec![file]).unwrap();
-        let cfg = ServerConfig { seed: 5, scenario: Scenario::Empty, customs, ..Default::default() };
+        let cfg = ServerConfig { seed: 5, scenario: Scenario::Empty, ..Default::default() };
         let mut server = ServerCore::new(cfg, 0.0);
         let mut session = ClientSession::new();
         session.set_champion_name(Some("Kedge".into()));
-        let (mut up, mut down) = (SimLink::new(LinkProfile::MID, 41), SimLink::new(LinkProfile::MID, 42));
+        let (mut up, mut down) = (SimLink::new(LinkProfile::MID, 43), SimLink::new(LinkProfile::MID, 42));
         let (mut t, mut next_hello, mut start) = (0.0, 0.0, None);
         let mut home = mftr_sim::Vec2::ZERO;
         let (mut done, mut told, mut seen) = (0, Vec::new(), std::collections::BTreeSet::new());
@@ -1862,6 +1861,9 @@ mod tests {
         assert!(hauled > 100 && dashed == 0, "hauled {hauled} frames, told as a dash for {dashed}");
         assert!(me.state.kit.planted().is_none());
         assert_eq!(session.stats.hard_resets, 0);
+        // (A walk or a blink that reaches the server a tick late is put right, whoever's it is: this
+        // link brings everything in time.)
+        assert_eq!(server.stats.commands_late, 0, "another seed for the link, then");
         assert!(session.stats.corrections.iter().all(|c| *c < 1.0), "{:?}", session.stats.corrections);
     }
 
