@@ -1,0 +1,194 @@
+// Troth's sounds (docs/design/new-champion-troth.md, 26 §5): gut and hemp cord, a walnut spindle,
+// linen, and breath. Register: low-middle, dry, close; nothing rings on. Motif: one plucked note,
+// played by both ends of a thread, one after the other, so a pair in a crowd is heard as a pair.
+// Q ties on D3, the friend's cord on A2 with the thumb, the Banns on D2. None of the three has any
+// pitch spread: a note that wandered wouldn't be the same note.
+// A recipe for `mftr-tools sfx build` (crates/mftr-synth/src/recipe.rs).
+(
+    pack: "troth",
+    sounds: [
+        // ==== The threads (client/scripts/tie_sounds.gd) ========================================
+        (name: "tied", events: ["q.tie"], level: -19, room: (of: "tight", wet: -16), layers: [
+            (pluck: (notes: [146.8], t60: 0.5, bright: 0.5, dull: 0.55, snap: 0.5)),
+            (gain: -8, strike: (of: "hollow", size: 1.3, hard: 0.5, ring: 0.5)),
+            (gain: -9, scrape: (of: "leather", size: 0.8, rate: [(0, 260), (0.06, 90)], over: 0.07, rough: 0.8)),
+        ]),
+        (name: "bound", events: ["w.tie"], level: -21, room: (of: "tight", wet: -13), layers: [
+            (low: [(0, 1500), (0.3, 700)], pluck: (notes: [110], t60: 0.7, bright: 0.25, dull: 0.6)),
+            (at: 0.012, gain: -5, low: [(0, 900)], pluck: (notes: [110.6], t60: 0.6, bright: 0.2, dull: 0.7)),
+            (gain: -7, strike: (of: "leather", size: 1.4, hard: 0.3)),
+        ]),
+        (name: "banns_tie", events: ["r.tie"], level: -19, room: (of: "field", wet: -14), layers: [
+            (pluck: (notes: [73.4], t60: 0.6, bright: 0.65, dull: 0.5, snap: 0.8)),
+            (gain: -4, pluck: (notes: [146.8], t60: 0.4, bright: 0.4, dull: 0.6)),
+            (gain: -7, strike: (of: "hollow", size: 2.2, hard: 0.6, ring: 0.5)),
+            (gain: -9, thump: (from: 150, to: 70, fall: 0.02, t60: 0.14)),
+        ]),
+        // The spindle stands in the ground, or somebody is nailed to it.
+        (name: "nailed", events: ["q.nail"], level: -21, pitch: 0.03, takes: 2, room: (of: "field", wet: -16), glue: 0.85, warm: 5, layers: [
+            (strike: (of: "wood", size: 2.0, hard: 0.85, rough: 0.3)),
+            (gain: -1, strike: (of: "earth", size: 1.6, hard: 0.6, rough: 0.7)),
+            (gain: -3, thump: (from: 170, to: 62, fall: 0.02, t60: 0.14)),
+            (gain: -4, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3400), (0.05, 1100)], q: 0.5)),
+            // It goes on quivering a moment.
+            (at: 0.03, gain: -9, scrape: (of: "wood", size: 1.4, rate: [(0, 48), (0.22, 30)], over: 0.24, rough: 0.3)),
+        ]),
+        (name: "knot_drops", events: ["r.nail"], level: -17, stereo: true, room: (of: "field", wet: -11), glue: 0.85, warm: 6, layers: [
+            (boom: (size: 0.8, crack: 0.5, bright: 0.4, rumble: 0.5)),
+            (gain: 0, strike: (of: "wood", size: 4.0, hard: 0.6, rough: 0.5)),
+            (gain: -3, strike: (of: "leather", size: 3.4, hard: 0.5, rough: 0.8)),
+            (at: 0.06, gain: -4, scrape: (of: "leather", size: 2.0, rate: [(0, 190), (0.4, 60)], over: 0.42, rough: 0.9)),
+            (at: 0.03, gain: -9, grains: (of: "earth", count: 30, size: (0.12, 0.5), over: 0.4)),
+        ]),
+        // It creaks at 60% of its length, and groans at 85%.
+        (name: "creaks", events: ["*.taut"], level: -28, pitch: 0.05, takes: 2, layers: [
+            (eq: [(2600, 10, 0.7)], scrape: (of: "leather", size: 1.1, grit: 0.3, rate: [(0, 34), (0.2, 62)], over: 0.24, rough: 0.7)),
+            (gain: -5, eq: [(3000, 9, 0.7)], scrape: (of: "wood", size: 0.8, rate: [(0, 26), (0.2, 44)], over: 0.22, rough: 0.6)),
+        ]),
+        (name: "groans", events: ["*.strain"], level: -24, pitch: 0.04, takes: 2, layers: [
+            (eq: [(2600, 10, 0.7)], scrape: (of: "leather", size: 1.3, grit: 0.3, rate: [(0, 52), (0.3, 150)], over: 0.36, rough: 0.9)),
+            (gain: -2, scrape: (of: "wood", size: 1.7, rate: [(0, 36), (0.3, 96)], over: 0.34, rough: 0.8)),
+            (at: 0.1, gain: -9, grains: (of: "wood", count: 9, size: (0.12, 0.35), over: 0.24, shape: "rise")),
+        ]),
+        // Dry, and nothing after it: the one sound of hers with a hard edge. Two strands let go.
+        (name: "snaps", events: ["*.snap"], level: -18, pitch: 0.03, takes: 2, glue: 0.85, warm: 8, layers: [
+            (env: (0.0005, 0.006, 0.045), noise: (band: [(0, 5200), (0.04, 1500)], q: 0.5)),
+            (gain: 1, strike: (of: "wood", size: 1.1, hard: 1.0, ring: 0.3, rough: 0.2)),
+            (gain: 0, thump: (from: 260, to: 90, fall: 0.012, t60: 0.08)),
+            (at: 0.028, gain: -3, env: (0.0005, 0.004, 0.035), noise: (band: [(0, 3400), (0.03, 1100)], q: 0.6)),
+            (at: 0.028, gain: -2, strike: (of: "leather", size: 1.0, hard: 0.9, ring: 0.4)),
+        ]),
+        // The half second in which it burns white: wound up to its limit, faster and faster, and
+        // broken off where the pull begins.
+        (name: "drawn_up", events: ["e.haul"], level: -17, takes: 2, cut: 0.52, room: (of: "tight", wet: -14), glue: 0.6, warm: 2, layers: [
+            (swell: [(0, -9), (0.5, 0)], eq: [(2070, -9, 3)], scrape: (of: "leather", size: 2.0, rate: [(0, 30), (0.25, 85), (0.5, 260)], over: 0.52, rough: 0.8)),
+            (gain: -1, swell: [(0, -10), (0.5, 0)], low: [(0, 1100), (0.5, 1500)], scrape: (of: "wood", size: 2.0, rate: [(0, 22), (0.25, 60), (0.5, 170)], over: 0.52, rough: 0.7)),
+            (gain: -3, grains: (of: "wood", count: 26, size: (0.3, 0.7), over: 0.5, shape: "rise", hard: 1.0, wide: 0.0)),
+            (gain: -3, swell: [(0, -12), (0.5, 0)], env: (0.3, 0.2, 0.03), noise: (band: [(0, 700), (0.5, 2600)], q: 0.8, color: "pink", gust: (0.6, 32))),
+            (gain: -4, pluck: (notes: [73.4], t60: 0.6, bright: 0.5, dull: 0.4, snap: 0.6)),
+        ]),
+        (name: "yanked", events: ["*.pull"], level: -19, takes: 2, room: (of: "field", wet: -15), glue: 0.85, warm: 7, layers: [
+            (thump: (from: 150, to: 46, fall: 0.03, t60: 0.26)),
+            (gain: -1, strike: (of: "flesh", size: 2.0, hard: 0.5)),
+            (gain: -2, strike: (of: "leather", size: 2.2, hard: 0.7, rough: 0.6)),
+            (gain: -5, env: (0.001, 0.006, 0.07), noise: (band: [(0, 2600), (0.06, 700)], q: 0.5)),
+            (at: 0.02, gain: -7, pluck: (notes: [73.4], t60: 0.2, bright: 0.3, dull: 0.9)),
+        ]),
+
+        // ==== Attacks: a small spindle flicked out on its thread ================================
+        (name: "thread_runs", events: ["attack.cast"], level: -35, pitch: 0.06, takes: 2, layers: [
+            (scrape: (of: "leather", size: 0.6, rate: [(0, 60), (0.14, 150)], over: 0.15, rough: 1.0, grit: 0.8)),
+            (gain: -3, whoosh: (of: "cloth", over: 0.17, peak: 0.7, size: 0.8)),
+        ]),
+        (name: "flick", events: ["attack.release"], level: -28, pitch: 0.05, takes: 3, layers: [
+            (whoosh: (of: "staff", over: 0.17, peak: 0.15, speed: 1.4, size: 0.7)),
+            (gain: -1, strike: (of: "wood", size: 0.8, hard: 0.7, ring: 0.4)),
+            (gain: -3, thump: (from: 180, to: 85, fall: 0.015, t60: 0.08)),
+        ]),
+        (name: "raps", events: ["attack.impact"], level: -26, pitch: 0.06, takes: 3, layers: [
+            (strike: (of: "wood", size: 1.3, hard: 0.8, ring: 0.5, rough: 0.2)),
+            (gain: 0, strike: (of: "flesh", size: 1.0, hard: 0.5)),
+            (gain: -4, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3200), (0.05, 1100)], q: 0.5)),
+            (gain: -3, thump: (from: 190, to: 75, fall: 0.02, t60: 0.1)),
+        ]),
+
+        // ==== Q, Spindle: one turn on the cord, then it goes ====================================
+        (name: "swings_round", events: ["q.cast"], level: -28, pitch: 0.04, layers: [
+            (whoosh: (of: "staff", over: 0.16, peak: 0.5, speed: 0.9)),
+            (at: 0.1, gain: 2, whoosh: (of: "staff", over: 0.15, peak: 0.6, speed: 1.3)),
+            (gain: -5, scrape: (of: "leather", size: 0.9, rate: [(0, 70), (0.22, 210)], over: 0.23, rough: 0.8)),
+        ]),
+        (name: "pays_out", events: ["q.release"], level: -23, pitch: 0.04, takes: 2, layers: [
+            (whoosh: (of: "staff", over: 0.34, peak: 0.12, speed: 1.6)),
+            (gain: -1, thump: (from: 170, to: 65, fall: 0.025, t60: 0.14)),
+            (at: 0.02, gain: -2, swell: [(0, 0), (0.42, -14)], scrape: (of: "leather", size: 0.7, rate: [(0, 420), (0.42, 190)], over: 0.44, rough: 0.7, grit: 0.4)),
+            (gain: -5, strike: (of: "wood", size: 1.1, hard: 0.7, ring: 0.4)),
+        ]),
+        (name: "goes_in", events: ["q.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.85, warm: 8, layers: [
+            (strike: (of: "wood", size: 1.8, hard: 0.9, ring: 0.5, rough: 0.3)),
+            (gain: 0, strike: (of: "flesh", size: 1.5, hard: 0.6)),
+            (gain: -1, thump: (from: 190, to: 60, fall: 0.025, t60: 0.16)),
+            (gain: -2, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3800), (0.05, 1100)], q: 0.5)),
+            (at: 0.02, gain: -7, scrape: (of: "leather", size: 1.0, rate: [(0, 240), (0.1, 80)], over: 0.11, rough: 0.9)),
+        ]),
+        (name: "in_the_wall", events: ["q.wall"], level: -22, takes: 2, room: (of: "field", wet: -14), glue: 0.85, warm: 5, layers: [
+            (low: [(0, 9000), (0.05, 2600)], strike: (of: "stone", size: 2.4, hard: 0.85, rough: 0.6)),
+            (gain: 0, strike: (of: "wood", size: 1.8, hard: 0.9, rough: 0.3)),
+            (at: 0.02, gain: -10, grains: (of: "stone", count: 12, size: (0.15, 0.4), over: 0.25, bounce: 0.3)),
+        ]),
+
+        // ==== W, Handfast: a cord wound round two hands =========================================
+        (name: "winds_round", events: ["w.fire", "w.cast"], level: -25, pitch: 0.03, takes: 2, room: (of: "tight", wet: -14), layers: [
+            (whoosh: (of: "cloth", over: 0.3, peak: 0.4)),
+            (gain: -1, scrape: (of: "leather", size: 1.1, rate: [(0, 150), (0.14, 70)], over: 0.15, rough: 0.6)),
+            (at: 0.13, gain: 0, scrape: (of: "leather", size: 1.2, rate: [(0, 130), (0.13, 46)], over: 0.15, rough: 0.6)),
+            (at: 0.04, gain: -5, env: (0.06, 0.06, 0.28), throat: (pitch: [(0, 170), (0.35, 140)], mouth: [(0, "oo"), (0.3, "ah")], breath: 0.96, rough: 0.05)),
+        ]),
+
+        // ==== E, Haul: heel dug in, both hands, all her weight ==================================
+        (name: "digs_in", events: ["e.cast"], level: -23, layers: [
+            (strike: (of: "earth", size: 1.8, hard: 0.5, rough: 0.9)),
+            (gain: -3, strike: (of: "leather", size: 1.5, hard: 0.6, rough: 0.6)),
+            (at: 0.05, gain: -2, env: (0.05, 0.12, 0.2), throat: (pitch: [(0, 150), (0.3, 175)], mouth: [(0, "eh"), (0.25, "ah")], breath: 0.94, rough: 0.35)),
+            (at: 0.04, gain: -4, grains: (of: "earth", count: 18, size: (0.1, 0.4), over: 0.3, shape: "swell")),
+        ]),
+        // The planted spindle tears loose and comes home: it grows until it passes.
+        (name: "comes_home", events: ["e.release"], level: -20, takes: 2, room: (of: "field", wet: -14), layers: [
+            (strike: (of: "earth", size: 1.6, hard: 0.7, rough: 1.0)),
+            (gain: 0, strike: (of: "wood", size: 1.6, hard: 0.8, rough: 0.5)),
+            (at: 0.02, gain: 2, whoosh: (of: "staff", over: 0.55, peak: 0.7, speed: 1.7, size: 1.3)),
+            (at: 0.02, gain: -3, scrape: (of: "leather", size: 0.8, rate: [(0, 180), (0.5, 430)], over: 0.52, rough: 0.7, grit: 0.4)),
+        ]),
+        (name: "sweeps", events: ["e.impact"], level: -20, pitch: 0.05, takes: 2, glue: 0.85, warm: 8, layers: [
+            (strike: (of: "wood", size: 2.2, hard: 0.8, ring: 0.5, rough: 0.3)),
+            (gain: 0, strike: (of: "flesh", size: 1.6, hard: 0.6)),
+            (gain: -2, env: (0.0008, 0.006, 0.06), noise: (band: [(0, 3400), (0.05, 1100)], q: 0.5)),
+            (gain: 0, thump: (from: 170, to: 52, fall: 0.03, t60: 0.2)),
+        ]),
+
+        // ==== R, The Banns: the great spindle, three slow turns that gather =====================
+        (name: "gathers", events: ["r.cast"], level: -20, stereo: true, room: (of: "field", wet: -12), layers: [
+            (whoosh: (of: "heavy", over: 0.22, peak: 0.5, speed: 0.9, path: (-0.6, 0.6))),
+            (at: 0.13, gain: 3, whoosh: (of: "heavy", over: 0.22, peak: 0.6, speed: 1.3, path: (0.6, -0.6))),
+            (gain: -2, scrape: (of: "wood", size: 2.4, rate: [(0, 26), (0.3, 90)], over: 0.32, rough: 0.8)),
+            (gain: -3, scrape: (of: "leather", size: 1.8, rate: [(0, 40), (0.3, 170)], over: 0.32, rough: 0.8)),
+        ]),
+        (name: "banns_fly", events: ["r.release"], level: -17, stereo: true, room: (of: "field", wet: -11), layers: [
+            (thump: (from: 130, to: 42, fall: 0.05, t60: 0.36)),
+            (gain: 1, whoosh: (of: "heavy", over: 0.7, peak: 0.15, speed: 1.5, size: 1.4)),
+            (gain: -1, pluck: (notes: [73.4, 110], t60: 0.5, bright: 0.6, dull: 0.5, strum: 0.03, snap: 0.8)),
+            // The distaff's foot comes down behind the throw (frame 19; the throw is 9).
+            (at: 0.33, gain: -2, strike: (of: "hollow", size: 2.4, hard: 0.6, ring: 0.5)),
+            (at: 0.33, gain: -4, strike: (of: "earth", size: 1.8, hard: 0.5, rough: 0.8)),
+            (at: 0.03, gain: -3, swell: [(0, 0), (0.7, -14)], scrape: (of: "leather", size: 1.3, rate: [(0, 330), (0.7, 130)], over: 0.72, rough: 0.8, grit: 0.4)),
+        ]),
+        (name: "banns_strike", events: ["r.impact"], level: -16, takes: 2, room: (of: "field", wet: -12), glue: 0.85, warm: 9, layers: [
+            (boom: (size: 0.8, crack: 0.8, bright: 0.5, rumble: 0.4)),
+            (gain: 0, strike: (of: "wood", size: 3.4, hard: 0.8, ring: 0.5, rough: 0.4)),
+            (gain: -1, strike: (of: "flesh", size: 2.0, hard: 0.6)),
+        ]),
+
+        // ==== Herself ===========================================================================
+        (name: "step", events: ["unit.foot"], level: -42, pitch: 0.08, takes: 3, layers: [
+            (strike: (of: "leather", size: 1.0, hard: 0.35, rough: 0.7)),
+            (gain: -2, strike: (of: "earth", size: 0.8, hard: 0.3, rough: 0.8)),
+            (gain: -7, whoosh: (of: "cloth", over: 0.14, peak: 0.4, size: 0.9)),
+        ]),
+        // She tests a cord between her hands, twice, and lets out a breath.
+        (name: "tests_a_cord", events: ["unit.emote"], level: -27, layers: [
+            (pluck: (notes: [110], t60: 0.3, bright: 0.4, dull: 0.6)),
+            (at: 0.24, pluck: (notes: [110], t60: 0.4, bright: 0.5, dull: 0.5, snap: 0.6)),
+            (at: 0.2, gain: -5, scrape: (of: "leather", size: 1.0, rate: [(0, 40), (0.2, 90)], over: 0.22, rough: 0.7)),
+            (at: 0.5, gain: -1, env: (0.1, 0.15, 0.5), throat: (pitch: [(0, 160), (0.6, 120)], mouth: [(0, "mm"), (0.15, "ah"), (0.6, "oo")], breath: 0.97, rough: 0.05)),
+        ]),
+        // Her breath goes; the distaff falls; every cord on her comes unwound.
+        (name: "comes_unwound", events: ["unit.death"], level: -20, stereo: true, room: (of: "ether", wet: -12), cut: 1.7, layers: [
+            (env: (0.03, 0.15, 0.6), throat: (pitch: [(0, 180), (0.5, 105)], mouth: [(0, "ah"), (0.5, "oo")], breath: 0.93, rough: 0.2)),
+            (at: 0.3, gain: 2, strike: (of: "wood", size: 3.0, hard: 0.6, rough: 0.6)),
+            (at: 0.31, gain: -1, thump: (from: 110, to: 44, fall: 0.03, t60: 0.26)),
+            (at: 0.42, gain: -2, strike: (of: "wood", size: 2.0, hard: 0.5, rough: 0.4)),
+            (at: 0.4, gain: -1, swell: [(0, 0), (0.9, -16)], scrape: (of: "leather", size: 1.2, rate: [(0, 240), (0.9, 24)], over: 0.95, rough: 0.9)),
+            (at: 0.62, gain: -3, pluck: (notes: [73.4], t60: 0.7, bright: 0.25, dull: 0.6)),
+        ]),
+    ],
+)

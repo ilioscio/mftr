@@ -62,6 +62,7 @@ pub const PHASES: &[&str] = &[
     "ready", "recast", "empower", "expire", "beat", // charges, recasts, empowered states
     "rise", "enter", "exit", "wall", "slam", "bounce", "split", // terrain and geometry
     "swap", "hatch", // doubles and puppets
+    "tie", "nail", "taut", "strain", "haul", "pull", "snap", // threads between people
 ];
 pub const UNIT_EVENTS: &[&str] = &["foot", "death", "respawn", "recall", "emote"];
 pub const MATCH_EVENTS: &[&str] = &["victory", "defeat"];

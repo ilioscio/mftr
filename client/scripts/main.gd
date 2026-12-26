@@ -172,6 +172,7 @@ func _ready() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	add_child(client)
 	if roster.is_empty():
 		roster = client.champion_names()  # before any champion file joins them
@@ -1526,6 +1527,7 @@ func _ready_demo() -> void:
 	sounds = preload("res://scripts/sounds.gd").new()
 	add_child(sounds)
 	sounds.setup(sfx, client, settings, _unit_world_pos)
+	preload("res://scripts/tie_sounds.gd").new().setup(self)
 	sounds.always = "clear"
 	add_child(client)
 	client.set_spectate(true)

@@ -74,6 +74,8 @@ Synthesized: a gut string (`pluck`) and cord creaking (`scrape`). Each end that'
 note, so a pair is heard as a pair. The creak comes in two steps, at 60% and 85% of a thread's length; a snap is dry, with nothing
 after it. Haul is the string drawn up to its limit, then the thud of two people. The Banns is one
 sound for the knot, then a pluck for each person it ties. Her voice is only breath: she isn't one to shout.
+Built: `art/champions/old/troth/sounds.ron` (47 sounds, 0.36 MB, 0.19 shipped); the threads' are played by
+`client/scripts/tie_sounds.gd` ([26 §5–6](26-audio.md#5-identities)).
 
 ## What it took
 

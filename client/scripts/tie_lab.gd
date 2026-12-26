@@ -161,7 +161,7 @@ func _find_web(need: int) -> void:
 				_shot = 0
 
 
-func _heard(what: String, _champion: String, _at: Vector3, _on_us: bool, _count: int) -> void:
+func _heard(what: String, _champion: String, _at: Vector3, _on_us: bool, _count: int, _more: Dictionary) -> void:
 	_moments[what] = _moments.get(what, 0) + 1
 
 

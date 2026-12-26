@@ -7,8 +7,10 @@ const Ties := preload("res://scripts/ties.gd")
 ## Something happened to a thread, for sounds: `what` is "in" (a loose end goes in), "tied" (its
 ## second end), "nailed", "bound" (friends), "taut" (it passes a mark of its length; `n` 0 or 1),
 ## "haul" (the warning), "pulled" (its ends have come together), "snap", "knot" (it lands) or "web"
-## (its threads arrive; `n` people). `on_us`: one end is on our own champion.
-signal moment(what: String, champion: String, at: Vector3, on_us: bool, n: int)
+## (its threads arrive; `n` people). `on_us`: one end is on our own champion. "in" has `n` 1 for a
+## spindle standing in the ground. `more`: `action` (the ability it came from), `ours` (our side's),
+## `mine` (our own champion's) and `ends`, where the people on it are, as far as we see them, the last one tied first.
+signal moment(what: String, champion: String, at: Vector3, on_us: bool, n: int, more: Dictionary)
 
 const MARKS := [0.6, 0.85]                # of its length
 const HAUL_S := 0.5                       # the pull's warning is this long
@@ -87,6 +89,11 @@ func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 		var on_us: bool = t.on_us or ours.has(t.id)
 		s.on_us = on_us
 		s.champion = t.champion
+		s.more = {"action": t.action, "ours": t.ours, "mine": t.owner == main.client.own_unit_id(), "ends": held.get(t.id, []) if t.kind == "knot" \
+			else [_at(t.b) if t.b != 0 else null, a].filter(func(p): return p != null)}
+		if s.more.ends.is_empty() and s.has("ends"):
+			s.more.ends = s.ends                # gone in the frame it broke
+		s.ends = s.more.ends
 		if at == null or t.kind == "spoke":
 			continue
 		var stage := "in"
@@ -100,15 +107,16 @@ func _tell(all: Array, held: Dictionary, ours: Dictionary) -> void:
 			stage = "tied"
 		if stage != s.stage:
 			s.stage = stage
-			moment.emit(stage, t.champion, b if stage == "nailed" else at, on_us, held.get(t.id, []).size())
+			moment.emit(stage, t.champion, b if stage == "nailed" else at, on_us,
+				held.get(t.id, []).size() if t.kind == "knot" else int(stage == "in" and t.a == 0), s.more)
 		if t.haul_in >= 0.0 and not s.haul:
-			moment.emit("haul", t.champion, at, on_us, 0)
+			moment.emit("haul", t.champion, at, on_us, 0, s.more)
 		s.haul = t.haul_in >= 0.0
 		if stage == "tied" and a != null and b != null:
 			var far: float = a.distance_to(b) / (t.len * 0.01)
 			var mark := MARKS.filter(func(m): return far >= m).size()
 			if mark > s.mark:
-				moment.emit("taut", t.champion, at, on_us, mark - 1)
+				moment.emit("taut", t.champion, at, on_us, mark - 1, s.more)
 			s.mark = mark
 
 
@@ -139,6 +147,6 @@ func notice(n: Dictionary) -> bool:
 	_spokes.erase(n.tie)
 	var s: Dictionary = _seen.get(n.tie, {})
 	if s.has("at") and (n.snapped or s.get("haul", false)):
-		moment.emit("snap" if n.snapped else "pulled", s.champion, s.at, s.on_us, 0)
+		moment.emit("snap" if n.snapped else "pulled", s.champion, s.at, s.on_us, 0, s.more)
 	_seen.erase(n.tie)
 	return true
