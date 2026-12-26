@@ -107,7 +107,11 @@ Release build, 1920×1080, median of three starts, "threads" the ones the game w
 | ARAM, 4 | 555 ms | 88 ms | 3.8 s | 3.4 s |
 | ARAM, 2 | 768 ms | 115 ms | 4.0 s | 3.4 s |
 
-Changing the season in the middle of a match still rebuilds the map in one go.
+Changing the season in the middle of a match works the same way at 4 ms a frame (`IN_USE_MS`), beside the
+old map, which stays until the new one is whole: the snow goes first, the new trees about a second later.
+Its longest frame went from 352 to 391 ms down to 46 to 83 ms. The demonstrations on a champion's page (28 §3)
+set their stage at that pace too, which took the longest frame from 206 to 286 ms
+down to 105 to 125 ms.
 
 ## 4. Tests
 

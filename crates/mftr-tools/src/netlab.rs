@@ -1033,6 +1033,149 @@ mod tests {
         champion_select_after_a_match(20.0 * 60.0);
     }
 
+    /// A watcher gets the scoreboard about once a second however full its packets are, and starts
+    /// afresh with the next match. A player gets the same public table, and still no unit its
+    /// team can't see.
+    #[test]
+    fn a_watcher_gets_the_scoreboard_and_a_player_nothing_more() {
+        use mftr_net::msg::ScoreRow;
+        use mftr_sim::{UnitId, UnitKind};
+        let cfg = ServerConfig { seed: 6, bots: 9, scenario: Scenario::Aram, ..Default::default() };
+        let mut server = ServerCore::new(cfg, 0.0);
+        let mut player = ClientSession::new();
+        let mut watcher = ClientSession::new();
+        watcher.set_spectate(true);
+        let (mut t, mut next_hello, mut won_at) = (0.0, 0.0, None);
+        // When each last got a table, the longest wait, how many, and the last one sent to both.
+        let (mut last, mut gap, mut boards) = ([None; 2], [0.0f64; 2], [0; 2]);
+        let (mut hidden, mut before) = (0, None);
+        let (mut again, mut target, mut next_attack) = (f64::INFINITY, None, 0.0);
+        while t < 240.0 && t < again + 5.0 {
+            t += 1.0 / 60.0;
+            for (key, s) in [(1, &mut player), (2, &mut watcher)] {
+                let packet = match s.phase() {
+                    Phase::Playing => s.should_send(t).then(|| s.input_packet(t)),
+                    _ if t >= next_hello => Some(s.hello_packet(t)),
+                    _ => None,
+                };
+                if let Some(p) = packet {
+                    for (to, bytes) in server.handle_packet(key, &p, t) {
+                        assert_eq!(to, key);
+                        s.handle_packet(&bytes, t);
+                    }
+                }
+            }
+            if t >= next_hello {
+                next_hello = t + 0.25;
+            }
+            if t >= server.next_tick_due() {
+                let packets = server.step(t);
+                let mut tables = Vec::new();
+                for (to, bytes) in &packets {
+                    if let Ok((_, ServerMessage::Snapshot(s))) = decode_server(bytes)
+                        && let Some(b) = s.scoreboard
+                    {
+                        let i = *to as usize - 1;
+                        gap[i] = gap[i].max(last[i].map_or(0.0, |l| t - l));
+                        last[i] = Some(t);
+                        boards[i] += 1;
+                        tables.push(*b);
+                    }
+                    if *to == 1 {
+                        player.handle_packet(bytes, t);
+                    } else {
+                        watcher.handle_packet(bytes, t);
+                    }
+                }
+                if let [a, b] = &tables[..] {
+                    assert_eq!(a, b, "one public table for everyone");
+                    // What the table tells of an enemy. A new field has to be thought about here:
+                    // it must not say where a champion is, its health or its gold.
+                    for row in &a.rows {
+                        let ScoreRow {
+                            unit: _,
+                            champion: _,
+                            team: _,
+                            bot: _,
+                            level: _,
+                            kills: _,
+                            deaths: _,
+                            assists: _,
+                            cs: _,
+                            damage: _,
+                            items: _,
+                            augments: _,
+                            respawn_ds: _,
+                            spell_f: _,
+                        } = row;
+                    }
+                }
+                if let Some(team) = server.team_of(1) {
+                    let seen = server.visible_to(team);
+                    let masks = mftr_sim::mask::Masks::of(server.world().units());
+                    let known = server.last_sent(1);
+                    assert!(known.iter().all(|id| seen.contains(&masks.real(team, *id))), "a hidden unit at {t:.1} s");
+                    hidden += server.world().units().len() - 1 - known.len();
+                }
+            }
+            // The player goes for the enemy Base once it's about to fall.
+            if let Some((base, at)) = target
+                && again.is_infinite()
+                && server.world().unit(base).is_some()
+                && t >= next_attack
+            {
+                next_attack = t + 0.5;
+                if let Some(me) = server.world_mut().unit_mut(player.unit()) {
+                    me.state.pos = at + mftr_sim::Vec2::new(-300.0, 0.0);
+                }
+                player.attack(base, t);
+            }
+            player.update(t);
+            watcher.update(t);
+            if again.is_infinite()
+                && let (Some(b), Some(old)) = (watcher.scoreboard(), before)
+                && b.started_at > old
+            {
+                again = t;
+            }
+            // After a minute and a half the match ends; the next one begins by itself.
+            if t > 90.0 && won_at.is_none() {
+                let b = watcher.scoreboard().expect("the watcher has the scoreboard");
+                assert_eq!(b.rows.len(), 10);
+                assert!(b.rows.iter().any(|r| r.kills > 0 || r.cs > 0), "something happened: {:?}", b.rows);
+                before = Some(b.started_at);
+                won_at = Some(t);
+                // Only the enemy Base is left, about to fall.
+                let w = server.world_mut();
+                let (base, at) = w
+                    .units()
+                    .iter()
+                    .find(|u| u.kind == UnitKind::Base && u.team == Team::Red)
+                    .map(|u| (u.id, u.state.pos))
+                    .unwrap();
+                let red = |u: &mftr_sim::Unit| u.team == Team::Red && u.kind.is_structure() && u.id != base;
+                let guards: Vec<UnitId> = w.units().iter().filter(|u| red(u)).map(|u| u.id).collect();
+                for id in guards {
+                    w.despawn(id);
+                }
+                w.unit_mut(base).unwrap().state.health = 1.0;
+                target = Some((base, at));
+            }
+        }
+        assert!(watcher.is_spectator() && !player.is_spectator());
+        for (who, i) in [("player", 0), ("watcher", 1)] {
+            assert!(boards[i] >= 40, "{who}: {} tables", boards[i]);
+            assert!(gap[i] < 5.0, "{who}: {:.1} s without a table", gap[i]);
+        }
+        assert!(hidden > 1000, "fog hides things from the player: {hidden}");
+        let b = watcher.scoreboard().unwrap();
+        assert!(b.started_at > before.unwrap(), "the watcher's clock starts again");
+        assert_eq!(b.started_at, server.world().game().started_at);
+        let kills: u32 = b.rows.iter().map(|r| r.kills as u32).sum();
+        let now: u32 = server.world().units().iter().map(|u| u.state.progress.kills as u32).sum();
+        assert!(kills <= now, "the new match's kills only: {kills}, {now}");
+    }
+
     /// Plays a first match for `linger` seconds (its structures held whole, so nobody wins),
     /// then wins it at once.
     fn champion_select_after_a_match(linger: f64) {
@@ -1586,7 +1729,9 @@ mod tests {
         // Shade's movements as each of them saw it: (began in the hook's half, frames, own frames).
         let mut seen: [Vec<(bool, u32, u32)>; 2] = Default::default();
         let mut was = [false; 2];
-        while t < 90.0 {
+        // The casts of it, and those told as a dash: every other one is too short for any snapshot.
+        let mut casts = [(0, 0); 2];
+        while t < 170.0 {
             for (i, up) in up.iter_mut().enumerate() {
                 while let Some(p) = up.recv(t) {
                     for (to, bytes) in server.handle_packet(i as u64 + 1, &p, t) {
@@ -1631,14 +1776,25 @@ mod tests {
                     }
                 }
                 if once(2, 1.0) {
-                    sessions[1].cast(2, spots[1] + Vec2::new(0.0, 300.0), t);
+                    let far = if (cycle as u32).is_multiple_of(2) { 300.0 } else { 8.0 };
+                    sessions[1].cast(2, spots[1] + Vec2::new(0.0, far), t);
                 }
                 if once(3, 8.0) {
                     sessions[0].cast(0, spots[1], t);
                 }
+                for (casts, session) in casts.iter_mut().zip(&mut sessions) {
+                    for (_, _, _, dash) in session.take_instant_casts().iter().filter(|c| c.0 == ids[1] && c.1 == 2) {
+                        casts.0 += 1;
+                        casts.1 += dash.is_some() as u32;
+                    }
+                }
                 let views = [
-                    sessions[0].remote_render_units(t).iter().find(|u| u.id == ids[1]).map(|u| (u.dashing, u.own_dash)),
-                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash())),
+                    sessions[0]
+                        .remote_render_units(t)
+                        .iter()
+                        .find(|u| u.id == ids[1])
+                        .map(|u| (u.dashing, u.own_dash.is_some())),
+                    sessions[1].own_state_now().map(|s| (s.dash.is_some(), sessions[1].own_dash().is_some())),
                 ];
                 for (i, view) in views.into_iter().enumerate() {
                     let (dashing, own) = view.unwrap_or_default();
@@ -1660,6 +1816,9 @@ mod tests {
             }
             t += 0.002;
         }
+        assert!(casts.iter().all(|c| c.1 == c.0), "casts told as dashes: {casts:?}");
+        // (A short one ends in the cloud it makes, where Bastion can't see her.)
+        assert!(casts[0].0 >= 6 && casts[1].0 >= 10, "casts: {casts:?}");
         for (who, seen) in ["Bastion", "Shade"].iter().zip(&seen) {
             type Seen<'a> = Vec<&'a (bool, u32, u32)>;
             let (hooks, dashes): (Seen, Seen) = seen.iter().partition(|m| m.0);

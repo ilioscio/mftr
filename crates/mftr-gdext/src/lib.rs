@@ -1784,13 +1784,14 @@ impl MatchClient {
     #[func]
     fn take_instant_casts(&mut self) -> VarArray {
         let mut out = VarArray::new();
-        for (unit, slot, v) in self.session.take_instant_casts() {
+        for (unit, slot, v, dash) in self.session.take_instant_casts() {
             let mut d = VarDictionary::new();
             d.set("lender", self.session.lender(unit, slot).map_or("", |c| c.def().name));
             d.set("unit", unit.0 as i64);
             d.set("slot", slot as i64);
             d.set("variant", v as i64);
             d.set("action", variant::action(slot, v));
+            d.set("dash_ends", dash.map_or(0, |t| t.0 as i64));
             out.push(&d.to_variant());
         }
         out
@@ -2023,7 +2024,9 @@ impl MatchClient {
             d.set("casting", s.cast.is_some());
             d.set("attacking", s.attack.is_some());
             d.set("dashing", s.dash.is_some());
-            d.set("own_dash", self.session.own_dash());
+            let dash = self.session.own_dash();
+            d.set("own_dash", dash.is_some());
+            d.set("dash_ends", dash.map_or(0, |t| t.0 as i64));
             // A2 (10 §3–4): facing (radians), attack animation variant, follow-through, buffer.
             d.set("facing", s.facing.y.atan2(s.facing.x));
             d.set("attack_variant", (s.attacks & 3) as i64);
@@ -2180,7 +2183,8 @@ impl MatchClient {
             d.set("facing", u.facing);
             d.set("rooted", u.rooted);
             d.set("dashing", u.dashing);
-            d.set("own_dash", u.own_dash);
+            d.set("own_dash", u.own_dash.is_some());
+            d.set("dash_ends", u.own_dash.map_or(0, |t| t.0 as i64));
             d.set("slowed", u.slowed);
             d.set("stunned", u.stunned);
             d.set("encased", u.encased);

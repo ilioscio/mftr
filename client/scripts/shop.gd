@@ -1114,7 +1114,9 @@ func _show_goal() -> void:
 		if left <= _gold:
 			_goal_left.text = "You can finish it now for %s" % _n(left)
 		else:
-			_goal_left.text = "%s of %s gold to pay  ·  missing:" % [_n(left), _n(it.cost)]
+			_goal_left.text = "%s of %s gold to pay" % [_n(left), _n(it.cost)]
+			if not ids.is_empty():
+				_goal_left.text += "  ·  missing:"
 	var sig := "%s" % [ids]
 	if sig != _goal_parts_sig:
 		_goal_parts_sig = sig
@@ -1280,7 +1282,8 @@ func strip_note() -> Array:
 	if not _next.is_empty() and _open and none:
 		return ["Your first item. Shop: [%s]" % settings.primary_binding("toggle_shop"), true]
 	if _next.is_empty() or _open:
-		return ["%s to go" % _n(_price(goal())), false]
+		var short := _price(goal()) - _gold
+		return ["%s gold to go" % _n(short) if short > 0 else "You can afford it", false]
 	if at_home:
 		return ["Shop: [%s]. Buy at its stand or the fountain" % settings.primary_binding("toggle_shop"), true]
 	var home: String = settings.primary_binding("recall")
