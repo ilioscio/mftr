@@ -47,6 +47,11 @@ stage is empty and says so over its name. What a match does about it is in
 **The first match.** The loading screen shows the keys a match is played with, as they're bound. Over
 the ability bar, one line says how to move, and one how to find the champion again once they've been
 out of sight for two seconds. Each goes for good once its key has been used (`hints.gd`).
+What a match is about is said the same way: three lines on the loading screen, and over the bar one
+at a time: walk with the minions, break the turrets in order, then the Gatehouse and the Base. Each
+goes once it has been done, and all of them after three matches; Horde has two lines of its own.
+Nobody's first PLAY is random: it picks Vesper and says why (`Solo.FIRST`), and after that match
+it's random until a champion is picked.
 
 **Sizes.** Pages are laid out for at least 1280×720; a smaller canvas (a small window at a large
 HUD scale) shows that layout shrunk to fit.

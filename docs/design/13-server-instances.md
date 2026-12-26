@@ -44,7 +44,8 @@ A spectator picks a queue too and watches its busiest instance.
 ## 3. Champions
 
 - **ARAM modes** stay all-random: champion select deals each player a random champion their
-  team doesn't have, with rerolls and the team bench (06 §2).
+  team doesn't have, with rerolls and the team bench (06 §2). At most two champions are on both
+  teams, in every mode: bots take others to keep it so (`Lobby::spread`), as long as any are free.
 - **Classic** becomes a pick: any champion the team doesn't have yet (the opposing team may
   have it too). A player who doesn't pick before the countdown ends keeps the one dealt to
   them at the start.
