@@ -1005,7 +1005,7 @@ var _editor_angle := false               # `--editor-angle`: …from the game's 
 static var practice: MftrPractice = null
 static var _practice_file := ""
 static var _drawn := ""                 # the map being played out of the map editor
-static var _practice_step := ""         # the creator's step it was started from
+static var _practice_bench := {}         # the creator as it was left (`creator.bench`): {} without one
 var _practice_start := ""               # `--practice FILE`: start a practice duel for it
 static var _practice_started := false    # …started already (it survives the leave's reload)
 var _practice_leave := -1.0             # `--practice-leave S`: …and leave it after S seconds
@@ -7619,8 +7619,8 @@ func _show_menu(error: String, page := "") -> void:
 	# Back from the creator's Test: stop the practice server and reopen the creator on it.
 	if practice != null and practice.running():
 		practice.stop()
-		_creator_load = _practice_file
-		_creator_step = _practice_step
+		if _practice_bench.is_empty():
+			_creator_load = _practice_file
 		_open_creator.call_deferred()
 		return
 	solo.stop()
@@ -7769,6 +7769,9 @@ func _open_creator(file := "") -> void:
 	overlay.get_parent().add_child(screen)
 	if file != "":
 		screen.call_deferred("load_file", file)
+	if not _practice_bench.is_empty() and file == "":
+		screen.call_deferred("go_on", _practice_bench)
+	_practice_bench = {}
 	if _creator_step != "":
 		screen.call_deferred("_show_step", _creator_step)
 	_creator_step = ""
@@ -7807,7 +7810,7 @@ func _open_creator(file := "") -> void:
 			screen.feature_at_fraction(bp[0], Vector2(float(ba[0]), float(ba[1])), Vector2(float(bb[0]), float(bb[1])), 8, bp.size() > 3 and bp[3] == "hold", "body")
 	screen.saved.connect(func(_path): champion_models.clear())
 	screen.test.connect(func(path: String, champion: String):
-		_practice_step = screen.step
+		_practice_bench = screen.bench()
 		_start_practice(path, champion))
 	screen.closed.connect(func(): _show_menu("", "workshop"))
 	if _shot_path != "":
@@ -7823,7 +7826,8 @@ func _start_practice(path: String, champion: String) -> void:
 		practice = MftrPractice.create()
 	var address: String = practice.start(path)
 	if address == "":
-		_creator_load = path
+		if _practice_bench.is_empty():
+			_creator_load = path
 		_open_creator()
 		return
 	_practice_file = path
