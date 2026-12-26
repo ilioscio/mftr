@@ -114,7 +114,7 @@ impl Tier {
                 lead: 0.0,
                 aim_error: 110.0,
                 dodge: 0.25,
-                last_hit_error_ms: 250.0,
+                last_hit_error_ms: 600.0,
                 read_noise: 0.3,
                 tracking: Tracking::None,
                 strategy: 0,

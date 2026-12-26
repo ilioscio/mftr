@@ -541,3 +541,40 @@ fn a_raised_wall_wipes_no_minds() {
     }
     assert!(raised, "the wall stood");
 }
+
+/// 17 §7.1: a bot that thinks again in the middle of a swing at a minion lets it land. Melee wind
+/// up slowest: before this they walked off from most of their last hits.
+#[test]
+fn bots_see_their_swings_through() {
+    let (mut w, mut bots, human) = classic(Tier::Veteran);
+    let mut pings = Vec::new();
+    let mut under_way: Vec<(UnitId, UnitId, mftr_sim::SimTime)> = Vec::new();
+    let (mut swings, mut dropped) = (0, 0);
+    for _ in 0..(170 * 30) {
+        step(&mut w, &mut bots, &mut pings);
+        let now = mftr_sim::SimTime::end_of(w.tick());
+        under_way.retain(|&(id, target, fire_at)| {
+            let me = w.unit(id).unwrap();
+            if me.state.attack.is_some_and(|a| a.fire_at == fire_at) {
+                return true;
+            }
+            // Walked off (or stopped) with the minion still standing there.
+            let left = matches!(me.state.order, mftr_sim::Order::MoveTo(_) | mftr_sim::Order::Idle);
+            let stands = w.unit(target).is_some_and(|m| m.state.alive());
+            dropped += (fire_at > now && left && stands && me.state.alive()) as u32;
+            false
+        });
+        for u in w.units().iter().filter(|u| u.kind == mftr_sim::UnitKind::Champion && u.id != human) {
+            let melee = u.attack.is_some_and(|s| s.range < 300.0);
+            if let Some(a) = u.state.attack.filter(|_| melee)
+                && w.unit(a.target).is_some_and(|m| m.kind == mftr_sim::UnitKind::Minion)
+                && !under_way.iter().any(|x| x.0 == u.id && x.2 == a.fire_at)
+            {
+                under_way.push((u.id, a.target, a.fire_at));
+                swings += 1;
+            }
+        }
+    }
+    assert!(swings >= 15, "too few swings to tell: {swings}");
+    assert!(dropped * 10 <= swings, "walked off from {dropped} of {swings} swings at minions");
+}
