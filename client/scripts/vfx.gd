@@ -853,8 +853,8 @@ func _process(delta: float) -> void:
 	_peak.ms = maxf(_peak.ms, float(Time.get_ticks_usec() - t0) / 1000.0)
 
 
-## A dash's `travel` effect: `spec` streams off `node` each frame while `node`'s `was_dashing`
-## meta stays set (the caller sets it while the unit dashes).
+## A dash's `travel` effect: `spec` streams off `node` each frame while `node`'s `dash_told`
+## meta names a dash (`dash_told.gd`).
 func follow(node: Node3D, spec: Dictionary, lift := 0.9) -> void:
 	_trails.append({"node": node, "spec": spec, "kit": spec.kit, "lift": lift, "dash": true, "radius": 0.5, "owed": 0.0})
 
@@ -888,7 +888,7 @@ func _step(dt: float) -> void:
 func _step_trails(dt: float) -> void:
 	for tr in _trails.duplicate():
 		var node = tr.node
-		if not is_instance_valid(node) or not node.is_inside_tree() or (tr.has("dash") and not node.get_meta("was_dashing", false)):
+		if not is_instance_valid(node) or not node.is_inside_tree() or (tr.has("dash") and node.get_meta("dash_told", "") == ""):
 			_trails.erase(tr)
 			continue
 		if not node.visible:

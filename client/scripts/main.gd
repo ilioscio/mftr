@@ -903,6 +903,7 @@ func _minion_model(kind: String) -> MftrModel:
 
 
 const Pace := preload("res://scripts/pace.gd")
+const DashTold := preload("res://scripts/dash_told.gd")
 const Lifeline := preload("res://scripts/lifeline.gd")
 const ForgeScreen := preload("res://scripts/forge_screen.gd")
 var lifeline                            # lifeline.gd: a server gone silent
@@ -1964,21 +1965,12 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 		body.set_meta("stepping", true)
 	dashing = dashing and not body.get_meta("stepping", false)
 	info["dashing"] = dashing
-	if dashing != bool(body.get_meta("was_dashing", false)):
-		body.set_meta("was_dashing", dashing)
-		var champ: String = info.get("champion", "")
-		var slot := int(body.get_meta("dash_slot", -1))
-		var action: String = ["q", "w", "e", "r", "d", "f"][slot] if slot >= 0 else client.dash_action(champ)
-		if body.get_meta("dash_says", "") != "":
-			action = body.get_meta("dash_says")
-		# Thrown back by a blow of their own: its start was told with the press.
-		var kicked: String = terrain_fx.kick_of(body) if slot < 0 else ""
-		if kicked != "":
-			action = kicked
-		if kicked == "" or not dashing:
-			_vfx_play(champ, action, "start" if dashing else "land", body.global_position)
-		if dashing:
-			for e in _effects(champ, action, "travel"):
+	var mover: String = info.get("champion", "")
+	for told in DashTold.turns(body, dashing, info.get("own_dash", true), client.dash_action.bind(mover), terrain_fx.kick_of.bind(body)):
+		if told[1] != "kicked":
+			_vfx_play(mover, told[0], told[1], body.global_position)
+		if told[1] != "land":
+			for e in _effects(mover, told[0], "travel"):
 				vfx.follow(body, e)
 	if not _models_shown(body) or delta <= 0.0:
 		return
