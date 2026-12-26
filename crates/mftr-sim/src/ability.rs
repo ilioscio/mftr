@@ -394,6 +394,12 @@ pub enum Effect {
     Throw(crate::bonds::Throw),
     /// Take an enemy's ultimate.
     Steal(crate::bonds::Steal),
+    /// An anchor, and the ground around it (`crate::anchor`).
+    Moor(crate::anchor::Moor),
+    HaulIn(crate::anchor::HaulIn),
+    Hold(crate::anchor::Hold),
+    Tide(crate::anchor::Tide),
+    Turn(crate::anchor::Turn),
     /// A recast stage whose release is special to the ability it follows (25).
     Release,
 }
@@ -409,6 +415,7 @@ impl Effect {
             Effect::Raise(s) => Some(s.windup),
             Effect::Passage(s) => Some(s.windup),
             Effect::Mirror(s) => Some(s.windup),
+            Effect::Moor(s) => Some(s.windup),
             _ => None,
         }
         .filter(|w| w.0 > 0)
@@ -428,6 +435,7 @@ impl Effect {
             Effect::Brace(b) => &mut b.damage,
             Effect::Strings(s) => &mut s.damage,
             Effect::Throw(t) => &mut t.damage,
+            Effect::Moor(m) => &mut m.damage,
             _ => return None,
         })
     }
@@ -690,7 +698,8 @@ pub struct Ability {
     pub transforms: Transforms,
     /// Follow-up casts (25 §3).
     pub recast: Recast,
-    /// The ability as it is when the furnace is full (`Passive::Furnace`): instead of `effect`.
+    /// The ability as it is when the furnace is full (`Passive::Furnace`), or while the anchor is
+    /// planted (`Passive::DeadWeight`: it starts from there): instead of `effect`.
     pub empowered: Option<Effect>,
     pub riders: Riders,
     /// What the numbers can't say, for the tooltip ("" for none).
@@ -809,7 +818,7 @@ impl Ability {
             Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) if slot == 3 => {
                 Timing { follow_through: ms(350), hard_lock: ms(150), mobile: false }
             }
-            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) | Effect::Passage(_) => {
+            Effect::Line(_) | Effect::Area(_) | Effect::Raise(_) | Effect::Passage(_) | Effect::Moor(_) => {
                 Timing { follow_through: ms(200), ..Timing::NONE }
             }
             Effect::Dash(_) | Effect::Lunge(_) => Timing { follow_through: ms(80), ..Timing::NONE },
@@ -834,6 +843,10 @@ impl Ability {
             | Effect::Call(_)
             | Effect::Throw(_)
             | Effect::Steal(_)
+            | Effect::HaulIn(_)
+            | Effect::Hold(_)
+            | Effect::Tide(_)
+            | Effect::Turn(_)
             | Effect::Release => Timing { mobile: true, ..Timing::NONE },
         }
     }

@@ -209,6 +209,9 @@ pub fn use_of(a: &Ability) -> Use {
             skillshot: true,
             ..Use::default()
         },
+        Effect::Moor(m) => Use { damage: true, slow: slow(m.cc), skillshot: true, ..Use::default() },
+        // An anchor's ground has no plays of its own yet.
+        Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => Use::default(),
         Effect::Brace(_) => Use { sustain: true, ..Use::default() },
         // Terrain has its own plays (`ground`).
         Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) | Effect::Mist(_) => Use::default(),
@@ -247,7 +250,11 @@ pub fn reach(a: &Ability) -> f32 {
         Effect::Call(k) => k.range,
         Effect::Throw(t) => t.range + t.radius * 0.5,
         Effect::Steal(s) => s.range,
-        Effect::Guard(_) | Effect::Form(_) | Effect::Release => 0.0,
+        Effect::Moor(m) => m.range + m.radius * 0.5,
+        Effect::HaulIn(h) => h.range,
+        Effect::Hold(h) => h.radius,
+        Effect::Tide(t) => t.radius,
+        Effect::Guard(_) | Effect::Form(_) | Effect::Turn(_) | Effect::Release => 0.0,
     }
 }
 

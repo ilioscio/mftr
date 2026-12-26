@@ -541,7 +541,7 @@ pub(crate) fn pull(
     let mut n = 0u32;
     for u in units.iter_mut().filter(|u| is_puppet_of(u, owner) && u.state.alive()) {
         let st = &mut u.state;
-        if st.pos.distance(point) > spec.reach || st.dash.is_some() {
+        if st.pos.distance(point) > spec.reach || st.dash.is_some() || u.held_by.is_some() {
             continue;
         }
         n += 1;

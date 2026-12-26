@@ -126,6 +126,8 @@ pub fn hit_chance(a: &Ability) -> f32 {
         Effect::Strings(s) => skillshot(secs(s.delay), s.radius),
         Effect::Throw(s) => skillshot(s.airtime(0.0), s.radius),
         Effect::Ride(_) | Effect::Call(_) | Effect::Steal(_) => 1.0,
+        Effect::Moor(m) => skillshot(secs(m.windup) + secs(m.delay), m.radius),
+        Effect::HaulIn(_) | Effect::Hold(_) | Effect::Tide(_) | Effect::Turn(_) => 1.0,
     }
 }
 
@@ -182,6 +184,8 @@ pub fn features(def: &ChampionDef) -> Features {
             // `stacks` + 1.
             let hot = match def.passive {
                 crate::items::Passive::Furnace { stacks, .. } => 1.0 / (stacks as f32 + 1.0),
+                // *(start)* The anchor lies on the ground two fifths of a fight.
+                crate::items::Passive::DeadWeight { .. } => 0.4,
                 _ => 0.0,
             };
             let often = match v {
@@ -329,6 +333,24 @@ pub fn features(def: &ChampionDef) -> Features {
                     f.protection += 60.0 * e.count as f32 / cd;
                 }
                 Effect::Trade(t) => f.mobility += t.range * 0.5 / cd,
+                // *(start)* values for the anchor: no bot has played it yet.
+                Effect::Moor(m) => {
+                    f.damage += dmg(m.damage) * p / cd;
+                    f.control += cc_value(m.cc) * p / cd;
+                }
+                // Only to where everybody saw it land, and not on every throw.
+                Effect::HaulIn(h) => f.mobility += h.range * 0.5 / cd,
+                // One dash, push or pull in four that would have happened doesn't.
+                Effect::Hold(h) => {
+                    f.control += secs(h.duration) * 0.15 * h.radius / 350.0 / cd;
+                    f.protection += 60.0 / cd;
+                }
+                // A slow for whoever runs the wrong way, about half the time; and legs for a side.
+                Effect::Tide(t) => {
+                    f.control += secs(t.duration) * t.against_pct as f32 / 100.0 * 0.5 * t.radius / 800.0 / cd;
+                    f.mobility += secs(t.duration) * 3.5 * t.with_pct as f32 * 0.5 / cd;
+                }
+                Effect::Turn(_) => f.control += 0.3 / cd,
             }
         }
         for r in a.riders {
@@ -462,6 +484,13 @@ fn passive(def: &ChampionDef, f: &mut Features, ad: f32, ap: f32) {
             let s = (every_ms as f32 / 1000.0).max(1.0);
             f.protection += heal / s;
             f.protection += ability_power * most as f32 * 0.1;
+        }
+        // *(start)* In hand three fifths of a fight, bare-handed the rest.
+        Passive::DeadWeight { max_hp, attack_speed, speed, frail, shield, every_ms, .. } => {
+            f.dps += max_hp * st.max_health * rate * 0.6 + attack_dps * attack_speed * 0.4;
+            f.speed += speed * 0.4;
+            f.ehp -= st.max_health * (st.armor + st.magic_resist) / 200.0 * frail * 0.4;
+            f.protection += shield * st.max_health * 0.7 / (every_ms as f32 / 1000.0).max(1.0);
         }
         // Its worth is in the white-hot effects.
         Passive::Furnace { .. } => {}

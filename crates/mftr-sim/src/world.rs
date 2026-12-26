@@ -33,11 +33,13 @@ use crate::map::{Map, MapId};
 use crate::math::{QPoint, Vec2};
 use crate::projectile::first_contact;
 use crate::rng::Pcg32;
+use crate::terrain::FixtureKind;
 use crate::time::{SUBTICKS, SUBTICKS_PER_SECOND, SimDuration, SimTime, SubTick, TICK_DT, Tick};
 use std::sync::Arc;
 
 mod aim;
 mod geo;
+mod mooring;
 pub use aim::{AimPiece, AimRole, AimShape};
 pub use geo::{DashMode, Impact, Sweep, wall_turn};
 
@@ -827,6 +829,7 @@ impl UnitState {
     /// R01 §2), blocked by `obstacles` and the map's walls. A `halt` circle (attack range
     /// around a target) stops the move where it enters the circle. Returns
     /// `(desired, achieved, fraction of dt used)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn advance(
         &mut self,
         dt: f32,
@@ -834,6 +837,8 @@ impl UnitState {
         obstacles: &[Obstacle],
         map: &Map,
         halt: Option<(Vec2, f32)>,
+        fixtures: &[crate::terrain::Fixture],
+        team: Team,
         at: SimTime,
     ) -> (f32, f32, f32) {
         if dt <= 0.0 {
@@ -848,7 +853,9 @@ impl UnitState {
         let to = target - self.pos;
         let dist = to.length();
         self.face(to);
-        let step = self.speed_at(at) * dt;
+        // A tide on the ground carries it, or holds it up.
+        let drift = crate::anchor::current(fixtures, team, self.pos, to.normalize_or_zero(), at);
+        let step = self.speed_at(at) * drift * dt;
         let (mut delta, mut arrives) = if step >= dist { (to, true) } else { (to * (step / dist), false) };
         let mut used = 1.0;
         if let Some((c, reach)) = halt
@@ -1133,8 +1140,13 @@ pub struct Unit {
     pub by_wall: bool,
     /// What a kit's unit is (`UnitKind::Summon`).
     pub summon: Option<Summon>,
-    /// The form `stats` and `attack` were computed for.
+    /// The form `stats` and `attack` were computed for, and whether with bare hands (the anchor
+    /// out of them).
     formed: bool,
+    bare: bool,
+    /// Whose ground holds it where it stands (`anchor::held`): nothing pushes or pulls it.
+    /// Recomputed every tick, on the server.
+    pub held_by: Option<UnitId>,
 }
 
 impl Unit {
@@ -1184,6 +1196,8 @@ impl Unit {
             by_wall: false,
             summon: None,
             formed: false,
+            bare: false,
+            held_by: None,
         }
     }
 
@@ -1208,7 +1222,8 @@ impl Unit {
     }
 
     /// Which of `slot`'s effects a cast at `at` would be (`ability::variant`): the open recast
-    /// stage, on the beat or not, or the white-hot one when the furnace is full.
+    /// stage, on the beat or not, or the white-hot one when the furnace is full (the planted one
+    /// while the anchor stands).
     pub fn variant_at(&self, slot: u8, at: SimTime) -> u8 {
         let kit = &self.state.kit;
         let Some(a) = self.ability(slot) else { return variant::BASE };
@@ -1221,7 +1236,10 @@ impl Unit {
             return stage | if on_beat { variant::ON_BEAT } else { 0 };
         }
         let passive = self.champion.map_or(Passive::None, |c| c.def().passive);
-        if slot < 3 && a.empowered.is_some() && kit.white_hot(passive, at) { variant::EMPOWERED } else { variant::BASE }
+        // A furnace heats Q, W and E; an anchor carries R too.
+        let slots = if matches!(passive, Passive::DeadWeight { .. }) { 4 } else { 3 };
+        let other = slot < slots && a.empowered.is_some() && kit.empowers(passive, at);
+        if other { variant::EMPOWERED } else { variant::BASE }
     }
 
     /// The ability in `slot` as a cast at `at` would be: what aiming, bots and tooltips ask.
@@ -1260,12 +1278,16 @@ impl Unit {
         let Some(c) = self.champion else { return false };
         let key = self.state.progress.stats_key();
         let formed = self.state.kit.form_until.0 != 0;
-        if key == self.stats_for && formed == self.formed {
+        let bare = self.state.kit.planted().is_some();
+        if key == self.stats_for && formed == self.formed && bare == self.bare {
             return false;
         }
         let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
         if formed {
             shape(&self.state.kit.form, &mut stats, &mut attack);
+        }
+        if bare {
+            mooring::bare_hands(c, &mut stats, &mut attack);
         }
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         if self.state.alive() {
@@ -1277,6 +1299,7 @@ impl Unit {
         self.state.move_speed = stats.move_speed;
         self.stats_for = key;
         self.formed = formed;
+        self.bare = bare;
         true
     }
 
@@ -1286,11 +1309,16 @@ impl Unit {
         let Some(c) = self.champion else { return };
         let key = self.state.progress.stats_key();
         let formed = self.state.kit.form_until.0 != 0;
+        let bare = self.state.kit.planted().is_some();
         let (mut stats, mut attack) = items::champion_stats(c.def(), &key);
         if formed {
             shape(&self.state.kit.form, &mut stats, &mut attack);
         }
+        if bare {
+            mooring::bare_hands(c, &mut stats, &mut attack);
+        }
         self.formed = formed;
+        self.bare = bare;
         self.gameplay_radius = CHAMPION_GAMEPLAY_RADIUS * augments::scale(augments::form(&key.2, key.3.unstable_tiny));
         self.stats = stats;
         self.attack = Some(attack);
@@ -1763,6 +1791,14 @@ pub enum SimEvent {
     /// A wall, tunnel or mirror was set in the world (25 §4.1); it works from its `from`. In a
     /// world in prediction mode the id is 0.
     FixturePlaced(crate::terrain::Fixture),
+    /// Held ground (`anchor::held`) kept `unit` where it stands: a dash or blink of its `own`
+    /// that didn't start and wasn't spent, or a push or pull. `by`: whose ground.
+    Held {
+        unit: UnitId,
+        by: UnitId,
+        at: SimTime,
+        own: bool,
+    },
     /// A fixture ended before its time.
     FixtureGone {
         id: u32,
@@ -2713,7 +2749,7 @@ impl World {
                 }
                 continue;
             }
-            geo::enter_tunnels(unit, fixtures, s0, map, events);
+            geo::enter_tunnels(unit, fixtures, s0, false, map, events);
             let here = unit.state.pos;
             // Summons and their owner walk through each other.
             let (kind, team, own) = (unit.kind, unit.team, kin(unit));
@@ -2731,7 +2767,7 @@ impl World {
             loop {
                 // Instants at `t`: windups and dashes ending, then commands.
                 if t > s0 {
-                    fire_due(unit, t, &roster, &mut fired, map, events);
+                    fire_due(unit, t, &roster, fixtures, &mut fired, map, events);
                     unit.state.settle_recovery(t);
                     // The input buffer: a cast ordered while busy starts once the action ends.
                     let st = &unit.state;
@@ -2739,7 +2775,7 @@ impl World {
                         && st.cast.is_none()
                         && st.dash.is_none()
                         && !st.hard_locked(t)
-                        && st.kit.stage_opens(b.slot, t).is_none()
+                        && unit.opens(b.slot, t).is_none()
                     {
                         unit.state.buffered = None;
                         let ctx = CastContext {
@@ -2781,7 +2817,7 @@ impl World {
                     Some(st.rooted_until),
                     Some(st.slowed_until),
                     halt.map(|_| st.attack_ready_at),
-                    st.buffered.and_then(|b| st.kit.stage_opens(b.slot, t)),
+                    st.buffered.and_then(|b| unit.opens(b.slot, t)),
                     Some(st.kit.stealth_until),
                     Some(st.kit.form_until),
                     Some(st.kit.flying_until),
@@ -2793,7 +2829,7 @@ impl World {
                 if unit.state.dash.is_some() {
                     unit.state.dash_advance(dt, radius, map);
                 } else if unit.state.can_move(t) {
-                    let (d, a, used) = unit.state.advance(dt, radius, &obstacles, map, halt, t);
+                    let (d, a, used) = unit.state.advance(dt, radius, &obstacles, map, halt, fixtures, team, t);
                     desired += d;
                     achieved += a;
                     if used < 1.0 {
@@ -2805,6 +2841,10 @@ impl World {
                 t = next;
             }
             update_stuck(&mut unit.state, desired, achieved, radius, &obstacles, map);
+            mooring::pass_anchor(unit, s1, events);
+        }
+        if !prediction {
+            mooring::mark_held(units, fixtures, s1);
         }
 
         crate::bonds::carry(units, s1, map);
@@ -3046,6 +3086,7 @@ impl World {
                 if st.alive() {
                     let from = st.pos;
                     st.pos = map.layout.champion_spawn[u.team as usize];
+                    st.kit.stow(); // an anchor goes home with its owner
                     st.detour = None;
                     st.stuck = 0;
                     st.set_order(Order::Idle, map);
@@ -3080,6 +3121,9 @@ impl World {
         crate::veil::update(veils, &events[first_event..], s1);
         for u in units.iter_mut() {
             u.state.kit.expire(s1);
+        }
+        if !prediction {
+            mooring::weigh(units, fixtures, s1, events);
         }
         for u in units.iter_mut().filter(|u| u.state.alive()) {
             let max = u.stats.max_health;
@@ -3315,7 +3359,15 @@ fn think(unit: &mut Unit, roster: &[Target], hidden: &[UnitId], t: SimTime, map:
 /// Fire the line or area of the cast `c` at `t`, transformed by the caster's augments (06 §3:
 /// Multishot, Echo, Broadside, where the ability accepts them). An echo fires once more at
 /// reduced power. Returns whether the cast should echo.
-fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, map: &Map, fired: &mut Vec<Fired>) -> bool {
+fn deliver(
+    unit: &Unit,
+    c: EchoCast,
+    t: SimTime,
+    echo: bool,
+    map: &Map,
+    fixtures: &[crate::terrain::Fixture],
+    fired: &mut Vec<Fired>,
+) -> bool {
     let Some(ability) = unit.ability_at(c.slot, c.variant) else { return false };
     let (id, team, stats) = (unit.id, unit.team, unit.stats);
     let bonus = ability.bonus_damage_at(unit.state.progress.ranks.get(c.slot as usize).copied().unwrap_or(1));
@@ -3394,8 +3446,11 @@ fn deliver(unit: &Unit, c: EchoCast, t: SimTime, echo: bool, map: &Map, fired: &
             if echo {
                 return false;
             }
-            // Its recoil's true speed: over a wall the flight is as long as it needs to be.
-            if b.recoil > 0.0 {
+            // Its recoil's true speed: over a wall the flight is as long as it needs to be. None on
+            // held ground.
+            if b.recoil > 0.0 && crate::anchor::held(fixtures, unit.state.pos, t).is_some() {
+                b.recoil = 0.0;
+            } else if b.recoil > 0.0 {
                 let dist = b.recoil * secs(b.duration);
                 b.recoil =
                     geo::plan_kick(map, unit.state.pos, c.dir, dist, Some(b.duration), unit.collision_radius, t).speed;
@@ -3445,6 +3500,7 @@ fn fire_due(
     unit: &mut Unit,
     t: SimTime,
     roster: &[Target],
+    fixtures: &[crate::terrain::Fixture],
     fired: &mut Vec<Fired>,
     map: &Map,
     events: &mut Vec<SimEvent>,
@@ -3474,7 +3530,7 @@ fn fire_due(
             seq: c.seq,
             variant: c.variant,
         };
-        if deliver(unit, echo, t, false, map, fired) {
+        if deliver(unit, echo, t, false, map, fixtures, fired) {
             unit.state.echo = Some(echo);
         }
         if unit.kind == UnitKind::Champion
@@ -3489,7 +3545,10 @@ fn fire_due(
                 }
             }
             unit.state.start_recovery(a.timing(c.slot), t);
-            geo::after_fire(unit, &a.effect, c.dir, t, map, events);
+            geo::after_fire(unit, &a.effect, c.dir, t, map, fixtures, events);
+            if let Effect::Moor(m) = a.effect {
+                mooring::let_go(unit, &m, c.slot, c.point, t, map);
+            }
         }
     }
     if let Some(e) = unit.state.echo
@@ -3497,7 +3556,7 @@ fn fire_due(
     {
         unit.state.echo = None;
         if unit.state.alive() {
-            deliver(unit, e, t, true, map, fired);
+            deliver(unit, e, t, true, map, fixtures, fired);
         }
     }
     if let Some(w) = unit.state.attack
@@ -3546,6 +3605,7 @@ fn fire_due(
                     unit.state.progress.gear.passive_ready[gear::SPELLBLADE] = t.plus(gear::SPELLBLADE_COOLDOWN);
                 }
             }
+            power += mooring::dead_weight(unit, target.kind);
             // Every third attack (Gale Saber).
             if let Some((Passive::ThirdHit { base, bonus_ad }, _)) =
                 passives.find(|p| matches!(p, Passive::ThirdHit { .. }))
@@ -3627,7 +3687,9 @@ fn fire_due(
         if d.mode != DashMode::Slide && !unit.state.flying() {
             unit.state.settle_on(map, unit.collision_radius);
         }
-        if let Some((UnitId(0), slot)) = d.strike {
+        if d.mode == DashMode::Haul {
+            mooring::take_up(unit, t, events);
+        } else if let Some((UnitId(0), slot)) = d.strike {
             geo::hop_on(unit, slot, d.variant, t, roster);
         }
         unit.state.detour = None;
@@ -3679,7 +3741,7 @@ fn apply_command(
             st.buffered = None;
             st.hop_off(q.to_vec2(), unit.collision_radius, map);
             st.set_order(Order::MoveTo(q), map);
-            geo::enter_tunnels(unit, ctx.fixtures, t, map, events);
+            geo::enter_tunnels(unit, ctx.fixtures, t, true, map, events);
         }
         CommandKind::AttackMove(q) => {
             st.cancel_attack(t);
@@ -3773,7 +3835,8 @@ fn apply_command(
             // Abilities buffer (10 §4.2): a cast ordered during a windup, a dash or a hard
             // lock waits for it to end instead of being dropped.
             // A recast pressed a moment early waits for its stage the same way.
-            let early = st.kit.stage_opens(slot, t).is_some();
+            let early = unit.opens(slot, t).is_some();
+            let st = &mut unit.state;
             if st.alive() && (st.cast.is_some() || st.dash.is_some() || st.hard_locked(t) || early) {
                 st.buffered = Some(BufferedCast { slot, target, seq: c.seq });
             } else {
@@ -4085,6 +4148,11 @@ fn use_item(
     }
     let here = st.pos;
     let aim = point.unwrap_or(here);
+    if matches!(item.active, Active::Plunge { .. } | Active::Surge { .. })
+        && mooring::refuses(ctx.fixtures, uid, here, t, events)
+    {
+        return;
+    }
     match item.active {
         Active::ReapingArc { .. } => {
             // The attack timer resets: the next attack can start at once.
@@ -4270,14 +4338,20 @@ fn try_cast(
         return; // Fundamentals: no ultimate
     }
     let (id, team, radius) = (unit.id, unit.team, unit.collision_radius);
-    let hyper = if slot < 3 && unit.state.progress.hyper { HYPER_HASTE } else { 0.0 };
-    let haste = unit.stats.ability_haste + hyper;
     let (stats, gameplay_radius) = (unit.stats, unit.gameplay_radius);
     let timing = if unit.kind == UnitKind::Champion { ability.timing(slot) } else { Timing::NONE };
     let resource = unit.champion.map_or(crate::champion::Resource::NONE, |c| c.def().resource);
     let st = &mut unit.state;
     if !st.can_cast(t, slot) {
         return;
+    }
+    let haul = matches!(ability.effect, Effect::HaulIn(_));
+    let cost = if stage > 0 || haul { 0.0 } else { resource.cost(slot) }; // a recast is paid for
+    if cost > 0.0 && resource.available(st.resource, st.health, st.progress.level) < cost {
+        return;
+    }
+    if mooring::carries(&ability.effect) && mooring::refuses(ctx.fixtures, id, st.pos, t, events) {
+        return; // held where it stands: nothing starts, nothing is spent
     }
     if st.kit.ride != UnitId(0)
         && matches!(
@@ -4286,10 +4360,6 @@ fn try_cast(
         )
     {
         st.kit.end_ride(); // going somewhere on one's own feet
-    }
-    let cost = if stage > 0 { 0.0 } else { resource.cost(slot) }; // a recast is paid for
-    if cost > 0.0 && resource.available(st.resource, st.health, st.progress.level) < cost {
-        return;
     }
     let to = target - st.pos;
     let dir = to.normalize_or_zero();
@@ -4354,16 +4424,19 @@ fn try_cast(
             }
         }
         Effect::Strike(s) => {
-            if dir == Vec2::ZERO {
+            // From the anchor, once it has landed; else from the caster.
+            let planted = st.kit.planted().filter(|_| variant::effect(variant) == variant::EMPOWERED);
+            if dir == Vec2::ZERO && planted.is_none() {
                 return;
             }
             st.cancel_attack(t);
             st.face(dir);
-            let fire_at = windup_end(t, s.windup);
+            let fire_at = windup_end(t, s.windup).max(planted.map_or(SimTime(0), |(_, lands)| lands));
             done_at = fire_at;
             st.cast = Some(Cast { slot, dir, point: target, fire_at, seq, mobile: timing.mobile, variant });
             events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at, seq, variant });
-            if s.step > 0.0 && s.windup.0 > 1 && st.rooted_until <= t {
+            let held = crate::anchor::held(ctx.fixtures, st.pos, t).is_some();
+            if s.step > 0.0 && s.windup.0 > 1 && st.rooted_until <= t && !held {
                 // Into the blow: there just before it falls.
                 let end_at = SimTime(fire_at.0 - 1);
                 let speed = s.step / secs(SimDuration(end_at.0 - t.0));
@@ -4371,7 +4444,7 @@ fn try_cast(
                 st.detour = None;
             }
         }
-        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) => {
+        Effect::Raise(_) | Effect::Passage(_) | Effect::Mirror(_) | Effect::Moor(_) => {
             if dir == Vec2::ZERO {
                 return;
             }
@@ -4380,6 +4453,7 @@ fn try_cast(
                 Effect::Raise(r) => (r.windup, r.range),
                 Effect::Passage(p) => (p.windup, p.range),
                 Effect::Mirror(m) => (m.windup, m.range),
+                Effect::Moor(m) => (m.windup, m.range),
                 _ => return,
             };
             st.cancel_attack(t);
@@ -4559,6 +4633,9 @@ fn try_cast(
         }
         Effect::Call(c) => {
             let Some(a) = ally_near(ctx.roster, id, team, st.pos, target, c.range) else { return };
+            if mooring::refuses(ctx.fixtures, id, a.pos, t, events) {
+                return; // they can't leave
+            }
             let flight = a.pos.distance(st.pos) / crate::bonds::CARRY_SPEED;
             done_at = t.plus(SimDuration((flight * SUBTICKS_PER_SECOND as f32) as u64));
             ctx.fired.push(Fired::Call { owner: id, target: a.id, hold: c.hold, at: t });
@@ -4590,6 +4667,43 @@ fn try_cast(
             let k = &mut st.kit;
             (k.stolen, k.stolen_until, k.spent) = (v.champion, t.plus(s.keep), false);
             (k.robbed, k.robbed_until) = (v.id, t.plus(s.again));
+        }
+        Effect::HaulIn(h) => {
+            let Some(dash) = mooring::plan_haul(st, radius, &h, slot, variant, t, map) else { return };
+            st.cancel_attack(t);
+            st.face(dash.dir);
+            st.detour = None;
+            st.dash = Some(dash);
+            done_at = dash.end_at;
+            events.push(SimEvent::Dashed { unit: id, from: st.pos, to: dash.to, at: t, end_at: dash.end_at });
+        }
+        Effect::Hold(_) | Effect::Tide(_) => {
+            let (radius, delay, duration, kind) = match ability.effect {
+                Effect::Hold(h) => (h.radius, h.delay, h.duration, FixtureKind::Hold),
+                Effect::Tide(w) => {
+                    let (with_pct, against_pct) = (w.with_pct, w.against_pct);
+                    let kind = FixtureKind::Tide { with_pct, against_pct, out: false, turned: SimTime(0) };
+                    (w.radius, w.delay, w.duration, kind)
+                }
+                _ => return,
+            };
+            // Where the anchor stands, or will; else where the caster stands, and there it stays.
+            let planted = st.kit.planted().filter(|_| variant::effect(variant) == variant::EMPOWERED);
+            let (at, lands) = planted.unwrap_or((st.pos, SimTime(0)));
+            let from = t.plus(delay).max(lands);
+            let ground = mooring::ground((id, team), slot, seq, at, radius, (from, from.plus(duration)), kind);
+            ctx.fired.push(Fired::Fixture(ground));
+        }
+        Effect::Turn(n) => {
+            let mine = |f: &&crate::terrain::Fixture| {
+                f.owner == id && matches!(f.kind, FixtureKind::Tide { out: false, .. }) && f.until > t.plus(n.delay)
+            };
+            let Some(old) = ctx.fixtures.iter().filter(mine).max_by_key(|f| f.from) else { return };
+            let FixtureKind::Tide { with_pct, against_pct, .. } = old.kind else { return };
+            let kind = FixtureKind::Tide { with_pct, against_pct, out: true, turned: t };
+            let time = (t.plus(n.delay), old.until);
+            let ground = mooring::ground((id, team), slot, seq, old.a, old.radius, time, kind);
+            ctx.fired.push(Fired::Fixture(ground));
         }
         Effect::Shield(s) => {
             st.shield = s.amount;
@@ -4651,7 +4765,10 @@ fn try_cast(
             Some(Effect::Ride(r)) => {
                 let from = st.pos;
                 st.kit.end_ride();
-                st.pos = blink_landing(map, from, dir, len.min(r.step), radius);
+                // On held ground only to the friend's side.
+                let held = crate::anchor::held(ctx.fixtures, from, t).is_some();
+                let step = if held { r.step.min(2.0 * radius) } else { r.step };
+                st.pos = blink_landing(map, from, dir, len.min(step), radius);
                 st.detour = None;
                 st.stuck = 0;
                 events.push(SimEvent::Blinked { unit: id, from, to: st.pos, at: t });
@@ -4708,6 +4825,10 @@ fn try_cast(
             | Effect::Call(_)
             | Effect::Throw(_)
             | Effect::Steal(_)
+            | Effect::HaulIn(_)
+            | Effect::Hold(_)
+            | Effect::Tide(_)
+            | Effect::Turn(_)
             | Effect::Release
     ) {
         events.push(SimEvent::CastStarted { unit: id, slot, at: t, dir, point: target, fire_at: t, seq, variant });
@@ -4748,7 +4869,8 @@ fn try_cast(
         st.kit.close_recast(slot); // the landing opens the next (`geo::hop_on`)
     } else if slot < 4 && ability.recast.count() > 0 {
         let next = stage + 1;
-        if next <= ability.recast.count() && variant::effect(variant) != variant::EMPOWERED {
+        let white_hot = variant::effect(variant) == variant::EMPOWERED && !matches!(own, Passive::DeadWeight { .. });
+        if next <= ability.recast.count() && !white_hot {
             st.kit.open_recast(slot, next, done_at.plus(ability.recast.gap), done_at.plus(ability.recast.window));
         } else {
             st.kit.close_recast(slot);
@@ -4763,7 +4885,7 @@ fn try_cast(
         st.kit.heat = if hot { 0 } else { (st.kit.heat + 1).min(stacks) };
         st.kit.heat_until = if hot { SimTime(0) } else { t.plus(SimDuration::from_millis(ms)) };
     }
-    if stage > 0 {
+    if stage > 0 || haul {
         if release {
             geo::unbrace(unit, t, ctx.fired);
         }
@@ -4775,12 +4897,8 @@ fn try_cast(
         st.kit.stolen_until = t.plus(crate::bonds::SPENT_FOR);
         return;
     }
-    let rank = st.progress.ranks.get(slot as usize).copied().unwrap_or(1);
-    let mut cooldown = ability.cooldown_at(rank);
-    if slot < 4 && haste > 0.0 {
-        // Ability haste (02 §8) shortens Q W E R, not utility spells; whole sub-ticks.
-        cooldown = SimDuration((cooldown.0 as f64 * 100.0 / (100.0 + haste as f64)).round() as u64);
-    }
+    let cooldown = cooldown_of(unit, &ability, slot);
+    let st = &mut unit.state;
     st.cooldowns[slot as usize] = t.plus(cooldown);
     // The cost, once the cast is sure to happen (01 §9).
     if cost > 0.0 {
@@ -4802,6 +4920,19 @@ fn try_cast(
     {
         st.spellblade_until = st.spellblade_until.max(t.plus(gear::SPELLBLADE_WINDOW));
     }
+}
+
+/// `slot`'s cooldown for `unit` now, `a` cast from it. Ability haste (02 §8) shortens Q W E R, not
+/// utility spells; whole sub-ticks.
+fn cooldown_of(unit: &Unit, a: &Ability, slot: u8) -> SimDuration {
+    let hyper = if slot < 3 && unit.state.progress.hyper { HYPER_HASTE } else { 0.0 };
+    let haste = unit.stats.ability_haste + hyper;
+    let rank = unit.state.progress.ranks.get(slot as usize).copied().unwrap_or(1);
+    let cooldown = a.cooldown_at(rank);
+    if slot < 4 && haste > 0.0 {
+        return SimDuration((cooldown.0 as f64 * 100.0 / (100.0 + haste as f64)).round() as u64);
+    }
+    cooldown
 }
 
 /// The allied champion nearest `target` within `range` of `from`.
@@ -5357,11 +5488,20 @@ fn apply_cc(
     let (tenacity, slow_resist) = (u.stats.tenacity, u.stats.slow_resist);
     let champion = u.kind == UnitKind::Champion;
     let radius = u.collision_radius;
+    if let (Cc::Pull(_) | Cc::Push { .. }, Some(holder)) = (cc, u.held_by) {
+        // Nothing moves it: the blow lands, and that's all.
+        u.state.recall_until = SimTime(0);
+        events.push(SimEvent::Held { unit: u.id, by: holder, at, own: false });
+        return false;
+    }
     let st = &mut u.state;
     st.recall_until = SimTime(0);
     if cc.is_hard()
-        && !matches!(cc, Cc::Root(_))
-        && st.dash.is_some_and(|d| matches!(d.mode, DashMode::Recoil | DashMode::Ride))
+        && st.dash.is_some_and(|d| match d.mode {
+            DashMode::Recoil | DashMode::Ride => !matches!(cc, Cc::Root(_)),
+            DashMode::Haul => true,
+            _ => false,
+        })
     {
         // Knocked out of it, onto the nearest ground.
         st.dash = None;

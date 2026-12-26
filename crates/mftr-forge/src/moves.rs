@@ -169,7 +169,10 @@ pub fn uses(a: &mftr_sim::ability::Ability, ultimate: bool) -> Vec<&'static str>
             Effect::Raise(_) => (&["control"], Cc::None),
             Effect::Form(f) if f.flying => (&["movement", "damage"], Cc::None),
             Effect::Form(_) => (&["damage"], Cc::None),
-            Effect::Release => (&[], Cc::None),
+            Effect::Moor(m) => (&["damage"], m.cc),
+            Effect::HaulIn(_) => (&["movement"], Cc::None),
+            Effect::Hold(_) | Effect::Tide(_) => (&["control"], Cc::None),
+            Effect::Release | Effect::Turn(_) => (&[], Cc::None),
         };
         // A hook, a net or a stun is for holding, whatever it also deals.
         if cc.is_hard() && out.is_empty() && main[0] == "damage" {
@@ -334,7 +337,11 @@ pub fn own_clip_for(effect: &mftr_sim::ability::Effect) -> &'static [&'static st
         Effect::Strings(_) | Effect::Throw(_) => &["slam"],
         Effect::Ride(_) | Effect::Call(_) => &["empower", "howl"],
         Effect::Steal(_) => &["beam", "howl"],
-        Effect::Claim(_) | Effect::Release => &["howl"],
+        Effect::Moor(_) => &["slam"],
+        Effect::HaulIn(_) => &["dash"],
+        Effect::Hold(_) => &["guard", "howl"],
+        Effect::Tide(_) => &["nova", "slam"],
+        Effect::Claim(_) | Effect::Turn(_) | Effect::Release => &["howl"],
     }
 }
 

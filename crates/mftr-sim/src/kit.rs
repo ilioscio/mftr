@@ -62,6 +62,11 @@ pub struct Kit {
     /// If it dies before then, it rises as this champion's puppet.
     pub doom_by: UnitId,
     pub doom_until: SimTime,
+    /// Where its anchor stands (`crate::anchor`), and since when, or from when: it may still be in
+    /// the air. Never (0): it's in hand. The shield for taking it up is ready at `anchor_shield`.
+    pub anchor: Vec2,
+    pub anchor_from: SimTime,
+    pub anchor_shield: SimTime,
     /// The id enemies know this unit by (0: its own): kits that trade places with a double
     /// trade these, so that nothing on the wire says which is which.
     pub worn: UnitId,
@@ -100,6 +105,9 @@ impl Kit {
         rings_until: SimTime(0),
         doom_by: UnitId(0),
         doom_until: SimTime(0),
+        anchor: Vec2::ZERO,
+        anchor_from: SimTime(0),
+        anchor_shield: SimTime(0),
         worn: UnitId(0),
     };
 
@@ -171,9 +179,24 @@ impl Kit {
         self.flying_until > at
     }
 
-    /// The furnace is full: the next Q, W or E is white-hot.
-    pub fn white_hot(&self, passive: Passive, at: SimTime) -> bool {
-        matches!(passive, Passive::Furnace { stacks, .. } if self.heat >= stacks && self.heat_until > at)
+    /// Its abilities are their `empowered` selves now: the furnace is full (the next Q, W or E is
+    /// white-hot), or the anchor is out of its hands.
+    pub fn empowers(&self, passive: Passive, at: SimTime) -> bool {
+        match passive {
+            Passive::Furnace { stacks, .. } => self.heat >= stacks && self.heat_until > at,
+            Passive::DeadWeight { .. } => self.planted().is_some(),
+            _ => false,
+        }
+    }
+
+    /// The anchor is out of hand: where it stands, and since when (maybe not yet).
+    pub fn planted(&self) -> Option<(Vec2, SimTime)> {
+        (self.anchor_from.0 != 0).then_some((self.anchor, self.anchor_from))
+    }
+
+    /// The anchor is in hand.
+    pub fn stow(&mut self) {
+        (self.anchor, self.anchor_from) = (Vec2::ZERO, SimTime(0));
     }
 
     /// Acting (an attack, a cast) ends stealth; what comes next comes from the dark.
@@ -229,7 +252,7 @@ impl Kit {
         if self.doom_by.0 != 0 && self.doom_until <= s1 {
             (self.doom_by, self.doom_until) = (UnitId(0), SimTime(0));
         }
-        for t in [&mut self.dark_until, &mut self.flying_until] {
+        for t in [&mut self.dark_until, &mut self.flying_until, &mut self.anchor_shield] {
             if t.0 != 0 && *t <= s1 {
                 *t = SimTime(0);
             }
@@ -295,6 +318,12 @@ impl Kit {
         h.write_u64(self.rings_until.0);
         h.write_u32(self.doom_by.0);
         h.write_u64(self.doom_until.0);
+        if self.anchor_from.0 != 0 || self.anchor_shield.0 != 0 {
+            h.write_f32(self.anchor.x);
+            h.write_f32(self.anchor.y);
+            h.write_u64(self.anchor_from.0);
+            h.write_u64(self.anchor_shield.0);
+        }
     }
 }
 

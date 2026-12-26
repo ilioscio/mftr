@@ -201,7 +201,7 @@ fn stage_for(e: &Effect) -> (f32, bool) {
         Effect::Lunge(l) => (near(l.range, 0.85), false),
         Effect::Strike(s) => match s.shape {
             Shape::Rect { to, .. } => (to * 0.6, false),
-            Shape::Cone { radius, .. } => (radius * 0.6, false),
+            Shape::Cone { radius, .. } | Shape::Arc { radius, .. } => (radius * 0.6, false),
             Shape::Circle { ahead, .. } => (ahead.max(120.0), false),
         },
         Effect::Support(_) => (330.0, true),

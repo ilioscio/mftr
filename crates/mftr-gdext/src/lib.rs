@@ -1178,8 +1178,10 @@ impl MatchClient {
     }
 
     /// Walls, tunnels and mirrors (25 §4.1), standing or on their way: `[{ key, owner, champion,
-    /// action, ours, own, kind: "wall"|"tunnel"|"mirror", a, b, radius, stops_shots, reach,
-    /// until_up (seconds, negative once it stands), left (seconds) }]`.
+    /// action, ours, own, kind:
+    /// "wall"|"tunnel"|"mirror"|"anchor"|"hold"|"tide", a, b, radius, stops_shots, reach, out and slack
+    /// (tides: running outward; turned, so still until the next one runs), until_up (seconds, negative
+    /// once it stands), left (seconds; an anchor's never runs out) }]`.
     #[func]
     fn fixtures(&self) -> VarArray {
         use mftr_sim::terrain::FixtureKind;
@@ -1205,6 +1207,14 @@ impl MatchClient {
                     d.set("stops_shots", stops_shots);
                 }
                 FixtureKind::Tunnel { .. } => d.set("kind", "tunnel"),
+                FixtureKind::Anchor => d.set("kind", "anchor"),
+                FixtureKind::Hold => d.set("kind", "hold"),
+                FixtureKind::Tide { out, turned, .. } => {
+                    d.set("kind", "tide");
+                    d.set("out", out);
+                    d.set("slack", r.slack);
+                    d.set("turned", turned.0 != 0);
+                }
                 FixtureKind::Mirror { reach, .. } => {
                     d.set("kind", "mirror");
                     d.set("reach", reach);
@@ -1312,6 +1322,12 @@ impl MatchClient {
                 Notice::Blocked { unit } => {
                     d.set("kind", "blocked");
                     d.set("unit", unit.0 as i64);
+                }
+                Notice::Held { unit, by, own } => {
+                    d.set("kind", "held");
+                    d.set("unit", unit.0 as i64);
+                    d.set("by", by.0 as i64);
+                    d.set("own", own);
                 }
                 Notice::Slammed { unit, by, pos } => {
                     d.set("kind", "slammed");
@@ -1689,6 +1705,10 @@ impl MatchClient {
                 Some(Effect::Raise(r)) => ("wall", r.radius, if r.along { r.length } else { r.range }),
                 Some(Effect::Passage(p)) => ("tunnel", p.radius, p.range),
                 Some(Effect::Mirror(m)) => ("mirror", m.radius, m.range),
+                Some(Effect::Moor(m)) => ("area", m.radius, m.range),
+                Some(Effect::HaulIn(_)) => ("dash", 0.0, 0.0),
+                Some(Effect::Hold(h)) => ("nova", h.radius, 0.0),
+                Some(Effect::Tide(t)) => ("nova", t.radius, 0.0),
                 Some(Effect::Brace(b)) => ("nova", b.radius, 0.0),
                 Some(Effect::Mist(m)) => ("mist", m.radius, m.range),
                 Some(Effect::Strings(s)) => ("area", s.radius, s.range),
@@ -2796,7 +2816,7 @@ impl MatchClient {
         d.set("heat", if k.heat_until > t { k.heat as i64 } else { 0 });
         d.set("heat_max", max as i64);
         d.set("heat_left", left(k.heat_until));
-        d.set("hot", k.white_hot(passive, t));
+        d.set("hot", k.empowers(passive, t));
         for (name, until) in [
             ("stealth", k.stealth_until),
             ("dark", k.dark_until),
@@ -2869,6 +2889,10 @@ pub(crate) fn icon_kind(a: &mftr_sim::ability::Ability) -> &'static str {
         Effect::Mirror(_) => "mirror",
         Effect::Mist(_) => "mist",
         Effect::Brace(_) => "guard",
+        Effect::Moor(_) => "moor",
+        Effect::HaulIn(_) => "haul_in",
+        Effect::Hold(_) => "hold",
+        Effect::Tide(_) | Effect::Turn(_) => "tide",
     }
 }
 
@@ -2884,6 +2908,12 @@ fn strike_shape(d: &mut VarDictionary, s: mftr_sim::strike::Shape) {
         }
         Shape::Cone { radius, angle } => {
             d.set("shape", "cone");
+            d.set("radius", radius);
+            d.set("angle", angle.to_radians());
+        }
+        Shape::Arc { from, radius, angle } => {
+            d.set("shape", "arc");
+            d.set("from", from);
             d.set("radius", radius);
             d.set("angle", angle.to_radians());
         }

@@ -1,6 +1,6 @@
 # New Champion: Kedge, the Harborwoman
 
-*Design only, on `claude/new-champion-1`. Nothing is built or modelled. Numbers are* (start) *values at rank 1,
+*Design on `claude/new-champion-1`; the engine's half is built (see [Built](#built-the-engines-half)), nothing is modelled. Numbers are* (start) *values at rank 1,
 set by eye against the ten: not priced, not simulated.*
 
 **The hook: she sets her anchor down, and every ability comes from where it stands.**
@@ -32,8 +32,10 @@ recalls, it goes with her.
 under way when it reaches the edge goes on.
 A push or pull fails and its damage still lands; Troth's Haul fails too, its thread spent, and nobody is stunned for a
 meeting that didn't happen. **Knockups still work,** straight up. Kedge's own haul is refused like anyone's, on purpose.
-Cairn's tunnel and wall ride, Vesper's flight, Lumen's ride and Homecoming, and Shade's trade each need a ruling before
-building. It hits Bastion hardest, whose Q, E and R all move people: hence 18 s and a clear edge on the ground.
+Rulings, as built: Cairn's wall rises and she stays off it; a tunnel takes nobody from a mouth on held ground; Vesper may
+take wing (that's walking, over things); Lumen can't go into a friend, be sent a friend who stands on it, or throw one
+from it, and stepping out of a friend goes only to their side; Shade can't trade places. A strike's step or kick and a
+beam's recoil are left out, and the blow falls. It hits Bastion hardest, whose Q, E and R all move people: hence 18 s and a clear edge on the ground.
 
 **The decision.** Every throw disarms her. The anchor in the enemy's midst holds ground she isn't
 standing on, and until she gets there she's a soft, quick woman with her fists up.
@@ -116,6 +118,21 @@ the river). What it changed:
 - *It needs a ring and a pennant in its side's color.* In the middle of a melee it's hidden behind bodies, Bastion's most.
 - *The two states pass by outline alone,* from three sides, standing and running, next to Rook and Bastion. The yoke carry
   is the clearest, so idle and run both use it; the anchor held in front is only for blows.
+
+## Built: the engine's half
+
+`mftr_sim::anchor` has the effects and rules, `world::mooring` plays them; her numbers are a test's file,
+`crates/mftr-sim/tests/kedge.ron`. What the page left open or the build changed:
+
+- **The ground stays where it was made.** Holding Ground and Tide Race cast with the anchor in hand lie around where she
+  stood, and don't follow her. So their edge is fixed, every client knows start and end, and a refusal is seen at the press.
+- **Pressing haul while the anchor is in the air** waits for it to land. A swing asked of an anchor in the air falls when it does.
+- **The tide is the simpler one:** her side walks in faster, the other walks out slower, within 60 degrees of straight; turned,
+  the other way round. Nothing in the middle 60 units. The full current needs one condition changed in `anchor::current`.
+- **Two numbers break the ten's dodge rule (D10)** for who stands in the middle: Slew gives 0.80 s where 1.06 s (in hand) and
+  1.44 s (planted) are needed, Let Go 0.85 s where 1.06 s is. They're filed as not meant to be dodged from the middle, only
+  from the edge. To meet the rule instead, Let Go needs 0.82 s in the air or a radius under 80 units; the ring can't, at that size.
+- **Prices** are guesses until bots play her: they don't yet haul, hold ground, use the tide, or answer any of it.
 
 **Risks.** A field that refuses dashes can feel like a broken button, so the refusal must be seen and heard. The Banns also
 keeps people near a point, but it's a fence that hurts and this a slope that turns: the tide must never hold anyone or deal

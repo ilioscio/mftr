@@ -836,7 +836,7 @@ fn stoke(a: &mut Arena, me: UnitId) {
     }
     let u = a.w.unit(me).unwrap();
     assert_eq!(u.state.kit.heat, 3);
-    assert!(u.state.kit.white_hot(ChampionId::Ember.def().passive, a.now()), "three stokes");
+    assert!(u.state.kit.empowers(ChampionId::Ember.def().passive, a.now()), "three stokes");
 }
 
 #[test]
