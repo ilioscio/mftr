@@ -8,9 +8,11 @@ const Solo := preload("res://scripts/solo.gd")
 const Shop := preload("res://scripts/shop.gd")
 
 var fails := 0
+var checks := 0
 
 
 func check(ok: bool, what: String) -> void:
+	checks += 1
 	fails += 0 if ok else 1
 	print("%s  %s" % ["PASS" if ok else "FAIL", what])
 
@@ -23,6 +25,7 @@ func _init() -> void:
 	_goals()
 	_call_home()
 	_clean()
+	print("newcomer: %d checks, %s" % [checks, "ok" if fails == 0 else "%d failed" % fails])
 	quit(1 if fails > 0 else 0)
 
 
