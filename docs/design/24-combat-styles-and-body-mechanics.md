@@ -75,6 +75,14 @@ changed there. All of them fire on the sim's frame (the validator checks).
   the new one is kept as an offset that dies away in 120 ms, or in the first 60 % of the windup
   if that's sooner. A blow always lands in its own pose, at any attack speed. No second clip is
   sampled for it.
+- **Blows end.** Once a basic attack has landed, its follow-through plays while the champion stands there (it was cut at
+  the hit, for everybody). Walking, a cast, a stun or the next blow cut it. That it landed is known, not guessed from how
+  far the clip got: one's own by the prediction (the windup ran out, no order reset the attack timer, no stun, the target
+  still there), anybody else's by the damage or the shot the server tells of. A swing stopped a frame before the blow
+  shows, sounds and flashes nothing. (An order that reaches the server too late stops the picture but not the blow.)
+  Quick attacks: the animator sees from a unit's last swings how long they take and how far apart they are, and hurries
+  the wind-up and the way back (up to four times) so that each is over when the next begins. Others' swings wait just
+  short of the blow until it's told.
 - **Cancelled follow-throughs.** The legs are free after 50 ms, as before; the upper body
   settles over 160 ms. Walking out of a swing is just as responsive, and looks like a person
   doing it.

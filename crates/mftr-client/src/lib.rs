@@ -121,6 +121,25 @@ impl RemoteTrack {
     }
 }
 
+/// How long a landed blow is remembered: longer than any follow-through, shorter than four swings
+/// (when their count, which goes to four, comes round again).
+const BLOW_KNOWN_FOR: mftr_sim::SimDuration = mftr_sim::SimDuration::from_millis(1200);
+
+/// When the latest basic attack in a run of a unit's states (each with its time, oldest first) came
+/// to the blow, and at whom; `None` while it's still being wound up, or if it was stopped.
+fn blow_landed<'a>(states: impl DoubleEndedIterator<Item = (SimTime, &'a UnitState)>) -> Option<(SimTime, UnitId)> {
+    let mut after: Option<(SimTime, &UnitState)> = None;
+    for (at, s) in states.rev() {
+        if let Some(w) = s.attack {
+            let (end, next) = after?;
+            let ran_out = w.fire_at <= end && next.attack_ready_at == s.attack_ready_at;
+            return (ran_out && next.stunned_until <= w.fire_at && next.alive()).then_some((w.fire_at, w.target));
+        }
+        after = Some((at, s));
+    }
+    None
+}
+
 /// A remote unit as the client should draw it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RemoteRender {
@@ -180,6 +199,8 @@ pub struct RemoteRender {
     pub attack_variant: u8,
     /// In an ability's follow-through (10 §4.1).
     pub recovering: bool,
+    /// Its latest basic attack came to the blow (it wasn't stopped before).
+    pub landed: bool,
 }
 
 /// A confirmed damage instance, for floating numbers and the combat log.
@@ -496,6 +517,9 @@ pub struct ClientSession {
     snapshot_ack: Tick,
     /// Remote cast windups from `CastStarted` events: `(start, fire, aim)`.
     remote_casts: BTreeMap<UnitId, (SimTime, SimTime, Vec2, u8, u8)>,
+    /// The latest basic attack each unit was told to have landed or let go: which of its swings
+    /// (`attack_variant`), and when.
+    blows: BTreeMap<UnitId, (u8, SimTime)>,
     effects: EffectBook,
     combat_text: Vec<CombatText>,
     /// Hits and crowd control on the own champion, and the recap of its latest death.
@@ -601,6 +625,7 @@ impl ClientSession {
             book: MissileBook::default(),
             last_event_seq: 0,
             remote_casts: BTreeMap::new(),
+            blows: BTreeMap::new(),
             reconstructed: VecDeque::new(),
             snapshot_ack: Tick(0),
             effects: EffectBook::default(),
@@ -1550,7 +1575,10 @@ impl ClientSession {
                 SimEvent::AreaSpawned(a) => self.effects.on_area(a, self.unit, self.team, now),
                 SimEvent::BeamStarted(c) => self.effects.on_beam(c, self.unit, self.team),
                 SimEvent::BeamInterrupted { id, at } => self.effects.on_beam_interrupted(id, at),
-                SimEvent::AttackLaunched(b) => self.effects.on_bolt(b, self.unit, self.team),
+                SimEvent::AttackLaunched(b) => {
+                    self.note_blow(b.owner, b.launched_at);
+                    self.effects.on_bolt(b, self.unit, self.team);
+                }
                 SimEvent::AttackLanded { id, at, .. } => self.effects.on_bolt_landed(id, at),
                 SimEvent::FixturePlaced(f) => {
                     // Ours keeps the key we predicted it with, so what's drawn stays.
@@ -1570,6 +1598,9 @@ impl ClientSession {
                 }
                 SimEvent::Slammed { unit, by, pos, .. } => self.notices.push(Notice::Slammed { unit, by, pos }),
                 SimEvent::Damage { source, target, origin, kind, amount, absorbed, crit, at } => {
+                    if origin == mftr_sim::world::DamageOrigin::Attack {
+                        self.note_blow(source, at);
+                    }
                     if source == self.unit {
                         self.stats.damage_dealt += (amount + absorbed) as f64;
                     }
@@ -1924,6 +1955,22 @@ impl ClientSession {
         self.own_render_position_raw(now).map(|p| p + self.render_offset)
     }
 
+    /// `unit`'s basic attack reached the blow at `at`: the swing it is on now.
+    fn note_blow(&mut self, unit: UnitId, at: SimTime) {
+        if let Some(track) = self.remote.get(&unit) {
+            self.blows.insert(unit, (track.latest.attack_variant, at));
+        }
+    }
+
+    /// Our latest basic attack, if it comes to the blow as predicted: when, and whether what it was
+    /// aimed at is still there. Its windup ran out with nothing stopping it (an order resets the
+    /// attack timer, a stun just ends the windup). We foresee up to a tick, so the time may still
+    /// be ahead of [`input_sim_time`](Self::input_sim_time), and an order can stop it until then.
+    pub fn own_blow(&self) -> Option<(SimTime, bool)> {
+        let there = |id| self.remote.get(&id).is_some_and(|r| r.latest.health > 0);
+        blow_landed(self.history.iter().map(|(k, s)| (SimTime::end_of(*k), s))).map(|(at, target)| (at, there(target)))
+    }
+
     /// Predicted own position at the end of a tick (Netcode Lab ground-truth comparisons).
     pub fn predicted_at(&self, tick: Tick) -> Option<Vec2> {
         self.history_at(tick).map(|s| s.pos)
@@ -2014,6 +2061,9 @@ impl ClientSession {
                     facing: mftr_net::msg::facing_from_wire(l.facing),
                     attack_variant: l.attack_variant,
                     recovering: l.recovering,
+                    landed: self.blows.get(&l.id).is_some_and(|&(swing, at)| {
+                        swing == l.attack_variant && t_input * SUBTICKS as f64 - (at.0 as f64) < BLOW_KNOWN_FOR.0 as f64
+                    }),
                 })
             })
             .collect()

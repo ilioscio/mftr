@@ -992,6 +992,7 @@ impl MftrAnimator {
             rooted: flag("rooted"),
             dead: flag("dead"),
             hit: flag("hit"),
+            landed: flag("landed"),
             ready: flag("formed"),
             flying: unit
                 .get("flying")
