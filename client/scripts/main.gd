@@ -1292,9 +1292,7 @@ func _build_world() -> void:
 	camera.make_current()
 
 	click_marker = MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.75
-	torus.outer_radius = 0.9
+	var torus := _hoop(0.75, 0.9)
 	click_marker.mesh = torus
 	click_marker.material_override = _unshaded(Color(0.45, 0.75, 1.0))
 	click_marker.visible = false
@@ -1641,6 +1639,22 @@ func _load_stage() -> void:
 		print("MFTR: backdrop built over %s frames, %s ms at most at a time" % stage.load_ms)
 
 
+## A flat-looking ring, as under every unit. Godot's own torus has 4096 triangles, and every
+## minion stands on one: in a fight they cost integrated graphics 0.9 of 13.4 ms, and as coarse as
+## this nothing that can be measured. Those of a size are shared.
+var _hoops := {}
+func _hoop(inner: float, outer: float) -> TorusMesh:
+	var key := Vector2(inner, outer)
+	if not _hoops.has(key):
+		var torus := TorusMesh.new()
+		torus.inner_radius = inner
+		torus.outer_radius = outer
+		torus.rings = 48
+		torus.ring_segments = 4
+		_hoops[key] = torus
+	return _hoops[key]
+
+
 func _unshaded(color: Color, alpha := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1729,9 +1743,7 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 			cyl.bottom_radius = 0.34
 			cyl.height = 1.55
 			body.mesh = cyl
-			var halo := TorusMesh.new()
-			halo.inner_radius = 0.22
-			halo.outer_radius = 0.28
+			var halo := _hoop(0.22, 0.28)
 			_part(body, halo, Vector3(0, 1.0, 0), _unshaded(Color(1.0, 0.95, 0.65)))
 		"Shade":
 			# A sharp three-sided blade of a body with two forward blades.
@@ -1801,6 +1813,8 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 			var sphere := SphereMesh.new()
 			sphere.radius = 0.14
 			sphere.height = 0.28
+			sphere.radial_segments = 24
+			sphere.rings = 12
 			_part(body, sphere, Vector3(0.45, 0.55, 0), _unshaded(Color(1.0, 0.7, 0.3)))
 	body.material_override = m
 	var outline := _outline_material(color)
@@ -1810,9 +1824,7 @@ func _make_champion(color: Color, champion: String) -> Node3D:
 	body.set_meta("flash_mats", [m])
 	body.set_meta("placeholder_mesh", body.mesh)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = CHAMPION_RADIUS_U * UNITS_TO_METERS
-	torus.inner_radius = torus.outer_radius - 0.05
+	var torus := _hoop(CHAMPION_RADIUS_U * UNITS_TO_METERS - 0.05, CHAMPION_RADIUS_U * UNITS_TO_METERS)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.84, 0)
 	ring.material_override = _unshaded(color)
@@ -2279,6 +2291,8 @@ func _make_shield_bubble() -> MeshInstance3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.8
 	sphere.height = 1.9
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	bubble.mesh = sphere
 	bubble.material_override = Glows.bubble_material(Color(0.9, 0.94, 1.0))
 	bubble.visible = false
@@ -2951,9 +2965,7 @@ func _make_ward(kind: String, color: Color) -> Node3D:
 	eye.material_override = _unshaded(glow, 0.7 if kind == "stealth" else 1.0)
 	root.add_child(eye)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = 0.35
-	torus.inner_radius = 0.31
+	var torus := _hoop(0.31, 0.35)
 	ring.mesh = torus
 	ring.position = Vector3(0, 0.02, 0)
 	ring.material_override = _unshaded(color, 0.8)
@@ -3046,9 +3058,7 @@ func _make_monster(key: String, collision_radius_u: float, ring_color := NEUTRAL
 			horn.set_meta("placeholder", true)
 			root.add_child(horn)
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = r
-	torus.inner_radius = r - 0.03
+	var torus := _hoop(r - 0.03, r)
 	ring.mesh = torus
 	ring.position = Vector3(0, 0.02, 0)
 	ring.material_override = _unshaded(ring_color)
@@ -3077,9 +3087,7 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 	m.albedo_color = color
 	body.material_override = m
 	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.outer_radius = collision_radius_u * UNITS_TO_METERS
-	torus.inner_radius = torus.outer_radius - 0.03
+	var torus := _hoop(collision_radius_u * UNITS_TO_METERS - 0.03, collision_radius_u * UNITS_TO_METERS)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.44, 0)
 	ring.material_override = _unshaded(color.lightened(0.3))
@@ -3337,6 +3345,7 @@ func _structure_prop(id: String, color: Color, dome_radius: float, dome_lift: fl
 	ring.inner_radius = dome_radius - 0.08
 	ring.outer_radius = dome_radius
 	ring.rings = 48
+	ring.ring_segments = 4
 	ward.mesh = ring
 	ward.position.y = 0.04
 	ward.scale = Vector3(1.0, 0.15, 1.0)
@@ -3587,6 +3596,8 @@ func _make_turret_shape(color: Color, collision_radius_u: float) -> MeshInstance
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.28
 	sphere.height = 0.56
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	crown.mesh = sphere
 	crown.position = Vector3(0, 1.4, 0)
 	crown.material_override = _unshaded(color.lightened(0.3))
@@ -3612,6 +3623,8 @@ func _make_protected_dome(radius_m: float, lift: float) -> MeshInstance3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = radius_m
 	sphere.height = radius_m * 2.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	dome.mesh = sphere
 	dome.position = Vector3(0, lift - 1.2, 0)
 	dome.material_override = Glows.bubble_material(Color(0.85, 0.9, 1.0), 0.5)
@@ -3643,6 +3656,8 @@ func _make_gatehouse(color: Color) -> Node3D:
 	var orb := SphereMesh.new()
 	orb.radius = 0.35
 	orb.height = 0.7
+	orb.radial_segments = 24
+	orb.rings = 12
 	core.mesh = orb
 	core.position = Vector3(0, 1.3, 0)
 	core.material_override = _unshaded(color.lightened(0.4))
@@ -3685,12 +3700,12 @@ func _make_relic() -> Node3D:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.3
 	sphere.height = 0.6
+	sphere.radial_segments = 24
+	sphere.rings = 12
 	orb.mesh = sphere
 	orb.material_override = _unshaded(Color(0.45, 1.0, 0.55), 0.85)
 	var glow := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.4
-	ring.outer_radius = 0.5
+	var ring := _hoop(0.4, 0.5)
 	glow.mesh = ring
 	glow.position = Vector3(0, -0.55, 0)
 	glow.material_override = _unshaded(Color(0.45, 1.0, 0.55), 0.6)
@@ -3734,9 +3749,7 @@ func _show_windup(body: Node3D, progress: float, dir: Vector2, length := 6.0, wi
 func _make_stun_indicator() -> MeshInstance3D:
 	var ring := MeshInstance3D.new()
 	ring.name = "Stun"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.25
-	torus.outer_radius = 0.35
+	var torus := _hoop(0.25, 0.35)
 	ring.mesh = torus
 	ring.position = Vector3(0, 1.3, 0)
 	ring.material_override = _unshaded(HARD_CC_COLOR)
@@ -3764,9 +3777,7 @@ func _make_slow_indicator() -> MeshInstance3D:
 func _make_root_indicator() -> MeshInstance3D:
 	var ring := MeshInstance3D.new()
 	ring.name = "Root"
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.42
-	torus.outer_radius = 0.52
+	var torus := _hoop(0.42, 0.52)
 	ring.mesh = torus
 	ring.position = Vector3(0, -0.8, 0)
 	ring.material_override = _unshaded(HARD_CC_COLOR)
@@ -6358,9 +6369,7 @@ func _spawn_streak(from: Vector3, to: Vector3, color: Color) -> void:
 
 func _blink_marks(from: Vector3, to: Vector3) -> void:
 	var origin := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.35
-	ring.outer_radius = 0.5
+	var ring := _hoop(0.35, 0.5)
 	origin.mesh = ring
 	origin.material_override = _unshaded(Color(1.0, 0.85, 0.35), 0.9)
 	origin.position = Vector3(from.x, 0.05, from.z)
