@@ -623,23 +623,41 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     // Layered items worn together: each outer one clear of each inner one (22 §4.3).
     let mesh_of = |id: &str| model.nodes.iter().find(|n| n.name.strip_prefix("part.") == Some(id)).and_then(|n| n.mesh);
     let rank = |p: &Part| wardrobe::LAYERS.iter().position(|l| *l == p.layer);
+    let chains = |id: &str| format!("extra_{}_", id.replace('.', "_"));
     let mut pairs = Vec::new();
     for a in worn.iter().filter(|p| rank(p).is_some()) {
-        for b in worn.iter().filter(|p| rank(p) > rank(a)) {
+        // A robe hangs over the boots of its own layer.
+        let over = |b: &Part| rank(b) > rank(a) || (rank(b) == rank(a) && a.slot == "feet" && b.slot == "torso");
+        for b in worn.iter().filter(|p| over(p)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
                 let apart = b.rigid && b.slot == "shoulders";
-                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str()), apart));
+                // What wraps a limb stays with it when what hangs over it hangs from the shoulders
+                // (`follow`); trousers go with a coat's skirts or a tabard. Boots go with neither.
+                let swings = |id: &str| model.nodes.iter().any(|n| n.name.starts_with(&chains(id)));
+                let boots = wardrobe::TUCKING.contains(&a.slot.as_str());
+                let wraps = boots || (a.slot == "legs" && b.slot == "back" && !swings(&a.id));
+                let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
+                let robe = rank(a) == rank(b);
+                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks, apart) in pairs {
+    for (inner, outer, tucks, apart, wraps, lifts, robe) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
+            // What a hanging garment covers of the legs at rest shows when it swings: it stays.
+            let legs = lifts.then(|| wardrobe::loose_under(model, inner, outer));
             wardrobe::layer(model, &[inner], &[outer], 0.05, apart);
-            wardrobe::follow(model, &[inner], &[outer], &swings);
+            if let Some(legs) = legs {
+                wardrobe::put_back(model, inner, &legs);
+            }
+            if robe {
+                wardrobe::hide_within(model, inner, outer);
+            }
+            wardrobe::follow(model, &[inner], &[outer], &swings, wraps);
         }
     }
     let tris = model.triangles();
@@ -2502,6 +2520,45 @@ mod tests {
             for (i, &node) in joints.iter().enumerate() {
                 if m.nodes[node].name.starts_with("extra_") {
                     assert!(weighed[i], "{} carries nothing", m.nodes[node].name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn boots_never_swing_with_a_cape() {
+        // Boots under a cape took its weights once, whole, and at a run the leather was drawn out
+        // between the leg and the cape like a web.
+        let c = catalog();
+        for build in ["humanoid_slim", "humanoid_heavy"] {
+            for gender in [looks::Gender::Masculine, looks::Gender::Feminine] {
+                for over in ["back.cape", "back.travel_cape", "back.long_coat", "torso.robe", "torso.coat"] {
+                    let looks = Looks {
+                        build: build.into(),
+                        gender,
+                        outfit: vec![over.into(), "legs.wool_trousers".into(), "feet.boots".into()],
+                        ..Looks::default()
+                    };
+                    let m = c.forge("Coat", &looks).unwrap().model;
+                    let side: Vec<usize> = m.skins[0]
+                        .iter()
+                        .map(|&j| match m.nodes[j].name.trim_start_matches("body_") {
+                            "calf_l" | "foot_l" | "toe_l" => 0,
+                            "calf_r" | "foot_r" | "toe_r" => 1,
+                            n if n.starts_with("extra_") => 2,
+                            _ => 3,
+                        })
+                        .collect();
+                    let boots = m.nodes.iter().find(|n| n.name == "part.feet.boots").unwrap().mesh.unwrap();
+                    let mut seen = 0;
+                    for (j, w) in m.meshes[boots].iter().flat_map(|p| p.joints.iter().zip(&p.weights)) {
+                        let mut on = [0.0f32; 4];
+                        (0..4).for_each(|k| on[side[j[k] as usize]] += w[k]);
+                        assert!(on[2] < 0.15, "{build} {gender:?} {over}: a boot swings with it, {on:?}");
+                        assert!(on[0].min(on[1]) < 0.15, "{build} {gender:?} {over}: a boot on both legs, {on:?}");
+                        seen += 1;
+                    }
+                    assert!(seen > 100, "{build} {gender:?} {over}: {seen} points of the boots");
                 }
             }
         }

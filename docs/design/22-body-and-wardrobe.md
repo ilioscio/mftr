@@ -1957,7 +1957,20 @@ their ids, so every recipe that wears one gets the new one.
 - **In motion.** The robe and the coat follow the legs, or a running knee comes through the front. The arms are now
   cleared of the trunk *after* the sliders and the plates have settled, so they keep out of the body that is seen.
 - **Left over.** With every slider at its top at once, the coat lets some thigh through on the slim woman, the jerkin dents at
-  the chest and a long nose comes through the scarf. The robe over tall boots shows a spot of boot at a full stride.
+  the chest and a long nose comes through the scarf.
+- **What wraps a limb stays with it.** A garment close under a swinging one swings along
+  (`wardrobe::follow`), and so did boots and trousers under a cape: at a run the leather was drawn
+  out behind the leg like a web. They follow only as far as the two hang on the same bones, and
+  keep what the cloth over them hides at rest but lifts off at a run (`loose_under`).
+  Trousers still go with a coat's skirts or a tabard, or they come through them in a wide stance.
+  Small scraps of trouser show behind a coat's knee at full stride.
+- **A robe over boots.** Both are on the `over` layer, so neither was fitted to the other. A torso
+  item now counts as the outer one of a boot on its own layer, and what the robe goes all the way
+  round is hidden (`hide_within`). Below the knee the robe rides on the shins, never on the feet
+  (`rides_shins` in `item.ron`), and only the strip between them sways.
+- **One piece instead of two.** Ember's collar has no separate lining to be pushed through it, and
+  Rook's tabard grows out of its band, so there is no edge between them.
+- **Seen running** on all four bodies: coat and cape, robe, robe and mantle, jerkin and skirt.
 
 Measured by `every_wardrobe_item_passes_the_harness_at_neutral`: at most 12 of a body's points
 through any item, on all four bodies.
