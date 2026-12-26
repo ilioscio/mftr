@@ -185,11 +185,11 @@ Ochre over navy with pale cuffs is hers alone among the eleven, and it's what th
 
 **Her anchor** is a prop of its own (`art/props/kedge_anchor`), the same one in her hands, in the air and in
 the ground: rust climbing the iron, broad flukes with worn edges, a wooden crossbeam in iron bands, a ring
-served in rope with a frayed end, barnacles at the crown. She has 12,289 triangles and it 1,424: 13,713
+served in rope with a frayed end, barnacles at the crown. She has 12,503 triangles and it 1,404: 13,907
 together, under a champion's cap of 14,000. Planted it costs +0.04 ms at Low on integrated graphics.
 
 **Not there yet.** Her own moves: she stands and runs as somebody with empty hands does. The rope round her forearms
-stands a little off them. Bots play her but only throw and strike: no haul, held ground or tide. Bare hands and anchor in hand use the same idle, run and attack.
+stands a little off them, and in the deepest crouch the jersey nicks through the cape at an armpit. Bots play her but only throw and strike: no haul, held ground or tide. Bare hands and anchor in hand use the same idle, run and attack.
 
 ## Built: the engine's half
 

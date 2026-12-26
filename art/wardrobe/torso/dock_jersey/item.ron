@@ -1,5 +1,5 @@
-// A wardrobe item (22 §4): a docker's jersey (Kedge's), plates (build.py): thick navy wool with a
-// rolled neck, ribbed at the waist, its sleeves going into rolled cuffs above the elbows.
+// A wardrobe item (22 §4): a docker's jersey (Kedge's), sewn and simulated (build.py): thick navy
+// wool, a round neck, sleeves to the elbow, ribbed edges.
 (
     id: "torso.dock_jersey",
     slot: "torso",

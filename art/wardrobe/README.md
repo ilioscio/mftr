@@ -183,8 +183,8 @@ first.
 | `weapon.hand_crossbow` | weapon, held | modelled: a wooden stock along the hand forward from the fist, an iron prod swept back with lime tips, the string, a crank, a bolt with glowing lime fletching (Wren's right hand) | 222 |
 | `head.knit_cap` | head, over | modelled (rings of rays) round the heavy feminine head: navy wool to the brow, a thick ribbed fold (Kedge's) | 432 |
 | `shoulders.oilskin` | shoulders, armor | plates, the grave shawl's build: a short ochre cape to above the elbows, a standing collar lined in navy, two wooden toggles (Kedge's) | 1,116 |
-| `torso.dock_jersey` | torso, under | plates: thick navy wool, a rolled neck, sleeves to above the elbows (Kedge's) | 1,056 |
-| `arms.docker_wraps` | arms, armor | plates: sleeves rolled up over the elbows, the forearms bare, rope wound above each wrist (Kedge's) | 880 |
+| `torso.dock_jersey` | torso, under | sewn: the shadow jerkin's pattern in thick navy wool, high at the neck, sleeves to the elbows, ribbed edges (Kedge's) | 1,242 |
+| `arms.docker_wraps` | arms, armor | plates: sleeves rolled up over the elbows, the forearms bare, rope wound above each wrist (Kedge's) | 832 |
 | `waist.rope_belt` | waist, armor | plates: two turns of rope over a band of the team's color, a leather apron, a coil and a wooden fid at the hips (Kedge's) | 1,361 |
 | `feet.sea_boots` | feet, over | plates: the veteran's boots' build in tarred leather, tops folded down in a broad pale cuff (Kedge's) | 1,444 |
 

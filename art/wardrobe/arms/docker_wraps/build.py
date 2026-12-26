@@ -35,7 +35,6 @@ ROLL = [((0.252, 0.011, 1.188), 0.010), ((0.258, 0.010, 1.172), 0.024), ((0.264,
 TURNS = [((0.3181, -0.0077, 1.022), 0), ((0.3217, -0.0099, 1.014), 0.004), ((0.3252, -0.0123, 1.006), -0.001),
          ((0.3288, -0.0147, 0.998), 0.004), ((0.3323, -0.0173, 0.99), -0.001), ((0.3359, -0.0200, 0.982), 0.004),
          ((0.3390, -0.0224, 0.975), -0.001)]
-SIDES = 10
 
 
 def build():
@@ -43,17 +42,19 @@ def build():
     body = cc0_body.load("male")
     me = body.data
     tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
-    objs, mids = [], []
-    bm, faces = bmesh.new(), {}
-    for s in (1, -1):
-        for line, color in ((ROLL, lambda i, _c: WOOL_LIGHT if i in (0, 1, 2) else WOOL),
-                            (TURNS, lambda i, _c: ROPE if i in (0, 1, 4, 5) else ROPE_DARK)):
+    objs = []
+    # A roll stands off a bent elbow, so its inside shows at the edges; the rope's never does.
+    for line, color, sides, inner in (
+            (ROLL, lambda i, _c: WOOL_LIGHT if i in (0, 1, 2) else WOOL, 8, "edge"),
+            (TURNS, lambda i, _c: ROPE if i in (0, 1, 4, 5) else ROPE_DARK, 8, "none")):
+        bm, faces, mids = bmesh.new(), {}, []
+        for s in (1, -1):
             pts = [(s * x, y, z) for (x, y, z), _l in line]
             mids += pts
-            plates.tube(bm, faces, tree, pts, (0.0, -1.0, 0.0), SIDES, lambda i, _c, line=line: line[i][1], color,
+            plates.tube(bm, faces, tree, pts, (0.0, -1.0, 0.0), sides, lambda i, _c, line=line: line[i][1], color,
                         smooth=2, caps=(False, False), reach=0.10)
-    objs.append(plates.finish(bm, faces, lambda c: Vector(min(mids, key=lambda p: (Vector(p) - c).length)), 0.004, "wraps",
-                              inner="none"))
+        objs.append(plates.finish(bm, faces, lambda c, mids=mids: Vector(min(mids, key=lambda p: (Vector(p) - c).length)),
+                                  0.004, "wraps", inner=inner))
     bpy.data.objects.remove(body)
     plates.save(objs, os.path.join(HERE, "item.blend"))
 
