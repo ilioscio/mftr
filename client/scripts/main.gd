@@ -4505,6 +4505,8 @@ func _update_combat_text(delta: float) -> void:
 			if shopkeepers != null:
 				shopkeepers.match_ended(n.won)
 			match_banner = "VICTORY" if n.won else "DEFEAT"
+			if client.is_spectator():
+				match_banner = "BLUE WINS" if n.won else "RED WINS"
 			match_banner_subtitle = "A new match starts shortly"
 			if not horde_status.is_empty():
 				if horde_status.get("won", false):
@@ -5053,7 +5055,7 @@ func _draw_hud_messages(font: Font) -> void:
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if match_banner != "":
-		var won := match_banner == "VICTORY"
+		var won := match_banner in ["VICTORY", "BLUE WINS"]
 		var c := Color(0.5, 0.82, 1.0) if won else Color(1.0, 0.42, 0.36)
 		var band := Rect2(0, overlay.size.y * 0.26, overlay.size.x, 132.0 * k)
 		overlay.draw_rect(band, Color(0.02, 0.03, 0.05, 0.72))
@@ -5098,11 +5100,14 @@ func _draw_horde_status(font: Font) -> void:
 	Hud.text(overlay, font, r.position + Vector2(0, 45.0 * k), detail, roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var bar := Rect2(r.position + Vector2(12.0, 80.0) * k, Vector2(r.size.x - 24.0 * k, 12.0 * k))
 	Hud.bar(overlay, bar, h.get("base_health", 0), h.get("base_max_health", 1), OWN_COLOR)
-	Hud.text(overlay, _bold_font(), bar.position - Vector2(0, 9.0 * k), "Defend your Base · %d / %d" % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(17.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
+	Hud.text(overlay, _bold_font(), bar.position - Vector2(0, 9.0 * k), ("Your Base · %d / %d" if h.get("ended", false) else "Defend your Base · %d / %d") % [h.get("base_health", 0), h.get("base_max_health", 0)], roundi(17.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, bar.size.x)
 	if boss:
 		Hud.text(overlay, font, r.position + Vector2(0, 113.0 * k), "%s · %d / %d" % [h.get("boss_name", "Boss"), h.boss_health, h.boss_max_health], roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.bar(overlay, Rect2(r.position + Vector2(12.0, 121.0) * k, Vector2(r.size.x - 24.0 * k, 10.0 * k)), h.boss_health, h.boss_max_health, ENEMY_COLOR)
 
+
+var _watched_kills := [0, 0]
+var _watched_due := 0.0
 
 func _draw_top_right(font: Font) -> void:
 	if client.phase() != "playing":
@@ -5115,8 +5120,21 @@ func _draw_top_right(font: Font) -> void:
 	Hud.panel(overlay, r, k)
 	var y := r.position.y + 23.0 * k
 	var kd := "%d / %d" % [stats.kills, stats.deaths]
-	Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
-	Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
+	if client.is_spectator():
+		# Nobody's own kills: both teams'.
+		_watched_due -= _hud_dt
+		if _watched_due <= 0.0:
+			_watched_due = 0.5
+			_watched_kills = [0, 0]
+			for row in client.scoreboard():
+				_watched_kills[0 if row.ally else 1] += int(row.kills)
+		var x := r.position.x + 12.0 * k
+		for part in [[str(_watched_kills[0]), ALLY_COLOR], [":", Hud.DIM], [str(_watched_kills[1]), ENEMY_COLOR]]:
+			Hud.text(overlay, bold, Vector2(x, y), part[0], roundi(15.0 * k), part[1])
+			x += bold.get_string_size(part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(15.0 * k)).x + 6.0 * k
+	else:
+		Hud.text(overlay, font, Vector2(r.position.x + 12.0 * k, y), "K/D", roundi(12.0 * k), Hud.DIM)
+		Hud.text(overlay, bold, Vector2(r.position.x + 40.0 * k, y), kd, roundi(15.0 * k), Color.WHITE)
 	Hud.text(overlay, bold, Vector2(r.position.x, y), "%d:%02d" % [int(t) / 60, int(t) % 60], roundi(16.0 * k), Color(1.0, 0.92, 0.7), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var perf := "%d fps  %d ms" % [Engine.get_frames_per_second(), roundi(stats.rtt_ms)]
 	Hud.text(overlay, font, Vector2(r.position.x, y), perf, roundi(12.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12.0 * k)
@@ -7201,6 +7219,7 @@ func _show_loading(l: Dictionary) -> void:
 	_loading_age = 0.0
 	_loading_names = _match_champions(l)
 	_ready_held = false
+	_loading_late = false
 	loading_panel = Control.new()
 	loading_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loading_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -7210,7 +7229,7 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_theme_constant_override("separation", 18)
 	loading_panel.add_child(v)
 	var title := Label.new()
-	title.text = "%s  ·  %s" % [String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()]
+	title.text = "  ·  ".join([String(l.get("map", "")).to_upper(), String(l.get("mode", "")).to_upper()].filter(func(t): return t != ""))
 	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
@@ -7240,8 +7259,26 @@ func _show_loading(l: Dictionary) -> void:
 		sb.set_corner_radius_all(3)
 		_loading_bar.add_theme_stylebox_override(look[0], sb)
 	v.add_child(_loading_bar)
-	v.add_child(hints.keys_row(settings))
+	if not client.is_spectator():
+		v.add_child(hints.keys_row(settings))
 	overlay.get_parent().add_child(loading_panel)
+
+
+## A match that's joined as it runs (coming back to one, watching one, a practice duel) had no
+## champion select before it: the screen shows who's in it once the server has said so.
+var _loading_late := false
+
+func _load_late() -> void:
+	var rows: Array = client.scoreboard()
+	if loading_panel != null and (rows.is_empty() or not _loading_names.is_empty()):
+		return
+	var slots := []
+	for r in rows:
+		slots.append({"champion": r.champion, "ally": r.ally, "you": r.you and not client.is_spectator(), "bot": r.bot, "player": slots.size() + 1})
+	var age := _loading_age if loading_panel != null else 0.0
+	_show_loading({"mode": client.game_type(), "slots": slots})
+	_loading_age = age
+	_loading_late = true
 
 
 func _loading_card(slot: Dictionary, team: Color) -> Control:
@@ -7281,14 +7318,17 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 
 
 func _update_loading(delta: float) -> void:
+	if client.phase() == "playing" and not _map_built and (loading_panel == null or _loading_late):
+		_load_late()
 	# The HUD waits behind the loading screen, and comes up as it fades.
 	overlay.modulate.a = 1.0 if loading_panel == null else 1.0 - loading_panel.modulate.a
 	if loading_panel == null:
 		return
 	_loading_age += delta
-	var done := _loading_done(delta) and _loading_age >= LOADING_MIN_S
+	var least := 0.0 if _loading_late else LOADING_MIN_S
+	var done := _loading_done(delta) and _loading_age >= least
 	# (The bar isn't full while the screen still has a moment to stay.)
-	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / LOADING_MIN_S), delta * 2.0)
+	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / maxf(least, 0.1)), delta * 2.0)
 	# The champions not built yet are waited for, ours the longest; the rest are stand-ins until
 	# they are (`_swap_stand_ins`).
 	var left := _unbuilt(_loading_names) if loading_panel.modulate.a >= 1.0 else PackedStringArray()
