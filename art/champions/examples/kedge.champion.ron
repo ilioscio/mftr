@@ -1,13 +1,16 @@
-// Kedge, the Harborwoman, to be played before she has a model (docs/design/new-champion-kedge.md): the
-// kit is a copy of crates/mftr-sim/tests/kedge.ron (a test checks they match), the looks a rough blockout from the
-// wardrobe with borrowed moves. Her anchor comes with the kit (client/scripts/kedge_fx.gd).
+// Kedge, the Harborwoman, to be played before she has her own moves (docs/design/new-champion-kedge.md): the
+// kit is a copy of crates/mftr-sim/tests/kedge.ron (a test checks they match), the looks her own, with
+// borrowed moves. Her anchor comes with the kit (client/scripts/kedge_fx.gd).
 Champion(
     format: 0,
     looks: (
         build: "humanoid_heavy",
         gender: Feminine,
+        shape: (cheekbones: 0.5, cheeks_hollow: 0.4, nose_length: 0.3, brow_ridge: 0.2, chin_length: 0.2, body_bulk: 0.7, body_shoulders: 0.7, body_hips: 0.6, body_muscle: 0.5, body_belly: 0.3, neck_thickness: 0.4),
+        proportions: (height: 0.1, arms: 0.2, hands: 0.5),
         skin: 2,
-        outfit: ["torso.tunic", "shoulders.mantle", "waist.belt", "legs.wool_trousers", "feet.boots", "arms.bracers", "hair.braids"],
+        outfit: ["torso.dock_jersey", "shoulders.oilskin", "waist.rope_belt", "legs.wool_trousers", "feet.sea_boots", "arms.docker_wraps", "head.knit_cap", "hair.plait"],
+        paint: [("hair.plait", 0, 1), ("legs.wool_trousers", 0, 4), ("legs.wool_trousers", 1, 5)],
         signature: 205,
         moves: (attack: "rook.attack", q: "rook.q", w: "lib.runaway_boulder", e: "lib.frost_nova", r: "lib.meteor_call"),
     ),

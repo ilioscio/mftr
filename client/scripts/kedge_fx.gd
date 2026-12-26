@@ -2,8 +2,8 @@ extends Node3D
 ## What Kedge's abilities are drawn with (docs/design/new-champion-kedge.md): her anchor in her hands,
 ## in the air and in the ground, the held ground, the tide, and somebody held where they stand.
 ## `terrain_fx.gd` makes one and hands it the fixtures that are hers; `marks` draws on the overlay.
-## The anchor itself is a stand-in until she has a model.
 
+const MapView := preload("res://scripts/map_view.gd")
 const SeenThrough := preload("res://scripts/seen_through.gd")
 const U := 0.01
 const HUE := 205.0
@@ -59,51 +59,16 @@ static func disc() -> ArrayMesh:
 	return _disc
 
 
-## An old iron anchor: shank, wooden crossbeam, ring, two arms and their flukes. Its crown (the
-## bottom) at the origin, the ring at `TALL`.
+## Her anchor (art/props/kedge_anchor): its crown (the bottom) at the origin, its arms along x, the
+## crossbeam along z, the ring at `TALL`.
 const TALL := 2.0
 static func anchor() -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var iron := Color(0.20, 0.20, 0.22)
-	var rust := Color(0.42, 0.24, 0.15)
-	var wood := Color(0.45, 0.32, 0.20)
-	_bar(st, Vector3(0, 0, 0), Vector3(0, TALL - 0.2, 0), 0.085, 0.065, iron)
-	_bar(st, Vector3(0, TALL - 0.45, -0.72), Vector3(0, TALL - 0.45, 0.72), 0.095, 0.095, wood)
-	for s in [-1.0, 1.0]:
-		var was := Vector3(0, 0, 0)
-		for k in range(1, 6):
-			var a := deg_to_rad(16.0 * k)
-			var p := Vector3(s * sin(a) * 0.82, 0.78 - cos(a) * 0.78, 0)
-			_bar(st, was, p, 0.1 - 0.008 * k, 0.092 - 0.008 * k, iron)
-			was = p
-		# The fluke: a broad spade inside the arm's end.
-		var tip := Vector3(s * 0.86, 0.98, 0)
-		var root := Vector3(s * 0.66, 0.36, 0)
-		var inward := Vector3(-s * 0.09, 0.03, 0)
-		var ridge := root.lerp(tip, 0.35) + inward * 1.6
-		for z in [-1.0, 1.0]:
-			var wing := ridge + Vector3(0, 0, z * 0.27)
-			# Wound so both sides of either arm's fluke face out.
-			var turned: bool = z * s > 0.0
-			_tri(st, tip, wing if turned else root + inward, root + inward if turned else wing, rust)
-			_tri(st, tip, root if turned else wing, wing if turned else root, rust)
-	var c := Vector3(0, TALL - 0.06, 0)
-	var last := c + Vector3(0, 0, 0.17)
-	for k in range(1, 11):
-		var a := TAU * k / 10.0
-		var p := c + Vector3(0, sin(a) * 0.17, cos(a) * 0.17)
-		_bar(st, last, p, 0.035, 0.035, iron)
-		last = p
-	st.generate_normals()
-	var node := MeshInstance3D.new()
-	node.mesh = _hulled(st.commit())
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.75
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	node.material_override = mat
+	var node := MapView.prop_node("kedge_anchor", Color.WHITE)
+	if node == null:
+		return MeshInstance3D.new()          # no packs (a bare checkout): the marks still say where it is
+	# It's carried and thrown: no snow lies on it.
+	for m in node.get_meta("prop_mats"):
+		m.set_shader_parameter("snow", 0.0)
 	return node
 
 

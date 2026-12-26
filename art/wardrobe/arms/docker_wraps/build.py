@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A docker's arms (Kedge's): a jersey's sleeves rolled up over the elbows in a thick double roll,
-the great forearms bare below them, and a length of bleached rope wound round each wrist, as those
+the great forearms bare below them, and a length of bleached rope wound round each forearm above the wrist, as those
 wear it who haul on rope all day.
 
 Tubes round the reference arm's own line (`mftr_blender.plates`), as the shadow wraps are.
@@ -32,9 +32,9 @@ ROPE_DARK = ((0.42, 0.34, 0.22), "cloth")
 ROLL = [((0.252, 0.011, 1.188), 0.010), ((0.258, 0.010, 1.172), 0.024), ((0.264, 0.009, 1.156), 0.028),
         ((0.269, 0.008, 1.143), 0.018), ((0.275, 0.007, 1.126), 0.029), ((0.281, 0.006, 1.108), 0.026),
         ((0.287, 0.005, 1.092), 0.010)]
-TURNS = [((0.3355, -0.021, 0.985), 0.001), ((0.338, -0.023, 0.978), 0.008), ((0.3415, -0.025, 0.970), 0.003),
-         ((0.345, -0.027, 0.962), 0.008), ((0.3485, -0.030, 0.954), 0.003), ((0.352, -0.033, 0.946), 0.008),
-         ((0.355, -0.036, 0.939), 0.001)]
+TURNS = [((0.3181, -0.0077, 1.022), 0), ((0.3217, -0.0099, 1.014), 0.004), ((0.3252, -0.0123, 1.006), -0.001),
+         ((0.3288, -0.0147, 0.998), 0.004), ((0.3323, -0.0173, 0.99), -0.001), ((0.3359, -0.0200, 0.982), 0.004),
+         ((0.3390, -0.0224, 0.975), -0.001)]
 SIDES = 10
 
 

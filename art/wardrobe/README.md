@@ -181,6 +181,12 @@ first.
 | `torso.wren_tunic` | torso, over | sewn: the ranger's tunic's pattern in russet, trimmed in lime; four chains round the hips (Wren's) | 1,570 |
 | `waist.feather_belt` | waist, armor | plates: leather on a team-colored band, an iron buckle, a fan of russet and tan tail feathers tipped in lime at the back, a quiver of bolts with glowing lime fletching at the right hip (Wren's) | 780 |
 | `weapon.hand_crossbow` | weapon, held | modelled: a wooden stock along the hand forward from the fist, an iron prod swept back with lime tips, the string, a crank, a bolt with glowing lime fletching (Wren's right hand) | 222 |
+| `head.knit_cap` | head, over | modelled (rings of rays) round the heavy feminine head: navy wool to the brow, a thick ribbed fold (Kedge's) | 432 |
+| `shoulders.oilskin` | shoulders, armor | plates, the grave shawl's build: a short ochre cape to above the elbows, a standing collar lined in navy, two wooden toggles (Kedge's) | 1,116 |
+| `torso.dock_jersey` | torso, under | plates: thick navy wool, a rolled neck, sleeves to above the elbows (Kedge's) | 1,056 |
+| `arms.docker_wraps` | arms, armor | plates: sleeves rolled up over the elbows, the forearms bare, rope wound above each wrist (Kedge's) | 880 |
+| `waist.rope_belt` | waist, armor | plates: two turns of rope over a band of the team's color, a leather apron, a coil and a wooden fid at the hips (Kedge's) | 1,361 |
+| `feet.sea_boots` | feet, over | plates: the veteran's boots' build in tarred leather, tops folded down in a broad pale cuff (Kedge's) | 1,444 |
 
 ## Held items (22 §4.7, BW7)
 
@@ -245,6 +251,7 @@ fits every head.
 | `hair.topknot` | drawn to a tie on the crown, a coiled knot |
 | `hair.mohawk` | a standing crest, the sides shaved |
 | `hair.braids` | drawn to two ties behind the ears, plaited tails |
+| `hair.plait` | drawn to one tie at the nape, a thick plait down the back (Kedge's) |
 | `hair.locs` | round, even locks to the shoulders |
 | `hair.coils` | a deep cap with knots of coils |
 

@@ -31,7 +31,7 @@ SHAFT = [(0.085, 0.026), (0.112, 0.022), (0.134, 0.026), (0.156, 0.022), (0.24, 
          (0.446, 0.017), (0.444, 0.030), (0.39, 0.042), (0.325, 0.052)]
 ANKLE = (1, 2)          # the rope's turns, between these rings
 FOLD, HEM = 7, 9        # the lining shows from here, and its darker hem
-SIDES = 12
+SIDES = 10
 
 
 def color(r):

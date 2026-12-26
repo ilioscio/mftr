@@ -33,7 +33,7 @@ ROPE = ((0.60, 0.52, 0.37), "cloth")
 TOP, DIP = 1.440, 0.050
 FRONT, SIDE, BACK = 1.150, 1.235, 1.060
 COLS, ROWS = 28, 6
-LIFT_TOP, LIFT_HEM = 0.020, 0.050
+LIFT_TOP, LIFT_HEM = 0.022, 0.052
 FOLDS, FOLD = 7, 0.011           # broad folds round it, and how deep at the hem
 COLLAR, FLARE = 0.075, 0.030     # how high the collar stands behind, and how far out
 THICKNESS = 0.007
@@ -89,7 +89,7 @@ def build():
     def lift(r, c):
         t = r / ROWS
         fold = FOLD * t * math.cos(math.radians(angles[c]) * FOLDS)
-        return LIFT_TOP + (LIFT_HEM - LIFT_TOP) * t + fold
+        return LIFT_TOP + (LIFT_HEM - LIFT_TOP) * min(1.0, t * 1.8) + fold
 
     bm, faces = bmesh.new(), {}
     verts = [[bm.verts.new(o + d * (dist + lift(r, c))) for c, (o, d, dist) in enumerate(row)]
