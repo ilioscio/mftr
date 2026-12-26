@@ -18,6 +18,7 @@ extends Node3D
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Splashes = preload("res://scripts/splashes.gd")
+const MatchClock := preload("res://scripts/match_clock.gd")
 const Springs := preload("res://scripts/springs.gd")
 const PerfReport := preload("res://scripts/perf_report.gd")
 
@@ -148,6 +149,7 @@ var _was_dead := false
 
 
 func _ready() -> void:
+	match_pause.host = self
 	if demo_of != null:
 		_ready_demo()
 		return
@@ -2020,7 +2022,7 @@ func _animate(body: Node3D, info: Dictionary, delta: float) -> void:
 			_fire_effects(champ, e.substr(5), p, rig.yaw)
 			vfx.side.a = 0.0
 		else:
-			body.set_meta("wound_" + e, Time.get_ticks_msec())
+			body.set_meta("wound_" + e, MatchClock.ms())
 			_sfx_play(champ, _action_keys(e, "cast"), p + Vector3(0, 1.2, 0))
 	info["dashing"] = dashing
 	# (Eyes and blinks only where they can be seen: from the match's camera they can't.)
@@ -2135,7 +2137,7 @@ func _vfx_table(champion: String) -> Dictionary:
 func _vfx_play(champion: String, action: String, phase: String, pos: Vector3, dir := Vector3.ZERO, radius := 0.0, dedupe := "") -> void:
 	if champion == "" or action == "":
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := MatchClock.ms() / 1000.0
 	if dedupe != "":
 		if now - float(_vfx_recent.get(dedupe, -10.0)) < 0.4:
 			return
@@ -2337,7 +2339,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			client.swap_items(_item_drag, to)
 		_item_drag = -1
 		return
-	if menu_panel != null or (pause_panel != null and pause_panel.visible):
+	if menu_panel != null or (pause_panel != null and pause_panel.visible) or match_pause.on:
 		return
 	if own_body == null and client.phase() == "playing" and not client.is_spectator():
 		return  # behind the loading screen, with nobody there yet to command
@@ -2526,6 +2528,7 @@ func _process(delta: float) -> void:
 		print("MFTR phase: %s -> %s (unit %d, server key %s)" % [_last_phase, phase, client.own_unit_id(), client.server_fingerprint()])
 		_last_phase = phase
 	var playing := phase == "playing"
+	match_pause.update(_match_menu_open())
 	if perf_report != null and perf_report.update(delta, get_viewport(), playing, settings):
 		get_tree().quit()
 	horde_status = client.horde_status() if playing else {}
@@ -2771,7 +2774,7 @@ func _show_recall(body: Node3D, on: bool, color: Color, champion: String) -> voi
 		body.add_child(beam)
 	beam.visible = on
 	if on:
-		beam.rotation.y = Time.get_ticks_msec() / 600.0
+		beam.rotation.y = MatchClock.ms() / 600.0
 
 
 var remote_info := {}                   # unit_id -> latest dictionary (for bars and numbers)
@@ -2836,20 +2839,7 @@ func _update_remotes(delta: float) -> void:
 		if body.has_meta("prop"):
 			p.y = 0.0
 			if not body.has_meta("faced"):
-				# Face down the lane, toward the enemy's side of the map.
-				var dir := Vector2(1, 0)
-				if _road_segments.size() > 1:
-					# Several lanes: along the nearest road, away from its own fountain.
-					dir = _road_direction(u.pos)
-					for f in _map_geo.fountains:
-						if f.ally == u.ally and dir.dot(u.pos - f.center) < 0.0:
-							dir = -dir
-				elif _lane_axis.size() == 2:
-					dir = _lane_axis[1]
-					var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
-					if (u.pos - _lane_axis[0]).dot(dir) > half:
-						dir = -dir
-				body.rotation.y = atan2(dir.x, dir.y)
+				_face_lane(body, u.pos, u.ally)
 				body.set_meta("faced", true)
 		elif u.minion:
 			p.y = 0.45
@@ -2890,6 +2880,11 @@ func _update_remotes(delta: float) -> void:
 	if settling and _bodies_left == 0 and (own_body != null or client.is_spectator()) and client.phase() == "playing":
 		_settled = true
 		_settled_s = 0.0
+		_ruins_in = 1.0
+	if _ruins_in > 0.0 and _settled:
+		_ruins_in -= get_process_delta_time()
+		if _ruins_in <= 0.0:
+			_old_ruins()
 	for id in remote_bodies.keys():
 		if not seen.has(id):
 			var gone: Node3D = remote_bodies[id]
@@ -3130,6 +3125,7 @@ var _season_check := 0.0
 
 
 func _exit_tree() -> void:
+	match_pause.end()
 	if _pace != null:
 		_pace.drop()  # left while the map was going up
 	if _spots_job >= 0:
@@ -3558,7 +3554,7 @@ func _stone_impact(at: Vector3, size: float) -> void:
 	vfx.play({"kit": "crack", "ramp": PackedColorArray([Color(0.3, 0.3, 0.32), Color(0.2, 0.2, 0.22), Color(0.14, 0.14, 0.15)]), "count": 5, "size": size, "lifetime": 1.5}, ground)
 
 
-func _leave_rubble(gone: Node3D) -> void:
+func _leave_rubble(gone: Node3D, dust := true) -> void:
 	_structure_stands(gone, false)
 	var kind: String = gone.get_meta("prop")
 	var pile := _prop_node("rubble", Color.WHITE)
@@ -3569,7 +3565,56 @@ func _leave_rubble(gone: Node3D) -> void:
 		add_child(pile)
 		gone.set_meta("rubble", pile)
 	# A cloud of stone dust where it fell.
-	_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+	if dust:
+		_dust_cloud(Vector3(gone.position.x, 0.05, gone.position.z), 1.8)
+
+
+## Face a structure down its lane, toward the enemy's side of the map.
+func _face_lane(body: Node3D, at: Vector2, ally: bool) -> void:
+	var dir := Vector2(1, 0)
+	if _road_segments.size() > 1:
+		# Several lanes: along the nearest road, away from its own fountain.
+		dir = _road_direction(at)
+		for f in _map_geo.fountains:
+			if f.ally == ally and dir.dot(at - f.center) < 0.0:
+				dir = -dir
+	elif _lane_axis.size() == 2:
+		dir = _lane_axis[1]
+		var half: float = (_map_geo.size / 2.0 - _lane_axis[0]).dot(dir)
+		if (at - _lane_axis[0]).dot(dir) > half:
+			dir = -dir
+	body.rotation.y = atan2(dir.x, dir.y)
+
+
+## Structures that had fallen before we came (joining, coming back, watching): the map says where
+## they stood, and nobody stands there. They lie there as the others see them, without the fall.
+var _ruins_in := 0.0                      # seconds until we look: by then everyone standing is in
+
+func _old_ruins() -> void:
+	var there := remote_bodies.values().filter(func(b): return b.has_meta("prop")) + _fallen.values().filter(is_instance_valid)
+	for st in client.structures_at_first():
+		var at := _to_world(st.pos)
+		if there.is_empty() or there.any(func(b): return _same_spot(b.position, at)):
+			continue
+		var color: Color = ALLY_COLOR if st.ally else ENEMY_COLOR
+		var body := _make_gatehouse(color) if st.kind == "gatehouse" else (_make_base(color) if st.kind == "base" else _make_turret(color, 80.0))
+		if not body.has_meta("prop"):
+			body.free()                       # no models: nothing is left of one either
+			return
+		add_child(body)
+		body.position = at
+		_face_lane(body, st.pos, st.ally)
+		if body.has_node("Protected"):
+			body.get_node("Protected").visible = false
+		for lamp in body.find_children("Lamp_crystal*", "", true, false):
+			lamp.visible = false
+		var skel: Skeleton3D = body.get_node_or_null("Model/Skeleton")
+		if skel != null:
+			for b in skel.get_bone_count():
+				if skel.get_bone_name(b).begins_with("part_"):
+					skel.set_bone_pose_scale(b, Vector3.ZERO)
+		_fallen["ruin %s" % st.pos] = body
+		_leave_rubble(body, false)
 
 
 static func _same_spot(a: Vector3, b: Vector3) -> bool:
@@ -3931,7 +3976,7 @@ func _update_missiles() -> void:
 			var arm: Node3D = node.get_node_or_null("Arm")
 			if arm != null and is_instance_valid(owner_node):
 				arm.visible = true
-				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), Time.get_ticks_msec() * 0.001)
+				vfx.string_arm(arm, _grab_root(owner_node), _grab_wrist(node), MatchClock.ms() * 0.001)
 		node.get_node("Body").visible = not m.impact
 		if m.impact and node.has_meta("flash"):
 			var f: Array = node.get_meta("flash")
@@ -3961,9 +4006,9 @@ func _update_missiles() -> void:
 					_hold_hand(gone.get_meta("chain_owner"), false)
 			gone.queue_free()
 			missile_nodes.erase(key)
-			_flown[key] = [Time.get_ticks_msec(), gone.has_meta("impacted")]
+			_flown[key] = [MatchClock.ms(), gone.has_meta("impacted")]
 	for key in _flown.keys():
-		if Time.get_ticks_msec() - int(_flown[key][0]) > 2000:
+		if MatchClock.ms() - int(_flown[key][0]) > 2000:
 			_flown.erase(key)
 	_update_reels()
 
@@ -4043,7 +4088,7 @@ func _update_reels() -> void:
 		var f: float = r.t / REEL_SECONDS
 		var p: Vector3 = r.from.lerp(a - r.wrist, f * f)
 		r.hand.global_position = p
-		vfx.string_arm(r.arm, a, p + r.wrist, Time.get_ticks_msec() * 0.001)
+		vfx.string_arm(r.arm, a, p + r.wrist, MatchClock.ms() * 0.001)
 
 
 ## Delayed ground AoE telegraph (05 §1): the outline appears at cast and the inside fills
@@ -4111,7 +4156,7 @@ func _update_beams() -> void:
 		var a3: Vector3 = _socket_world(owner_body, "socket_projectile") if owner_body != null else start + Vector3(0, 1.2, 0)
 		var b3 := end + Vector3(0, 1.0, 0)
 		var span := b3 - a3
-		var flick := 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.04)
+		var flick := 1.0 + 0.18 * sin(MatchClock.ms() * 0.04)
 		for name in ["Glow", "Core"]:
 			var shaft: MeshInstance3D = node.get_node(name)
 			shaft.global_position = (a3 + b3) * 0.5
@@ -4167,7 +4212,7 @@ func _update_areas() -> void:
 			var node := _make_area(a.side, a.radius, a.get("hard_cc", false), champ, action)
 			add_child(node)
 			area_nodes[key] = node
-			var now := Time.get_ticks_msec() / 1000.0
+			var now := MatchClock.ms() / 1000.0
 			if champ != "" and now - float(_vfx_recent.get(tag, -10.0)) > 1.5:
 				_vfx_recent[tag] = now
 				var owner = _body_of(a.get("owner", -1))
@@ -4184,7 +4229,7 @@ func _update_areas() -> void:
 				elif opens == "area":
 					_sfx_play(champ, _action_keys(action, "release"), from)
 				elif opens == "nova" and owner != null and _sfx_table(champ).has(action + ".cast") \
-						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
+						and MatchClock.ms() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.
 					_sfx_play(champ, [action + ".cast"], center)
 		if a.detonated and not area_nodes[key].has_meta("detonated"):
@@ -4243,7 +4288,7 @@ func _update_veils() -> void:
 		node.position = center
 		node.show_at(fade)
 		var next: float = float(node.get_meta("puff_at", 0.0))
-		var now_s := Time.get_ticks_msec() / 1000.0
+		var now_s := MatchClock.ms() / 1000.0
 		if now_s >= next and fade > 0.3:
 			node.set_meta("puff_at", now_s + 0.7)
 			var a := randf() * TAU
@@ -4479,7 +4524,7 @@ func _update_combat_text(delta: float) -> void:
 			continue
 		var total: float = c.amount + c.absorbed
 		var aside := 0.0
-		if Time.get_ticks_msec() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
+		if MatchClock.ms() < int((_body_of(int(c.target)) as Node3D).get_meta("belled", 0) if _body_of(int(c.target)) != null else 0):
 			aside = 1.3     # (Rook's bell hangs over them: the number goes beside it)
 		if total < 0.5:
 			continue
@@ -4733,7 +4778,7 @@ var _edge_texture: GradientTexture2D
 
 
 func _draw_screen_edges() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	var dt := clampf((now - _edges_ms) / 1000.0, 0.0, 0.1)
 	_edges_ms = now
 	var playing: bool = client.phase() == "playing" and not client.is_spectator() and not own_status.is_empty()
@@ -4938,7 +4983,7 @@ func _draw_bottom_hud(font: Font) -> void:
 				var on := btn.has_point(mouse)
 				var tri := PackedVector2Array([btn.position + Vector2(btn.size.x / 2.0, 3.0 * k), Vector2(btn.end.x - 4.0 * k, btn.end.y - 4.0 * k), Vector2(btn.position.x + 4.0 * k, btn.end.y - 4.0 * k)])
 				Hud.panel(overlay, btn, k, Color(0.3, 0.22, 0.05, 0.95) if not on else Color(0.5, 0.38, 0.1, 0.98), Hud.GOLD)
-				var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 180.0)
+				var pulse := 0.75 + 0.25 * sin(MatchClock.ms() / 180.0)
 				overlay.draw_colored_polygon(tri, Color(1.0, 0.86, 0.4, pulse))
 		kit_hud.box(overlay, own_status, slot, box, k)
 		if slot == 5 and names[5] != "Barrier" and names[5] != "":
@@ -5018,7 +5063,7 @@ func _bold_font() -> Font:
 ## Each ability's kind (line, area, dash…) for its icon, refreshed now and then: an augment can
 ## replace F, and the champion can change between matches.
 func _refresh_ability_kinds() -> void:
-	var now := Time.get_ticks_msec()
+	var now := MatchClock.ms()
 	if now < _ability_kinds_at:
 		return
 	_ability_kinds_at = now + 500
@@ -5028,6 +5073,9 @@ func _refresh_ability_kinds() -> void:
 		if kind == "support":
 			kind = "heal" if info.has("heal") else "shield_ally"
 		_ability_kinds[slot] = kind
+
+
+var _goal_now := ""                      # what the match is about, in somebody's first (hints.gd)
 
 
 ## Messages over the world: the hint line above the bar, the match banner, the death screen, the
@@ -5047,6 +5095,8 @@ func _draw_hud_messages(font: Font) -> void:
 		if mod != "" and keys.all(func(t): return t.begins_with(mod) and t.length() == mod.length() + 1):
 			joined = mod + "/".join(keys.map(func(t): return t.right(1)))  # "Alt+Q/W/E/R"
 		hint = "%d ability point%s — %s or click ▲" % [own_status.points, "" if own_status.points == 1 else "s", joined]
+	elif _goal_now != "":
+		hint = _goal_now
 	elif own_status.get("ranked", false) and client.can_shop():
 		hint = "[%s] shop" % settings.primary_binding("toggle_shop")
 	if own_body != null and demo_of == null and not own_status.get("dead", false):
@@ -5054,6 +5104,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
+		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
@@ -7317,6 +7369,18 @@ func _show_loading(l: Dictionary) -> void:
 	v.add_child(_loading_bar)
 	if not client.is_spectator():
 		v.add_child(hints.keys_row(settings))
+		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		if not goals.is_empty():
+			var says := VBoxContainer.new()
+			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			says.add_theme_constant_override("separation", 4)
+			for i in goals.size():
+				var one := Label.new()
+				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
+				one.add_theme_font_size_override("font_size", 17)
+				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+				says.add_child(one)
+			v.add_child(says)
 	overlay.get_parent().add_child(loading_panel)
 
 
@@ -7398,7 +7462,7 @@ func _update_loading(delta: float) -> void:
 	elif not left.is_empty():
 		_loading_tip.text = "Building %s…" % _and_list(left)
 	else:
-		_loading_tip.text = "Bringing everyone in…" if not _settled else "Ready"
+		_loading_tip.text = "Ready" if _settled and _loading_bar.value >= 1.0 else "Bringing everyone in…"
 	if done:
 		loading_panel.modulate.a -= delta / 0.4
 		if loading_panel.modulate.a <= 0.0:
@@ -7451,6 +7515,9 @@ var _menu_champion := ""                # "" = the server picks
 var _remembered := false                # this connection's server is saved in the list
 var _last_phase_seen := ""
 var pause_panel: PanelContainer
+var _pause_says: Label
+var _back_to_pause := false             # the settings were opened from it, in a match that pauses
+var match_pause := preload("res://scripts/match_pause.gd").new()
 var connecting_panel: PanelContainer
 var connecting_label: Label
 var connecting_trust: Button
@@ -8094,9 +8161,19 @@ func _update_queues(phase: String) -> void:
 		_place_left(queues_panel)
 
 
+func _match_menu_open() -> bool:
+	return (pause_panel != null and pause_panel.visible) or (_back_to_pause and settings_panel != null and settings_panel.visible)
+
+
+func _say_paused() -> void:
+	_pause_says.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) \
+		+ ("\nThe match waits while this is open." if match_pause.can() else "\nThe match goes on while this is open.") + (" Leaving ends it." if Solo.active() else "")
+
+
 func _toggle_pause_menu() -> void:
 	if pause_panel != null:
 		pause_panel.visible = not pause_panel.visible
+		_say_paused()
 		_center(pause_panel)
 		return
 	var made := _panel(400 if Solo.is_hosting() else 320)
@@ -8107,7 +8184,8 @@ func _toggle_pause_menu() -> void:
 	title.theme_type_variation = "TitleLabel"
 	v.add_child(title)
 	var where := Label.new()
-	where.text = (solo.summary() if Solo.active() else "%s   ·   %s" % [Hosting.to_give(), client.game_type()] if Solo.is_hosting() else "%s   ·   %s" % [_server_address, client.game_type()]) + "\nThe match goes on while this is open." + (" Leaving ends it." if Solo.active() else "")
+	_pause_says = where
+	_say_paused()
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	where.theme_type_variation = "HintLabel"
 	v.add_child(where)
@@ -8118,7 +8196,7 @@ func _toggle_pause_menu() -> void:
 	v.add_child(resume)
 	var open_settings := Button.new()
 	open_settings.text = "Settings"
-	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings())
+	open_settings.pressed.connect(func(): pause_panel.visible = false; _open_settings(); _back_to_pause = Solo.active())
 	v.add_child(open_settings)
 	var leave := Button.new()
 	leave.text = "Leave match" if Solo.active() else "Leave server"
@@ -8153,6 +8231,11 @@ func _open_settings() -> void:
 		overlay.get_parent().add_child(shade)
 		overlay.get_parent().add_child(settings_panel)
 		settings_panel.visibility_changed.connect(func(): shade.visible = settings_panel.visible and menu_panel != null)
+		settings_panel.visibility_changed.connect(func():
+			if _back_to_pause and not settings_panel.visible and settings_panel.is_inside_tree():
+				_back_to_pause = false
+				if pause_panel != null and client.phase() == "playing":
+					pause_panel.visible = true)  # the match still waits
 		settings_panel.visible = false       # so that opening it is a change
 		Windows.make_movable(settings_panel, "settings", settings)
 	settings_panel.open()
@@ -8313,6 +8396,7 @@ func _leave() -> void:
 ## Back to the menu, which then says `notice`.
 func _leave_with(notice: String) -> void:
 	_menu_notice = notice
+	match_pause.end()
 	Lifeline.again = {}
 	client.disconnect_from_server()
 	solo.stop()

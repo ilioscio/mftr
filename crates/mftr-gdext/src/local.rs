@@ -75,6 +75,18 @@ impl MftrLocal {
         GString::from(&self.error)
     }
 
+    /// Ask it to pause the match, or to go on; `paused` says whether it stands still. Not for a
+    /// server that hosts for friends, or with anyone else in it: it says no.
+    #[func]
+    fn hold(&mut self, on: bool) -> bool {
+        self.server.as_mut().is_some_and(|s| s.hold(on))
+    }
+
+    #[func]
+    fn paused(&mut self) -> bool {
+        self.server.as_mut().is_some_and(|s| s.paused())
+    }
+
     /// Its process id, or 0.
     #[func]
     fn pid(&self) -> i64 {

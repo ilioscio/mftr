@@ -41,6 +41,8 @@ pub struct LocalServer {
     /// The log and how many lines of this run it has.
     log: (Option<File>, usize),
     address: Option<String>,
+    /// The match stands still, as far as it has said.
+    paused: bool,
     error: String,
     /// The last line of its errors was the head of a panic: its words come next.
     panicked: bool,
@@ -96,6 +98,7 @@ impl LocalServer {
             err,
             log: (log, 0),
             address: None,
+            paused: false,
             error: String::new(),
             panicked: false,
             lost: None,
@@ -107,6 +110,11 @@ impl LocalServer {
         for line in self.out.lines() {
             if let Some(at) = line.strip_prefix("local ") {
                 self.address = Some(at.trim().to_string());
+            }
+            match line.as_str() {
+                "paused" => self.paused = true,
+                "resumed" => self.paused = false,
+                _ => {}
             }
             write(&mut self.log, &line);
         }
@@ -144,6 +152,18 @@ impl LocalServer {
             return Status::Lost(why.clone());
         }
         self.address.clone().map_or(Status::Starting, Status::Ready)
+    }
+
+    /// Ask it to pause the match, or to go on (13 §9): `paused` says whether it does. Only the one
+    /// who started it can: it listens to its standard input for this, not to the network.
+    pub fn hold(&mut self, on: bool) -> bool {
+        let word: &[u8] = if on { b"pause\n" } else { b"resume\n" };
+        self.stdin.as_mut().is_some_and(|i| i.write_all(word).and_then(|()| i.flush()).is_ok())
+    }
+
+    pub fn paused(&mut self) -> bool {
+        self.listen();
+        self.paused
     }
 
     /// End it, and wait until it's gone.
