@@ -671,12 +671,16 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
                 let wraps = boots || (a.slot == "legs" && b.slot == "back" && !swings(&a.id));
                 let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
                 let robe = rank(a) == rank(b);
-                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe));
+                // A cape goes with the shoulders, a sleeve under it with the arm: as the arm goes up
+                // the one came through the other.
+                let cape = b.slot == "shoulders" && !b.rigid && a.slot == "torso";
+                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe, cape));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks, apart, wraps, lifts, robe) in pairs {
+    let all = vec![true; joints.len()];
+    for (inner, outer, tucks, apart, wraps, lifts, robe, cape) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
@@ -690,7 +694,7 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
             if robe {
                 wardrobe::hide_within(model, inner, outer);
             }
-            wardrobe::follow(model, &[inner], &[outer], &swings, wraps);
+            wardrobe::follow(model, &[inner], &[outer], if cape { &all } else { &swings }, wraps);
         }
     }
     let tris = model.triangles();
