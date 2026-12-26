@@ -31,7 +31,7 @@ CRIMSON_DARK = ((0.28, 0.035, 0.04), "cloth")
 
 # The band's rings (m up), the top one a dark binding; its sides, a side's middle at the front.
 BAND = [0.850, 0.915, 0.990, 1.015]
-BAND_LIFT = 0.020
+BAND_LIFT = 0.026
 # The panels: columns across (a fraction of the half-width; the outer ones the trim), rows down
 # from under the band to the hem, the last the hem's trim.
 ACROSS = [-1.0, -0.86, -0.45, 0.0, 0.45, 0.86, 1.0]
@@ -71,7 +71,7 @@ def panel(bm, faces, tree, way, foot):
             x = start.co.x + (wide - start.co.x) * min(1.0, f * 2.0)
             hit, _n, _i, _d = tree.ray_cast(Vector((x, way * 1.0, z)), Vector((0.0, -way, 0.0)))
             if hit is not None:
-                furthest = max(furthest, hit.y * way + LIFT * min(1.0, 0.6 + f))
+                furthest = max(furthest, hit.y * way + LIFT)
             fold = FOLD * f * math.cos(u * math.pi * 2.0)
             col.append(Vector((x, way * (furthest + fold), z - POINT * f * (1.0 - abs(u)))))
         grid.append(col)

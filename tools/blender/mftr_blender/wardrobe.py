@@ -8,6 +8,7 @@ humanoid base at build time.
   its spring-bone chains if it hangs (`chains`, `chain_turn`, `chain_arc`, `chain_from`, `swing`:
   `chains.hang_cloth`), `hold`, a bone that what stands off the body rides whole (`_hold`), and
   `sleeves` (a torso item with sleeves is fitted to the arms too);
+  `rides_shins` (an ankle-long one follows the shins below the knee, never the feet: `_ride_shins`);
   `on_cloth` (its belt, buttons and buckles keep their place on the garment, its biggest piece);
 - `item.blend`: one mesh object, `item`, **authored around the reference body**: the CC0 male in
   its own space (`art/creator/bodies/body_source.blend`, `body_male`), standing as the bundle has
@@ -739,6 +740,30 @@ def _hold(obj, body, bone, start):
     chains.reweigh(obj, weights, keep=4)
 
 
+# How far from the middle, between the shins, an ankle-long garment still sways (m), and how far
+# above the knee it takes to ride on them (m).
+SWAYS, SWAY_BLEND, KNEE_BLEND = 0.0, 0.04, 0.18
+
+
+def _ride_shins(obj, armature, item):
+    """An ankle-long garment below the knee: what lies on a shin rides on it, and only the cloth
+    between the two sways on its chains. A lifted shin came out through what hung back."""
+    from . import chains
+    prefix = f"extra_{item.replace('.', '_')}_"
+    knee = armature.data.bones["calf_l"].head_local.z
+    names = {g.index: g.name for g in obj.vertex_groups}
+    weights = {}
+    for v in obj.data.vertices:
+        down = min(max((knee + KNEE_BLEND - v.co.z) / KNEE_BLEND, 0.0), 1.0)
+        beside = min(max((abs(v.co.x) - SWAYS) / SWAY_BLEND, 0.0), 1.0)
+        own = {names[g.group]: g.weight for g in v.groups if g.weight > 0}
+        still = {n: w for n, w in own.items() if not n.startswith(prefix)}
+        if down * beside <= 0.0 or not still or len(still) == len(own):
+            continue
+        weights[v.index] = {n: w * (1.0 - down * beside) if n.startswith(prefix) else w for n, w in own.items()}
+    chains.reweigh(obj, weights, keep=4)
+
+
 def _materials(obj):
     """The item's faces on the base's material slots (by their materials' names)."""
     from . import mesh
@@ -1029,8 +1054,10 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             me.color_attributes.active_color = me.color_attributes["Col"]
             me.color_attributes.render_color_index = me.color_attributes.active_color_index
         was = _to_arm(obj, sleeve, surfaces["sleeves"]) if sleeve else {}
-        _weights(obj, body, set(body_rig.NAMES),
-                 HANDS if arms == "upper" or info["slot"] in ("torso", "back", "waist", "legs") else (), arms)
+        # A hem at the ankles hangs from the shins, not from the feet: a toe's turn would throw it.
+        feet = ("foot_", "toe_") if info.get("rides_shins") else ()
+        _weights(obj, body, set(body_rig.NAMES), feet + (
+                 HANDS if arms == "upper" or info["slot"] in ("torso", "back", "waist", "legs") else ()), arms)
         # What it has on the hands closes with the fingers, joint by joint.
         from . import hands as hand_rig
         hand_rig.glove(armature, obj)
@@ -1052,6 +1079,8 @@ def fit_items(armature, body, gender, room=1.0, only=None):
             # What hangs below the hips swings on spring-bone chains (22 §4.5, BW6).
             chains.hang_cloth(obj, armature, info["id"], int(info["chains"]), info.get("chain_turn", 45.0),
                               info.get("swing", 1.0), info.get("chain_from", "pelvis"), info.get("chain_arc"))
+            if info.get("rides_shins"):
+                _ride_shins(obj, armature, info["id"])
             # The chains take up to four bones a vertex, so a helper can drop out at one vertex and
             # stay on its neighbour (a long skirt's, below the hip): smoothed again around them.
             body_rig.limit_steps(obj, max_step=0.28, rounds=240)

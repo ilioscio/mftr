@@ -623,23 +623,39 @@ fn dress(model: &mut Model, catalog: &[Part], outfit: &[String]) -> Result<(), S
     // Layered items worn together: each outer one clear of each inner one (22 §4.3).
     let mesh_of = |id: &str| model.nodes.iter().find(|n| n.name.strip_prefix("part.") == Some(id)).and_then(|n| n.mesh);
     let rank = |p: &Part| wardrobe::LAYERS.iter().position(|l| *l == p.layer);
+    let chains = |id: &str| format!("extra_{}_", id.replace('.', "_"));
     let mut pairs = Vec::new();
     for a in worn.iter().filter(|p| rank(p).is_some()) {
-        for b in worn.iter().filter(|p| rank(p) > rank(a)) {
+        // A robe hangs over the boots of its own layer.
+        let over = |b: &Part| rank(b) > rank(a) || (rank(b) == rank(a) && a.slot == "feet" && b.slot == "torso");
+        for b in worn.iter().filter(|p| over(p)) {
             if let (Some(ia), Some(ib)) = (mesh_of(&a.id), mesh_of(&b.id)) {
                 let apart = b.rigid && b.slot == "shoulders";
-                pairs.push((ia, ib, wardrobe::TUCKING.contains(&b.slot.as_str()), apart));
+                // What wraps a limb stays with it (`follow`).
+                let swings = |id: &str| model.nodes.iter().any(|n| n.name.starts_with(&chains(id)));
+                let wraps = wardrobe::TUCKING.contains(&a.slot.as_str()) || (a.slot == "legs" && !swings(&a.id));
+                let tucks = wardrobe::TUCKING.contains(&b.slot.as_str());
+                let robe = rank(a) == rank(b);
+                pairs.push((ia, ib, tucks, apart, wraps, wraps && swings(&b.id), robe));
             }
         }
     }
     let swings: Vec<bool> = joints.iter().map(|&n| model.nodes[n].name.starts_with("extra_")).collect();
-    for (inner, outer, tucks, apart) in pairs {
+    for (inner, outer, tucks, apart, wraps, lifts, robe) in pairs {
         if tucks {
             // Boots, bracers, gloves: what's under them goes in.
             wardrobe::tuck_in(model, &[inner], &[outer]);
         } else {
+            // What a hanging garment covers of the legs at rest shows when it swings: it stays.
+            let legs = lifts.then(|| wardrobe::loose_under(model, inner, outer));
             wardrobe::layer(model, &[inner], &[outer], 0.05, apart);
-            wardrobe::follow(model, &[inner], &[outer], &swings);
+            if let Some(legs) = legs {
+                wardrobe::put_back(model, inner, &legs);
+            }
+            if robe {
+                wardrobe::hide_within(model, inner, outer);
+            }
+            wardrobe::follow(model, &[inner], &[outer], &swings, wraps);
         }
     }
     let tris = model.triangles();
