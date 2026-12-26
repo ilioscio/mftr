@@ -447,7 +447,7 @@ pub struct Grid {
     pub open: Vec<bool>,
     pub grass: Vec<bool>,
     /// Open cells drawn but cut off from the base (validation).
-    pub cut_off: usize,
+    pub cut_off: Vec<usize>,
     /// Jungle cells (paths, clearings, camps) on blue's half (validation).
     pub jungle_cells: usize,
     /// Rocks on both halves (center, radius): walls added whole, not traced (a small traced
@@ -616,7 +616,7 @@ impl Grid {
                 stack.push(i + 1);
             }
         }
-        let cut_off = (0..n * n).filter(|i| open[*i] && !reached[*i]).count();
+        let cut_off = (0..n * n).filter(|i| open[*i] && !reached[*i]).collect();
         let open = reached;
         let mut grass = vec![false; n * n];
         for (i, l) in spec.grass.iter().enumerate() {
@@ -628,6 +628,21 @@ impl Grid {
         }
         let rocks = spec.rocks.iter().flat_map(|&(c, r)| [(c, r), (spec.turn(c), r)]).collect();
         Grid { n, open, grass, cut_off, jungle_cells, rocks }
+    }
+
+    /// The ground that's cut off, for showing where: strips one cell high, each its corner and its
+    /// length.
+    pub fn cut_off_strips(&self) -> Vec<(Vec2, f32)> {
+        let mut out: Vec<(Vec2, f32)> = Vec::new();
+        let mut last = None;
+        for &i in &self.cut_off {
+            match out.last_mut() {
+                Some(strip) if last == Some(i - 1) && !i.is_multiple_of(self.n) => strip.1 += CELL,
+                _ => out.push((Vec2::new((i % self.n) as f32 * CELL, (i / self.n) as f32 * CELL), CELL)),
+            }
+            last = Some(i);
+        }
+        out
     }
 
     pub fn open_at(&self, p: Vec2) -> bool {
@@ -1008,8 +1023,8 @@ pub fn problems(spec: &MapSpec) -> Vec<String> {
         }
     }
     let grid = Grid::build(spec);
-    if grid.cut_off > 0 && !spec.lanes.is_empty() {
-        out.push(format!("Some drawn ground ({} cells) doesn't connect to the lanes or the base.", grid.cut_off));
+    if !grid.cut_off.is_empty() && !spec.lanes.is_empty() {
+        out.push("Some drawn ground doesn't connect to the lanes or the base.".into());
     }
     let half = (grid.n * grid.n / 2) as f32;
     if aram {
@@ -1219,6 +1234,12 @@ mod tests {
         s.camps.retain(|(k, _)| *k != CampKind::Brute);
         let p = problems(&s);
         assert!(p.iter().any(|e| e.contains("doesn't connect")), "{p:?}");
+        // ...and it's told where: around the path drawn on its own, and its turned copy.
+        let strips = Grid::build(&s).cut_off_strips();
+        let holds = |q: Vec2| strips.iter().any(|(c, l)| q.x >= c.x && q.x < c.x + l && q.y >= c.y && q.y < c.y + CELL);
+        assert!(holds(Vec2::new(6250.0, 9500.0)) && holds(s.turn(Vec2::new(6250.0, 9500.0))));
+        assert!(!holds(s.lanes[0].points[0]));
+        assert!(Grid::build(&tiny()).cut_off.is_empty());
         assert!(p.iter().any(|e| e.contains("Great objectives come as")), "{p:?}");
         assert!(p.iter().any(|e| e.contains("Ember Brute")), "{p:?}");
     }

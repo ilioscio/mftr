@@ -34,7 +34,11 @@ goes back the way you came. At home Esc does nothing. Closing an
 editor returns to the Workshop; leaving a server returns to Join.
 
 **Nothing made is lost.** Closing an editor, or opening something else in it, with unsaved changes
-asks first (`unsaved.gd`), and so does the window's own close button. *Save* puts a new map or champion with the player's others, where the play
+asks first (`unsaved.gd`), and so does the window's own close button.
+What isn't saved is kept within a few seconds beside the player's files (`recovery.gd`, never over
+one), so a crash loses next to nothing: the Workshop says it's there, the editor offers it, and
+it's gone once it's saved or thrown away. A practice duel plays a copy, so trying a champion
+doesn't save it. *Save* puts a new map or champion with the player's others, where the play
 page finds it, and never over one that's there.
 
 **The first start.** The menu opens at once. The champions are built behind it, on all

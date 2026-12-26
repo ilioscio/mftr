@@ -106,11 +106,59 @@ func _init() -> void:
 	ed.dirty = false
 	ed._set_tool("select")
 	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	var still: String = ed.to_text()
 	check(not ed.dirty, "picking something up changes nothing")
 	ed._drag_to(Vector2(0.3, 0.68) * A)
-	check(ed.dirty, "moving it does")
+	var moved: String = ed.to_text()
+	check(ed.dirty and moved != still, "moving it does")
 	ed._undo()
-	check(ed.spec.lane[0].points[1].is_equal_approx(Vector2(0.3, 0.7) * A), "and is undone")
+	check(ed.to_text() == still, "and is undone")
+	ed._redo()
+	check(ed.to_text() == moved and ed.future.is_empty(), "and redone")
+	ed._undo()
+	ed._set_tool("rock")
+	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	ed._redo()
+	check(ed.spec.rocks.size() == 1 and ed.spec.structures.is_empty(), "something new: there's nothing to redo any more")
+	while not ed.history.is_empty():
+		ed._undo()
+	check(ed.spec.lane.is_empty() and not ed.dirty, "all of it undone: nothing's unsaved")
+	while not ed.future.is_empty():
+		ed._redo()
+	check(ed.spec.lane.size() == 1 and ed.spec.rocks.size() == 1 and ed.dirty, "and all of it back")
+	ed._undo()
+	# Esc: the line under way first, then what's picked, then out, which asks.
+	ed._set_tool("jungle")
+	ed._press(Vector2(0.2, 0.6) * A, false, false)
+	ed._escape()
+	check(ed.drawing.is_empty() and ed.find_children("*", "ConfirmationDialog", true, false).is_empty(), "Esc drops the line under way")
+	ed._escape()
+	var leaving: Array = ed.find_children("*", "ConfirmationDialog", true, false)
+	check(leaving.size() == 1, "Esc again asks as Close does")
+	leaving[0].canceled.emit()
+	await process_frame
+	ed.ask_start(true)
+	ed._escape()
+	check(ed._start == null and not ed.is_queued_for_deletion(), "Esc closes the new map's question")
+	# Ground on its own is shown, until it's joined.
+	ed._set_tool("clearing")
+	var alone := Vector2(0.15, 0.4) * A
+	ed._press(alone, false, false)
+	ed._rebuild_now()
+	var red := func(p: Vector2) -> bool: return Array(ed.built.cut_off).any(func(r): return Rect2(r.x, r.y, r.z, r.w).has_point(p))
+	check(red.call(alone) and red.call(Vector2(A, A) - alone) and not red.call(Vector2(0.3, 0.7) * A) and "marked red" in ed.next_label.text, "a clearing on its own is marked, on both halves, and nothing else")
+	ed._set_tool("jungle")
+	ed._press(alone, false, false)
+	ed._press(Vector2(0.3, 0.7) * A, false, false)
+	ed._finish_line()
+	ed._rebuild_now()
+	check(ed.built.cut_off.is_empty() and ed.problems.is_empty(), "a path to it, and it's fine: %s" % " | ".join(ed.problems))
+	# A tool's help is for this kind of map.
+	ed._set_tool("lane")
+	var for_aram: String = ed.help_label.text
+	ed._set_kind("classic")
+	check(for_aram.length() < 120 and ed.help_label.text != for_aram and "five lanes" in ed.help_label.text and not "five lanes" in for_aram, "the Lane tool's help is for the map's kind")
+	ed._set_kind("aram")
 	# Saving: with the player's maps, under a name of its own.
 	ed.open_map("bridge")
 	ed._save()
@@ -120,7 +168,18 @@ func _init() -> void:
 	ed.open_map("bridge")
 	ed._save()
 	check(ed.file_path != first and FileAccess.file_exists(ed.file_path), "a second one doesn't replace the first")
+	check(ed.spec.name == "My Bridge 2", "and has a name of its own (%s)" % ed.spec.name)
+	ed._new_map("aram")
+	var plain: String = ed.spec.name
+	ed._save()
+	var third: String = ed.file_path
+	ed._new_map("aram")
+	check(ed.spec.name != plain and ed.spec.name.begins_with("Untitled"), "a new map isn't called what another is (%s, %s)" % [plain, ed.spec.name])
+	DirAccess.remove_absolute(third)
+	ed.open_map("bridge")
+	ed._save()
 	DirAccess.remove_absolute(first)
+	DirAccess.remove_absolute(first.replace("my_bridge", "my_bridge_2"))
 	DirAccess.remove_absolute(ed.file_path)
 	# Leaving with something unsaved asks, and goes on only when told to.
 	var went := [0]

@@ -7754,7 +7754,7 @@ func _release_to_get() -> String:
 
 ## The champion creator (20, CR3), over everything; closing it brings the menu back. A champion
 ## it saves is registered here, so it can be picked and its model forged.
-func _open_creator(file := "") -> void:
+func _open_creator(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _creator_load
 	_creator_load = ""                       # once: the next new champion starts from nothing
@@ -7769,6 +7769,8 @@ func _open_creator(file := "") -> void:
 	overlay.get_parent().add_child(screen)
 	if file != "":
 		screen.call_deferred("load_file", file)
+	if by_hand:
+		screen.call_deferred("offer", file)
 	if not _practice_bench.is_empty() and file == "":
 		screen.call_deferred("go_on", _practice_bench)
 	_practice_bench = {}
@@ -7949,7 +7951,7 @@ func _on_solo_lost(why: String) -> void:
 
 
 ## The map editor (12), over everything; closing it brings the menu back.
-func _open_map_editor(file := "") -> void:
+func _open_map_editor(file := "", by_hand := false) -> void:
 	if file == "":
 		file = _editor_map
 	_editor_map = ""
@@ -7965,8 +7967,8 @@ func _open_map_editor(file := "") -> void:
 		editor.call_deferred("show_actual_view", _editor_angle)
 	if file != "":
 		editor.call_deferred("open_map", file)
-	elif not _editor_actual and _dev_overlay == "":
-		editor.call_deferred("ask_start", false)
+	if by_hand:
+		editor.call_deferred("offer", file)
 	editor.closed.connect(func(): _show_menu("", "workshop"))
 	editor.play.connect(func(path: String, kind: String):
 		if solo.map != path:
