@@ -3224,8 +3224,9 @@ func _read_match(pace: Pace) -> void:
 			_model_for(who)
 			await pace.rest("model of " + who)
 			_vfx_table(who)
-			_sfx_table(who)
 			await pace.rest("effects of " + who)
+			_sfx_table(who)
+			await pace.rest("sounds of " + who)
 		pace.reach(0.1 * (i + 1) / rows.size())
 	for file in ["champion", "outline", "champion_model", "prop", "wall", "ground"]:
 		_drawn_with.append(load("res://shaders/%s.gdshader" % file))

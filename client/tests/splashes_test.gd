@@ -3,8 +3,10 @@ extends SceneTree
 ## godot --headless --path client --script res://tests/splashes_test.gd
 const Splashes = preload("res://scripts/splashes.gd")
 var fails := 0
+var checks := 0
 
 func check(ok: bool, what: String) -> void:
+	checks += 1
 	if not ok:
 		print("FAIL  " + what)
 		fails += 1
@@ -36,5 +38,5 @@ func _init() -> void:
 	check(odd.errors.size() == 3 and odd.everyday == ["ok line"] and odd.holidays.is_empty(), "bad dates are skipped")
 	check(Splashes.initials("Mid's Fed, Team Rejoices") == "MFTR", "initials skip lowercase words and punctuation")
 
-	print("PASS" if fails == 0 else "%d FAILED" % fails)
+	print("splashes: %d checks, %s" % [checks, "ok" if fails == 0 else "%d failed" % fails])
 	quit(1 if fails > 0 else 0)
