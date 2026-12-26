@@ -140,6 +140,17 @@ func structure_stands(at: Vector2, stands: bool) -> void:
 			return
 
 
+## This view takes the place of `old`, on the same map: the lamps of what isn't the map's own (the
+## structures, the shops) and which structures have fallen come along.
+func take_over(old: Node3D) -> void:
+	for l in old._lamps:
+		if is_instance_valid(l[0]) and not old.is_ancestor_of(l[0]):
+			_lamps.append(l)
+	if _structures != old._structures and not old._structures.is_empty():
+		_structures = old._structures.duplicate()
+		_shade_start()
+
+
 static func prop_model(id: String) -> MftrModel:
 	if not _models.has(id):
 		var path := art_root.path_join("props/%s/export/%s.glb" % [id, id]).simplify_path()
@@ -345,19 +356,24 @@ func build(geo: Dictionary, ground: MeshInstance3D, ally: Color, enemy: Color, p
 	brush_mat.shader = load("res://shaders/brush.gdshader")
 	# The cliffs (15 §4), built whole from the wall pieces (`maps::cliffs`): one mesh per group.
 	var cliffs: Dictionary = geo.get("cliffs", {})
-	for tris in cliffs.get("groups", []):
+	var meshes: Array = cliffs.get("meshes", [])   # made already, when only the season changes
+	for i in cliffs.get("groups", []).size():
 		if pace != null:
 			await pace.rest("cliff meshes")
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = tris
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if i >= meshes.size():
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = cliffs.groups[i]
+			var made := ArrayMesh.new()
+			made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			meshes.append(made)
+		var mesh: ArrayMesh = meshes[i]
 		var wall := MeshInstance3D.new()
 		wall.mesh = mesh
 		wall.material_override = wall_mat
 		wall.layers = LAYERS
 		add_child(wall)
+	cliffs["meshes"] = meshes
 	# Tall grass props fill the brush when they're present; else a swaying block of brush.
 	if prop_model("grass_1") == null:
 		for poly in geo.brush:

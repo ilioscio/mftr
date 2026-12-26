@@ -78,7 +78,7 @@ func _process(delta: float) -> void:
 		_port.size_2d_override = Vector2i(logical.max(Vector2(64, 64)))
 	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
 	on = _practice.showing()
-	ready_ = _game._map_built
+	ready_ = _game._map_built and _game._settled
 	var there: bool = ready_ and int(on.slot) == int(_asked[1]) and _game.remote_info.size() > 0
 	if there:
 		_frame(delta)

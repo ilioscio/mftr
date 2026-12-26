@@ -1508,7 +1508,6 @@ func _ready_demo() -> void:
 	minion_models = demo_of.minion_models
 	_build_world()
 	_build_effects()
-	vfx.warm()
 	sfx.share(demo_of.sfx)
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -1521,11 +1520,11 @@ func _ready_demo() -> void:
 
 ## The arena on a summer's day whatever the season and the weather, so that everything reads, with
 ## a lane map's ground in place of the test arena's grid.
-func _dress_for_demo(geo: Dictionary) -> void:
+func _dress_for_demo(geo: Dictionary, pace: Pace) -> void:
 	_season = "summer"
 	geo["season"] = _season
 	var snow := MapView.snow
-	_dress_map(geo)
+	await _dress_map(geo, pace)
 	MapView.snow = snow
 	var gm: ShaderMaterial = ground.material_override
 	gm.set_shader_parameter("control", ImageTexture.create_from_image(geo.ground))
@@ -1538,6 +1537,8 @@ func _process_demo(delta: float) -> void:
 	var playing := client.phase() == "playing"
 	if playing and not _map_started:
 		_build_map()
+	elif _pace != null:
+		_pace.step()
 	if not _map_built:
 		return
 	_place_camera(_to_world(_shot_look if _shot_look != null else _map_geo.size / 2.0))
@@ -2556,7 +2557,7 @@ func _process(delta: float) -> void:
 		if _season_check <= 0.0:
 			_season_check = 0.5
 			var want := _wanted_season()
-			if want != _season:
+			if want != _season and _pace == null:
 				_redress_season(want)
 			elif settings.weather != weather.current:
 				_reweather()
@@ -2772,7 +2773,7 @@ var remote_info := {}                   # unit_id -> latest dictionary (for bars
 func _update_remotes(delta: float) -> void:
 	var seen := {}
 	remote_info.clear()
-	var settling := not _settled and demo_of == null
+	var settling := not _settled
 	var began := Time.get_ticks_usec()
 	var made := 1 if _made_own == Engine.get_process_frames() else 0
 	_bodies_left = 0
@@ -2780,7 +2781,7 @@ func _update_remotes(delta: float) -> void:
 		var id: int = u.id
 		seen[id] = true
 		if settling and not remote_bodies.has(id):
-			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > (BUILD_MS if _made_own != Engine.get_process_frames() else 0.0):
+			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > ((BUILD_MS if demo_of == null else IN_USE_MS) if _made_own != Engine.get_process_frames() else 0.0):
 				_bodies_left += 1
 				continue
 			made += 1
@@ -3106,6 +3107,7 @@ var _map_built := false
 var _spots_job := -1                      # …and its search for the shops' places, on a thread
 var _pace: Pace                           # the building under way, null without one
 const BUILD_MS := 16.0                    # of each frame, for the building
+const IN_USE_MS := 4.0                    # …when what's on screen is in use meanwhile
 ## Then everybody who is on it, a few a frame too: `_settled` once they've all been given bodies.
 var _settled := false
 var _settled_s := 0.0                     # for how long, up to the loading screen's end
@@ -3145,24 +3147,23 @@ func _wanted_season() -> String:
 
 func _build_map() -> void:
 	_map_started = true
-	var pace: Pace = null
-	if demo_of == null:
-		pace = Pace.new()
-		pace.driven = true
-		pace.budget_ms = BUILD_MS
-		_pace = pace
+	var pace := Pace.new()
+	pace.driven = true
+	pace.budget_ms = BUILD_MS if demo_of == null else IN_USE_MS
+	_pace = pace
 	var geo: Dictionary = client.map_geometry()
-	if pace != null: await pace.rest("geometry")
+	await pace.rest("geometry")
 	geo["ground"] = client.map_ground()
-	if pace != null: await pace.rest("ground")
+	await pace.rest("ground")
 	geo["cliffs"] = client.map_cliffs()
-	if pace != null: await pace.rest("cliffs")
+	await pace.rest("cliffs")
 	_map_geo = geo
 	# The shops' spots first: their alcoves are cut out of the cliffs (19 §4). Outcrops stay as
 	# the uncut map has them (an alcove never reaches a boulder in the field).
 	var shops_script := preload("res://scripts/shopkeepers.gd")
-	if pace == null:
-		geo["shop_spots"] = shops_script.spots(geo)
+	if demo_of != null:
+		geo["shop_spots"] = []
+		await vfx.warm(pace)
 	else:
 		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
 		var found := []
@@ -3175,9 +3176,9 @@ func _build_map() -> void:
 		geo["shop_spots"] = found[0]
 	if geo.shop_spots.any(func(s): return s.get("notch", false)):
 		var cut: Array = shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots)
-		if pace != null: await pace.rest("alcoves")
+		await pace.rest("alcoves")
 		geo.cliffs["groups"] = client.map_cliffs_from(cut).groups
-		if pace != null: await pace.rest("cut cliffs")
+		await pace.rest("cut cliffs")
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
@@ -3186,8 +3187,9 @@ func _build_map() -> void:
 	if demo_of == null:
 		_build_minimap(geo)
 	if demo_of != null:
-		_dress_for_demo(geo)
+		await _dress_for_demo(geo, pace)
 		_map_built = true
+		_pace = null
 		return
 	await pace.rest("minimap")
 	await _dress_map(geo, pace)
@@ -3241,10 +3243,21 @@ var _drawn_with: Array[Shader] = []
 ## The season's look: the light, the motes in the air, and the world (ground, cliffs, scenery,
 ## life, fountains), shared with the map editor's Actual view.
 func _dress_map(geo: Dictionary, pace: Pace = null) -> void:
+	var old := get_node_or_null("MapView")
 	var view: Node3D = MapView.new()
-	view.name = "MapView"
+	view.name = "MapView" if old == null else "NextMapView"
+	view.visible = old == null
+	view.set_process(old == null)
 	add_child(view)
 	await view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR, pace)
+	if old != null:
+		view.take_over(old)
+		remove_child(old)
+		old.queue_free()
+		_life = null
+		view.name = "MapView"
+		view.visible = true
+		view.set_process(true)
 	_road_segments = view.road_segments
 	sounds.ambience.dress(geo)
 	_dress_sky(geo)
@@ -3274,20 +3287,21 @@ func _reweather() -> void:
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 
 
-## The season changed (the settings, or the calendar turned): redress the map at once, mid-match
-## too. Structures and shops keep their nodes and take the new snow; the scenery and life are
-## rebuilt, since a season swaps their props.
+## The season changed (the settings, or the calendar turned): redress the map, mid-match too, a
+## little each frame beside the old one, which stays until the new one is whole. Structures and
+## shops keep their nodes and take the new snow; the scenery and life are rebuilt, since a season
+## swaps their props.
 func _redress_season(name: String) -> void:
 	_season = name
 	MapView.set_snow(Seasons.get_season(name).get("snow", 0.0))
-	var old := get_node_or_null("MapView")
-	if old != null:
-		remove_child(old)
-		old.queue_free()
-	_life = null
 	var geo := _map_geo.duplicate()
 	geo["season"] = name
-	_dress_map(geo)
+	_pace = Pace.new()
+	_pace.driven = true
+	_pace.budget_ms = IN_USE_MS
+	await _dress_map(geo, _pace)
+	print("MFTR: %s over %d frames, %d ms at most at a time (%s)" % [name, _pace.frames, _pace.worst_ms, _pace.worst_at])
+	_pace = null
 	_graphics_applied = []  # the new atmosphere takes the Graphics settings
 	if shopkeepers != null:
 		shopkeepers.set_season(name)
