@@ -5104,8 +5104,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var told: String = hints.line(settings, seen, _hud_dt)
 		if told != "" and not attack_move_armed:
 			hint = told
-	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
-		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() \
+		else hints.horde_line(horde_status) if not horde_status.is_empty() else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	if hint != "" and _bar_rect.size.x > 0.0 and own_status.get("recall", 0.0) <= 0.0:  # (the recall bar is there)
 		# Centered on the bar; beside the shop's strip when it would run into it.
 		var wide := _bar_rect.size.x
@@ -7370,13 +7370,18 @@ func _show_loading(l: Dictionary) -> void:
 	if not client.is_spectator():
 		v.add_child(hints.keys_row(settings))
 		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		var modes: PackedStringArray = hints.mode_lines(l.get("mode", ""), client.draft_points("Horde" in l.get("mode", "")))
+		if not goals.is_empty() and not modes.is_empty():
+			goals = ["Walk with your minions, break the turrets in order, then the Base. When it falls, you win."]
+		var steps := goals.size() if modes.is_empty() else 0
+		goals.append_array(modes)
 		if not goals.is_empty():
 			var says := VBoxContainer.new()
 			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			says.add_theme_constant_override("separation", 4)
 			for i in goals.size():
 				var one := Label.new()
-				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
+				one.text = "%d.  %s" % [i + 1, goals[i]] if i < steps else goals[i]
 				one.add_theme_font_size_override("font_size", 17)
 				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
 				says.add_child(one)
@@ -8492,8 +8497,13 @@ func _update_draft(playing: bool) -> void:
 			col.add_child(reroll)
 			row.add_child(col)
 		var hint := Label.new()
-		hint.text = "Drag this window anywhere: your abilities' tooltips stay in reach."
-		hint.theme_type_variation = "HintLabel"
+		var horde := not horde_status.is_empty()
+		hint.text = hints.draft_line(own_status.get("augments", []).size(), client.draft_points(horde), horde, golden >= 0)
+		if hints.mode_is_new():
+			hint.add_theme_font_size_override("font_size", 14)
+			hint.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+		else:
+			hint.theme_type_variation = "HintLabel"
 		draft_box.add_child(hint)
 	# Its texts ask for more height while they're still narrow, and a container never shrinks by
 	# itself. The shop covers the middle of the screen: the draft waits behind it.
