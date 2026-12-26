@@ -907,6 +907,7 @@ func _minion_model(kind: String) -> MftrModel:
 
 
 const Pace := preload("res://scripts/pace.gd")
+const KedgeSounds := preload("res://scripts/kedge_sounds.gd")
 const DashTold := preload("res://scripts/dash_told.gd")
 const Lifeline := preload("res://scripts/lifeline.gd")
 const ForgeScreen := preload("res://scripts/forge_screen.gd")
@@ -2180,6 +2181,7 @@ func _sfx_table(champion: String) -> Dictionary:
 					if not table.has(event):
 						table[event] = []
 					table[event].append(s)
+			KedgeSounds.lay_over(table, client, champion, _art_root())
 		_sfx_tables[champion] = table
 	return _sfx_tables[champion]
 

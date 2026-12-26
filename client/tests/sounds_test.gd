@@ -195,6 +195,12 @@ func _aimed() -> void:
 	# Another Marrow at x = 8: what she does is hers, what we do is ours.
 	remotes[9] = _unit("champion", false, {"champion": "Marrow", "pos": Vector2(800, 0)})
 	_frame()
+	# A dash held ground refuses (Kedge) is a warning to whoever it happens to, whosever ground it is.
+	var refused: Array = [sounds.place("e.held", false, "Kedge", Vector3(0.5, 0, 0)).bus, sounds.place("e.held", true, "Kedge", Vector3(0.5, 0, 0)).bus,
+		sounds.place("e.held", false, "Kedge", far).bus]
+	var told: bool = refused == ["Warning", "Warning", "Own"]
+	fails += 0 if told else 1
+	print("%s  a refusal is told to whom it happens (%s)" % ["PASS" if told else "FAIL", refused])
 	var mine: String = sounds.place("q.cast", true, "Marrow", Vector3(0.5, 0, 0)).bus
 	var hers: String = sounds.place("e.expire", true, "Marrow", far).bus
 	fails += 0 if mine == "Own" and hers == "Abilities" else 1
