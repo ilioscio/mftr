@@ -291,7 +291,7 @@ fn minions_flinch_when_hit_and_finish_their_swings() {
     for finish in [false, true] {
         let mut anim = Animator::new(&lib);
         anim.finish_attacks = finish;
-        for _ in 0..20 {
+        for _ in 0..10 {
             anim.update(&lib, &Drive { dt: 0.016, action: Some(attack), ..Default::default() });
         }
         let mut t = 0.0;
@@ -304,6 +304,32 @@ fn minions_flinch_when_hit_and_finish_their_swings() {
         } else {
             assert!(t < 0.2, "cut within the 160 ms the upper body takes ({t:.2} s)");
         }
+    }
+}
+
+#[test]
+fn a_champion_standing_there_ends_the_blow_that_landed_and_walking_or_stopping_cuts_it() {
+    let lib = rook();
+    let clip = lib.clip("attack_1").unwrap();
+    let rest = lib.clips[clip].end() - lib.clips[clip].fire();
+    let kind = ActionKind::Attack { variant: 1 };
+    for (upto, speed, plays_on) in [(1.0, 0.0, true), (0.95, 0.0, true), (1.0, 330.0, false), (0.5, 0.0, false)] {
+        let mut anim = Animator::new(&lib);
+        let mut hits = 0;
+        for i in 0..=10 {
+            let progress = Some(upto * i as f32 / 10.0);
+            let action = Some(Action { kind, phase: Phase::Windup, progress });
+            anim.update(&lib, &Drive { dt: 0.016, action, ..Default::default() });
+            hits += anim.events.iter().filter(|e| **e == AnimEvent::Fire(kind)).count();
+        }
+        let mut t = 0.0;
+        while anim.action_time().is_some() && t < 3.0 {
+            anim.update(&lib, &Drive { dt: 0.016, speed, ..Default::default() });
+            hits += anim.events.iter().filter(|e| **e == AnimEvent::Fire(kind)).count();
+            t += 0.016;
+        }
+        assert_eq!(hits, usize::from(upto > 0.9), "{upto} {speed}: a hit is told once, and only if it landed");
+        assert_eq!(t > rest - 0.05, plays_on, "{upto} {speed}: {t:.2} s of {rest:.2}");
     }
 }
 
