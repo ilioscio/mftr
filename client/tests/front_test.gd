@@ -63,6 +63,9 @@ func _catalog(main: Node, front: Control) -> void:
 			page._show(i)
 			check(page._body.get_child_count() > 0, "%s's page %d says something" % [who, i])
 		check(page._named(5) != "", "%s's ultimate has a name" % who)
+		page._show(0)
+		var heads: Array = page._body.get_children().filter(func(c): return c is Label).map(func(c): return c.text)
+		check(heads.has("IN ARAM, HYPER AND MAYHEM") == (who in ["Bastion", "Shade", "Rook", "Cairn"]), "%s's page tells what one lane changes, if anything" % who)
 	page._show(0)
 	_key(KEY_W)
 	await _frames(2)
@@ -120,7 +123,7 @@ func _run() -> void:
 	check(front.page == "home", "the game opens on home")
 	check(root.gui_get_focus_owner() != null and root.gui_get_focus_owner().get_meta("name", "") == "PLAY", "home starts on Play")
 	check(not _texts(front).any(func(t): return "Blind" in t or "editor" in t or "creator" in t), "no tools on home")
-	for w in [[4, 3, false, "You fell on wave 4  ·  3 waves cleared"], [2, 1, false, "You fell on wave 2  ·  1 wave cleared"], [20, 20, true, "20 waves cleared"], [23, 22, true, "You fell on wave 23  ·  22 waves cleared"]]:
+	for w in [[4, 3, false, "You fell on wave 4  ·  3 waves cleared"], [2, 1, false, "You fell on wave 2  ·  1 wave cleared"], [20, 20, true, "20 waves cleared"], [23, 22, true, "22 waves cleared  ·  held out to wave 23"]]:
 		var words: String = Front._horde_words({"wave": w[0], "cleared": w[1], "won": w[2], "goal": 20})
 		check(words == w[3], "a Horde match's result: %s" % words)
 	for size in SIZES:

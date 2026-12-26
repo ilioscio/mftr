@@ -906,6 +906,7 @@ func _minion_model(kind: String) -> MftrModel:
 	return minion_models[kind]
 
 
+const Pace := preload("res://scripts/pace.gd")
 const Lifeline := preload("res://scripts/lifeline.gd")
 const ForgeScreen := preload("res://scripts/forge_screen.gd")
 var lifeline                            # lifeline.gd: a server gone silent
@@ -1081,7 +1082,7 @@ func _update_shot(delta: float) -> void:
 			print("MFTR: saved screenshot to ", _shot_path)
 			get_tree().quit()
 		return
-	if _shot_path == "" or client.phase() != "playing":
+	if _shot_path == "" or client.phase() != "playing" or not _map_built:
 		return
 	_shot_timer += delta
 	if _shot_inspect != "" and _inspect_id < 0 and _shot_timer > _shot_at - 1.5:
@@ -1511,6 +1512,7 @@ func _ready_demo() -> void:
 	minion_models = demo_of.minion_models
 	_build_world()
 	_build_effects()
+	vfx.warm()
 	sfx.share(demo_of.sfx)
 	client = MatchClient.new()
 	sounds = preload("res://scripts/sounds.gd").new()
@@ -1538,7 +1540,7 @@ func _dress_for_demo(geo: Dictionary) -> void:
 
 func _process_demo(delta: float) -> void:
 	var playing := client.phase() == "playing"
-	if playing and not _map_built:
+	if playing and not _map_started:
 		_build_map()
 	if not _map_built:
 		return
@@ -2153,12 +2155,12 @@ func _sfx_play(champion: String, keys: Array, pos: Vector3) -> void:
 	var t := _sfx_table(champion)
 	for key in keys:
 		if t.has(key):
-			sfx.play(champion + "/" + key, t[key], pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, t[key], pos, how), champion, keys[0], pos, how)
 			return
 	for key in keys:
 		var shared: Array = sfx.bank(key)
 		if not shared.is_empty():
-			sfx.play(champion + "/" + key, shared, pos, how)
+			sounds.follow(sfx.play(champion + "/" + key, shared, pos, how), champion, keys[0], pos, how)
 			return
 
 
@@ -2334,6 +2336,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if menu_panel != null or (pause_panel != null and pause_panel.visible):
 		return
+	if own_body == null and client.phase() == "playing" and not client.is_spectator():
+		return  # behind the loading screen, with nobody there yet to command
 	# Pings (17 §8, 01 §14): Alt + click pings smart (an enemy: attack it; an ally: assist;
 	# the ground: look here); Alt + drag opens the wheel and the drag's direction picks one.
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -2547,9 +2551,11 @@ func _process(delta: float) -> void:
 	_update_connecting(phase)
 	_update_queues(phase)
 	_update_backdrop(phase, delta)
-	if playing and not _map_built:
+	if playing and not _map_started:
 		_build_map()
-	elif _map_built:
+	elif _pace != null:
+		_pace.step()
+	if _map_built:
 		_season_check -= delta
 		if _season_check <= 0.0:
 			_season_check = 0.5
@@ -2575,11 +2581,12 @@ func _process(delta: float) -> void:
 	_update_cursor(playing)
 	_save_session(delta, playing)
 	var spectating: bool = playing and client.is_spectator()
-	if spectating:
+	if spectating and _map_built:
 		_update_spectator_camera()
-	if playing and own_body == null and not spectating:
+	if playing and _map_built and own_body == null and not spectating:
 		own_champion = own_status.get("champion", "")
 		own_body = _make_champion(OWN_COLOR, own_champion)
+		_made_own = Engine.get_process_frames()
 		own_body.set_meta("occlude_r", CHAMPION_RADIUS_U * UNITS_TO_METERS)
 		add_child(own_body)
 	if own_body != null:
@@ -2594,7 +2601,13 @@ func _process(delta: float) -> void:
 		_show_item_effects(own_body, own_status.get("encased", false) and float(own_status.get("riding", 0.0)) <= 0.0)
 		_show_recall(own_body, own_status.get("recall", 0.0) > 0.0, ALLY_COLOR, own_status.get("champion", ""))
 		_animate(own_body, own_status, delta)
-	_process_world(delta)
+	if _map_built:
+		_process_world(delta)
+	else:
+		# Nothing stands on the map yet: what happens there meanwhile isn't kept for later.
+		client.take_item_uses()
+		client.take_instant_casts()
+		_update_combat_text(delta)
 	sounds.frame(delta, phase, own_status, own_body.position if own_body != null else null, remote_info, shop.visible)
 	_update_fx(delta)
 	_update_click_marker(delta)
@@ -2763,9 +2776,18 @@ var remote_info := {}                   # unit_id -> latest dictionary (for bars
 func _update_remotes(delta: float) -> void:
 	var seen := {}
 	remote_info.clear()
+	var settling := not _settled and demo_of == null
+	var began := Time.get_ticks_usec()
+	var made := 1 if _made_own == Engine.get_process_frames() else 0
+	_bodies_left = 0
 	for u in client.remote_units():
 		var id: int = u.id
 		seen[id] = true
+		if settling and not remote_bodies.has(id):
+			if made > 0 and (Time.get_ticks_usec() - began) / 1000.0 > (BUILD_MS if _made_own != Engine.get_process_frames() else 0.0):
+				_bodies_left += 1
+				continue
+			made += 1
 		remote_info[id] = u
 		if not remote_bodies.has(id):
 			# A Gatehouse rises again where it fell: its ruin goes.
@@ -2869,6 +2891,9 @@ func _update_remotes(delta: float) -> void:
 			_animate(body, u, delta)
 		if u.minion or u.kind == "monster":
 			body.set_meta("last_health", float(u.get("health", 1.0)))
+	if settling and _bodies_left == 0 and (own_body != null or client.is_spectator()) and client.phase() == "playing":
+		_settled = true
+		_settled_s = 0.0
 	for id in remote_bodies.keys():
 		if not seen.has(id):
 			var gone: Node3D = remote_bodies[id]
@@ -3078,7 +3103,18 @@ func _make_minion(color: Color, collision_radius_u: float, kind := "") -> MeshIn
 
 ## Walls (extruded, vision-blocking) and brush (low translucent tufts) from the map the server
 ## announced. The same polygons drive collision, pathing and vision in the simulation.
+## Built a little each frame behind the loading screen, so that the server hears from us all along
+## (it gives a silent player up after 10 s) and the screen shows how far it is (27 §3).
+var _map_started := false
 var _map_built := false
+var _spots_job := -1                      # …and its search for the shops' places, on a thread
+var _pace: Pace                           # the building under way, null without one
+const BUILD_MS := 16.0                    # of each frame, for the building
+## Then everybody who is on it, a few a frame too: `_settled` once they've all been given bodies.
+var _settled := false
+var _settled_s := 0.0                     # for how long, up to the loading screen's end
+var _bodies_left := 0
+var _made_own := -1                       # the frame our own body was made in: enough for that one
 var _lane_axis := []                      # a lane map's [blue fountain, unit direction to red's]
 var _life: Node3D                         # the map's small life (MapView/Life), once it's built
 var _road_segments := PackedVector4Array()  # its roads (blue to red) as segments, in meters
@@ -3099,24 +3135,53 @@ var _map_geo: Dictionary = {}
 var _season_check := 0.0
 
 
+func _exit_tree() -> void:
+	if _pace != null:
+		_pace.drop()  # left while the map was going up
+	if _spots_job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
+
+
 ## The season the settings ask for: the calendar's (the default), the map's own, or one picked.
 func _wanted_season() -> String:
 	return Seasons.resolve(settings.season, _map_season, Time.get_date_dict_from_system(), settings.hemisphere)
 
 
 func _build_map() -> void:
-	_map_built = true
+	_map_started = true
+	var pace: Pace = null
+	if demo_of == null:
+		pace = Pace.new()
+		pace.driven = true
+		pace.budget_ms = BUILD_MS
+		_pace = pace
 	var geo: Dictionary = client.map_geometry()
+	if pace != null: await pace.rest("geometry")
 	geo["ground"] = client.map_ground()
+	if pace != null: await pace.rest("ground")
 	geo["cliffs"] = client.map_cliffs()
+	if pace != null: await pace.rest("cliffs")
 	_map_geo = geo
 	# The shops' spots first: their alcoves are cut out of the cliffs (19 §4). Outcrops stay as
 	# the uncut map has them (an alcove never reaches a boulder in the field).
 	var shops_script := preload("res://scripts/shopkeepers.gd")
-	geo["shop_spots"] = shops_script.spots(geo)
+	if pace == null:
+		geo["shop_spots"] = shops_script.spots(geo)
+	else:
+		# (A quarter of a second's search on the big map, and nothing but arithmetic.)
+		var found := []
+		_spots_job = WorkerThreadPool.add_task(func(): found.append(shops_script.spots(geo)))
+		await _read_match(pace)
+		while not WorkerThreadPool.is_task_completed(_spots_job):
+			await pace.wait()
+		WorkerThreadPool.wait_for_task_completion(_spots_job)
+		_spots_job = -1
+		geo["shop_spots"] = found[0]
 	if geo.shop_spots.any(func(s): return s.get("notch", false)):
 		var cut: Array = shops_script.cut_pieces(client.map_cliff_pieces(), geo.shop_spots)
+		if pace != null: await pace.rest("alcoves")
 		geo.cliffs["groups"] = client.map_cliffs_from(cut).groups
+		if pace != null: await pace.rest("cut cliffs")
 	_map_season = str(geo.get("season", "summer"))
 	_season = _wanted_season()
 	geo["season"] = _season
@@ -3126,8 +3191,11 @@ func _build_map() -> void:
 		_build_minimap(geo)
 	if demo_of != null:
 		_dress_for_demo(geo)
+		_map_built = true
 		return
-	_dress_map(geo)
+	await pace.rest("minimap")
+	await _dress_map(geo, pace)
+	await pace.rest("sky")
 	# The shops beside the fountains (19 §4).
 	shopkeepers = preload("res://scripts/shopkeepers.gd").new()
 	shopkeepers.name = "Shopkeepers"
@@ -3135,21 +3203,52 @@ func _build_map() -> void:
 	shopkeepers.forced = _forced_shopkeepers
 	shopkeepers.tour = _shopkeeper_tour
 	add_child(shopkeepers)
+	await pace.rest("shopkeepers")
 	shopkeepers.place(geo, _season, ALLY_COLOR, ENEMY_COLOR)
 	if geo.fountains.size() == 2:
 		var a: Vector2 = geo.fountains[0].center
 		var b: Vector2 = geo.fountains[1].center
 		_lane_axis = [a, (b - a).normalized()]
+	await pace.wait()
 	_render_minimap_terrain()
+	await pace.wait()
+	_map_built = true
+	_pace = null
+	print("MFTR: map built over %d frames, %d ms at most at a time (%s)" % [pace.frames, pace.worst_ms, pace.worst_at])
+
+
+## The champions' models, what they cast looks and sounds like, and the shaders all of it is drawn
+## with: read now, not as they're met or at the first cast.
+func _read_match(pace: Pace) -> void:
+	var rows: Array = client.scoreboard()
+	while rows.is_empty() and pace.frames < 30:
+		await pace.wait()  # the first update is still on its way
+		rows = client.scoreboard()
+	for i in rows.size():
+		var who: String = rows[i].champion
+		if _model_ready(who):
+			_model_for(who)
+			await pace.rest("model of " + who)
+			_vfx_table(who)
+			_sfx_table(who)
+			await pace.rest("effects of " + who)
+		pace.reach(0.1 * (i + 1) / rows.size())
+	for file in ["champion", "outline", "champion_model", "prop", "wall", "ground"]:
+		_drawn_with.append(load("res://shaders/%s.gdshader" % file))
+		await pace.rest("shader " + file)
+	await vfx.warm(pace)
+
+
+var _drawn_with: Array[Shader] = []
 
 
 ## The season's look: the light, the motes in the air, and the world (ground, cliffs, scenery,
 ## life, fountains), shared with the map editor's Actual view.
-func _dress_map(geo: Dictionary) -> void:
+func _dress_map(geo: Dictionary, pace: Pace = null) -> void:
 	var view: Node3D = MapView.new()
 	view.name = "MapView"
 	add_child(view)
-	view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR)
+	await view.build(geo, ground, ALLY_COLOR, ENEMY_COLOR, pace)
 	_road_segments = view.road_segments
 	sounds.ambience.dress(geo)
 	_dress_sky(geo)
@@ -4048,13 +4147,14 @@ func _update_areas() -> void:
 						vfx.lob(tag.hash(), e, _socket_world(owner, "socket_projectile"), center, 0.45)
 				# A thrown area's release (a nova around the caster has its cast sound, and what a
 				# bolt or a boulder bursts into was never thrown).
-				var opens: String = client.action_info(champ, action).get("shape", "") if owner != null else ""
+				var opens: String = client.action_info(champ, action).get("shape", "")
+				var from: Vector3 = owner.global_position if owner != null else center   # cast from out of sight
 				if opens == "area" and _sfx_table(champ).has(action + ".start"):
 					# Its mark on the ground, for whoever stands there to hear; the throw is its `fire`.
 					_sfx_play(champ, [action + ".start"], center)
 				elif opens == "area":
-					_sfx_play(champ, _action_keys(action, "release"), owner.global_position)
-				elif opens == "nova" and _sfx_table(champ).has(action + ".cast") \
+					_sfx_play(champ, _action_keys(action, "release"), from)
+				elif opens == "nova" and owner != null and _sfx_table(champ).has(action + ".cast") \
 						and Time.get_ticks_msec() - int(owner.get_meta("wound_" + action, -9999)) > 1000:
 					# It gathers around the caster from the press, with no windup to be heard in.
 					_sfx_play(champ, [action + ".cast"], center)
@@ -4984,7 +5084,7 @@ func _draw_horde_status(font: Font) -> void:
 		elif shown % 10 == 0:
 			detail = ("Boss wave · " if shown % 20 == 0 else "Miniboss wave · ") + detail
 	if h.get("ended", false):
-		detail = "Base destroyed · A new match starts shortly"
+		detail = "Base destroyed · " + ("The result in a moment" if Solo.active() else "A new match starts shortly")
 	Hud.text(overlay, font, r.position + Vector2(0, 45.0 * k), detail, roundi(13.0 * k), Hud.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var bar := Rect2(r.position + Vector2(12.0, 80.0) * k, Vector2(r.size.x - 24.0 * k, 12.0 * k))
 	Hud.bar(overlay, bar, h.get("base_health", 0), h.get("base_max_health", 1), OWN_COLOR)
@@ -7063,6 +7163,26 @@ const LOADING_REST_S := 12.0              # …that long for the other champions
 const LOADING_OWN_S := 45.0               # …and that long for ours; then a stand-in plays
 var _loading_names := PackedStringArray() # the match's champions
 var _loading_tip: Label
+var _loading_bar: ProgressBar
+
+
+## How far the match behind the loading screen is: the map, those on it, the last touches.
+func _loading_part() -> float:
+	if not _map_built:
+		return 0.75 * _pace.progress if _pace != null else 0.0
+	if not _settled:
+		var there := remote_bodies.size()
+		return 0.75 + 0.2 * there / maxf(there + _bodies_left, 1.0)
+	return 0.95 if shopkeepers != null and shopkeepers.setting_up() else 1.0
+
+
+## Everything there, and drawn a few times behind the screen: what the graphics card has to
+## prepare for it is done before anyone looks.
+func _loading_done(delta: float) -> bool:
+	if not _settled:
+		return false
+	_settled_s += delta
+	return _settled_s >= 0.3 and (_loading_part() >= 1.0 or _loading_age >= LOADING_REST_S)
 
 
 func _show_loading(l: Dictionary) -> void:
@@ -7098,6 +7218,18 @@ func _show_loading(l: Dictionary) -> void:
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loading_tip = tip
 	v.add_child(tip)
+	_loading_bar = ProgressBar.new()
+	_loading_bar.max_value = 1.0
+	_loading_bar.step = 0.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(420, 6)
+	_loading_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for look in [["background", Color(1, 1, 1, 0.13)], ["fill", Color(0.78, 0.65, 0.38)]]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = look[1]
+		sb.set_corner_radius_all(3)
+		_loading_bar.add_theme_stylebox_override(look[0], sb)
+	v.add_child(_loading_bar)
 	v.add_child(hints.keys_row(settings))
 	overlay.get_parent().add_child(loading_panel)
 
@@ -7144,7 +7276,9 @@ func _update_loading(delta: float) -> void:
 	if loading_panel == null:
 		return
 	_loading_age += delta
-	var done := _map_built and _loading_age >= LOADING_MIN_S
+	var done := _loading_done(delta) and _loading_age >= LOADING_MIN_S
+	# (The bar isn't full while the screen still has a moment to stay.)
+	_loading_bar.value = move_toward(_loading_bar.value, minf(_loading_part(), _loading_age / LOADING_MIN_S), delta * 2.0)
 	# The champions not built yet are waited for, ours the longest; the rest are stand-ins until
 	# they are (`_swap_stand_ins`).
 	var left := _unbuilt(_loading_names) if loading_panel.modulate.a >= 1.0 else PackedStringArray()
@@ -7152,7 +7286,12 @@ func _update_loading(delta: float) -> void:
 		var ours := left[0] == _loading_names[0]
 		if not _forge_skip or ours:
 			done = done and _loading_age >= (LOADING_OWN_S if ours else LOADING_REST_S)
-	_loading_tip.text = "Loading the map…" if not _map_built or left.is_empty() else "Building %s…" % _and_list(left)
+	if not _map_built:
+		_loading_tip.text = "Loading the map…"
+	elif not left.is_empty():
+		_loading_tip.text = "Building %s…" % _and_list(left)
+	else:
+		_loading_tip.text = "Bringing everyone in…" if not _settled else "Ready"
 	if done:
 		loading_panel.modulate.a -= delta / 0.4
 		if loading_panel.modulate.a <= 0.0:
@@ -8080,6 +8219,7 @@ func _reset_match_view() -> void:
 		own_body.queue_free()
 		own_body = null
 	own_champion = ""
+	_settled = false
 	shop.reset()
 	_catalog.clear()
 	item_names.clear()

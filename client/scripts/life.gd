@@ -35,7 +35,7 @@ var _near := PackedVector3Array()          # where the units are (m), for scatte
 
 ## `ctl` is the map's ground control map; `materials_for(id)` returns [mesh, materials] or null
 ## (as for the scenery).
-func build(geo: Dictionary, ctl: Image, season: Dictionary, materials_for: Callable) -> void:
+func build(geo: Dictionary, ctl: Image, season: Dictionary, materials_for: Callable, pace = null) -> void:
 	_ctl = ctl
 	_size = geo.size
 	_rng.seed = 4111
@@ -45,10 +45,16 @@ func build(geo: Dictionary, ctl: Image, season: Dictionary, materials_for: Calla
 	var patches := []
 	if "flowers" in life:
 		patches = _flowers(area, tint, materials_for)
+		if pace != null:
+			await pace.rest("flowers")
 	if "lily_pads" in life:
 		_lily_pads(area, tint, materials_for)
+		if pace != null:
+			await pace.rest("lily pads")
 	if "frogs" in life:
 		_place_frogs(area, materials_for)
+		if pace != null:
+			await pace.rest("frogs")
 	if "butterflies" in life:
 		_butterflies(patches)
 	if "fireflies" in life:

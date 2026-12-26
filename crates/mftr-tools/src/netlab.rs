@@ -1372,7 +1372,7 @@ mod tests {
                         next_cast = t + 5.0;
                     }
                     let own: Vec<_> = session.missiles_render(t).into_iter().filter(|m| m.side == Side::Own).collect();
-                    let predicted = own.iter().filter(|m| m.key > u32::MAX / 2).count();
+                    let predicted = own.iter().filter(|m| !m.confirmed).count();
                     most_predicted = most_predicted.max(predicted);
                     most_confirmed = most_confirmed.max(own.len() - predicted);
                     if session.should_send(t) {
@@ -1469,7 +1469,7 @@ mod tests {
                         hard_seen += s.hard_locked(now) as u32;
                     }
                     for m in session.missiles_render(t).into_iter().filter(|m| m.side == Side::Own) {
-                        if m.key < u32::MAX / 2 {
+                        if m.confirmed {
                             confirmed.insert(m.key);
                         }
                     }
