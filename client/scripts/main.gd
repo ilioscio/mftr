@@ -1707,6 +1707,8 @@ const CHAMPION_COLORS := {
 	"Cairn": Color(0.45, 0.5, 0.3),
 	"Marrow": Color(0.62, 0.58, 0.5),
 	"Wren": Color(0.6, 0.3, 0.5),
+	"Troth": Color(0.27, 0.3, 0.42),
+	"Kedge": Color(0.78, 0.58, 0.16),
 }
 
 

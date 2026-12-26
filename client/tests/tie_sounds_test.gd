@@ -87,9 +87,9 @@ func _run() -> void:
 	game.sfx.set_process(false)
 	MftrModel.bank_start(ProjectSettings.globalize_path("res://").path_join("../art"), PackedStringArray(["game"]))
 	var got := []
-	while got.is_empty():
+	while not MftrModel.bank_done():     # (they come in one by one)
 		await process_frame
-		got = MftrModel.bank_take()
+		got.append_array(MftrModel.bank_take(20.0))
 	for s in got:
 		for event in s.events:
 			game.sfx._bank.get_or_add(event, []).append(s)
