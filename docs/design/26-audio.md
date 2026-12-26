@@ -71,7 +71,7 @@ Recipes are rendered **at build time** to Ogg Vorbis at 44.1 kHz.
 | | Rendered to Ogg | Synthesized at load |
 |---|---|---|
 | Download | About 6 MB for ten champions and the shared sounds (§5) | Almost nothing |
-| Load | 184 sounds decode on a thread in 0.4 s (3 s in a debug build), then go to the engine 2 ms a frame | Many times that, on every machine |
+| Load | 184 sounds decode on a thread in 0.4 s (3 s in a debug build), then go to the engine about 2 ms a frame: 450 ms in one frame before (debug) | Many times that, on every machine |
 | Quality | Reverb and oversampling cost nothing at runtime | Limited by the slowest machine |
 | The same everywhere | The bytes are committed | Floating point differs by platform and compiler |
 | Recorded samples later | Same format and loader: drop in a file | A second path |
