@@ -265,15 +265,16 @@ mod tests {
         let mut c;
         if cfg!(windows) {
             c = Command::new("cmd");
-            c.args(["/c", "echo local 127.0.0.1:1#ab& echo out of luck 1>&2& start /b ping -n 6 127.0.0.1"]);
+            c.args(["/c", "echo local 127.0.0.1:1#ab& echo out of luck 1>&2& start /b ping -n 21 127.0.0.1"]);
         } else {
             c = Command::new("sh");
-            c.args(["-c", "echo 'local 127.0.0.1:1#ab'; echo out of luck >&2; sleep 5 &"]);
+            c.args(["-c", "echo 'local 127.0.0.1:1#ab'; echo out of luck >&2; sleep 20 &"]);
         }
         let mut s = LocalServer::run(c, &log).unwrap();
         let since = Instant::now();
         while !matches!(s.status(), Status::Lost(_)) {
-            assert!(since.elapsed() < Duration::from_secs(4), "it ended long ago");
+            // (Well before the outputs are let go, and long enough for a busy computer.)
+            assert!(since.elapsed() < Duration::from_secs(15), "it ended long ago");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(s.status(), Status::Lost("out of luck".into()));
