@@ -5075,6 +5075,9 @@ func _draw_hud_messages(font: Font) -> void:
 		if draft_panel != null and draft_panel.visible and draft_panel.get_global_rect().intersects(r):
 			r.position.y = draft_panel.position.y - r.size.y - 12.0 * k
 		Hud.panel(overlay, r, k)
+var _goal_now := ""                      # what the match is about, in somebody's first (hints.gd)
+
+
 		Hud.text(overlay, font, r.position + Vector2(0, 26.0 * k), "RESPAWNING IN", roundi(14.0 * k), Hud.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		Hud.text(overlay, bold, r.position + Vector2(0, 64.0 * k), "%d" % ceili(own_status.respawn_in), roundi(36.0 * k), Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if match_banner != "":
@@ -5092,6 +5095,8 @@ func _draw_hud_messages(font: Font) -> void:
 		var txt := "Blind round %d / %d   %d:%02d" % [client.blind_round() + 1, client.blind_rounds(), int(left) / 60, int(left) % 60]
 		overlay.draw_string(font, Vector2(16, 34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
 
+	elif _goal_now != "":
+		hint = _goal_now
 
 ## The top-right corner: kills and deaths, the match clock, frame rate and ping.
 func _draw_horde_status(font: Font) -> void:
@@ -5099,6 +5104,8 @@ func _draw_horde_status(font: Font) -> void:
 		return
 	var k := _hud_k()
 	var h := horde_status
+	_goal_now = "" if own_body == null or demo_of != null or own_status.get("dead", false) or client.is_spectator() or not horde_status.is_empty() \
+		else hints.goal(remote_info.values(), client.own_position(), match_banner == "VICTORY", _hud_dt)
 	var boss: bool = h.has("boss_health")
 	var r := Rect2(overlay.size.x / 2.0 - 240.0 * k, 10.0 * k, 480.0 * k, (140.0 if boss else 102.0) * k)
 	Hud.panel(overlay, r, k)
@@ -7362,6 +7369,18 @@ func _loading_card(slot: Dictionary, team: Color) -> Control:
 	_face_in(face, slot.champion, "full")
 	v.add_child(face)
 	var champ := Label.new()
+		var goals: PackedStringArray = hints.goal_lines(l.get("mode", ""))
+		if not goals.is_empty():
+			var says := VBoxContainer.new()
+			says.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			says.add_theme_constant_override("separation", 4)
+			for i in goals.size():
+				var one := Label.new()
+				one.text = "%d.  %s" % [i + 1, goals[i]] if goals.size() > 2 else goals[i]
+				one.add_theme_font_size_override("font_size", 17)
+				one.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+				says.add_child(one)
+			v.add_child(says)
 	champ.text = slot.champion
 	champ.add_theme_font_override("font", _bold_font())
 	champ.add_theme_font_size_override("font_size", 16)
