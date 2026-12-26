@@ -55,6 +55,18 @@ fn bots_answer_a_group_ping() {
     }
     // Mid lane's river crossing.
     let at = w.map().size * 0.5;
+    // When it's quiet there: in a fight, the call would be for as many as the fight needs.
+    let foe = |u: &&mftr_sim::Unit| u.team == Team::Red && u.kind == mftr_sim::UnitKind::Champion && u.state.alive();
+    let quiet = |w: &World| w.units().iter().filter(foe).all(|u| u.state.pos.distance(at) > 2000.0);
+    let mut waited = 0;
+    while !quiet(&w) {
+        step(&mut w, &mut bots, &mut pings);
+        waited += 1;
+        assert!(waited < 60 * 30, "mid is never quiet");
+    }
+    if std::env::var("TRACE").is_ok() {
+        println!("quiet after {waited}");
+    }
     let dist = |w: &World| -> Vec<(UnitId, f32)> {
         w.units()
             .iter()
