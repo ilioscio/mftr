@@ -243,13 +243,15 @@ func _brief(info: Dictionary, now: int, level_key: String) -> void:
 		_describe(info, now)
 		t.append_text("\n")
 	_numbers(info, now, "")
+	if info.kind == "haul":
+		_row("Control", "[color=#%s]stunned[/color] for [color=#%s]%s s[/color] if they meet" % [C_CC, C_NUM, _num(info.stun, 2)])
 	var steps: Array = info.get("steps", [])
 	var again := 0
 	var said := {}
 	for s in steps:
 		# (The same blow again needs no line of its own.)
-		if s.get("damage", {}) != info.get("damage", {}) or s.get("cc", {}) != info.get("cc", {}):
-			var k := str([s.get("damage", {}), s.get("cc", {})])
+		if ["damage", "cc", "shield"].any(func(what): return s.get(what, {}) != info.get(what, {})):
+			var k := str([s.get("damage", {}), s.get("cc", {}), s.get("shield", {})])
 			if not said.has(k):
 				_numbers(s, now, "Again" if again == 0 else "Then")
 			said[k] = true
@@ -371,7 +373,7 @@ func _describe(info: Dictionary, now: int) -> void:
 	match info.kind:
 		"line":
 			var f: Dictionary = info.get("flight", {})
-			t.append_text("Fires a missile that goes through every enemy it hits" if f.get("pierce", false) else "Fires a missile that stops at the first enemy it hits")
+			t.append_text("Fires a missile that goes through every enemy it hits" if f.get("pierce", false) else "Fires a missile that stops at the first enemy %sit hits" % ("champion " if info.get("riders", []).any(func(r): return r.kind in ["thread", "knot"]) else ""))
 			if info.has("damage"):
 				t.append_text(", dealing ")
 				_damage(info.damage, now)
@@ -602,10 +604,12 @@ func _stages(info: Dictionary, now: int) -> void:
 		var r: Dictionary = info.recast
 		var same := true
 		for s in steps:
-			same = same and s.kind == info.kind and s.get("damage", {}) == info.get("damage", {})
+			same = same and s.kind == info.kind and s.get("damage", {}) == info.get("damage", {}) and s.get("shield", {}) == info.get("shield", {})
 		t.append_text("\n\n[color=#%s]Press again[/color] [color=#%s](within %s s)[/color] " % [C_UP, C_DIM, _num(r.window, 1)])
 		if steps[0].kind == "release":
 			t.append_text("to let it go early.")
+		elif same and info.get("riders", []).any(func(x): return x.kind == "thread"):
+			t.append_text("to throw it a second time, just as hard.")
 		elif same:
 			t.append_text("for the same again, up to [color=#%s]%d[/color] more %s." % [C_NUM, steps.size(), "time" if steps.size() == 1 else "times"])
 		else:
@@ -642,7 +646,7 @@ func _riders(info: Dictionary, last: bool) -> void:
 			"soul":
 				t.append_text("A champion's soul is set down beside you for [color=#%s]%s s[/color]. Its owner takes [color=#%s]%d%%[/color] of the damage it takes. Once they're [color=#%s]%d[/color] away from it, it tears loose and slows them by [color=#%s]%d%%[/color] for %s s." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.tear, C_SLOW, r.slow_pct, _num(r.slow, 1)])
 			"thread":
-				t.append_text("Its thread stays for [color=#%s]%s s[/color] in the first enemy champion it meets, or in the ground where it ends; it flies past everyone else. Cast again to tie whoever that one hits to it. Two tied enemies each take [color=#%s]%d%%[/color] of what champions do to the other, as magic damage. One tied to a wall or to the ground can't get farther from it for [color=#%s]%s s[/color]. A dash, a blink or [color=#%s]%d[/color] between them snaps it." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, _num(r.nail, 1), C_NUM, r.reach] + _feed(r))
+				t.append_text("Its thread stays for [color=#%s]%s s[/color] in the first enemy champion it meets, or in the ground where it ends; it flies past everyone else. Cast it again to tie whoever that one hits to it. Two tied enemies each take [color=#%s]%d%%[/color] of what champions do to the other, as magic damage. One tied to a wall or to the ground can't get farther from it for [color=#%s]%s s[/color]. A dash, a blink or [color=#%s]%d[/color] between them snaps it." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, _num(r.nail, 1), C_NUM, r.reach] + _feed(r))
 			"bind":
 				t.append_text("You're tied for [color=#%s]%s s[/color], and shielded too. Of what either of you suffers, [color=#%s]%d%%[/color] is kept off, and the other takes half of that; it never kills. The thread holds up to [color=#%s]%d[/color]. Cast again to give your end to another ally." % [C_NUM, _num(r.seconds, 1), C_NUM, r.share_pct, C_NUM, r.reach])
 			"knot":
@@ -661,7 +665,7 @@ func _riders(info: Dictionary, last: bool) -> void:
 
 ## What a thread gives back to whoever strikes somebody on it, in a row and in the text.
 func _feed_row(r: Dictionary) -> String:
-	return "; [color=#%s]%d%%[/color] heals" % [C_HEAL, r.feed_pct] if r.get("feed_pct", 0) > 0 else ""
+	return "; who strikes it is healed [color=#%s]%d%%[/color]" % [C_HEAL, r.feed_pct] if r.get("feed_pct", 0) > 0 else ""
 
 
 func _feed(r: Dictionary) -> String:

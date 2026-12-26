@@ -6,7 +6,7 @@ extends Node
 ##   two     two threads: enemies tied to each other, and a friend or a nail
 ##   banns   one knot on the ground and everybody of one side near it
 ##   snow    one of each kind beside somebody, for the ground they lie over
-##   clash   both sides have a Troth: four threads, one of them hauling
+##   clash   both sides have a Troth: four threads, one of each side's hauling
 ##   real    draws nothing itself: watches the match's own threads (a server with
 ##           `--champion-file`), and prints every moment told to the sounds
 ##   web     as `real`, but waits for the Banns with at least WEB people tied (`web5`: five)
@@ -208,7 +208,7 @@ func _pick() -> void:
 			_on.append({"a": foes[0][0], "b": foes[1][0], "hauls": true})
 			_on.append({"a": mine[0][0], "b": mine[1][0], "friend": true, "hauls": false})
 			_on.append({"a": foes[0][0], "b": foes[2][0], "friend": true, "hauls": false})
-			_on.append({"a": mine[1][0], "b": -1, "at": mine[1][1].pos + Vector2(-280, 220), "hauls": false})
+			_on.append({"a": mine[1][0], "b": -1, "at": mine[1][1].pos + Vector2(-280, 220), "hauls": true})
 		"snow":
 			_on.append({"a": all[0][0], "b": -1, "at": all[0][1].pos, "hauls": false})
 		"banns":
