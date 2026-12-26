@@ -18,6 +18,7 @@ const TRIAL := "user://practice/trial.champion.ron"
 const DIR := "user://champions"
 const UI := preload("res://scripts/ui_theme.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
+const Recovery := preload("res://scripts/recovery.gd")
 const FaceLife := preload("res://scripts/face_life.gd")
 const Springs := preload("res://scripts/springs.gd")
 const MoveBrowser := preload("res://scripts/move_browser.gd")
@@ -91,6 +92,7 @@ const BUILD_INFO := {
 }
 var file_path := ""
 var dirty := false
+var _kept := Recovery.new(DIR)         # what's unsaved, in case the game stops
 # Undo, for everything in the creator: the champion's draft before each change, the text now, the
 # one that's saved, and how long until a change counts as made (a slider's drag is one).
 const PAST_MAX := 60
@@ -1420,6 +1422,42 @@ func _settle() -> void:
 			_past.remove_at(0)
 		_at = now
 	_undo_button.disabled = _past.is_empty()
+	_keep_soon()
+
+
+## What's unsaved is kept in a while; nothing unsaved, nothing kept.
+func _keep_soon() -> void:
+	if dirty:
+		_kept.soon()
+	else:
+		_kept.drop()
+
+
+func _keep() -> void:
+	_kept.keep(file_path, creator.name(), creator.draft())
+
+
+## Opened by the player: what an earlier time left unsaved is offered, all of it for a new
+## champion, for one of theirs (`file`) only its own.
+func offer(file := "") -> void:
+	Recovery.ask(self, Recovery.left(DIR).filter(func(r): return file == "" or r.of == file), take)
+
+
+## Go on with what was left (`Recovery.left`).
+func take(it: Dictionary) -> void:
+	var err: String = creator.set_draft(it.text)
+	if err != "":
+		_toast_show("Couldn't read it: " + err, "error")
+		return
+	_kept.path = it.path
+	file_path = it.of if FileAccess.file_exists(it.of) else ""
+	_past.clear()
+	_at = creator.draft()
+	_saved = ""                          # it isn't what's in the file
+	dirty = true
+	_undo_button.disabled = true
+	_show_step(step)
+	_rebuild()
 
 
 ## Another champion, or this one just saved: from here on.
@@ -1427,6 +1465,7 @@ func _begin(fresh: bool) -> void:
 	_settle_in = -1.0
 	_at = creator.draft()
 	_saved = _at
+	_kept.drop()
 	if fresh:
 		_past.clear()
 	_undo_button.disabled = _past.is_empty()
@@ -1442,11 +1481,14 @@ func _undo() -> void:
 	dirty = _at != _saved
 	_at = creator.draft()                # (as it's written now, so that isn't taken for a change)
 	_undo_button.disabled = _past.is_empty()
+	_keep_soon()
 	_rebuild_in = 0.06
 	_show_step(step)
 
 
 func _process(delta: float) -> void:
+	if _kept.tick(delta):
+		_keep()
 	if _settle_in >= 0.0 and not _painting and _face_drag == "":
 		_settle_in -= delta
 		if _settle_in < 0.0:
@@ -2067,6 +2109,8 @@ func _test() -> void:
 	if err != "":
 		_toast_show("Can't be tried yet: " + err, "error")
 		return
+	if dirty:
+		_keep()
 	test.emit(path, creator.name())
 	queue_free()
 
@@ -2074,7 +2118,7 @@ func _test() -> void:
 ## The creator as it stands, to go on from after the duel (`go_on`): the champion, its undo, and
 ## which file is its own.
 func bench() -> Dictionary:
-	return {"at": _at, "past": _past.duplicate(), "saved": _saved, "file": file_path, "step": step}
+	return {"at": _at, "past": _past.duplicate(), "saved": _saved, "file": file_path, "step": step, "kept": _kept.path}
 
 
 func go_on(from: Dictionary) -> void:
@@ -2083,6 +2127,7 @@ func go_on(from: Dictionary) -> void:
 	_past = from.past
 	_saved = from.saved
 	file_path = from.file
+	_kept.path = from.kept
 	dirty = _at != _saved
 	_undo_button.disabled = _past.is_empty()
 	if file_path != "":
@@ -2125,9 +2170,10 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
+		_leaving_it.call_deferred(func(): _kept.drop(); get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
+	_kept.drop()
 	closed.emit()
 	queue_free()

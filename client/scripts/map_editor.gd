@@ -11,6 +11,7 @@ extends Control
 
 const Seasons = preload("res://scripts/seasons.gd")
 const Unsaved := preload("res://scripts/unsaved.gd")
+const Recovery := preload("res://scripts/recovery.gd")
 
 signal closed
 ## Play the map that was just saved (its file, its kind).
@@ -61,6 +62,7 @@ var built := {}
 var problems := PackedStringArray()
 var season_choice := "map"               # the player's own setting (settings.gd `season`)
 var hemisphere := "north"
+var _kept := Recovery.new(MAPS_DIR)     # what's unsaved, in case the game stops
 var play_button: Button
 var undo_button: Button
 var next_label: Label
@@ -623,13 +625,38 @@ func _rebuild_now() -> void:
 	play_button.tooltip_text = "Save, then play it against bots (leave the match to come back here)." if problems.is_empty() else "Once the problems on the right are solved."
 	undo_button.disabled = history.is_empty() and drawing.is_empty()
 	title_label.text = "Map editor%s" % ("  •" if dirty else "")
+	if dirty:
+		_kept.soon()
+	else:
+		_kept.drop()
 	view_stale = true
 	if view_box != null and view_box.visible:
 		view_rebuild_in = 0.4
 	canvas.queue_redraw()
 
 
+## Opened by the player: what an earlier time left unsaved is offered (for one of their maps,
+## `file`, only its own), then a new map's question.
+func offer(file := "") -> void:
+	Recovery.ask(self, Recovery.left(MAPS_DIR).filter(func(r): return file == "" or r.of == file), take,
+		ask_start.bind(false) if file == "" else Callable())
+
+
+## Go on with what was left (`Recovery.left`).
+func take(it: Dictionary) -> void:
+	if not MftrMaps.parse(it.text).get("ok", false):
+		status_label.text = "What was left can't be read."
+		return
+	_open_text(it.text, it.of if FileAccess.file_exists(it.of) else "")
+	status_label.text = "Not saved yet: Save keeps it."
+	_kept.path = it.path
+	dirty = true
+	_rebuild_now()
+
+
 func _process(delta: float) -> void:
+	if _kept.tick(delta):
+		_kept.keep(file_path, str(spec.name), to_text())
 	if rebuild_in > 0.0:
 		rebuild_in -= delta
 		if rebuild_in <= 0.0:
@@ -1645,10 +1672,11 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_leaving_it.call_deferred(func(): get_tree().quit())   # (nothing can be added while this is told)
+		_leaving_it.call_deferred(func(): _kept.drop(); get_tree().quit())   # (nothing can be added while this is told)
 
 
 func _close() -> void:
+	_kept.drop()
 	_save_config()
 	closed.emit()
 	queue_free()

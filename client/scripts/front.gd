@@ -838,14 +838,14 @@ func _page_workshop() -> void:
 	var champion := _tool(cards, "Champion creator",
 		"Build a champion of your own: sculpt the face and body, dress them, pick a weapon and put together a kit of abilities.",
 		["Play it here against bots, right away.", "Bring it to champion select on servers that allow it.", "It's one small file: send it to anyone."])
-	var create := _button("New champion", func(): host._open_creator())
+	var create := _button("New champion", func(): host._open_creator("", true))
 	create.custom_minimum_size = Vector2(0, 48)
 	_result_row(champion, create, files.map(func(f): return {"path": f, "name": Solo.champion_label(f), "problem": ""}),
 		"Champions you save show up here, ready to play.",
 		func(e):
 			solo.champion = e.path
 			_start(),
-		func(e): host._open_creator(e.path))
+		func(e): host._open_creator(e.path, true))
 	_first = create
 
 	var drawn := []
@@ -856,14 +856,14 @@ func _page_workshop() -> void:
 	var map := _tool(cards, "Map editor",
 		"Draw a battlefield: lanes, river, jungle, walls and tall grass. The game turns your lines into cliffs, forest and roads as you go.",
 		["Play it here against bots, right away.", "A one-lane map plays ARAM, a three-lane map Classic.", "Export it and any server can host it."])
-	var draw := _button("New map", func(): host._open_map_editor())
+	var draw := _button("New map", func(): host._open_map_editor("", true))
 	draw.custom_minimum_size = Vector2(0, 48)
 	_result_row(map, draw, drawn, "Maps you save show up here, ready to play.", func(e):
 		if Solo.mode_info(solo.mode).kind != Solo.mode_info(e.mode).kind:
 			solo.mode = e.mode
 		solo.map = e.path
 		_start(),
-		func(e): host._open_map_editor(e.path))
+		func(e): host._open_map_editor(e.path, true))
 
 
 func _tool(parent: Control, title: String, what: String, uses: Array) -> VBoxContainer:
