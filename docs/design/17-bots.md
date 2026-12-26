@@ -75,7 +75,7 @@ gold, experience and stats are everyone's.
 | Leads a moving target | no | half | mostly | fully |
 | Aim error (σ, across the shot) | 110 u | 70 u | 40 u | 25 u |
 | Tries to dodge what it sees (less mid-play and right after a dodge, §16) | 25% | 42% | 58% | 70% |
-| Last-hit timing error | ±250 ms | ±130 ms | ±60 ms | ±30 ms |
+| Last-hit timing error (judged once per minion, §19) | ±600 ms | ±130 ms | ±60 ms | ±30 ms |
 | Fight read (noise on §5) | ±30% | ±15% | ±7% | ±3% |
 | Tracks enemy cooldowns | – | ultimates | all | all + spells |
 | Ganks, rotations, objective trades | – | basic | full | full + counter-jungle |
@@ -797,3 +797,29 @@ ability raises makes a new terrain, so every one of Cairn's walls wiped both tea
 who is dead and until when, the captain's orders, each bot's own intent. Bots now go by the map as it
 was loaded (`World::ground`), and walls raised in play are only obstacles. What it did for unfinished
 ARAM games: doc 25 §7.2.
+
+## 19. A swing is seen through (2026-12-26)
+
+Bots took about a third of the minions that died near them, whatever their tier, and melee
+champions less. Two faults, both in how a bot judges a hit:
+
+- **It walked off from its own swings.** Once an attack winds up, the attack timer already runs for
+  the next one. A bot that thought again halfway read that as when this hit would land, found it
+  too late and walked, which cancels the attack. The slower the wind-up, the likelier. Three in four
+  of the minions it seemed too late for were ones it had already gone for. Now a swing begun at a
+  minion is let go, and no bot walks out of a wind-up unless it's dodging, retreating or recalling.
+- **It misjudged anew at every thought,** so the errors cancelled out. With the first fault gone, a
+  Recruit farmed like a Veteran. The error is now rolled once per minion, and Recruit's is ±600 ms.
+
+Measured over matches cut at 10 minutes, in a lane:
+
+| Share of the minions dying nearby | Recruit | Veteran | Elite | Nightmare |
+|---|---|---|---|---|
+| Before | 35% | 36% | 37% | 36% |
+| After | about 34% | 50% | 52% | 52% |
+
+Walking cancelled 10% of swings at champions before and 2% after. Over 240 Classic matches the win
+rates stayed where they were: everyone farms more, so no champion gains on the others.
+
+**Not done:** a spell cast in the middle of a swing throws the hit away too, for 12% of swings at
+champions and nearly 40% of Rook's. Some of Rook's may be his recasts, which keep their own time.
