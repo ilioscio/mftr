@@ -102,10 +102,6 @@ impl Quay {
         self.w.unit(id).unwrap().state.pos
     }
 
-    fn health(&self, id: UnitId) -> f32 {
-        self.w.unit(id).unwrap().state.health
-    }
-
     fn hurts(&self, id: UnitId) -> Vec<f32> {
         let of = |e: &SimEvent| match *e {
             SimEvent::Damage { target, amount, absorbed, .. } if target == id => Some(amount + absorbed),
